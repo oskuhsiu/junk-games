@@ -1,3 +1,23 @@
+# Low-speed steering, 0.4.2 (9)
+
+Pp’s iPad received and launched development-signed Godot/Xcode Release 0.4.2 (9). CoreDevice read back the installed version. The signed arm64 app and the Release Simulator app share game-pack SHA-256 `c0c67c33237f7bb370bdbe49fb339411c94c8d48ac943969a1a2e0aa498441ad`. The 0.4.2 Garage tab in the report is a native screenshot of this installation.
+
+A dedicated iPad (A16) Simulator ran the same release pack. Native touch entered Market Square from the Garage, held GO, braked, paused and resumed. The UI test completed with one pass and zero failures. The result bundle is `build/qa/port-alder-native/native-hid.xcresult`.
+
+All five cars completed four direct Jolt measurements at approximately 2.7 m/s. Each run used throttle control to maintain speed, one full turn to settle, and another full turn for the circle fit. The direction of yaw reversed with the gear. Left and right diameters matched within 0.001 m. [Turning table and street-width guide](port-alder.html#steering)
+
+| Car | 0.4.1 forward centre diameter | 0.4.2 forward | 0.4.2 reverse |
+| --- | ---: | ---: | ---: |
+| Rally Pickup | 14.20 m | 7.85 m | 7.85 m |
+| Comet GT | 14.20 m | 7.23 m | 7.23 m |
+| Patrol Car | 11.62 m | 6.51 m | 6.51 m |
+| Fire Engine | 23.96 m | 11.44 m | 11.46 m |
+| Ambulance | 16.67 m | 8.98 m | 8.99 m |
+
+A separate first U-turn from straight travel tracked all collision-body corners to 180 degrees of yaw. The pickup occupied 10.301 m and the fire engine 14.630 m. The pickup fits a clear 11 m strip when positioned toward the outside before turning. At 15 m/s and 35% steering, the pickup and fire engine cruising radii differed by less than 0.001 m between the old and tuned drivetrains.
+
+The 20 original race combinations completed and reloaded their records. All three duties completed. The updated car passed the island's 106 headless checks and drove a 1.72 km loop through all three districts. Evidence is in `build/turning-tuned-0.4.2.json`, `build/turning-baseline-0.4.1.json`, `build/turning-cruise-comparison.json`, `build/first-uturn-0.4.2.json` and `build/turning-release/`.
+
 # Port Alder, 0.4.1 (8)
 
 Pp's eighth-generation iPad reported bundle `com.changyow.whatthefuncar`, version 0.4.1, build 8, after installation and launch. The preceding 0.4.0 (7) used the Godot Debug template and Xcode Debug. Build 8 uses the Godot Release template, Xcode Release and an Apple Development signature for direct device installation. The exported arm64 engine archive matches the official release template by SHA-256. The independently built device and Simulator game packs share SHA-256 `8dd182c2c8b2e62dce08bf94b4e0700674911239824cc8d09e9690583ee78568`. [Street map, collision photographs and physical iPad footage](port-alder.html)

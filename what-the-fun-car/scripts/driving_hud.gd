@@ -566,9 +566,9 @@ func set_free_drive_selection() -> void:
 	for picker: Button in [_course, _event]:
 		for arrow: Node in picker.get_children():
 			arrow.hide()
-	_start_brand.text = "PORT ALDER"
-	_start_line_one.text = "TAKE THE"
-	_start_line_two.text = "LONG WAY"
+	_start_brand.text = "FREE DRIVE"
+	_start_line_one.text = "PORT"
+	_start_line_two.text = "ALDER"
 	_drive_button.text = "EXPLORE  ››"
 	_drive_button.add_theme_font_size_override("font_size", 32)
 	_event_detail.text = "Roll tires, tip market signs and knock down the oil drums."

@@ -24,6 +24,8 @@ The Garage's **Free Drive** action takes the selected car straight to Market Squ
 
 The five cars retain steering, both cameras, brakes and reverse. Emergency vehicles retain their sirens. The HUD shows the current district, trip distance, speed and the direction the car faces on the street map. The session runs until the player leaves. Restart restores all road objects and the Market Street spawn. [Street map and driving examples](port-alder.html)
 
+At parking speeds each vehicle has its own steering curvature in Drive and Reverse. Full low-speed lock is available through 12.6 km/h, with a smooth transition to normal road steering by 36 km/h. The iPad reaches full steering input at 38 degrees of tilt. [Measured turning circles](port-alder.html#steering)
+
 Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. Stories 70–72 specify the vehicle fleet planned after Postcard Rally. The selected slice and its acceptance determine implementation scope.
 
 1. As an iPad player, I want to steer by rotating the tablet like a wheel, so that driving uses the device I am holding.

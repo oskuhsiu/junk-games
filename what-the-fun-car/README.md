@@ -1,6 +1,6 @@
 # What the Fun Car
 
-**Port Alder · 0.4.1** is a Godot 4.7 driving game for iPad and desktop. Explore an island, race the two postcard circuits or take an emergency call at Breakwater Bay. [Port Alder map and illustrated report](docs/port-alder.html) · [Coast Dispatch and three playable sirens](docs/coast-dispatch.html) · [Postcard Rally footage and circuit maps](docs/postcard-rally.html)
+**Port Alder · 0.4.2** is a Godot 4.7 driving game for iPad and desktop. Explore an island, race the two postcard circuits or take an emergency call at Breakwater Bay. [Port Alder map and illustrated report](docs/port-alder.html) · [Coast Dispatch and three playable sirens](docs/coast-dispatch.html) · [Postcard Rally footage and circuit maps](docs/postcard-rally.html)
 
 ## Run
 
@@ -9,6 +9,8 @@ On this Mac, double-click `Play.command`. On other platforms, open `project.godo
 Choose any car and press **Free Drive** in the Garage to start on Market Street in Port Alder. At the first major junction, turn left for Orchard Lane or right for Cannery Row. The island spans 1.2 by 0.9 km and has 10.4 km of interconnected streets. Cross the open shoulders to explore the fields. Buildings stop the car. The 803 loose objects include cones, fruit crates, oil drums, folding market signs and rolling tires. Look for drum triangles on cleared lots near the cannery and tire slaloms beside the orchard road. The map arrow points where the car faces, and the odometer shows distance since the start of the drive.
 
 To change cars on the island, open **Pause → Change Event**, pick a car and tap **Explore**. **Events** returns to the racing garage. **Restart** or driving off the island returns the car and loose cargo to their starting places.
+
+For a tight turn, slow to about 10 km/h and apply full steering. The pickup follows a 7.85 m diameter circle at its body centre. The fire engine needs 11.44 m. The same maneuver works in reverse. From 12.6 to 36 km/h each car blends into its normal road steering. [Five-car turning measurements](docs/port-alder.html#steering)
 
 Select **Patrol Car**, **Fire Engine** or **Ambulance** on the garage ticket. **Take Call** starts that vehicle's assignment at Breakwater Bay. The diamond on the map marks the next stop. Each Duty Log shows the work completed, elapsed time and quality score. A lower quality penalty wins, with elapsed time breaking ties. Retry starts a new assignment. Change Event returns to the garage.
 
@@ -107,6 +109,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
 ```
 
 Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.

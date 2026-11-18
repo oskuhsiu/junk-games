@@ -37,6 +37,7 @@ var _drive_acceleration: float = 10.5
 var _brake_deceleration: float = 22.0
 var _steering_response: float = 6.0
 var _steering_gain: float = 0.16
+var _parking_steering_gain: float = 0.29
 var _maximum_yaw: float = 1.05
 var _drift_yaw: float = 1.35
 var _wheel_radius: float = 0.375
@@ -70,6 +71,7 @@ func _ready() -> void:
 	match vehicle_index:
 		1:
 			_drive_acceleration = 13.45
+			_parking_steering_gain = 0.315
 			_maximum_yaw = 1.22
 			_drift_yaw = 1.52
 			_wheel_radius = 0.3175
@@ -81,6 +83,7 @@ func _ready() -> void:
 			_brake_deceleration = 24.0
 			_steering_response = 8.8
 			_steering_gain = 0.19
+			_parking_steering_gain = 0.34
 			_maximum_yaw = 1.38
 			_drift_yaw = 1.60
 			_wheel_radius = 0.364
@@ -93,6 +96,7 @@ func _ready() -> void:
 			_brake_deceleration = 18.5
 			_steering_response = 5.9
 			_steering_gain = 0.105
+			_parking_steering_gain = 0.22
 			_maximum_yaw = 0.79
 			_drift_yaw = 0.88
 			_wheel_radius = 0.48
@@ -105,6 +109,7 @@ func _ready() -> void:
 			_brake_deceleration = 13.0
 			_steering_response = 7.1
 			_steering_gain = 0.14
+			_parking_steering_gain = 0.26
 			_maximum_yaw = 1.06
 			_drift_yaw = 1.21
 			_wheel_radius = 0.393
@@ -313,18 +318,24 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if _brake > 0.1 and speed < 0.1:
 			state.linear_velocity = Vector3(0.0, state.linear_velocity.y, 0.0)
 		var yaw_limit := lerpf(_maximum_yaw, _drift_yaw, _drift_grip_loss)
-		var target_yaw := -_steering * minf(absf(forward_speed) * _steering_gain, yaw_limit) * signf(forward_speed)
+		var gain := lerpf(_parking_steering_gain, _steering_gain, _road_steering_blend(speed))
+		var target_yaw := -_steering * minf(absf(forward_speed) * gain, yaw_limit) * signf(forward_speed)
 		state.apply_torque(Vector3.UP * (target_yaw - state.angular_velocity.y) * mass * _steering_response)
 	_previous_throttle = _throttle
 	drift_strength = clampf(absf(slip_angle) / 0.65, 0.0, 1.0) * clampf((speed - 4.0) / 8.0, 0.0, 1.0) if grounded else 0.0
 	engine_load = clampf(_throttle * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
 
 
+func _road_steering_blend(speed_mps: float) -> float:
+	return smoothstep(3.5, 10.0, speed_mps)
+
+
 func _physics_process(delta: float) -> void:
 	var forward_speed := linear_velocity.dot(-global_basis.z)
+	var wheel_lock := lerpf(deg_to_rad(39.0), 0.5, _road_steering_blend(speed_kph / 3.6))
 	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / _wheel_radius, TAU)
 	for index: int in _wheels.size():
-		_wheels[index].rotation = Vector3(_wheel_spin, -_steering * 0.5 if index < 2 else 0.0, 0.0)
+		_wheels[index].rotation = Vector3(_wheel_spin, -_steering * wheel_lock if index < 2 else 0.0, 0.0)
 	var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
 	_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
 	_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
