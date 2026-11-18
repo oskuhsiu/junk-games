@@ -38,6 +38,7 @@ class RoadProp extends RigidBody3D:
 		var radius := Vector2(pose.origin.x, pose.origin.z).length() + 1.5
 		render_batch.visibility_range_end = maxf(render_batch.visibility_range_end, PROP_DRAW_DISTANCE + radius)
 
+var for_flight := false
 var _streets: Array[Dictionary] = []
 var _prop_meshes: Dictionary[String, ArrayMesh] = {}
 var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
@@ -49,7 +50,8 @@ func _ready() -> void:
 	_build_streets()
 	_build_forecourts()
 	_build_crossings()
-	_build_road_objects()
+	if not for_flight:
+		_build_road_objects()
 	Scenery.new().build(self)
 
 
@@ -79,7 +81,9 @@ func _build_island() -> void:
 	_mesh("PortAlderShore", vertices, normals, _material("alder_cliff", Color("b29e77")))
 	var water := ShaderMaterial.new()
 	water.shader = Water
-	_box("AlderSound", Vector3(4200, 0.2, 3800), Vector3(0, -3.0, 0), water)
+	var sea := _box("AlderSound", Vector3(4200, 0.2, 3800), Vector3(0, -3.0, 0), water)
+	if for_flight:
+		sea.create_trimesh_collision()
 
 
 func _flat_polygon(polygon: PackedVector2Array, height: float, vertices: PackedVector3Array, normals: PackedVector3Array) -> void:

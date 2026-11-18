@@ -1,10 +1,16 @@
 # What the Fun Car
 
-**Alder Vale Railway · 0.5.0** is a Godot 4.7 driving game for iPad and desktop. Operate a passenger train, explore Port Alder by car, race the postcard circuits or take an emergency call at Breakwater Bay. [Railway atlas and illustrated report](docs/alder-vale-railway.html) · [Port Alder island map](docs/port-alder.html) · [Coast Dispatch](docs/coast-dispatch.html) · [Postcard Rally](docs/postcard-rally.html)
+**What the Fun Car** is a Godot 4.7 game for iPad and desktop. Fly over Port Alder, explore its streets by car, operate a passenger train, race the postcard circuits or take an emergency call at Breakwater Bay. [Railway atlas and illustrated report](docs/alder-vale-railway.html) · [Port Alder island map](docs/port-alder.html) · [Coast Dispatch](docs/coast-dispatch.html) · [Postcard Rally](docs/postcard-rally.html)
 
 ## Run
 
 On this Mac, double-click `Play.command`. On other platforms, open `project.godot` in Godot 4.7 and press Play. From an imported project directory, you can also run `godot --path .`.
+
+### Airplane
+
+Hold the iPad comfortably in landscape and tap **Airplane** in the Garage. The plane starts in level flight over Port Alder and flies forward automatically. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level. Hitting the ground triggers an explosion, then the plane reappears in the air.
+
+On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
 ### Railway
 
@@ -63,11 +69,11 @@ Tab moves between menu buttons. Enter activates the focused choice. The left and
 
 ## Gravity alignment
 
-Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts.
+Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts. In Airplane mode, centring the controls with the screen nearly flat holds that landscape edge for the camera and HUD.
 
-The scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
+On the road and railway, the scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 
-In every mode, come to a stop, tap **Gear D** to select **R**, then press **GO** to back up. Brake before shifting back to **D**. Starting or retrying puts the car in Drive.
+When driving a car or train, come to a stop, tap **Gear D** to select **R**, then press **GO** to back up. Brake before shifting back to **D**. Starting or retrying puts the car in Drive.
 
 iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. The Home-right sensor reading and rendered horizon have been cross-checked on the physical Pp iPad. See [verification](docs/verification.md).
 

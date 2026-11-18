@@ -12,8 +12,9 @@ func _run() -> void:
 	_check_bottom_edges()
 	_check_ipad_sensor_basis()
 	await _check_race_input()
+	await _check_face_up_flight()
 	if _failures == 0:
-		print("PASS motion: projected gravity, continuous turns, bottom-edge hysteresis, calibration, and inverted pedal input")
+		print("PASS motion: projected gravity, continuous turns, bottom-edge hysteresis, calibration, inverted pedal input and face-up flight")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -143,6 +144,33 @@ func _check_race_input() -> void:
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(100)
+	await process_frame
+
+
+func _check_face_up_flight() -> void:
+	Input.set_gravity(Vector3.FORWARD * 9.81)
+	var game := preload("res://scenes/main.tscn").instantiate() as RacingGame
+	game.record_path = "res://build/flight-motion-%d.cfg" % OS.get_process_id()
+	root.add_child(game)
+	game.hud.flight_requested.emit()
+	var flight := game.flight
+	var tilt := deg_to_rad(18.0)
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		flight.restart()
+		var start := flight.plane.position
+		Input.set_gravity(Vector3(direction.x * sin(tilt), direction.y * sin(tilt), -cos(tilt)) * 9.81)
+		for tick in 48:
+			await physics_frame
+		var travel := flight.plane.position - start
+		if is_zero_approx(direction.x):
+			_check(-direction.y * travel.y > 5.0, "Pitch from a face-up grip should climb or descend with the tilt: %s" % direction)
+		else:
+			_check(direction.x * travel.x > 1.0 and absf(travel.y) < 0.3, "A sideways tilt from face-up should turn without climbing: %s" % direction)
+		_check(is_zero_approx(game.hud.rotation) and flight.camera.global_basis.y.y > 0.5, "A small tilt from face-up should keep the flight view upright")
+	Input.set_gravity(Vector3.ZERO)
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(200)
 	await process_frame
 
 

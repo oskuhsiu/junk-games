@@ -14,6 +14,8 @@ signal event_requested
 signal selection_requested
 signal free_drive_requested
 signal railway_requested
+signal flight_requested
+signal flight_garage_requested
 signal events_requested
 signal course_previous_requested
 signal vehicle_previous_requested
@@ -156,6 +158,10 @@ var _map: CourseMap
 var _telemetry: Control
 var _top_actions: HBoxContainer
 var _view_button: Button
+var _flight_deck: Control
+var _flight_altitude: Label
+var _flight_hint: Label
+var _flight_resume: Button
 var _overlay: Control
 var _ticket: Control
 var _pages: Dictionary[String, Control]
@@ -190,6 +196,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_telemetry()
 	_build_controls()
+	_build_flight_controls()
 	_build_overlay()
 	resized.connect(_layout)
 	_layout()
@@ -289,6 +296,26 @@ func _build_controls() -> void:
 	add_child(_brake)
 	add_child(_accelerator)
 
+func _build_flight_controls() -> void:
+	_flight_deck = Control.new()
+	_flight_deck.name = "FlightDeck"
+	_flight_deck.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flight_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flight_deck)
+	_flight_altitude = _label(_flight_deck, "", Rect2(25, 24, 156, 48), 28, CREAM, true)
+	_flight_altitude.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_flight_altitude.add_theme_stylebox_override("normal", _style(INK))
+	var pause := _button(_flight_deck, "PAUSE", Rect2(0, 0, 108, 48), CREAM, INK, 22, pause_requested)
+	pause.name = "Pause"
+	pause.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 25)
+	pause.focus_mode = Control.FOCUS_NONE
+	var guide := "TILT BACK TO CLIMB   ·   FORWARD TO DIVE   ·   LEAN TO TURN" if OS.has_feature("mobile") else "W / S   CLIMB & DIVE     ·     A / D   TURN"
+	_flight_hint = _label(_flight_deck, guide, Rect2(0, 0, 600, 42), 21, CREAM, true)
+	_flight_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_flight_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_KEEP_SIZE, 24)
+	_flight_hint.add_theme_stylebox_override("normal", _style(INK))
+
+
 func _build_overlay() -> void:
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -330,8 +357,19 @@ func _build_overlay() -> void:
 	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, free_drive_requested)
 	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested)
 	_events_button.hide()
-	var railway := _button(start, "ALDER VALE RAILWAY   ›", Rect2(35, 692, 402, 40), Color("226358"), CREAM, 24, railway_requested)
+	var railway := _button(start, "ALDER VALE RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, railway_requested)
 	railway.name = "Railway"
+	var airplane := _button(start, "AIRPLANE  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, flight_requested)
+	airplane.name = "Airplane"
+
+	var flight_pause := _page("flight_pause")
+	_label(flight_pause, "AIRPLANE", Rect2(38, 159, 400, 35), 31, INK, true)
+	_label(flight_pause, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
+	_rule(flight_pause, 320, INK)
+	_flight_resume = _button(flight_pause, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested)
+	_button(flight_pause, "CENTRE CONTROLS", Rect2(35, 439, 402, 58), TEAL, INK, 29, calibrate_requested)
+	_button(flight_pause, "RESTART", Rect2(35, 511, 402, 58), TEAL, INK, 29, restart_requested)
+	_button(flight_pause, "GARAGE", Rect2(35, 601, 402, 58), INK, CREAM, 29, flight_garage_requested).name = "Garage"
 
 	var paused := _page("pause")
 	_label(paused, "POSTCARD RALLY", Rect2(38, 159, 400, 35), 31, INK, true)
@@ -715,12 +753,13 @@ func _record_time(seconds: float) -> String:
 	return format_time(seconds) if seconds > 0.0 else "—"
 
 func show_overlay(kind: String) -> void:
-	assert(kind == "hidden" or _pages.has(kind))
+	assert(kind == "hidden" or kind == "flight" or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
 	_touch_contacts.clear()
 	_selector_mouse_press = null
-	_overlay.visible = kind != "hidden"
+	_overlay.visible = kind != "hidden" and kind != "flight"
+	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
 	_telemetry.visible = kind == "hidden"
 	_top_actions.visible = kind == "hidden"
@@ -735,6 +774,14 @@ func show_overlay(kind: String) -> void:
 			_resume_button.grab_focus()
 		"result":
 			_retry_button.grab_focus()
+		"flight_pause":
+			_flight_resume.grab_focus()
+		"flight":
+			if previous == "start":
+				_art["flight_pause"].town = true
+				_art["flight_pause"].queue_redraw()
+				_flight_hint.show()
+				_message_remaining = 4.0
 	if kind == "start" or kind == "result" or (kind == "hidden" and previous != "pause"):
 		show_message("")
 	if kind == "pause" and previous != "pause":
@@ -742,6 +789,9 @@ func show_overlay(kind: String) -> void:
 	_drift.visible = false
 	_sync_pedals()
 	_sync_responder_buttons()
+
+func set_flight_altitude(metres: float) -> void:
+	_flight_altitude.text = "ALT   %d M" % maxi(0, roundi(metres))
 
 func set_view_label(caption: String) -> void:
 	_view_button.text = caption
@@ -763,7 +813,7 @@ func set_driving_enabled(enabled: bool) -> void:
 func _sync_pedals() -> void:
 	var enabled := _driving_enabled and _overlay_kind == "hidden"
 	for pedal: TouchScreenButton in [_accelerator, _brake]:
-		if not enabled:
+		if not enabled and pedal.visible:
 			Input.action_release(pedal.action)
 		pedal.visible = enabled
 		pedal.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
@@ -798,3 +848,4 @@ func _process(delta: float) -> void:
 		if _message_remaining <= 0.0:
 			_message.hide()
 			_pause_message.hide()
+			_flight_hint.hide()

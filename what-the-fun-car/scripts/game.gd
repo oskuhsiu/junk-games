@@ -6,6 +6,7 @@ const Duty = preload("res://scripts/dispatch_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
+const Flight = preload("res://scripts/airplane_flight.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
@@ -24,6 +25,7 @@ const MISS_PENALTY := 5.0
 
 var track: RacingTrack
 var railway: Railway
+var flight: Flight
 var car: ArcadeCar
 var camera: Camera3D
 var controls := MotionControls.new()
@@ -111,6 +113,8 @@ func _ready() -> void:
 	hud.selection_requested.connect(_enter_grid)
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
+	hud.flight_requested.connect(enter_flight)
+	hud.flight_garage_requested.connect(_leave_flight)
 	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -191,17 +195,17 @@ func _build_course() -> void:
 	_set_course_light(not free_drive and course_index == 1)
 
 
-func _set_course_light(mesa: bool, rail_light: bool = false) -> void:
+func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
 	_environment.ambient_light_color = Color("ebc9c3") if mesa else Color("c9e4f4")
-	_environment.ambient_light_sky_contribution = 0.12 if rail_light else 1.0
-	_environment.tonemap_exposure = 0.86 if rail_light else 1.0
+	_environment.ambient_light_sky_contribution = 0.12 if open_landscape else 1.0
+	_environment.tonemap_exposure = 0.86 if open_landscape else 1.0
 	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
 	_environment.fog_density = 0.00135 if mesa else 0.0011
 	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else Vector3(-39.0, -85.0, 0.0)
 	_sun.light_color = Color("ffd8ad") if mesa else Color("fff2d9")
 	_sun.light_energy = 0.77 if mesa else 0.75
-	if rail_light:
+	if open_landscape:
 		_environment.fog_light_color = Color("93b5b5")
 		_environment.fog_density = 0.0007
 		_sun.rotation_degrees = Vector3(-30.0, -67.0, 0.0)
@@ -360,18 +364,14 @@ func leave_free_drive() -> void:
 
 
 func enter_railway() -> void:
-	if _started or railway != null:
+	if _started or railway != null or flight != null:
 		return
+	_set_road_active(false)
 	hud.hide()
 	hud.process_mode = Node.PROCESS_MODE_DISABLED
-	track.hide()
-	track.process_mode = Node.PROCESS_MODE_DISABLED
-	car.hide()
 	audio.process_mode = Node.PROCESS_MODE_DISABLED
 	set_process(false)
-	set_physics_process(false)
 	set_process_unhandled_key_input(false)
-	_set_course_light(false, true)
 	railway = Railway.new()
 	railway.name = "AlderValeRailway"
 	railway.controls = controls
@@ -383,18 +383,52 @@ func _leave_railway() -> void:
 	remove_child(railway)
 	railway.queue_free()
 	railway = null
-	_set_course_light(not free_drive and course_index == 1)
-	track.process_mode = Node.PROCESS_MODE_DISABLED if free_drive else Node.PROCESS_MODE_INHERIT
-	track.show()
-	car.show()
 	audio.process_mode = Node.PROCESS_MODE_INHERIT
 	set_process(true)
-	set_physics_process(true)
 	set_process_unhandled_key_input(true)
-	controls.sample(0.0)
-	hud.set_opposite_bottom(controls.opposite_bottom)
 	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	hud.show()
+	_return_to_garage()
+
+
+func enter_flight() -> void:
+	if _started or railway != null or flight != null:
+		return
+	_set_road_active(false)
+	flight = Flight.new()
+	flight.name = "AirplaneFlight"
+	flight.controls = controls
+	flight.ground_impact.connect(audio.play_impact.bind(18.0))
+	var island := PortAlder.new()
+	island.name = "PortAlder"
+	island.for_flight = true
+	flight.add_child(island)
+	add_child(flight)
+	hud.set_opposite_bottom(flight.opposite_bottom)
+	hud.set_flight_altitude(flight.plane.position.y)
+	hud.show_overlay("flight")
+
+
+func _leave_flight() -> void:
+	remove_child(flight)
+	flight.queue_free()
+	flight = null
+	_return_to_garage()
+
+
+func _set_road_active(active: bool) -> void:
+	track.visible = active
+	track.process_mode = Node.PROCESS_MODE_INHERIT if active and not free_drive else Node.PROCESS_MODE_DISABLED
+	car.visible = active
+	car.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	set_physics_process(active)
+	_set_course_light(active and not free_drive and course_index == 1, not active)
+
+
+func _return_to_garage() -> void:
+	_set_road_active(true)
+	controls.sample(0.0)
+	hud.set_opposite_bottom(controls.opposite_bottom)
 	hud.show_overlay("start")
 	camera.make_current()
 	_update_camera(1.0)
@@ -581,6 +615,11 @@ func _duty_best_summary() -> String:
 
 
 func _process(delta: float) -> void:
+	if flight != null:
+		hud.set_opposite_bottom(flight.opposite_bottom)
+		hud.set_flight_altitude(flight.plane.position.y)
+		audio.update_car(Flight.AIRSPEED * 3.6, 0.55, 0.0, not flight.paused and not flight.crashed, delta)
+		return
 	controls.sample(delta)
 	hud.set_opposite_bottom(controls.opposite_bottom)
 	_phase += delta
@@ -690,6 +729,10 @@ func start_run() -> void:
 
 
 func toggle_pause() -> void:
+	if flight != null:
+		flight.set_paused(not flight.paused)
+		hud.show_overlay("flight_pause" if flight.paused else "flight")
+		return
 	if not _started or finished:
 		return
 	if not running:
@@ -711,6 +754,10 @@ func toggle_pause() -> void:
 
 
 func restart_run() -> void:
+	if flight != null:
+		flight.restart()
+		hud.show_overlay("flight")
+		return
 	_prepare_attempt()
 	start_run()
 
@@ -723,6 +770,9 @@ func switch_view() -> void:
 
 
 func _calibrate() -> void:
+	if flight != null:
+		flight.calibrate()
+		return
 	controls.calibrate()
 	hud.show_message("WHEEL CENTRED")
 
@@ -807,6 +857,14 @@ func _save_record() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if flight != null:
+		match event.physical_keycode:
+			KEY_ESCAPE, KEY_P: toggle_pause()
+			KEY_R: restart_run()
+			KEY_T: _calibrate()
+			_: return
+		get_viewport().set_input_as_handled()
 		return
 	match event.physical_keycode:
 		KEY_ENTER:
