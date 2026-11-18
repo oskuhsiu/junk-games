@@ -2,6 +2,15 @@ extends RefCounted
 
 const BOUNDS := Rect2(-600, -450, 1200, 900)
 const SPAWN := Vector3(3, 0.76, 65)
+const AIRFIELD_SPAWN := Vector3(-199, 0.76, -339)
+const RUNWAY := Rect2(-232, -357, 512, 36)
+const AIRFIELD_APRON := Rect2(-9, -311, 108, 33)
+const AIRFIELD_ACCESS := [Vector2(0, -339), Vector2(0, -265)]
+const AIRFIELD_MAP_LINES := [
+	[Vector2(-232, -339), Vector2(280, -339)],
+	AIRFIELD_ACCESS,
+	[Vector2(0, -295), Vector2(66, -295)]
+]
 const SHORE := [
 	Vector2(-600, 48), Vector2(-582, -152), Vector2(-537, -277), Vector2(-433, -354),
 	Vector2(-338, -407), Vector2(-209, -391), Vector2(-67, -445), Vector2(77, -450),
@@ -45,6 +54,8 @@ static func street_width(index: int) -> float:
 
 
 static func district(point: Vector2) -> String:
+	if RUNWAY.grow(5.0).has_point(point) or AIRFIELD_APRON.grow(3.0).has_point(point) or Rect2(-11, -321, 22, 46).has_point(point):
+		return "Alder Airfield"
 	if point.x < -164:
 		return "Orchard Lane"
 	if point.x > 172:

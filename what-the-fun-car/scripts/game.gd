@@ -10,8 +10,14 @@ const Flight = preload("res://scripts/airplane_flight.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
-const VEHICLE_NAMES := ["Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance"]
-const VEHICLE_IDS := ["rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance"]
+const VEHICLE_NAMES := [
+	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
+	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
+]
+const VEHICLE_IDS := [
+	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
+	"box_truck", "road_roller", "city_bus", "parade_tank", "alder_locomotive", "airfield_plane",
+]
 const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
@@ -21,6 +27,7 @@ const CALLS := {
 	"ambulance": ["smooth_transfer_v1", "Smooth Transfer", "Pick up the patient and follow two guides to the clinic. Avoid hard braking and impacts."]
 }
 const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd")]
+const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY"]
 const MISS_PENALTY := 5.0
 
 var track: RacingTrack
@@ -66,7 +73,7 @@ var _impact_offset := Vector3.ZERO
 var _impact_strength := 0.0
 var _phase := 0.0
 var _camera_initialized := false
-var _paint_indices := [0, 1, 1, 0, 2]
+var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0]
 var _race_course := 0
 var _race_event := 0
 var _view_chosen := false
@@ -98,6 +105,7 @@ func _ready() -> void:
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
+	hud.exterior_requested.connect(_cycle_exterior)
 	hud.motion_requested.connect(_toggle_motion)
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
@@ -189,7 +197,7 @@ func _build_course() -> void:
 	track.name = "PortAlder" if free_drive else "Circuit"
 	add_child(track)
 	if free_drive:
-		hud.setup_open_area(TownLayout.STREETS, TownLayout.SHORE, TownLayout.BOUNDS)
+		hud.setup_open_area(TownLayout.STREETS + TownLayout.AIRFIELD_MAP_LINES, TownLayout.SHORE, TownLayout.BOUNDS)
 	else:
 		hud.setup_course(track.curve)
 	_set_course_light(not free_drive and course_index == 1)
@@ -218,9 +226,12 @@ func _build_car() -> void:
 	car = ArcadeCar.new()
 	car.name = "PlayerCar"
 	car.vehicle_index = vehicle_index
+	var fitted := bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false))
+	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
+	car.set_exterior(fitted)
 	add_child(car)
 	car.collision_event.connect(_on_collision)
-	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
+	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
 
 func _cycle_course(direction: int = 1) -> void:
@@ -271,7 +282,10 @@ func _prepare_attempt() -> void:
 	hud.set_gear(car.reverse_gear)
 	siren_on = false
 	car.set_physics_process(false)
-	car.reset_to(track.get_spawn_transform())
+	var spawn := track.get_spawn_transform()
+	if free_drive and VEHICLE_IDS[vehicle_index] == "airfield_plane":
+		spawn = (track as PortAlder).get_airfield_spawn_transform()
+	car.reset_to(spawn)
 	track.reset_road_props()
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
@@ -322,7 +336,7 @@ func _enter_grid() -> void:
 	if free_drive:
 		best_lap = 0.0
 		hud.set_selection("Port Alder", VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
-		hud.set_free_drive_selection()
+		hud.set_free_drive_selection(VEHICLE_IDS[vehicle_index] == "airfield_plane")
 		hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
@@ -398,6 +412,7 @@ func enter_flight() -> void:
 	flight = Flight.new()
 	flight.name = "AirplaneFlight"
 	flight.controls = controls
+	flight.vehicle = car
 	flight.ground_impact.connect(audio.play_impact.bind(18.0))
 	var island := PortAlder.new()
 	island.name = "PortAlder"
@@ -410,6 +425,7 @@ func enter_flight() -> void:
 
 
 func _leave_flight() -> void:
+	flight.release_vehicle()
 	remove_child(flight)
 	flight.queue_free()
 	flight = null
@@ -636,19 +652,18 @@ func _update_camera(delta: float) -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 	var right := forward.cross(Vector3.UP)
-	var truck := vehicle_index == 3
-	var medic := vehicle_index == 4
-	var tall := truck or medic
+	var tall := vehicle_index == 3 or vehicle_index == 4
 	if not running:
-		var subject := car.global_position + Vector3.UP * (0.68 if tall else 0.32)
-		var eye := subject + right * 4.45 + forward * 5.65 + Vector3.UP * 0.97
+		var subject := car.global_position + Vector3.UP * ((0.68 if tall else 0.32) * car.chase_scale)
+		var eye := subject + (right * 4.45 + forward * 5.65 + Vector3.UP * 0.97) * car.chase_scale
 		if tall:
 			eye = subject + right * 5.85 + forward * 6.05 + Vector3.UP * 1.46
 		if duty != null and _started:
 			var road := track.sample_transform(track.progress_at(car.global_position)).basis
 			eye = subject - road.x * 5.5 - road.z * 5.0 + Vector3.UP * 3.6
-		var screen_right := (subject - eye).normalized().cross(Vector3.UP).normalized()
 		var viewport := get_viewport().get_visible_rect().size
+		eye = subject + (eye - subject) * maxf(1.0, 1.85 * viewport.y / viewport.x)
+		var screen_right := (subject - eye).normalized().cross(Vector3.UP).normalized()
 		camera.fov = 43.0
 		var framing := 0.355 * viewport.x / viewport.y * eye.distance_to(subject) * tan(deg_to_rad(camera.fov * 0.5))
 		camera.global_position = eye
@@ -661,20 +676,15 @@ func _update_camera(delta: float) -> void:
 	var target_position: Vector3
 	var look_target: Vector3
 	if camera_mode == 0:
-		var driver_eye := Vector2(0.45, 0.85)
-		if truck:
-			driver_eye = Vector2(1.35, 1.25)
-		elif medic:
-			driver_eye = Vector2(1.15, 0.89)
-		target_position = car.global_position + forward * driver_eye.x + Vector3.UP * driver_eye.y
+		target_position = car.global_transform * car.cockpit_eye
 		look_target = target_position + forward * 30.0 + Vector3.DOWN * 0.8
 	else:
 		var travel := car.linear_velocity.slide(Vector3.UP)
 		var chase_forward := forward
 		if travel.length_squared() > 16.0:
 			chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
-		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) + speed_ratio * 0.8) + Vector3.UP * (4.0 if tall else 3.05)
-		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64
+		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
+		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
 	var roughness := 0.0
 	if running and not free_drive and car.global_position.distance_to(track.curve.sample_baked(_last_progress, true)) > 6.6:
 		roughness = speed_ratio * 0.030
@@ -690,7 +700,7 @@ func _update_camera(delta: float) -> void:
 	else:
 		camera.global_position = camera.global_position.lerp(target_position, 1.0 - exp(-12.0 * delta))
 	if free_drive and camera_mode == 1:
-		var camera_anchor := car.global_position + Vector3.UP * (1.45 if tall else 0.9)
+		var camera_anchor := car.global_position + Vector3.UP * ((1.45 if tall else 0.9) * car.chase_scale)
 		var sight := PhysicsRayQueryParameters3D.create(camera_anchor, camera.global_position)
 		sight.exclude = [car.get_rid()]
 		var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
@@ -790,7 +800,18 @@ func _cycle_paint() -> void:
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
 	_record.set_value("paint", VEHICLE_IDS[vehicle_index], _paint_indices[vehicle_index])
 	_save_record()
-	hud.show_message("PAINT  /  %s" % ["GOLD", "LAGOON", "VERMILION", "IVORY"][_paint_indices[vehicle_index]])
+	var paint_name: String = PAINT_NAMES[_paint_indices[vehicle_index]]
+	hud.set_finish(paint_name, bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false)))
+	hud.show_message("PAINT  /  " + paint_name)
+
+
+func _cycle_exterior() -> void:
+	var id: String = VEHICLE_IDS[vehicle_index]
+	var fitted := not bool(_record.get_value("exterior", id, false))
+	car.set_exterior(fitted)
+	_record.set_value("exterior", id, fitted)
+	_save_record()
+	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
 
 func _on_collision(impact: float, direction: Vector3) -> void:

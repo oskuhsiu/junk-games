@@ -1,3 +1,13 @@
+# Vehicle fleet, flight and Alder Airfield
+
+Godot 4.7 passed 123 checks through the Garage and pause controls. All 11 vehicles flew with the same painted, equipped model used on the ground. Reloading the game restored each vehicle’s paint and body kit alongside existing race and dispatch records. The pickup, locomotive and airplane flew through a cloud bank and beacon, hit the island on a dive and respawned. The motion checks covered both landscape orientations with injected gravity.
+
+All 44 combinations of vehicle, circuit and event completed a full lap with three sectors. The race checks compared each score and reloaded all 44 best results in a fresh game. The legacy rolling-lap record survived. Per-race results are in `build/game-smoke.json`.
+
+On Port Alder, the airplane taxied 279.7 m from the runway onto the town road with zero impacts. The locomotive accelerated to 40 km/h on Market Street. With the same two-second throttle input, the road roller reached 31 km/h and the box truck reached 51 km/h. The original railway passed 148 checks. The desktop OpenGL capture includes a six-second bus flight video and screenshots of the airplane and locomotive on the ground.
+
+The unsigned arm64 iPad Debug build succeeded. Its bundled game pack matches the export, SHA-256 `7eb4dbcd3cc83c6f3ec7863d478a697cbeffa5ee101be5b258d8d2b2efd60a03`. Flight frame times on a physical iPad remain unmeasured for this build. Local results are in `build/flight-fleet-qa/` and `build/fleet-preview/`.
+
 # Alder Vale Railway, 0.5.0 (10)
 
 Pp’s eighth-generation iPad installed and launched the development-signed arm64 Release. CoreDevice returned version 0.5.0 and build 10 for `com.changyow.whatthefuncar`. The signed iPad and Simulator Release apps contain the same game pack, SHA-256 `2d37cf736717dda4ba32b8439c2bfd9b0eceb53f3fb545e59e42c84587b019ec`.

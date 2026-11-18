@@ -20,6 +20,7 @@ var coach: Node3D
 var bogies: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
 var _coupler: MeshInstance3D
+var locomotive_paint: StandardMaterial3D
 var _material: StandardMaterial3D
 var _glass_material: StandardMaterial3D
 var _glow_material: StandardMaterial3D
@@ -38,6 +39,33 @@ var _wheel_angle := 0.0
 
 
 func build() -> void:
+	build_locomotive()
+	coach = Node3D.new()
+	coach.name = "ObservationCoach"
+	add_child(coach)
+	_build_coach()
+	for offset: float in [COACH_OFFSET - 3.45, COACH_OFFSET + 3.45]:
+		_add_bogie(offset)
+	_coupler = MeshInstance3D.new()
+	_coupler.name = "ArticulatedCoupler"
+	var coupler_mesh := BoxMesh.new()
+	coupler_mesh.size = Vector3.ONE
+	_coupler.mesh = coupler_mesh
+	var coupler_material := StandardMaterial3D.new()
+	coupler_material.albedo_color = DARK
+	_coupler.material_override = coupler_material
+	add_child(_coupler)
+	_diesel = _audio(_render_sound(0, 2.0, true), -80.0)
+	_joints = _audio(_render_sound(1, 1.0, true), -80.0)
+	_horn = _audio(_render_sound(2, 1.65, false), -8.0)
+	_points = _audio(_render_sound(3, 0.32, false), -9.0)
+	_horn.max_polyphony = 2
+	_points.max_polyphony = 2
+	_diesel.play()
+	_joints.play()
+
+
+func build_locomotive() -> void:
 	assert(locomotive == null)
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
@@ -58,34 +86,26 @@ func build() -> void:
 	locomotive = Node3D.new()
 	locomotive.name = "AlderValeDiesel27"
 	add_child(locomotive)
+	locomotive_paint = StandardMaterial3D.new()
+	locomotive_paint.albedo_color = PETROL
+	locomotive_paint.roughness = 0.65
 	_build_locomotive()
-	coach = Node3D.new()
-	coach.name = "ObservationCoach"
-	add_child(coach)
-	_build_coach()
-	for index in 4:
-		var bogie := Node3D.new()
-		bogie.name = "Bogie%d" % index
-		add_child(bogie)
-		bogies.append(bogie)
-		_build_bogie(bogie)
-	_coupler = MeshInstance3D.new()
-	_coupler.name = "ArticulatedCoupler"
-	var coupler_mesh := BoxMesh.new()
-	coupler_mesh.size = Vector3.ONE
-	_coupler.mesh = coupler_mesh
-	var coupler_material := StandardMaterial3D.new()
-	coupler_material.albedo_color = DARK
-	_coupler.material_override = coupler_material
-	add_child(_coupler)
-	_diesel = _audio(_render_sound(0, 2.0, true), -80.0)
-	_joints = _audio(_render_sound(1, 1.0, true), -80.0)
-	_horn = _audio(_render_sound(2, 1.65, false), -8.0)
-	_points = _audio(_render_sound(3, 0.32, false), -9.0)
-	_horn.max_polyphony = 2
-	_points.max_polyphony = 2
-	_diesel.play()
-	_joints.play()
+	_add_bogie(-3.5)
+	_add_bogie(3.5)
+
+
+func _add_bogie(z: float) -> void:
+	var bogie := Node3D.new()
+	bogie.name = "Bogie%d" % bogies.size()
+	bogie.position.z = z
+	add_child(bogie)
+	bogies.append(bogie)
+	_build_bogie(bogie)
+
+
+func set_wheel_angle(angle: float) -> void:
+	for wheel: Node3D in _wheels:
+		wheel.rotation.x = angle
 
 
 func update_pose(network) -> void:
@@ -106,8 +126,7 @@ func update_pose(network) -> void:
 		_wheel_angle = fposmod(_wheel_angle - displacement.dot(-locomotive.global_basis.z) / WHEEL_RADIUS, TAU)
 	_last_position = current_position
 	_posed = true
-	for wheel: Node3D in _wheels:
-		wheel.rotation.x = _wheel_angle
+	set_wheel_angle(_wheel_angle)
 	var from := locomotive.global_transform * Vector3(0, 0.81, 5.68)
 	var to := coach.global_transform * Vector3(0, 0.81, -5.68)
 	var connection := to - from
@@ -139,10 +158,11 @@ func _build_locomotive() -> void:
 		Vector4(-5.75, 0.84, 0.99, 1.65), Vector4(-5.35, 1.18, 0.99, 1.97),
 		Vector4(-4.68, 1.31, 0.99, 2.12), Vector4(4.85, 1.31, 0.99, 2.12),
 		Vector4(5.67, 1.17, 0.99, 1.97)
-	], PETROL)
+	], Color.WHITE)
+	_hull([Vector4(-1.76, 1.23, 2.1, 3.28), Vector4(4.83, 1.23, 2.1, 3.28), Vector4(5.44, 1.07, 2.1, 3.04)], Color.WHITE)
+	_finish(locomotive, "DieselPaint", locomotive_paint)
 	_part(0, INK, Vector3(0, 0.96, 0), Vector3(2.22, 0.22, 10.85))
 	_part(0, DARK, Vector3(0, 0.73, 0.1), Vector3(1.55, 0.36, 6.2))
-	_hull([Vector4(-1.76, 1.23, 2.1, 3.28), Vector4(4.83, 1.23, 2.1, 3.28), Vector4(5.44, 1.07, 2.1, 3.04)], PETROL)
 	_hull([Vector4(-4.63, 1.33, 3.23, 3.55), Vector4(-4.38, 1.38, 3.23, 3.67), Vector4(-1.72, 1.38, 3.23, 3.67)], IVORY)
 	_part(0, IVORY, Vector3(0, 2.19, -3.2), Vector3(2.62, 0.27, 2.99))
 	for side: float in [-1.0, 1.0]:
@@ -418,7 +438,7 @@ func _render_sound(kind: int, duration: float, looping: bool) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	if locomotive == null:
+	if _diesel == null:
 		return
 	for player: AudioStreamPlayer in [_diesel, _joints, _horn, _points]:
 		player.stop()

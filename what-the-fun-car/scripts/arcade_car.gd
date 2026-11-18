@@ -5,10 +5,23 @@ signal collision_event(impact: float, direction: Vector3)
 
 const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
 const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
+const FLEET_BODYWORK = preload("res://assets/cars/fleet_bodywork.gd")
+const RAIL_STOCK = preload("res://scripts/alder_rail_stock.gd")
+const AIRPLANE = preload("res://scripts/airplane_visual.gd")
+const EXTERIOR = preload("res://assets/cars/exterior.gd")
+const DEFAULT_PAINT: Array[Color] = [
+	Color("ffbf40"), Color("34bfb4"), Color("25b5ac"), Color("f8bb39"), Color("e45035"),
+	Color("ce6644"), Color("eeb53e"), Color("43a89e"), Color("597b78"), RAIL_STOCK.PETROL, AIRPLANE.PAINT,
+]
+const RAIL_SCALE := 0.72
+const PLANE_LIFT := Vector3(0.0, 0.425, 0.0)
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
 
 var vehicle_index: int = 0
+var model: Node3D
+var cockpit_eye := Vector3(0.0, 0.85, -0.45)
+var chase_scale := 1.0
 var reverse_gear: bool = false
 var speed_kph: float = 0.0
 var drift_strength: float = 0.0
@@ -33,6 +46,13 @@ var _brake_material: StandardMaterial3D
 var _paint_color: Color
 var _paint_selected: bool = false
 var _emergency_bodywork: EMERGENCY_BODYWORK
+var _fleet_bodywork: FLEET_BODYWORK
+var _rail_stock: RAIL_STOCK
+var _airplane: AIRPLANE
+var _exterior: Node3D
+var _exterior_fitted := false
+var _road_grip := 9.0
+var _sliding_grip := 1.15
 var _drive_acceleration: float = 10.5
 var _brake_deceleration: float = 22.0
 var _steering_response: float = 6.0
@@ -65,7 +85,6 @@ func _ready() -> void:
 	physics_material_override.friction = 0.0
 	physics_material_override.bounce = 0.12
 	var pickup := vehicle_index == 0
-	var emergency := vehicle_index >= 2
 	var size := Vector3(1.8, 1.35, 3.6)
 	var collision_center_z := 0.0
 	match vehicle_index:
@@ -89,6 +108,7 @@ func _ready() -> void:
 			_wheel_radius = 0.364
 			_body_lean = 0.105
 		3:
+			cockpit_eye = Vector3(0, 1.25, -1.35)
 			size = Vector3(2.28, 2.77, 5.02)
 			collision_center_z = 0.13
 			mass = 2850.0
@@ -102,6 +122,7 @@ func _ready() -> void:
 			_wheel_radius = 0.48
 			_body_lean = 0.122
 		4:
+			cockpit_eye = Vector3(0, 0.89, -1.15)
 			size = Vector3(2.10, 2.42, 4.38)
 			collision_center_z = 0.045
 			mass = 1860.0
@@ -114,38 +135,149 @@ func _ready() -> void:
 			_drift_yaw = 1.21
 			_wheel_radius = 0.393
 			_body_lean = 0.19
-	var shape := BoxShape3D.new()
-	shape.size = size
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	collision.position = Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z)
-	add_child(collision)
-	var model: Node3D
-	if emergency:
-		if not _paint_selected:
-			_paint_color = [Color("25b5ac"), Color("f8bb39"), Color("e45035")][vehicle_index - 2]
+		5:
+			size = Vector3(2.40, 2.62, 5.24)
+			mass = 3100.0
+			_drive_acceleration = 7.9
+			_brake_deceleration = 17.0
+			_steering_response = 8.0
+			_steering_gain = 0.12
+			_parking_steering_gain = 0.24
+			_maximum_yaw = 0.94
+			_drift_yaw = 1.05
+			_road_grip = 8.3
+			_sliding_grip = 1.65
+			_wheel_radius = 0.47
+			_body_lean = 0.15
+			cockpit_eye = Vector3(-0.38, 1.095, -2.44)
+			chase_scale = 1.25
+		6:
+			size = Vector3(2.30, 2.66, 4.30)
+			collision_center_z = -0.07
+			mass = 4400.0
+			_drive_acceleration = 4.8
+			_brake_deceleration = 15.5
+			_steering_response = 7.4
+			_steering_gain = 0.115
+			_parking_steering_gain = 0.30
+			_maximum_yaw = 0.88
+			_drift_yaw = 0.91
+			_road_grip = 10.5
+			_sliding_grip = 3.8
+			_wheel_radius = 0.52
+			_body_lean = 0.045
+			cockpit_eye = Vector3(0.0, 1.225, -0.38)
+			chase_scale = 1.19
+		7:
+			size = Vector3(2.40, 2.64, 6.50)
+			mass = 5100.0
+			_drive_acceleration = 6.8
+			_brake_deceleration = 16.0
+			_steering_response = 10.7
+			_steering_gain = 0.10
+			_parking_steering_gain = 0.205
+			_maximum_yaw = 0.80
+			_drift_yaw = 0.93
+			_road_grip = 8.6
+			_sliding_grip = 2.3
+			_wheel_radius = 0.44
+			_body_lean = 0.16
+			cockpit_eye = Vector3(-0.54, 1.085, -3.10)
+			chase_scale = 1.46
+		8:
+			size = Vector3(2.48, 2.14, 4.64)
+			mass = 6400.0
+			_drive_acceleration = 6.1
+			_brake_deceleration = 22.5
+			_steering_response = 11.0
+			_steering_gain = 0.17
+			_parking_steering_gain = 0.39
+			_maximum_yaw = 1.14
+			_drift_yaw = 1.18
+			_road_grip = 13.0
+			_sliding_grip = 5.8
+			_wheel_radius = 0.40
+			_body_lean = 0.032
+			cockpit_eye = Vector3(0.0, 1.225, -0.60)
+			chase_scale = 1.18
+		9:
+			size = Vector3(3.12, 3.82, 11.68) * RAIL_SCALE
+			collision_center_z = -0.06 * RAIL_SCALE
+			mass = 8200.0
+			_drive_acceleration = 5.7
+			_brake_deceleration = 13.6
+			_steering_response = 14.0
+			_steering_gain = 0.095
+			_parking_steering_gain = 0.20
+			_maximum_yaw = 0.77
+			_drift_yaw = 0.85
+			_road_grip = 11.7
+			_sliding_grip = 3.2
+			_wheel_radius = RAIL_STOCK.WHEEL_RADIUS * RAIL_SCALE
+			cockpit_eye = RAIL_STOCK.CAB_EYE * RAIL_SCALE - Vector3.UP * 0.675
+			chase_scale = 1.65
+		10:
+			mass = 840.0
+			_drive_acceleration = 9.6
+			_brake_deceleration = 14.4
+			_steering_response = 11.0
+			_steering_gain = 0.11
+			_parking_steering_gain = 0.255
+			_maximum_yaw = 0.96
+			_drift_yaw = 1.19
+			_road_grip = 6.5
+			_sliding_grip = 1.38
+			cockpit_eye = PLANE_LIFT + Vector3(0, 0.77, -0.6)
+			chase_scale = 1.55
+	if not _paint_selected:
+		_paint_color = DEFAULT_PAINT[vehicle_index]
+	if vehicle_index == 10:
+		_add_hull(Vector3(1.12, 1.37, 6.24), PLANE_LIFT + Vector3(0.0, 0.13, 0.12))
+		_add_hull(Vector3(8.1, 0.30, 2.04), PLANE_LIFT + Vector3(0.0, -0.12, -0.14))
+		_add_hull(Vector3(2.92, 0.16, 1.34), PLANE_LIFT + Vector3(0.0, 0.30, 2.58))
+		_add_hull(Vector3(0.16, 1.08, 1.1), PLANE_LIFT + Vector3(0.0, 0.80, 2.68))
+		_add_hull(Vector3(2.02, 0.63, 0.66), PLANE_LIFT + Vector3(0.0, -0.785, -0.72))
+	else:
+		_add_hull(size, Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z))
+	if vehicle_index == 10:
+		_airplane = AIRPLANE.new()
+		_airplane.set_paint(_paint_color)
+		model = _airplane
+		model.position = PLANE_LIFT
+	elif vehicle_index == 9:
+		_rail_stock = RAIL_STOCK.new()
+		_rail_stock.build_locomotive()
+		_rail_stock.locomotive_paint.albedo_color = _paint_color
+		model = _rail_stock
+		model.scale = Vector3.ONE * RAIL_SCALE
+	elif vehicle_index >= 5:
+		_fleet_bodywork = FLEET_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
+		model = _fleet_bodywork.model
+		_brake_material = _fleet_bodywork.brake
+	elif vehicle_index >= 2:
 		_emergency_bodywork = EMERGENCY_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
 		model = _emergency_bodywork.model
 		_brake_material = _emergency_bodywork.brake
 	else:
-		if not _paint_selected:
-			_paint_color = Color("ffbf40") if pickup else Color("34bfb4")
 		model = BODYWORK.pickup(_paint_color) if pickup else BODYWORK.comet(_paint_color)
 		model.scale = Vector3.ONE * 1.25
 		_brake_material = BODYWORK.material(Color("9d2325"))
 		_brake_material.emission_enabled = true
 		_brake_material.emission = Color(1.0, 0.035, 0.01)
 	model.name = "Model"
-	model.position.y = -0.675
-	model.rotation.y = PI
+	if _airplane == null:
+		model.position.y = -0.675
+	if vehicle_index <= 8:
+		model.rotation.y = PI
+		_body = model.get_node("body") as MeshInstance3D
+		for wheel_name: String in BODYWORK.WHEEL_NAMES:
+			_wheels.append(model.get_node(wheel_name) as Node3D)
 	add_child(model)
-	_body = model.get_node("body") as MeshInstance3D
-	for wheel_name: String in BODYWORK.WHEEL_NAMES:
-		_wheels.append(model.get_node(wheel_name) as Node3D)
+	set_exterior(_exterior_fitted)
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.2, 0.14, 0.05) if pickup else Vector3(0.29, 0.071, 0.029)
 	for side: float in [-1.0, 1.0]:
-		if not emergency:
+		if vehicle_index <= 1:
 			var lamp_pos := Vector3(side * 0.57, 0.28, -1.415) if pickup else Vector3(side * 0.366, 0.358, -1.555)
 			BODYWORK.part(_body, lamp_pos, lamp, _brake_material)
 			if not pickup:
@@ -156,7 +288,11 @@ func _ready() -> void:
 		smoke.lifetime = 0.75
 		smoke.local_coords = false
 		smoke.position = Vector3(side * (0.6875 if pickup else 0.805), -0.49, 0.821 if pickup else 1.1925)
-		if emergency:
+		if _airplane != null:
+			smoke.position = PLANE_LIFT + Vector3(side * 0.91, -1.0, -0.72)
+		elif _rail_stock != null:
+			smoke.position = model.transform * Vector3(side * 0.72, 0.12, 4.2)
+		elif vehicle_index >= 2:
 			var rear_wheel := _wheels[2 if side < 0.0 else 3]
 			smoke.position = model.transform * rear_wheel.position - Vector3.UP * _wheel_radius * 0.6
 		smoke.direction = Vector3.UP
@@ -203,6 +339,34 @@ func _ready() -> void:
 	trail.global_transform = Transform3D.IDENTITY
 
 
+func _add_hull(size: Vector3, centre: Vector3) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.position = centre
+	add_child(collision)
+
+
+func set_exterior(fitted: bool) -> void:
+	_exterior_fitted = fitted
+	if model == null:
+		return
+	if fitted and _exterior == null:
+		_exterior = EXTERIOR.build(vehicle_index)
+		var mount: Node3D = _body if _body != null else model
+		mount.add_child(_exterior)
+	elif _exterior != null:
+		_exterior.visible = fitted
+
+
+func advance_flight_visual(delta: float) -> void:
+	if _airplane != null:
+		_airplane.advance_propeller(delta)
+	if _emergency_bodywork != null:
+		_emergency_bodywork.update_beacons(delta)
+
+
 func set_controls(steering: float, throttle: float, brake: float) -> void:
 	_steering = clampf(steering, -1.0, 1.0)
 	_throttle = clampf(throttle, 0.0, 1.0)
@@ -212,9 +376,15 @@ func set_controls(steering: float, throttle: float, brake: float) -> void:
 func set_paint(color: Color) -> void:
 	_paint_color = color
 	_paint_selected = true
-	if _body == null:
+	if model == null:
 		return
-	if _emergency_bodywork != null:
+	if _airplane != null:
+		_airplane.set_paint(color)
+	elif _rail_stock != null:
+		_rail_stock.locomotive_paint.albedo_color = color
+	elif _fleet_bodywork != null:
+		_fleet_bodywork.accent.albedo_color = color
+	elif _emergency_bodywork != null:
 		_emergency_bodywork.accent.albedo_color = color
 	elif vehicle_index == 0:
 		(_body.material_override as ShaderMaterial).set_shader_parameter("paint_color", color)
@@ -304,7 +474,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, recovery * delta)
 		if speed < 5.0:
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, 3.0 * delta)
-		var grip := lerpf(9.0, 1.15, _drift_grip_loss)
+		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss)
 		var lateral_acceleration := clampf(-lateral_speed * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
 		var drive_acceleration := _drive_acceleration
@@ -334,14 +504,20 @@ func _physics_process(delta: float) -> void:
 	var forward_speed := linear_velocity.dot(-global_basis.z)
 	var wheel_lock := lerpf(deg_to_rad(39.0), 0.5, _road_steering_blend(speed_kph / 3.6))
 	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / _wheel_radius, TAU)
+	var steer_wheels := vehicle_index != 6 and vehicle_index != 8
 	for index: int in _wheels.size():
-		_wheels[index].rotation = Vector3(_wheel_spin, -_steering * wheel_lock if index < 2 else 0.0, 0.0)
-	var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
-	_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
-	_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
-	if _emergency_bodywork != null:
-		_emergency_bodywork.update_beacons(delta)
-	_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
+		_wheels[index].rotation = Vector3(_wheel_spin, -_steering * wheel_lock if steer_wheels and index < 2 else 0.0, 0.0)
+	if _fleet_bodywork != null:
+		_fleet_bodywork.update_motion(forward_speed * delta)
+	if _rail_stock != null:
+		_rail_stock.set_wheel_angle(-_wheel_spin)
+	if _body != null:
+		var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
+		_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
+		_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
+	advance_flight_visual(delta)
+	if _brake_material != null:
+		_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
 	var skidding := grounded and drift_strength > 0.2 and speed_kph > 25.0
 	for smoke: CPUParticles3D in _smoke:
 		smoke.emitting = skidding

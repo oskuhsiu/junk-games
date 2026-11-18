@@ -9,6 +9,7 @@
 | `assets/type/Barlow-SemiBold.ttf` | [Google Fonts Barlow](https://github.com/google/fonts/blob/89f5431ff0db41bd2fe3f7ba21a723a01622428b/ofl/barlow/Barlow-SemiBold.ttf) | SIL Open Font License 1.1, see `third_party/Barlow-OFL.txt` |
 | Arcade lateral-grip and drift-control approach in `scripts/arcade_car.gd` | [tomaga-dev/DriftCarG4](https://github.com/tomaga-dev/DriftCarG4), revision `e90c910d264db3b80dca41095a3661cccb04082e` | CC0 |
 | Original game code, Comet GT bodywork and rally liveries, propeller airplane and crash effect, course geometry and scenery, sky and surface shaders, postal artwork, UI, icon, synthesized race cues and wind audio | What the Fun Car contributors | MIT |
+| Box truck, roller, city bus and tracked exhibition vehicle in `assets/cars/fleet_bodywork.gd`, vehicle body kits, Alder Airfield, flight cloud shader and beacon balloons | What the Fun Car contributors. Original procedural geometry and materials. | MIT |
 | Alder Vale Railway trackwork, coastal landscape, diesel No. 27, observation coach, railway controls, synthesized horn, wheel joints, engine and switch sounds | What the Fun Car contributors | MIT |
 | `assets/cars/emergency_bodywork.gd` and `scripts/dispatch_scenery.gd` | What the Fun Car contributors. Original procedural bodies, equipment, lamps, parade float, dock fires, pickup tent and clinic. Model geometry is built in metres, with four named wheel pivots. Model +Z is rotated to the vehicle’s −Z driving direction. | MIT, source and exported models may be redistributed with the project notice |
 | `assets/audio/siren_patrol.wav`, `siren_fire.wav`, `siren_ambulance.wav`, `fire_pump.wav` | What the Fun Car contributors. Original additive and phase-modulated synthesis. The pump includes seeded noise. Mono 32 kHz 16-bit PCM loops. | MIT, including redistribution of the source WAVs |
@@ -17,4 +18,4 @@
 
 Third-party notices are included in `third_party/`. The source templates' maps, vehicle rig and dashboard are not included.
 
-The released geometry covers rally and emergency vehicles, both circuits and their obstacles. Asset selection for the remaining transport, utility, construction and exhibition models is tracked per vehicle in the [fleet plan](docs/FLEET.md).
+The [fleet plan](docs/FLEET.md) lists the vehicle families and their individual assignments.

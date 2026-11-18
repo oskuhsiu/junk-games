@@ -48,6 +48,7 @@ func _ready() -> void:
 	road_width = 14.0
 	_build_island()
 	_build_streets()
+	_build_airfield()
 	_build_forecourts()
 	_build_crossings()
 	if not for_flight:
@@ -57,6 +58,10 @@ func _ready() -> void:
 
 func get_spawn_transform() -> Transform3D:
 	return global_transform * Transform3D(Basis.IDENTITY, Layout.SPAWN)
+
+
+func get_airfield_spawn_transform() -> Transform3D:
+	return global_transform * Transform3D(Basis(Vector3.UP, -PI * 0.5), Layout.AIRFIELD_SPAWN)
 
 
 func _build_island() -> void:
@@ -174,6 +179,67 @@ func _line_mark(centre: Vector2, forward: Vector2, length: float, width: float, 
 	var start := centre - forward * length * 0.5
 	var finish := centre + forward * length * 0.5
 	_flat_polygon(PackedVector2Array([start - side, finish - side, finish + side, start + side]), height, vertices, normals)
+
+
+func _build_airfield() -> void:
+	var runway: Rect2 = Layout.RUNWAY
+	var apron: Rect2 = Layout.AIRFIELD_APRON
+	var center := runway.get_center()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	_line_mark(apron.get_center(), Vector2.RIGHT, apron.size.x, apron.size.y, vertices, normals, 0.002)
+	_mesh("AirfieldApron", vertices, normals, _material("alder_apron", Color("667172")))
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	_stroke(PackedVector2Array(Layout.AIRFIELD_ACCESS), 18.0, 0.004, vertices, normals)
+	_mesh("AirfieldTaxiway", vertices, normals, _material("alder_taxiway", Color("525e61")))
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	_line_mark(center, Vector2.RIGHT, runway.size.x, runway.size.y, vertices, normals, 0.009)
+	var asphalt := ShaderMaterial.new()
+	asphalt.shader = Asphalt
+	asphalt.set_shader_parameter("asphalt", Color("49565a"))
+	_mesh("AlderRunway", vertices, normals, asphalt)
+
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	for x in range(int(runway.position.x) + 65, int(runway.end.x) - 58, 24):
+		_line_mark(Vector2(x, center.y), Vector2.RIGHT, 12.0, 0.48, vertices, normals)
+	_line_mark(Vector2(center.x, runway.position.y + 1.4), Vector2.RIGHT, runway.size.x - 8.0, 0.32, vertices, normals)
+	for limits: Vector2 in [Vector2(runway.position.x + 4.0, -9.0), Vector2(9.0, runway.end.x - 4.0)]:
+		_line_mark(Vector2((limits.x + limits.y) * 0.5, runway.end.y - 1.4), Vector2.RIGHT, limits.y - limits.x, 0.32, vertices, normals)
+	for direction: float in [1.0, -1.0]:
+		var edge := runway.position.x if direction > 0.0 else runway.end.x
+		for side: float in [-1.0, 1.0]:
+			for offset in range(4, 14, 3):
+				var stripe := Vector2(edge + direction * 10.0, center.y + side * offset)
+				_line_mark(stripe, Vector2.RIGHT, 12.0, 1.45, vertices, normals)
+		var designation := Label3D.new()
+		designation.name = "Runway09" if direction > 0.0 else "Runway27"
+		designation.text = "09" if direction > 0.0 else "27"
+		designation.font = PROP_FONT
+		designation.font_size = 128
+		designation.pixel_size = 0.080
+		designation.modulate = PAINT
+		designation.outline_size = 0
+		designation.shaded = true
+		designation.transform = Transform3D(
+			Basis(Vector3.UP, -direction * PI * 0.5) * Basis(Vector3.RIGHT, -PI * 0.5),
+			Vector3(edge + direction * 26.0, 0.034, center.y)
+		)
+		add_child(designation)
+	_mesh("AirfieldRunwayPaint", vertices, normals, _material("alder_cream_paint", PAINT))
+
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	_line_mark(Vector2(0, -300.0), Vector2.DOWN, 52.0, 0.30, vertices, normals)
+	_stroke(PackedVector2Array([Vector2(0, -305), Vector2(10, -295), Vector2(64, -295)]), 0.27, 0.025, vertices, normals)
+	for z: float in [-291.4, -298.6]:
+		_line_mark(Vector2(65, z), Vector2.RIGHT, 9.0, 0.25, vertices, normals)
+	_line_mark(Vector2(69.5, -295), Vector2.DOWN, 7.45, 0.25, vertices, normals)
+	for z: float in [-317.0, -316.35]:
+		_line_mark(Vector2(0, z), Vector2.RIGHT, 16.0, 0.28, vertices, normals)
+	_mesh("AirfieldTaxiPaint", vertices, normals, _material("alder_gold_paint", GOLD))
 
 
 func _build_crossings() -> void:

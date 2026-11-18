@@ -2,13 +2,14 @@ extends SceneTree
 
 const CircuitDriver = preload("res://tools/circuit_driver.gd")
 
-const RECORD_PATH := "res://build/test_record.cfg"
 const COURSE_KEYS := ["breakwater_bay_v1", "red_mesa_v1"]
-const VEHICLE_KEYS := ["rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance"]
+const VEHICLE_KEYS := RacingGame.VEHICLE_IDS
+const HEAVY_VEHICLES := ["fire_engine", "city_bus", "alder_locomotive"]
 const EVENT_KEYS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const LEGACY_SECONDS := 61.75
 
 var game: RacingGame
+var record_path := "res://build/game-smoke-%d.cfg" % OS.get_process_id()
 var _max_speed: float = 0.0
 var _max_error: float = 0.0
 
@@ -22,7 +23,7 @@ func _run() -> void:
 	var legacy := ConfigFile.new()
 	legacy.set_value("circuit_01", "best_lap_seconds", LEGACY_SECONDS)
 	legacy.set_value("circuit_01", "vehicle_id", "pickup")
-	assert(legacy.save(RECORD_PATH) == OK)
+	assert(legacy.save(record_path) == OK)
 	_open_game()
 
 	await process_frame
@@ -44,13 +45,13 @@ func _run() -> void:
 				assert((game.gates == null) == (event == 0))
 				assert(game.duty == null and not game.siren_on and not game.audio._siren.playing)
 
-				var collect_stamps := event == 1 and (course == 0 or vehicle == 3)
+				var collect_stamps := event == 1 and (course == 0 or HEAVY_VEHICLES.has(VEHICLE_KEYS[vehicle]))
 				var section := _section(course, vehicle, event)
 				runs[section] = await _race(section, collect_stamps)
 				game.hud.selection_requested.emit()
 
 	var saved := ConfigFile.new()
-	assert(saved.load(RECORD_PATH) == OK)
+	assert(saved.load(record_path) == OK)
 	assert(saved.get_section_keys("circuit_01").size() == 2)
 	assert(saved.get_value("circuit_01", "best_lap_seconds") == LEGACY_SECONDS)
 	assert(saved.get_value("circuit_01", "vehicle_id") == "pickup")
@@ -89,7 +90,7 @@ func _run() -> void:
 
 func _open_game() -> void:
 	game = preload("res://scenes/main.tscn").instantiate() as RacingGame
-	game.record_path = RECORD_PATH
+	game.record_path = record_path
 	root.add_child(game)
 
 
@@ -178,10 +179,11 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 	game.hud.start_requested.emit()
 	assert(game.running)
 	assert(not game.siren_on and not game.audio._siren.playing, "Test drive starts with siren off")
-	if game.event_index == 0 and (game.vehicle_index < 2 or game.course_index == 0):
+	var responder := RacingGame.CALLS.has(VEHICLE_KEYS[game.vehicle_index])
+	if game.event_index == 0 and (not responder or game.course_index == 0):
 		game.hud.siren_requested.emit()
-		if game.vehicle_index < 2:
-			assert(not game.siren_on and not game.audio._siren.playing, "Race cars ignore the siren button")
+		if not responder:
+			assert(not game.siren_on and not game.audio._siren.playing, "Civilian vehicles ignore the siren button")
 		else:
 			assert(game.siren_on and game.audio._siren.playing, "Responder siren is available during a test drive")
 			game.hud.siren_requested.emit()
@@ -240,7 +242,8 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 
 
 func _drive(collect_stamps: bool) -> void:
-	CircuitDriver.drive(game, collect_stamps, 0.8 if game.vehicle_index == 3 else 1.0)
+	var heavy := HEAVY_VEHICLES.has(VEHICLE_KEYS[game.vehicle_index])
+	CircuitDriver.drive(game, collect_stamps, 0.8 if heavy else 1.0)
 	var car := game.car
 	var track := game.track
 	var offset := track.progress_at(car.global_position)

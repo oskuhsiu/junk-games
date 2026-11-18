@@ -62,6 +62,7 @@ func build(track: Node3D) -> void:
 	_orchard()
 	_district_sign()
 	_wharf_crane()
+	_airfield()
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true
@@ -425,6 +426,86 @@ func _district_sign() -> void:
 		_sign("<  CANNERY" if back else "CANNERY  >", Vector3(0, 3.34, 0.085), 5.8, 0.66, WINDOW)
 	for level: float in [3.34, 4.09]:
 		_box_collision(post, Vector3(5.8, 0.66, 0.29), Vector3(0, level, 0))
+
+
+func _airfield() -> void:
+	_pose = Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(82, 0, -294.5))
+	var hangar := StaticBody3D.new()
+	hangar.name = "AlderHangar"
+	hangar.transform = _pose
+	_track.add_child(hangar)
+	hangar.add_to_group("port_alder_buildings")
+	var size := Vector3(24, 7.8, 18)
+	var roof_rise := 2.5
+	_box_collision(hangar, size, Vector3.UP * size.y * 0.5)
+	var roof := ConvexPolygonShape3D.new()
+	var corners := PackedVector3Array()
+	for end: float in [-1.0, 1.0]:
+		var z := end * size.z * 0.5
+		corners.append_array(PackedVector3Array([
+			Vector3(-size.x * 0.5, size.y, z),
+			Vector3(size.x * 0.5, size.y, z),
+			Vector3(0, size.y + roof_rise, z)
+		]))
+	roof.points = corners
+	var roof_collision := CollisionShape3D.new()
+	roof_collision.shape = roof
+	hangar.add_child(roof_collision)
+	_section(0, SAGE, Vector3.UP * size.y * 0.5, size)
+	_section(0, SEA_GREEN, Vector3(0, 0.5, 0), Vector3(24.06, 1, 18.06))
+	_gable(size, SAGE, roof_rise)
+	_section(0, CHALK, Vector3(0, 3.55, 9.04), Vector3(20.2, 7.1, 0.12))
+	_section(0, SEA_GREEN, Vector3(0, 3.42, 9.13), Vector3(19.7, 6.84, 0.13))
+	for panel in range(1, 8):
+		_section(0, WINDOW, Vector3(-9.85 + panel * 2.4625, 3.42, 9.21), Vector3(0.09, 6.8, 0.08))
+	for side: float in [-1.0, 1.0]:
+		_window(Vector3(side * 7.3, 5.8, 9.24), Vector2(3, 0.85))
+	_sign("ALDER AIRFIELD", Vector3(0, 7.52, 9.14), 10.4, 1.1, WINDOW)
+
+	_pose = Transform3D(Basis.IDENTITY, Vector3(-22, 0, -300))
+	var mast := StaticBody3D.new()
+	mast.name = "AirfieldWindsock"
+	mast.transform = _pose
+	_track.add_child(mast)
+	mast.add_to_group("port_alder_landmarks")
+	_cylinder_collision(mast, 0.20, 8.9, Vector3.UP * 4.45)
+	_cylinder_collision(mast, 1.3, 0.46, Vector3.UP * 0.23)
+	_section(1, CHALK, Vector3.UP * 0.23, Vector3(1.3, 0.46, 1.3))
+	_section(1, WINDOW, Vector3.UP * 4.45, Vector3(0.20, 8.9, 0.20))
+	var sock := Basis(Vector3.UP, -0.35) * Basis(Vector3.FORWARD, 1.72)
+	var fabric := CylinderMesh.new()
+	fabric.height = 1.0
+	fabric.radial_segments = 8
+	fabric.rings = 0
+	fabric.cap_top = false
+	fabric.cap_bottom = false
+	fabric.flip_faces = true
+	for stripe in 5:
+		fabric.bottom_radius = 0.88 - stripe * 0.135
+		fabric.top_radius = fabric.bottom_radius - 0.135
+		var center := _pose.origin + Vector3.UP * 8.9 + sock.y * (stripe + 0.5) * 0.83
+		var pose := Transform3D(sock.scaled_local(Vector3(1, 0.83, 1)), center)
+		var tint := CORAL if stripe % 2 == 0 else CHALK
+		_append_geometry(fabric.get_mesh_arrays(), pose, tint)
+		fabric.flip_faces = false
+		_append_geometry(fabric.get_mesh_arrays(), pose, tint)
+		fabric.flip_faces = true
+
+	_pose = Transform3D(Basis.IDENTITY, Vector3(-14, 0, -281))
+	var signpost := StaticBody3D.new()
+	signpost.name = "AirfieldDirectionPost"
+	signpost.transform = _pose
+	_track.add_child(signpost)
+	signpost.add_to_group("port_alder_street_furniture")
+	for x: float in [-2.8, 2.8]:
+		var center := Vector3(x, 1.35, 0)
+		var post_size := Vector3(0.18, 2.7, 0.18)
+		_section(0, WINDOW, center, post_size)
+		_box_collision(signpost, post_size, center)
+	_box_collision(signpost, Vector3(7.6, 1.04, 0.25), Vector3(0, 2.55, 0))
+	_sign("ALDER AIRFIELD", Vector3(0, 2.55, 0.065), 7.6, 1.04, WINDOW)
+	_pose.basis = Basis(Vector3.UP, PI)
+	_sign("TOWN", Vector3(0, 2.55, 0.065), 7.6, 1.04, OCHRE, WINDOW)
 
 
 func _wharf_crane() -> void:

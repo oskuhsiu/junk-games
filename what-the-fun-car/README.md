@@ -6,9 +6,9 @@
 
 On this Mac, double-click `Play.command`. On other platforms, open `project.godot` in Godot 4.7 and press Play. From an imported project directory, you can also run `godot --path .`.
 
-### Airplane
+### Flight
 
-Hold the iPad comfortably in landscape and tap **Airplane** in the Garage. The plane starts in level flight over Port Alder and flies forward automatically. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level. Hitting the ground triggers an explosion, then the plane reappears in the air.
+Choose any vehicle in the Garage, hold the iPad comfortably in landscape and tap **Fly**. Your selected vehicle starts in level flight over Port Alder with its paint and body kit. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level. Cloud banks and floating beacons mark the flight path. You can fly through both. Hitting the ground triggers an explosion, then your vehicle reappears in the air.
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
@@ -24,7 +24,9 @@ On desktop, use **W / S** for the pedals, **F** for points, **G** for direction,
 
 ### Road driving
 
-Choose any car and press **Free Drive** in the Garage to start on Market Street in Port Alder. At the first major junction, turn left for Orchard Lane or right for Cannery Row. The island spans 1.2 by 0.9 km and has 10.4 km of interconnected streets. Cross the open shoulders to explore the fields. Buildings stop the car. The 803 loose objects include cones, fruit crates, oil drums, folding market signs and rolling tires. Look for drum triangles on cleared lots near the cannery and tire slaloms beside the orchard road. The map arrow points where the car faces, and the odometer shows distance since the start of the drive.
+Choose a vehicle and press **Free Drive** in the Garage. The **Airplane** starts on the runway at Alder Airfield. Use the pedals and steering to taxi, then follow the taxiway south into town. The **Alder Vale Locomotive** and the other vehicles start on Market Street. You can steer the locomotive through the streets. The **Alder Vale Railway** button boards the train on its tracks.
+
+At the first major junction from Market Street, turn left for Orchard Lane or right for Cannery Row. The island spans 1.2 by 0.9 km and has 10.4 km of interconnected streets. Buildings stop the car. The 803 loose objects include cones, fruit crates, oil drums, folding market signs and rolling tires. The map arrow points where the vehicle faces, and the odometer shows distance since the start of the drive.
 
 To change cars on the island, open **Pause → Change Event**, pick a car and tap **Explore**. **Events** returns to the racing garage. **Restart** or driving off the island returns the car and loose cargo to their starting places.
 
@@ -43,7 +45,7 @@ To take a responder for a test drive, switch **Event** to Time Trial or Stamp Ru
 | Selection | Options |
 | --- | --- |
 | Course | Breakwater Bay · 1,102 m coastal circuit. Red Mesa · 974 m canyon circuit. |
-| Car | Rally Pickup #07, Comet GT #23, Patrol Car, Fire Engine or Ambulance. |
+| Vehicle | Rally Pickup #07, Comet GT #23, Patrol Car, Fire Engine, Ambulance, Box Truck, Road Roller, City Bus, Parade Tank, Alder Vale Locomotive and Airplane. |
 | Event | Time Trial records the driving time. Stamp Run adds five seconds for each of three missed gates. |
 
 Each course, car and event combination keeps its own local best. In Stamp Run the official time includes penalties. Subsequently crossing a sector displays its driving-time difference against the corresponding sector of the stored best. The old rolling-lap record remains in its original `circuit_01` section. The new standing-start sessions use separate entries.
@@ -57,7 +59,7 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Pause / resume | Pause / Resume | P / Esc |
 | Restart | Pause → Restart | R |
 | Center the wheel | Pause → Calibrate | T |
-| Change car color | Pause → Paint | Pause → Paint |
+| Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
 | Toggle emergency siren | Siren | H |
 | Use pump / pick up / hand off | Context button above GO | F |
 | Change forward / reverse in any car or event | Gear, while stopped | G, while stopped |
@@ -65,11 +67,11 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Reduce camera motion | Pause → Camera Motion | M or the pause menu |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
-Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. At speed, turn and tap the brake or lift off the accelerator to slide. Counter-steer and return the wheel toward center to recover. Holding the brake stops the car even with the accelerator pressed. Paint is saved per vehicle. Siren volume, siren mute and camera motion are saved across sessions. Sirens start on dispatch, stop during work or handoff, and are manually available in races.
+Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. At speed, turn and tap the brake or lift off the accelerator to slide. Counter-steer and return the wheel toward center to recover. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Siren volume, siren mute and camera motion are saved across sessions. Sirens start on dispatch, stop during work or handoff, and are manually available in races.
 
 ## Gravity alignment
 
-Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts. In Airplane mode, centring the controls with the screen nearly flat holds that landscape edge for the camera and HUD.
+Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts. In flight, centring the controls with the screen nearly flat holds that landscape edge for the camera and HUD.
 
 On the road and railway, the scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 

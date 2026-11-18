@@ -2,7 +2,8 @@ extends Node3D
 
 signal ground_impact
 
-const Aircraft = preload("res://scripts/airplane_visual.gd")
+const Crash = preload("res://scripts/flight_crash.gd")
+const Landmarks = preload("res://scripts/flight_landmarks.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
 const AIR_START := Vector3(-32.0, 54.0, 194.0)
 const AIRSPEED := 37.0
@@ -13,15 +14,17 @@ const CRASH_DURATION := 1.15
 const TABLETOP_Z := -cos(deg_to_rad(35.0))
 
 var controls: MotionControls
+var vehicle: ArcadeCar
 var camera: Camera3D
 var plane: CharacterBody3D
+var landmarks: Landmarks
 var paused := false
 var crashed := false
 var opposite_bottom: bool:
 	get:
 		return _tabletop_edge if _tabletop else controls.opposite_bottom
 
-var _aircraft: Aircraft
+var _burst: Crash
 var _neutral_grip := Vector2.ZERO
 var _has_neutral := false
 var _tabletop := false
@@ -38,11 +41,19 @@ func _ready() -> void:
 	plane.name = "Airplane"
 	plane.collision_layer = 0
 	add_child(plane)
-	_add_hull(Vector3(1.12, 1.37, 5.75), Vector3(0.0, 0.13, 0.16))
-	_add_hull(Vector3(8.1, 0.23, 1.42), Vector3(0.0, -0.16, -0.16))
-	_add_hull(Vector3(1.58, 0.63, 0.66), Vector3(0.0, -0.785, -0.50))
-	_aircraft = Aircraft.new()
-	plane.add_child(_aircraft)
+	for child in vehicle.get_children():
+		if child is CollisionShape3D:
+			var hull := CollisionShape3D.new()
+			hull.shape = child.shape
+			hull.transform = child.transform
+			plane.add_child(hull)
+	vehicle.model.reparent(plane, false)
+	_burst = Crash.new()
+	_burst.name = "CrashBurst"
+	plane.add_child(_burst)
+	landmarks = Landmarks.new()
+	landmarks.name = "FlightLandmarks"
+	add_child(landmarks)
 	camera = Camera3D.new()
 	camera.name = "FlightCamera"
 	camera.fov = 66.0
@@ -54,13 +65,9 @@ func _ready() -> void:
 	restart()
 
 
-func _add_hull(size: Vector3, centre: Vector3) -> void:
-	var box := BoxShape3D.new()
-	box.size = size
-	var collider := CollisionShape3D.new()
-	collider.shape = box
-	collider.position = centre
-	plane.add_child(collider)
+func release_vehicle() -> void:
+	vehicle.model.show()
+	vehicle.model.reparent(vehicle, false)
 
 
 func _pilot_input(delta: float) -> Vector2:
@@ -105,7 +112,7 @@ func _physics_process(delta: float) -> void:
 		if _crash_time >= CRASH_DURATION:
 			restart()
 		else:
-			_aircraft.set_crash_progress(_crash_time / CRASH_DURATION)
+			_burst.set_progress(_crash_time / CRASH_DURATION)
 			_aim_camera()
 		return
 	var blend := 1.0 - exp(-4.6 * delta)
@@ -117,7 +124,8 @@ func _physics_process(delta: float) -> void:
 	if collision != null:
 		crashed = true
 		plane.rotation = Vector3.ZERO
-		_aircraft.set_crash_progress(0.0)
+		vehicle.model.hide()
+		_burst.set_progress(0.0)
 		_camera_target = plane.global_position + Vector3.UP * 1.1
 		_aim_camera()
 		ground_impact.emit()
@@ -129,7 +137,8 @@ func _physics_process(delta: float) -> void:
 			plane.position.y,
 			wrapf(plane.position.z, bounds.position.y, bounds.end.y)
 		)
-	_aircraft.advance_propeller(delta)
+	landmarks.update_near(plane.position)
+	vehicle.advance_flight_visual(delta)
 	_chase_camera(true)
 
 
@@ -137,14 +146,14 @@ func _chase_camera(check_sight: bool) -> void:
 	var forward := -plane.global_basis.z
 	var heading := Vector3(forward.x, 0.0, forward.z).normalized()
 	var centre := plane.global_position
-	var eye := centre - heading * 15.0 + Vector3.UP * (6.1 - 3.8 * forward.y)
+	var eye := centre + (-heading * 10.0 + Vector3.UP * (4.0 - 2.5 * forward.y)) * vehicle.chase_scale
 	if check_sight:
 		var sight := PhysicsRayQueryParameters3D.create(centre, eye, plane.collision_mask, [plane.get_rid()])
 		var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
 		if not obstruction.is_empty():
 			eye = obstruction.position + obstruction.normal * 0.25
 	camera.global_position = eye
-	_camera_target = centre + forward * 3.5 + Vector3.UP * 0.65
+	_camera_target = centre + (forward * 2.3 + Vector3.UP * 0.42) * vehicle.chase_scale
 	_aim_camera()
 
 
@@ -173,5 +182,7 @@ func restart() -> void:
 	_bank = 0.0
 	_heading = 0.0
 	plane.transform = Transform3D(Basis.IDENTITY, AIR_START)
-	_aircraft.set_crash_progress(-1.0)
+	vehicle.model.show()
+	_burst.hide()
+	landmarks.update_near(plane.position)
 	_chase_camera(false)

@@ -7,6 +7,7 @@ signal restart_requested
 signal view_requested
 signal calibrate_requested
 signal paint_requested
+signal exterior_requested
 signal motion_requested
 signal course_requested
 signal vehicle_requested
@@ -162,8 +163,13 @@ var _flight_deck: Control
 var _flight_altitude: Label
 var _flight_hint: Label
 var _flight_resume: Button
+var _flight_vehicle: Label
 var _overlay: Control
 var _ticket: Control
+var _garage_finish: HBoxContainer
+var _garage_paint: Button
+var _garage_kit: Button
+var _pause_kit: Button
 var _pages: Dictionary[String, Control]
 var _art: Dictionary[String, Control]
 var _drive_button: Button
@@ -336,6 +342,19 @@ func _build_overlay() -> void:
 	_grid_controls.offset_bottom = -20
 	_grid_controls.add_theme_color_override("font_shadow_color", INK)
 	_grid_controls.add_theme_constant_override("shadow_offset_y", 2)
+	_garage_finish = HBoxContainer.new()
+	_garage_finish.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.add_child(_garage_finish)
+	_garage_finish.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_garage_finish.offset_left = -400
+	_garage_finish.offset_right = -28
+	_garage_finish.offset_top = -113
+	_garage_finish.offset_bottom = -63
+	_garage_finish.add_theme_constant_override("separation", 10)
+	_garage_paint = _button(_garage_finish, "PAINT", Rect2(0, 0, 177, 50), CREAM, INK, 21, paint_requested)
+	_garage_paint.name = "Paint"
+	_garage_kit = _button(_garage_finish, "BODY KIT", Rect2(0, 0, 185, 50), INK, CREAM, 21, exterior_requested)
+	_garage_kit.name = "BodyKit"
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
@@ -359,11 +378,11 @@ func _build_overlay() -> void:
 	_events_button.hide()
 	var railway := _button(start, "ALDER VALE RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, railway_requested)
 	railway.name = "Railway"
-	var airplane := _button(start, "AIRPLANE  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, flight_requested)
-	airplane.name = "Airplane"
+	var fly := _button(start, "FLY  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, flight_requested)
+	fly.name = "Fly"
 
 	var flight_pause := _page("flight_pause")
-	_label(flight_pause, "AIRPLANE", Rect2(38, 159, 400, 35), 31, INK, true)
+	_flight_vehicle = _label(flight_pause, "", Rect2(38, 159, 400, 35), 31, INK, true)
 	_label(flight_pause, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
 	_rule(flight_pause, 320, INK)
 	_flight_resume = _button(flight_pause, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested)
@@ -376,7 +395,9 @@ func _build_overlay() -> void:
 	_pause_title = _label(paused, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
 	_rule(paused, 320, INK)
 	_resume_button = _button(paused, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested)
-	_button(paused, "RESTART", Rect2(35, 438, 402, 62), TEAL, INK, 31, restart_requested)
+	_button(paused, "RESTART", Rect2(35, 438, 196, 62), TEAL, INK, 31, restart_requested)
+	_pause_kit = _button(paused, "BODY KIT", Rect2(241, 438, 196, 62), TEAL, INK, 22, exterior_requested)
+	_pause_kit.name = "BodyKit"
 	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested)
 	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested)
 	_button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested)
@@ -585,6 +606,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_course.accessibility_name = "Course " + course
 	_vehicle.text = vehicle
 	_vehicle.accessibility_name = "Car " + vehicle
+	_flight_vehicle.text = vehicle.to_upper()
 	_event.text = event_name
 	_event.accessibility_name = "Event " + event_name
 	_event_detail.text = "Steer through all three stamp gates. +5 s per miss." if event_name == "Stamp Run" else "One timed lap across three sectors."
@@ -598,7 +620,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 
 	_sync_responder_buttons()
 
-func set_free_drive_selection() -> void:
+func set_free_drive_selection(at_airfield: bool) -> void:
 	_free_drive = true
 	_free_drive_button.hide()
 	_events_button.show()
@@ -612,8 +634,8 @@ func set_free_drive_selection() -> void:
 	_start_line_two.text = "ALDER"
 	_drive_button.text = "EXPLORE  ››"
 	_drive_button.add_theme_font_size_override("font_size", 32)
-	_event_detail.text = "Roll tires, tip market signs and knock down the oil drums."
-	_menu_best.text = "1.2 × 0.9 KM    /    3 DISTRICTS"
+	_event_detail.text = "Taxi the runway or follow the marked taxiway into town." if at_airfield else "Drive between the market, orchard, cannery and airfield."
+	_menu_best.text = "1.2 × 0.9 KM    /    PORT ALDER"
 	_time.add_theme_font_size_override("font_size", 36)
 	_best.hide()
 	_timing.size.y = 100
@@ -761,6 +783,7 @@ func show_overlay(kind: String) -> void:
 	_overlay.visible = kind != "hidden" and kind != "flight"
 	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
+	_garage_finish.visible = kind == "start"
 	_telemetry.visible = kind == "hidden"
 	_top_actions.visible = kind == "hidden"
 	for page: String in _pages:
@@ -792,6 +815,12 @@ func show_overlay(kind: String) -> void:
 
 func set_flight_altitude(metres: float) -> void:
 	_flight_altitude.text = "ALT   %d M" % maxi(0, roundi(metres))
+
+func set_finish(paint_name: String, fitted: bool) -> void:
+	_garage_paint.text = "PAINT  /  " + paint_name
+	var kit := "BODY KIT  /  FITTED" if fitted else "BODY KIT  /  STOCK"
+	_garage_kit.text = kit
+	_pause_kit.text = kit
 
 func set_view_label(caption: String) -> void:
 	_view_button.text = caption

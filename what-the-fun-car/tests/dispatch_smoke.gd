@@ -38,7 +38,10 @@ func _run() -> void:
 	_expect(is_equal_approx(game.best_lap, RACE_SECONDS), "Original time trial record is present")
 
 	game.hud.vehicle_previous_requested.emit()
-	_expect(game.vehicle_index == 4 and game.event_index == 2, "Reverse vehicle wrapping defaults an ambulance to Duty")
+	_expect(game.vehicle_index == RacingGame.VEHICLE_IDS.size() - 1 and game.event_index == 0, "Reverse vehicle selection wraps to the last civilian vehicle")
+	for step in range(game.vehicle_index - RacingGame.VEHICLE_IDS.find("ambulance")):
+		game.hud.vehicle_previous_requested.emit()
+	_expect(game.vehicle_index == 4 and game.event_index == 2, "Selecting the ambulance defaults to Duty")
 	game.hud.event_previous_requested.emit()
 	game.hud.course_requested.emit()
 	_expect(game.course_index == 1 and game.event_index != 2, "Responders can test drive on Red Mesa")
@@ -47,7 +50,8 @@ func _run() -> void:
 		_expect(game.event_index != 2, "Red Mesa must skip Duty")
 	game.hud.course_previous_requested.emit()
 	_expect(game.course_index == 0, "Reverse course selection returns to Breakwater Bay")
-	game.hud.vehicle_requested.emit()
+	for step in range(RacingGame.VEHICLE_IDS.size() - game.vehicle_index):
+		game.hud.vehicle_requested.emit()
 	_expect(game.vehicle_index == 0 and game.event_index < 2, "Original cars cannot select Duty")
 	for attempt in range(3):
 		game.hud.event_previous_requested.emit()

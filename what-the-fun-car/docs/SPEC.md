@@ -26,11 +26,15 @@ The pedals control traction and braking. Changing direction requires a stop. Til
 
 ### Port Alder free driving
 
-The Garage's **Free Drive** action takes the selected car straight to Market Square. Two-way streets connect the town centre, the eastern cannery and the western orchards. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
+The Garage's **Free Drive** action takes the selected vehicle straight to Port Alder. The airplane starts on the 512 m runway at Alder Airfield and can taxi south into town. The locomotive and other vehicles start on Market Street. Two-way streets connect the town centre, the eastern cannery and the western orchards. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
 
-The five cars retain steering, both cameras, brakes and reverse. Emergency vehicles retain their sirens. The HUD shows the current district, trip distance, speed and the direction the car faces on the street map. The session runs until the player leaves. Restart restores all road objects and the Market Street spawn. [Street map and driving examples](port-alder.html)
+All vehicles retain steering, both cameras, brakes and reverse. Emergency vehicles retain their sirens. The HUD shows the current district, trip distance, speed and heading on the street map. Restart restores the road objects and the selected vehicle’s starting position. [Street map and driving examples](port-alder.html)
 
 At parking speeds each vehicle has its own steering curvature in Drive and Reverse. Full low-speed lock is available through 12.6 km/h, with a smooth transition to normal road steering by 36 km/h. The iPad reaches full steering input at 38 degrees of tilt. [Measured turning circles](port-alder.html#steering)
+
+### Flying the selected vehicle
+
+**Fly** starts the selected vehicle in the air above Port Alder. Its body, paint and fitted exterior appear in flight. Tilting from the starting grip controls pitch and bank. Translucent clouds and navigation balloons pass at different distances and heights. Players can fly through them. An impact with the island or sea triggers an explosion and returns the vehicle to level flight.
 
 Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. Stories 70–72 specify the vehicle fleet planned after Postcard Rally. The selected slice and its acceptance determine implementation scope.
 
@@ -122,7 +126,7 @@ Stories 1–33 capture the confirmed baseline and core direction. Stories 34–6
 - First-person and chase views share vehicle state, race progress and gravity compensation. A detailed cockpit is not required for the first milestone.
 - Use actual static closed-circuit geometry and collision surfaces. The initial circuit supports straight-line acceleration, sweepers, tight corners and S bends.
 - Start timing from the start/finish position and require ordered checkpoints. Save only valid complete laps. Restart clears the active attempt; pause retains pose, linear/angular motion and clock state.
-- All five vehicles expose Drive and Reverse in every race and duty. Shifting requires a stop and a stowed fire pump. The accelerator drives in the selected direction, the brake stops either direction, and race progress requires forward gear.
+- All vehicles expose Drive and Reverse on the ground. Shifting requires a stop and a stowed fire pump. The accelerator drives in the selected direction, the brake stops either direction, and race progress requires forward gear.
 - Keep local lap persistence at the existing race boundary. Test runs use isolated records and must not populate normal personal-best storage.
 - iPad body haptics are unavailable. Audio, camera translation, brake lights, vehicle motion and effects provide the first implementation of feedback. Physical vibration on another supported device or accessory is a separate future integration, not an iPad promise.
 - Use the existing Compatibility renderer for Simulator support. Simulator builds must select the simulator SDK and an architecture runnable on the current host rather than reuse the physical-iPad binary.
