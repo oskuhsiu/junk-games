@@ -3,11 +3,11 @@ extends RigidBody3D
 
 signal collision_event(impact: float, direction: Vector3)
 
-const CAR_MODEL: PackedScene = preload("res://assets/cars/vehicle-truck-yellow.glb")
+const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
+const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
-const PAINT_SHADER: Shader = preload("res://assets/cars/paint.gdshader")
-const COLORMAP: Texture2D = preload("res://assets/cars/Textures/colormap.png")
 
+var vehicle_index: int = 0
 var speed_kph: float = 0.0
 var drift_strength: float = 0.0
 var slip_angle: float = 0.0
@@ -28,8 +28,17 @@ var _body: MeshInstance3D
 var _wheels: Array[Node3D] = []
 var _smoke: Array[CPUParticles3D] = []
 var _brake_material: StandardMaterial3D
-var _paint_material: ShaderMaterial
-var _paint_color := Color("ffbf40")
+var _paint_color: Color
+var _paint_selected: bool = false
+var _drive_acceleration: float = 10.5
+var _maximum_yaw: float = 1.05
+var _drift_yaw: float = 1.35
+var _wheel_radius: float = 0.375
+var _body_lean: float = 0.12
+var _skid_marks: MultiMesh
+var _skid_cursor: int = 0
+var _last_skid_points: PackedVector3Array
+var _ground_height: float = 0.0
 
 
 func _ready() -> void:
@@ -53,38 +62,40 @@ func _ready() -> void:
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	add_child(collision)
-	var model := CAR_MODEL.instantiate() as Node3D
+	var pickup := vehicle_index == 0
+	if not pickup:
+		_drive_acceleration = 13.45
+		_maximum_yaw = 1.22
+		_drift_yaw = 1.52
+		_wheel_radius = 0.3175
+		_body_lean = 0.087
+	if not _paint_selected:
+		_paint_color = Color("ffbf40") if pickup else Color("34bfb4")
+	var model := BODYWORK.pickup(_paint_color) if pickup else BODYWORK.comet(_paint_color)
 	model.name = "Model"
 	model.scale = Vector3.ONE * 1.25
 	model.position.y = -0.675
 	model.rotation.y = PI
 	add_child(model)
 	_body = model.get_node("body") as MeshInstance3D
-	_paint_material = ShaderMaterial.new()
-	_paint_material.shader = PAINT_SHADER
-	_paint_material.set_shader_parameter("colormap", COLORMAP)
-	_paint_material.set_shader_parameter("paint_color", _paint_color)
-	_body.material_override = _paint_material
-	for wheel_name: String in ["wheel-front-left", "wheel-front-right", "wheel-back-left", "wheel-back-right"]:
+	for wheel_name: String in BODYWORK.WHEEL_NAMES:
 		_wheels.append(model.get_node(wheel_name) as Node3D)
-	_brake_material = StandardMaterial3D.new()
-	_brake_material.albedo_color = Color(0.45, 0.025, 0.035)
+	_brake_material = BODYWORK.material(Color("9d2325"))
 	_brake_material.emission_enabled = true
 	_brake_material.emission = Color(1.0, 0.035, 0.01)
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.2, 0.14, 0.05) if pickup else Vector3(0.29, 0.071, 0.029)
 	for side: float in [-1.0, 1.0]:
-		var light := MeshInstance3D.new()
-		var lamp := BoxMesh.new()
-		lamp.size = Vector3(0.2, 0.14, 0.05)
-		light.mesh = lamp
-		light.material_override = _brake_material
-		light.position = Vector3(side * 0.57, 0.28, -1.415)
-		_body.add_child(light)
+		var lamp_pos := Vector3(side * 0.57, 0.28, -1.415) if pickup else Vector3(side * 0.366, 0.358, -1.555)
+		BODYWORK.part(_body, lamp_pos, lamp, _brake_material)
+		if not pickup:
+			BODYWORK.block(_body, Vector3(side * 0.142, 0.358, -1.553), Vector3(0.078, 0.048, 0.022), Color("e5ad65"))
 		var smoke := CPUParticles3D.new()
 		smoke.emitting = false
 		smoke.amount = 20
 		smoke.lifetime = 0.75
 		smoke.local_coords = false
-		smoke.position = Vector3(side * 0.7, -0.48, 1.05)
+		smoke.position = Vector3(side * (0.6875 if pickup else 0.805), -0.49, 0.821 if pickup else 1.1925)
 		smoke.direction = Vector3.UP
 		smoke.spread = 65.0
 		smoke.gravity = Vector3(0.0, 0.6, 0.0)
@@ -109,6 +120,25 @@ func _ready() -> void:
 		add_child(smoke)
 		_smoke.append(smoke)
 
+	var skid_mesh := PlaneMesh.new()
+	skid_mesh.size = Vector2.ONE
+	var skid_material := BODYWORK.material(Color("1d1511"))
+	skid_material.roughness = 1.0
+	skid_mesh.material = skid_material
+	_skid_marks = MultiMesh.new()
+	_skid_marks.transform_format = MultiMesh.TRANSFORM_3D
+	_skid_marks.mesh = skid_mesh
+	_skid_marks.instance_count = SKID_CAPACITY
+	_skid_marks.visible_instance_count = 0
+	var trail := MultiMeshInstance3D.new()
+	trail.name = "SkidMarks"
+	trail.multimesh = _skid_marks
+	trail.top_level = true
+	trail.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trail)
+	trail.global_transform = Transform3D.IDENTITY
+
 
 func set_controls(steering: float, throttle: float, brake: float) -> void:
 	_steering = clampf(steering, -1.0, 1.0)
@@ -118,8 +148,13 @@ func set_controls(steering: float, throttle: float, brake: float) -> void:
 
 func set_paint(color: Color) -> void:
 	_paint_color = color
-	if _paint_material != null:
-		_paint_material.set_shader_parameter("paint_color", color)
+	_paint_selected = true
+	if _body == null:
+		return
+	if vehicle_index == 0:
+		(_body.material_override as ShaderMaterial).set_shader_parameter("paint_color", color)
+	else:
+		(_body.material_override as StandardMaterial3D).albedo_color = color
 
 
 func reset_to(spawn: Transform3D) -> void:
@@ -143,6 +178,10 @@ func reset_to(spawn: Transform3D) -> void:
 	slip_angle = 0.0
 	engine_load = 0.0
 	grounded = false
+	_last_skid_points.clear()
+	if _skid_marks != null:
+		_skid_marks.visible_instance_count = 0
+		_skid_cursor = 0
 	for smoke: CPUParticles3D in _smoke:
 		smoke.emitting = false
 
@@ -164,6 +203,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var normal := state.get_contact_local_normal(index).normalized()
 		if normal.y > 0.6:
 			grounded = true
+			_ground_height = state.get_contact_collider_position(index).y
 		var collider_id := state.get_contact_collider_id(index)
 		current_contacts[collider_id] = true
 		if not _contact_ids.has(collider_id):
@@ -197,14 +237,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var grip := lerpf(9.0, 1.15, _drift_grip_loss)
 		var lateral_acceleration := clampf(-lateral_speed * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
-		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * 10.5
+		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * _drive_acceleration
 		state.apply_central_force(forward * drive * mass)
 		if speed > 0.01:
 			var resistance := 0.3 + speed * speed * 0.0063 + _brake * 22.0
 			state.apply_central_force(-horizontal_velocity.normalized() * minf(resistance, speed / delta) * mass)
 		if _brake > 0.1 and speed < 0.1:
 			state.linear_velocity = Vector3(0.0, state.linear_velocity.y, 0.0)
-		var yaw_limit := lerpf(1.05, 1.35, _drift_grip_loss)
+		var yaw_limit := lerpf(_maximum_yaw, _drift_yaw, _drift_grip_loss)
 		var target_yaw := -_steering * minf(absf(forward_speed) * 0.16, yaw_limit) * signf(forward_speed)
 		state.apply_torque(Vector3.UP * (target_yaw - state.angular_velocity.y) * mass * 6.0)
 	_previous_throttle = _throttle
@@ -214,12 +254,37 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 func _physics_process(delta: float) -> void:
 	var forward_speed := linear_velocity.dot(-global_basis.z)
-	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / 0.375, TAU)
+	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / _wheel_radius, TAU)
 	for index: int in _wheels.size():
 		_wheels[index].rotation = Vector3(_wheel_spin, -_steering * 0.5 if index < 2 else 0.0, 0.0)
-	var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * 0.12
+	var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
 	_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
 	_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
 	_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
+	var skidding := grounded and drift_strength > 0.2 and speed_kph > 25.0
 	for smoke: CPUParticles3D in _smoke:
-		smoke.emitting = grounded and drift_strength > 0.2 and speed_kph > 25.0
+		smoke.emitting = skidding
+	if skidding:
+		_update_skid_marks()
+	else:
+		_last_skid_points.clear()
+
+
+func _update_skid_marks() -> void:
+	var points := PackedVector3Array()
+	for smoke: CPUParticles3D in _smoke:
+		var point := smoke.global_position
+		point.y = _ground_height + 0.018
+		points.append(point)
+	if not _last_skid_points.is_empty():
+		if points[0].distance_to(_last_skid_points[0]) < 0.36:
+			return
+		for index: int in points.size():
+			var movement := points[index] - _last_skid_points[index]
+			var tangent := movement.normalized()
+			var across := Vector3.UP.cross(tangent) * lerpf(0.105, 0.24, drift_strength)
+			var center := points[index].lerp(_last_skid_points[index], 0.5)
+			_skid_marks.set_instance_transform(_skid_cursor, Transform3D(Basis(across, Vector3.UP, movement + tangent * 0.13), center))
+			_skid_cursor = (_skid_cursor + 1) % SKID_CAPACITY
+		_skid_marks.visible_instance_count = maxi(_skid_marks.visible_instance_count, _skid_cursor if _skid_cursor > 0 else SKID_CAPACITY)
+	_last_skid_points = points

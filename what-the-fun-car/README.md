@@ -1,35 +1,35 @@
 # What the Fun Car
 
-Godot 4.7 / GDScript racing prototype for iPad, with desktop controls for development.
-
-Product requirements: [SPEC](docs/SPEC.md). Broad extension ideas: [ROADMAP](docs/ROADMAP.md). Near-term work packages, aye task IDs and agent entry points: [PLAN](docs/PLAN.md). Current continuation context: [handoff](handoff.md).
-
-Version 0.1 has one pickup, a 1.1 km closed circuit, four paint colors, first-person and chase cameras, acceleration, braking, controllable drift, physical barriers and cones, a minimap, ordered checkpoints, and a local best-lap record. Engine, tire and wind audio accompany collision impulses and body movement.
+**Postcard Rally · 0.2.0** is a Godot 4.7 racing game for iPad and desktop. The [illustrated report](docs/postcard-rally.html) includes gameplay footage, interactive course maps, the two cars and verification results. The [product specification](docs/SPEC.md), [roadmap](docs/ROADMAP.md) and [execution plan](docs/PLAN.md) describe the larger game.
 
 ## Run
 
-Open `project.godot` in Godot 4.7 and press Play, or run from this folder:
+On this Mac, double-click `Play.command`. On other platforms, open `project.godot` in Godot 4.7 and press Play. From an imported project directory, you can also run `godot --path .`.
 
-```bash
-godot --path .
-```
+Choose a course, car and event on the entry ticket, then press **Drive**. Each attempt begins on the start line and ends after one complete lap through the ordered checkpoints. The finish ticket lists three sector times and offers Retry or Change Event.
 
-Press **DRIVE** or Enter. Pause opens Resume, Restart, Calibrate and Paint.
+| Selection | Options |
+| --- | --- |
+| Course | Breakwater Bay · 1,102 m coastal circuit. Red Mesa · 974 m canyon circuit. |
+| Car | Rally Pickup #07 or Comet GT #23. The Comet accelerates faster and has a higher yaw limit. |
+| Event | Time Trial records the driving time. Stamp Run adds five seconds for each of three missed gates. |
+
+Each course, car and event combination keeps its own local best. In Stamp Run the official time includes penalties. Subsequently crossing a sector displays its driving-time difference against the corresponding sector of the stored best. The old rolling-lap record remains in its original `circuit_01` section. The new standing-start sessions use separate entries.
 
 | Action | iPad | Desktop |
-| :--- | :--- | :--- |
-| Steering | Rotate the tablet like a wheel | A/D or arrow keys |
-| Accelerator | Right-side GO pedal at thumb height | W / Up |
-| Brake | Left-side BRAKE pedal at thumb height | S / Down / Space |
-| Camera | Camera button | C |
-| Pause / resume | Pause / Resume | P / Esc / Enter |
+| --- | --- | --- |
+| Steer | Rotate the tablet | A/D or left/right arrows |
+| Accelerate | Right GO pedal | W / Up |
+| Brake | Left BRAKE pedal | S / Down / Space |
+| Change camera | Top camera button | C |
+| Pause / resume | Pause / Resume | P / Esc |
 | Restart | Pause → Restart | R |
 | Center the wheel | Pause → Calibrate | T |
-| Change paint | Pause → Paint | Pause → Paint |
-| Simulate device roll | Uses real gravity | Hold Q/E |
-| Reduce camera movement | — | M |
+| Change car color | Pause → Paint | Pause → Paint |
+| Reduce camera motion | Pause → Camera Motion | M or the pause menu |
+| Simulate device roll | Uses gravity | Hold Q/E |
 
-At speed, steer and tap the brake or lift off the accelerator to initiate a slide. Counter-steer and straighten the wheel to regain grip. Holding the brake stops the car even when the accelerator remains pressed.
+Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. At speed, turn and tap the brake or lift off the accelerator to slide. Counter-steer and return the wheel toward center to recover. Holding the brake stops either car even with the accelerator pressed. Paint is saved per car, and the camera-motion setting is saved across sessions.
 
 ## Gravity alignment
 
@@ -86,17 +86,17 @@ godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 ```
 
-The game smoke drives the real physical circuit through the normal input actions and writes its test record under `build/`. Normal play saves `circuit_record.cfg` under Godot's per-application user-data directory.
+Normal play saves `circuit_record.cfg` under Godot’s per-application user-data directory. The runtime checks and capture tool write separate records under `build/`.
 
-Fast fixed-FPS runs can emit audio-resource cleanup warnings at process exit. A game-free reproduction and the observed timing limits are recorded in [verification](docs/verification.md).
+The game smoke checks eight complete sessions, penalty scoring, ordered sector progression, pause momentum and a fresh reload of the isolated records. `tools/capture_preview.gd` uses the same driving inputs to capture both courses under `build/postcard-preview/`.
 
 ## Project files
 
 | Path | Contents |
 | :--- | :--- |
 | `scripts/` | Vehicle, track, motion input, cameras/race state, HUD and audio |
-| `assets/` | Included car, textures and audio |
-| `docs/` | Requirements and source research |
+| `assets/` | Vehicle models and bodywork, textures, fonts and audio |
+| `docs/` | Requirements, source research and illustrated release report |
 | `tests/` | Direct runtime verification |
 | `tools/` | iOS build and preview capture |
 | `third_party/` | Original license notices |

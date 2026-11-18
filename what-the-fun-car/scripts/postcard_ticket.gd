@@ -1,0 +1,70 @@
+extends Control
+
+const PAPER := Color("faedce")
+const INK := Color("152d35")
+const TEAL := Color("368d8a")
+const CORAL := Color("d54f2d")
+const GOLD := Color("dfa041")
+
+var mesa := false
+static var _paper_grain: ImageTexture
+
+func _ready() -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	if _paper_grain == null:
+		var tile := Image.create_empty(192, 192, false, Image.FORMAT_RGBA8)
+		tile.fill(Color.TRANSPARENT)
+		var fleck := RandomNumberGenerator.new()
+		fleck.seed = 134
+		for index in range(810):
+			tile.set_pixel(fleck.randi_range(0, 191), fleck.randi_range(0, 191), Color(0.29, 0.23, 0.12, fleck.randf_range(0.06, 0.18)))
+		_paper_grain = ImageTexture.create_from_image(tile)
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), PAPER)
+	draw_texture_rect(_paper_grain, Rect2(Vector2.ZERO, size), true)
+	_stripes(size.y - 14.0)
+	_polygon([Vector2(size.x - 115, 0), Vector2(size.x - 42, 0), Vector2(size.x - 161, 116), Vector2(size.x - 176, 116)], CORAL)
+	_polygon([Vector2(size.x - 31, 0), Vector2(size.x, 0), Vector2(size.x, 37), Vector2(size.x - 162, 127)], TEAL)
+	draw_rect(Rect2(39, 29, 188, 113), INK, false, 2)
+	for x in range(45, 224, 10):
+		draw_circle(Vector2(x, 29), 3.4, PAPER)
+		draw_circle(Vector2(x, 142), 3.4, PAPER)
+	for y in range(36, 142, 10):
+		draw_circle(Vector2(39, y), 3.4, PAPER)
+		draw_circle(Vector2(227, y), 3.4, PAPER)
+	draw_rect(Rect2(48, 37, 170, 96), Color("ecc775") if mesa else Color("76b9bc"))
+	if mesa:
+		draw_circle(Vector2(186, 63), 20, Color("fae6a8"))
+		_polygon([Vector2(48, 106), Vector2(81, 84), Vector2(95, 60), Vector2(146, 59), Vector2(162, 76), Vector2(183, 117), Vector2(218, 121), Vector2(218, 133), Vector2(48, 133)], Color("b65339"))
+		_polygon([Vector2(48, 116), Vector2(88, 91), Vector2(131, 103), Vector2(151, 117), Vector2(218, 107), Vector2(218, 133), Vector2(48, 133)], Color("e09b52"))
+		draw_line(Vector2(188, 124), Vector2(188, 88), INK, 5, true)
+		draw_polyline(PackedVector2Array([Vector2(176, 95), Vector2(176, 105), Vector2(188, 111), Vector2(198, 103), Vector2(198, 93)]), INK, 4, true)
+	else:
+		draw_circle(Vector2(185, 60), 15, Color("fff2bd"))
+		draw_rect(Rect2(48, 90, 170, 43), Color("237f89"))
+		for index in range(5):
+			var wave := Vector2(102 + index * 18, 105 + index % 2 * 13)
+			draw_line(wave, wave + Vector2(12, -2), Color("c8e0d0"), 2.0, true)
+		_polygon([Vector2(48, 60), Vector2(96, 63), Vector2(119, 78), Vector2(147, 92), Vector2(124, 107), Vector2(75, 112), Vector2(48, 130)], Color("e3a051"))
+		_polygon([Vector2(48, 60), Vector2(98, 63), Vector2(121, 78), Vector2(82, 74), Vector2(48, 80)], Color("376a5d"))
+		_polygon([Vector2(61, 105), Vector2(83, 99), Vector2(125, 102), Vector2(118, 115), Vector2(90, 116), Vector2(48, 132)], Color("9c6548"))
+		_polygon([Vector2(146, 123), Vector2(171, 109), Vector2(192, 109), Vector2(206, 124)], Color("615f58"))
+		_polygon([Vector2(174, 111), Vector2(177, 69), Vector2(187, 69), Vector2(191, 111)], Color("f8ead3"))
+		draw_rect(Rect2(176, 78, 13, 10), CORAL)
+		draw_rect(Rect2(175, 98, 15, 8), CORAL)
+		_polygon([Vector2(174, 70), Vector2(183, 62), Vector2(191, 70)], INK)
+	for row in range(4):
+		var wave := PackedVector2Array()
+		for index in range(54):
+			var x := float(index) * 1.5
+			wave.append(Vector2(239.0 + x, 62.0 + row * 12.0 + sin(x * 0.10) * 4.0))
+		draw_polyline(wave, INK, 2.0, true)
+
+func _stripes(y: float) -> void:
+	for index in range(6):
+		var x := index * size.x / 6.0
+		_polygon([Vector2(x, y + 14), Vector2(x + 35, y + 14), Vector2(x + 55, y), Vector2(x + 20, y)], TEAL if index % 2 == 0 else GOLD)
+
+func _polygon(points: Array[Vector2], color: Color) -> void:
+	draw_colored_polygon(PackedVector2Array(points), color)

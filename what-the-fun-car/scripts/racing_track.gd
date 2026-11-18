@@ -1,12 +1,18 @@
 class_name RacingTrack
 extends Node3D
 
+const CourseScenery = preload("res://scripts/course_scenery.gd")
+const Asphalt = preload("res://scripts/course_asphalt.gdshader")
+
+var course_index: int = 0
 var curve: Curve3D
 var track_length: float
 var road_width: float = 14.0
 var checkpoint_offsets: PackedFloat32Array
 
 var _materials: Dictionary = {}
+var _cones: Array[RigidBody3D] = []
+var _cone_starts: Array[Transform3D] = []
 
 
 func _ready() -> void:
@@ -14,7 +20,8 @@ func _ready() -> void:
 	_build_ground()
 	_build_road()
 	_build_start()
-	_build_scenery()
+	_build_cones()
+	CourseScenery.new().build(self)
 
 
 func sample_transform(distance: float) -> Transform3D:
@@ -48,10 +55,23 @@ func _build_curve() -> void:
 		Vector3(10, 0, 50), Vector3(80, 0, 40), Vector3(145, 0, 20),
 		Vector3(180, 0, 45), Vector3(180, 0, 80), Vector3(150, 0, 100)
 	]
+	if course_index == 0:
+		for index in range(points.size()):
+			points[index] *= Vector3(0.88, 1.0, 0.9)
+	else:
+		points = [
+			Vector3(-75, 0, 94), Vector3(66, 0, 94), Vector3(139, 0, 69),
+			Vector3(168, 0, 15), Vector3(158, 0, -25), Vector3(125, 0, -67),
+			Vector3(69, 0, -102), Vector3(-47, 0, -107), Vector3(-90, 0, -91),
+			Vector3(-101, 0, -63), Vector3(-84, 0, -45), Vector3(-44, 0, -50),
+			Vector3(1, 0, -53), Vector3(30, 0, -31), Vector3(18, 0, 0),
+			Vector3(-50, 0, 9), Vector3(-137, 0, 9), Vector3(-171, 0, 40),
+			Vector3(-155, 0, 77), Vector3(-113, 0, 91)
+		]
+		for index in range(points.size()):
+			points[index] *= 0.84
 	curve = Curve3D.new()
 	curve.bake_interval = 0.6
-	for index in range(points.size()):
-		points[index] *= Vector3(0.88, 1.0, 0.9)
 	for at in range(points.size()):
 		var incoming := points[at] - points[posmod(at - 1, points.size())]
 		var outgoing := points[(at + 1) % points.size()] - points[at]
@@ -65,7 +85,7 @@ func _build_curve() -> void:
 func _material(key: String, color: Color) -> StandardMaterial3D:
 	if not _materials.has(key):
 		var material := StandardMaterial3D.new()
-		material.albedo_color = color.srgb_to_linear()
+		material.albedo_color = color
 		material.roughness = 0.94
 		_materials[key] = material
 	return _materials[key]
@@ -96,9 +116,9 @@ func _mesh(name_value: String, vertices: PackedVector3Array, normals: PackedVect
 
 
 func _build_ground() -> void:
-	var ground := _box("Meadow", Vector3(560, 0.4, 380), Vector3(0, -0.24, 0), _material("grass", Color("729b56")))
+	var ground := _box("GroundCollision", Vector3(560, 0.4, 380), Vector3(0, -0.24, 0), _material("sand", Color("e3b477")))
+	ground.visible = course_index == 1
 	ground.create_trimesh_collision()
-
 
 func _build_road() -> void:
 	var road_vertices := PackedVector3Array()
@@ -111,6 +131,9 @@ func _build_road() -> void:
 	var line_normals := PackedVector3Array()
 	var wall_vertices := PackedVector3Array()
 	var wall_normals := PackedVector3Array()
+	var rail_vertices := [PackedVector3Array(), PackedVector3Array()]
+	var rail_normals := [PackedVector3Array(), PackedVector3Array()]
+	var posts: Array[Transform3D] = []
 	var count := ceili(track_length / 1.5)
 	for index in range(count):
 		var distance_a := track_length * float(index) / count
@@ -136,11 +159,27 @@ func _build_road() -> void:
 			_quad(wall_vertices, wall_normals, a + up, b + up, c + up, d + up)
 			_quad(wall_vertices, wall_normals, a, a + up, d + up, d)
 			_quad(wall_vertices, wall_normals, c, c + up, b + up, b)
-	_mesh("Asphalt", road_vertices, road_normals, _material("asphalt", Color("343e48")), true)
-	_mesh("RedKerbs", red_vertices, red_normals, _material("red", Color("e45445")))
-	_mesh("WhiteKerbs", white_vertices, white_normals, _material("white", Color("f1e9d8")))
+			var stripe := int(index / 4.0) % 2
+			var upper := Vector3.UP * 1.05
+			var lower := Vector3.UP * 0.69
+			_quad(rail_vertices[stripe], rail_normals[stripe], a + upper, b + upper, c + upper, d + upper)
+			_quad(rail_vertices[stripe], rail_normals[stripe], a + lower, a + upper, d + upper, d + lower)
+			_quad(rail_vertices[stripe], rail_normals[stripe], c + lower, c + upper, b + upper, b + lower)
+			if index % 4 == 0:
+				posts.append(frame_a * Transform3D(Basis.IDENTITY, Vector3(side * 9, 0.52, 0)))
+	var asphalt_material := ShaderMaterial.new()
+	asphalt_material.shader = Asphalt
+	_mesh("Asphalt", road_vertices, road_normals, asphalt_material, true)
+	_mesh("RedKerbs", red_vertices, red_normals, _material("red", Color("e94c34")))
+	_mesh("WhiteKerbs", white_vertices, white_normals, _material("white", Color("fff1cf")))
 	_mesh("EdgeLines", line_vertices, line_normals, _material("paint", Color("e3dfcb")))
-	_mesh("ContinuousBarriers", wall_vertices, wall_normals, _material("barrier", Color("ddd5b8")), true)
+	var collision := _mesh("ContinuousBarriers", wall_vertices, wall_normals, _material("dark", Color("182d35")), true)
+	collision.visible = false
+	_mesh("CreamRail", rail_vertices[0], rail_normals[0], _material("white", Color("fff1cf")))
+	_mesh("StripedRail", rail_vertices[1], rail_normals[1], _material("rail", Color("2e8490" if course_index == 0 else "bd583b")))
+	var post := BoxMesh.new()
+	post.size = Vector3(0.30, 1.04, 0.28)
+	_multimesh("BarrierPosts", post, posts, _material("dark", Color("182d35")))
 
 
 func _box(name_value: String, size: Vector3, position_value: Vector3, material: Material) -> MeshInstance3D:
@@ -157,8 +196,8 @@ func _box(name_value: String, size: Vector3, position_value: Vector3, material: 
 
 func _build_start() -> void:
 	var frame := _local_transform(0)
-	var white := _material("white", Color("f1e9d8"))
-	var dark := _material("dark", Color("192e43"))
+	var white := _material("white", Color("fff1cf"))
+	var dark := _material("dark", Color("182d35"))
 	for row in range(2):
 		for column in range(14):
 			var tile := _box("FinishTile", Vector3(1, 0.035, 0.8), frame * Vector3(column - 6.5, 0.025, row * 0.8 - 0.4), white if (row + column) % 2 == 0 else dark)
@@ -170,14 +209,19 @@ func _build_start() -> void:
 	var beam := _box("StartGantry", Vector3(17.1, 1.25, 0.8), frame * Vector3(0, 5.55, 0), dark)
 	beam.basis = frame.basis
 	var label := Label3D.new()
-	label.text = "WHAT THE FUN CAR"
+	label.text = "BREAKWATER BAY" if course_index == 0 else "RED MESA"
 	label.font_size = 80
 	label.pixel_size = 0.006
 	label.position = frame * Vector3(0, 5.55, 0.43)
 	label.basis = frame.basis
-	label.modulate = Color("ffdd76")
+	label.modulate = Color("fff1cf")
 	label.outline_size = 0
 	add_child(label)
+	for side: float in [-1.0, 1.0]:
+		var cap := _box("GantryHerald", Vector3(2.35, 1.48, 0.92), frame * Vector3(side * 7.2, 5.55, 0), _material("red", Color("e94c34")))
+		cap.basis = frame.basis
+		var trim := _box("GantryTrim", Vector3(1.7, 0.13, 0.94), frame * Vector3(side * 7.2, 5.58, 0), white)
+		trim.basis = frame.basis
 	for index in range(5):
 		var grid_frame := _local_transform(track_length - 5.0 - index * 6.0)
 		for side: float in [-1.0, 1.0]:
@@ -199,75 +243,69 @@ func _multimesh(name_value: String, mesh: Mesh, transforms: Array[Transform3D], 
 	add_child(instance)
 
 
-func _build_scenery() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4027
-	var trunk_transforms: Array[Transform3D] = []
-	var crown_transforms: Array[Transform3D] = []
-	for index in range(165):
-		var point := Vector3(rng.randf_range(-245, 245), 0, rng.randf_range(-155, 155))
-		if point.distance_to(curve.get_closest_point(point)) < 19.0:
-			continue
-		var scale_value := rng.randf_range(0.7, 1.45)
-		trunk_transforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale_value), point + Vector3.UP * 1.8 * scale_value))
-		crown_transforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale_value), point + Vector3.UP * 6.3 * scale_value))
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.45
-	trunk.bottom_radius = 0.65
-	trunk.height = 3.6
-	trunk.radial_segments = 5
-	_multimesh("TreeTrunks", trunk, trunk_transforms, _material("bark", Color("785b43")))
-	var crown := CylinderMesh.new()
-	crown.top_radius = 0
-	crown.bottom_radius = 3.5
-	crown.height = 9.0
-	crown.radial_segments = 6
-	_multimesh("TreeCrowns", crown, crown_transforms, _material("pine", Color("315f49")))
-	for index in range(9):
-		var hill := MeshInstance3D.new()
-		var hill_mesh := SphereMesh.new()
-		hill_mesh.radius = rng.randf_range(22, 42)
-		hill_mesh.height = hill_mesh.radius * 2
-		hill_mesh.radial_segments = 9
-		hill_mesh.rings = 4
-		hill.mesh = hill_mesh
-		hill.position = Vector3(-225 + index * 57, -10, -167 if index % 2 == 0 else 167)
-		hill.scale.y = rng.randf_range(0.55, 0.9)
-		hill.material_override = _material("hill", Color("628b51"))
-		add_child(hill)
-	var navy := _material("dark", Color("192e43"))
-	var gold := _material("gold", Color("f7bf55"))
+func reset_cones() -> void:
+	for index in range(_cones.size()):
+		var cone := _cones[index]
+		var start := global_transform * _cone_starts[index]
+		PhysicsServer3D.body_set_state(cone.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, start)
+		cone.global_transform = start
+		cone.reset_physics_interpolation()
+		cone.linear_velocity = Vector3.ZERO
+		cone.angular_velocity = Vector3.ZERO
+		cone.sleeping = true
+
+
+func _build_cones() -> void:
+	var base := BoxMesh.new()
+	base.size = Vector3(0.79, 0.09, 0.79)
+	base.material = _material("cone_rubber", Color("2c3438"))
+	var orange := _material("cone_orange", Color("ff7838"))
+	var ivory := _material("white", Color("fff1cf"))
+	var meshes: Array[Mesh] = [base]
+	var sleeve_edges := PackedFloat32Array([0.09, 0.43, 0.68, 0.97])
+	var heights := PackedFloat32Array([base.size.y * 0.5])
+	var radii := PackedFloat32Array([0.35, 0.222, 0.157, 0.096])
 	for index in range(3):
-		var stand_frame := _local_transform(70 + index * 37)
-		for tier in range(4):
-			var stand := _box("Grandstand", Vector3(2.5, 0.8 + tier * 0.75, 23), stand_frame * Vector3(-15 - tier * 2.3, 0.4 + tier * 0.375, 0), navy if tier % 2 == 0 else gold)
-			stand.basis = stand_frame.basis
-	for index in range(18):
-		var frame := _local_transform(track_length * index / 18.0 + 25)
-		var marker := _box("DistancePost", Vector3(0.25, 2.2, 0.25), frame * Vector3(10.2, 1.1, 0), navy)
-		marker.basis = frame.basis
-		var sign_board := _box("DirectionMarker", Vector3(1.4, 0.8, 0.14), frame * Vector3(10.2, 2.0, 0), gold)
-		sign_board.basis = frame.basis
-	for index in range(8):
-		var frame := _local_transform(35.0 + index * 10)
-		var body := StaticBody3D.new()
-		body.name = "TrafficCone"
-		body.transform = frame * Transform3D(Basis.IDENTITY, Vector3(5.8, 0, 0))
-		add_child(body)
-		var cone_mesh := CylinderMesh.new()
-		cone_mesh.top_radius = 0.09
-		cone_mesh.bottom_radius = 0.38
-		cone_mesh.height = 1.0
-		cone_mesh.radial_segments = 7
-		var cone := MeshInstance3D.new()
-		cone.mesh = cone_mesh
-		cone.position.y = 0.5
-		cone.material_override = _material("cone", Color("ff783b"))
-		body.add_child(cone)
-		var shape := CollisionShape3D.new()
-		var cylinder := CylinderShape3D.new()
-		cylinder.radius = 0.38
-		cylinder.height = 1.0
-		shape.shape = cylinder
-		shape.position.y = 0.5
-		body.add_child(shape)
+		var sleeve := CylinderMesh.new()
+		sleeve.bottom_radius = radii[index]
+		sleeve.top_radius = radii[index + 1]
+		sleeve.height = sleeve_edges[index + 1] - sleeve_edges[index]
+		sleeve.radial_segments = 10
+		sleeve.material = ivory if index == 1 else orange
+		meshes.append(sleeve)
+		heights.append((sleeve_edges[index + 1] + sleeve_edges[index]) * 0.5)
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.38
+	shape.height = 1.0
+	var first := 35.0
+	var lane := 5.8
+	var stride := 10.0
+	var count := 8
+	if course_index == 1:
+		var hairpin := curve.get_closest_offset(curve.get_point_position(9))
+		first = hairpin - 14.0
+		var before := _local_transform(hairpin - 7)
+		var after := _local_transform(hairpin + 7)
+		lane = -5.8 * signf(before.basis.x.dot(-after.basis.z))
+		stride = 5.0
+		count = 4
+	for index in range(count):
+		var pose := _local_transform(first + index * stride).translated_local(Vector3(lane, 0.0, 0))
+		var cone := RigidBody3D.new()
+		cone.name = "TrafficCone%d" % (index + 1)
+		cone.mass = 4.5
+		cone.continuous_cd = true
+		cone.transform = pose
+		add_child(cone)
+		for part in range(meshes.size()):
+			var instance := MeshInstance3D.new()
+			instance.mesh = meshes[part]
+			instance.position.y = heights[part]
+			cone.add_child(instance)
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position.y = 0.5
+		cone.add_child(collider)
+		_cones.append(cone)
+		_cone_starts.append(pose)
+	reset_cones()

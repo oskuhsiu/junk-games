@@ -18,7 +18,7 @@ The first expansion adds vehicle classes and simple appearance changes, multiple
 
 ## User Stories
 
-Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. The selected slice and its acceptance determine implementation scope.
+Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. Stories 70–72 specify the vehicle fleet planned after Postcard Rally. The selected slice and its acceptance determine implementation scope.
 
 1. As an iPad player, I want to steer by rotating the tablet like a wheel, so that driving uses the device I am holding.
 2. As an iPad player, I want the scene's bottom to point toward Earth, so that turning the tablet does not tilt the game world with its frame.
@@ -89,6 +89,9 @@ Stories 1–33 capture the confirmed baseline and core direction. Stories 34–6
 67. As a player on other hardware, I want platform, controller and feedback options explored, so that the core driving idea can reach devices that support it. (E34)
 68. As a contributor, I want traceable assets, import examples and reproducible builds, so that I can build and extend the complete open-source project. (E35)
 69. As a maintainer, I want repeatable driving scenarios and focused diagnostic tools, so that new handling, AI and content problems can be reproduced and assessed. (E36)
+70. As a player, I want twenty duty vehicles with twenty different short jobs, so that choosing a bus, a freight truck, a road roller or a crane changes what I do and how my result is judged. (E03, E20, E23)
+71. As a player, I want a patrol car, a fire engine and an ambulance to have distinct sirens, a visible on/off state and a mute control, so that I can recognize the vehicle by ear and control its sound throughout a callout. (E03, E09, E31)
+72. As a player, I want a passenger van, an SUV, a city hatchback and a four-door sedan alongside the two existing racers, so that I can drive everyday vehicles with different handling in the existing events. (E02, E03, E05)
 
 ## Implementation Decisions
 
@@ -141,7 +144,7 @@ Stories 1–33 capture the confirmed baseline and core direction. Stories 34–6
 
 ## Out of Scope
 
-The current extension-planning round changes documentation and local task records. Gameplay implementation, physical testing and external publication are separate work. The following remain outside the current implementation milestone; relevant future possibilities are recorded in ROADMAP.
+Postcard Rally 0.2 implements a finite solo session, two cars, two courses and optional stamp gates. The broader catalogue, physical hardware checks and external publication have separate acceptance criteria.
 
 - App Store publication, monetization, accounts, cloud services and online multiplayer in the current milestone.
 - A full realistic tire, drivetrain or gearbox simulator as a prerequisite for the first playable.
@@ -152,7 +155,9 @@ The current extension-planning round changes documentation and local task record
 
 ## Further Notes
 
-The implementation already contains one pickup, color changes, a closed circuit, two views, camera compensation, pedals, physics, feedback, ordered checkpoints and local records. Desktop runtime evidence includes a full approximately 1.1 km physical traversal and independent engine-event checks. Those observations are a baseline, not completion of iPad acceptance.
+Postcard Rally includes the Rally Pickup, Comet GT, Breakwater Bay and Red Mesa. Both cars support both views, paint, tilt steering, physical obstacles and drift. Time Trial and Stamp Run have separate official records. Engine-driven laps and native interaction results are in the [illustrated report](postcard-rally.html).
+
+The vehicle expansion has one implementation ticket per new vehicle. Each duty vehicle has a job, a success condition, an invalid attempt, handling cues and sound. The twenty duty vehicles, four civilian additions and three emergency sirens have a separate fleet acceptance milestone. [Fleet plan](FLEET.md)
 
 Current build and runtime results are maintained in [verification](verification.md), with task state and continuation details in [PLAN](PLAN.md) and the project handoff. Physical iPad testing was explicitly arranged for a later session. Missing hardware acceptance stays pending with its evidence requirements and next actions recorded.
 

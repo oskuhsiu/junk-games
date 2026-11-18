@@ -1,10 +1,23 @@
 class_name RaceAudio
 extends Node
 
+const CUE_RATE := 22050
+const CUE_NOTES := {
+	"stamp": [Vector3(0.00, 72, 0.20), Vector3(0.085, 79, 0.26)],
+	"miss": [Vector3(0.00, 67, 0.14), Vector3(0.075, 63, 0.20)],
+	"split": [Vector3(0.00, 76, 0.17), Vector3(0.07, 72, 0.24)],
+	"finish": [Vector3(0.00, 67, 0.19), Vector3(0.10, 72, 0.20), Vector3(0.19, 76, 0.20),
+		Vector3(0.31, 72, 0.42), Vector3(0.31, 79, 0.43), Vector3(0.31, 60, 0.37)],
+	"record": [Vector3(0.00, 72, 0.18), Vector3(0.09, 76, 0.20), Vector3(0.18, 79, 0.21),
+		Vector3(0.30, 84, 0.53), Vector3(0.30, 76, 0.47), Vector3(0.30, 65, 0.51),
+		Vector3(0.45, 88, 0.39)],
+}
+
 var _engine: AudioStreamPlayer
 var _skid: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _impact: AudioStreamPlayer
+var _cues: Dictionary[String, AudioStreamPlayer] = {}
 
 
 func _ready() -> void:
@@ -29,6 +42,12 @@ func _ready() -> void:
 	_impact.stream = preload("res://assets/audio/impact.ogg")
 	_impact.max_polyphony = 4
 	add_child(_impact)
+	for cue: String in CUE_NOTES:
+		var player := AudioStreamPlayer.new()
+		player.stream = _render_cue(CUE_NOTES[cue])
+		player.volume_db = -11.0 if cue == "miss" else -8.0
+		add_child(player)
+		_cues[cue] = player
 
 
 func _loop(stream: AudioStream) -> AudioStreamPlayer:
@@ -37,11 +56,21 @@ func _loop(stream: AudioStream) -> AudioStreamPlayer:
 	player.volume_db = -80.0
 	add_child(player)
 	player.finished.connect(player.play)
-	player.play()
 	return player
 
 
 func update_car(speed_kph: float, load: float, drift: float, active: bool, delta: float) -> void:
+	if not _engine.playing:
+		if not active:
+			return
+		_engine.play()
+		_skid.play()
+		_wind.play()
+	elif not active and _engine.volume_db < -78.0:
+		_engine.stop()
+		_skid.stop()
+		_wind.stop()
+		return
 	var amount := 1.0 - exp(-10.0 * delta)
 	var speed := clampf(speed_kph / 145.0, 0.0, 1.0)
 	var engine_target := -80.0
@@ -65,7 +94,40 @@ func play_impact(strength: float) -> void:
 	_impact.play()
 
 
+func play_cue(cue: String) -> void:
+	_cues[cue].play()
+
+
+func _render_cue(notes: Array) -> AudioStreamWAV:
+	var duration := 0.0
+	for note: Vector3 in notes:
+		duration = maxf(duration, note.x + note.z)
+	var buffer := PackedFloat32Array()
+	buffer.resize(ceili(duration * CUE_RATE) + 1)
+	for note: Vector3 in notes:
+		var start := roundi(note.x * CUE_RATE)
+		var frequency := 440.0 * pow(2.0, (note.y - 69.0) / 12.0)
+		for sample in range(floori(note.z * CUE_RATE)):
+			var time := float(sample) / CUE_RATE
+			var phase := TAU * frequency * time
+			var tone := sin(phase) + 0.22 * sin(phase * 2.0) + 0.08 * sin(phase * 3.0)
+			var envelope := minf(time / 0.012, 1.0) * pow(1.0 - time / note.z, 2.1)
+			buffer[start + sample] += tone * envelope * 0.18
+	var samples := PackedByteArray()
+	samples.resize(buffer.size() * 2)
+	for index in range(buffer.size()):
+		samples.encode_s16(index * 2, roundi(buffer[index] * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = CUE_RATE
+	stream.data = samples
+	return stream
+
+
 func _exit_tree() -> void:
 	for player: AudioStreamPlayer in [_engine, _skid, _wind, _impact]:
+		player.stop()
+		player.stream = null
+	for player: AudioStreamPlayer in _cues.values():
 		player.stop()
 		player.stream = null

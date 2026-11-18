@@ -1,5 +1,13 @@
 extends SceneTree
 
+const CircuitDriver = preload("res://tools/circuit_driver.gd")
+
+const RECORD_PATH := "res://build/test_record.cfg"
+const COURSE_KEYS := ["breakwater_bay_v1", "red_mesa_v1"]
+const VEHICLE_KEYS := ["rally_pickup_v1", "comet_gt_v1"]
+const EVENT_KEYS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
+const LEGACY_SECONDS := 61.75
+
 var game: RacingGame
 var _max_speed: float = 0.0
 var _max_error: float = 0.0
@@ -10,40 +18,159 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	game = preload("res://scenes/main.tscn").instantiate() as RacingGame
-	game.record_path = "res://build/test_record.cfg"
-	root.add_child(game)
+	assert(DirAccess.make_dir_recursive_absolute("res://build") == OK)
+	var legacy := ConfigFile.new()
+	legacy.set_value("circuit_01", "best_lap_seconds", LEGACY_SECONDS)
+	legacy.set_value("circuit_01", "vehicle_id", "pickup")
+	assert(legacy.save(RECORD_PATH) == OK)
+	_open_game()
+
 	await process_frame
-	assert(not game.running)
-	assert(game.track.progress_at(game.car.global_position) < 0.1, "Initial lap must start at finish line")
+	assert(game.course_index == 0 and game.vehicle_index == 0 and game.event_index == 0)
+	assert(not game.running and not game.finished and is_zero_approx(game.best_lap))
+	assert(game.gates == null)
+	await _verify_pause_and_restart()
+	await _verify_early_finish()
+
+	var runs: Dictionary = {}
+	for course in range(COURSE_KEYS.size()):
+		for vehicle in range(VEHICLE_KEYS.size()):
+			for event in range(EVENT_KEYS.size()):
+				_select(course, vehicle, event)
+				await physics_frame
+				assert(not game.running and not game.finished)
+				assert(game.completed_laps == 0 and game.splits.is_empty() and game.stamps == 0)
+				assert(is_zero_approx(game.lap_time) and is_zero_approx(game.best_lap))
+				assert((game.gates == null) == (event == 0))
+
+				var collect_stamps := event == 1 and course == 0
+				var section := _section(course, vehicle, event)
+				runs[section] = await _race(section, collect_stamps)
+				game.hud.selection_requested.emit()
+
+	var saved := ConfigFile.new()
+	assert(saved.load(RECORD_PATH) == OK)
+	assert(saved.get_section_keys("circuit_01").size() == 2)
+	assert(saved.get_value("circuit_01", "best_lap_seconds") == LEGACY_SECONDS)
+	assert(saved.get_value("circuit_01", "vehicle_id") == "pickup")
+	assert(saved.get_sections().size() == runs.size() + 1)
+	for section in runs:
+		assert(is_equal_approx(saved.get_value(section, "best_lap_seconds"), runs[section].score_seconds))
+		assert(is_equal_approx(saved.get_value(section, "raw_seconds"), runs[section].lap_seconds))
+		var sectors: Array = saved.get_value(section, "sector_seconds")
+		assert(sectors.size() == runs[section].splits.size())
+		for sector in range(sectors.size()):
+			assert(is_equal_approx(sectors[sector], runs[section].splits[sector]))
+		assert(saved.get_value(section, "stamps") == runs[section].stamps)
+
+	game.queue_free()
+	await process_frame
+	_open_game()
+	await process_frame
+	for course in range(COURSE_KEYS.size()):
+		for vehicle in range(VEHICLE_KEYS.size()):
+			for event in range(EVENT_KEYS.size()):
+				_select(course, vehicle, event)
+				var section := _section(course, vehicle, event)
+				assert(is_equal_approx(game.best_lap, runs[section].score_seconds), "Incorrect reloaded record for " + section)
+
+	var file := FileAccess.open("res://build/game-smoke.json", FileAccess.WRITE)
+	assert(file != null)
+	file.store_string(JSON.stringify(runs, "\t"))
+	file.close()
+	print("PASS game: pause, restart, ordered progression, physical finishes, stamp scoring and eight isolated reloaded records")
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(100)
+	await process_frame
+	quit(0)
+
+
+func _open_game() -> void:
+	game = preload("res://scenes/main.tscn").instantiate() as RacingGame
+	game.record_path = RECORD_PATH
+	root.add_child(game)
+
+
+func _select(course: int, vehicle: int, event: int) -> void:
+	if game.course_index != course:
+		game.hud.course_requested.emit()
+	if game.vehicle_index != vehicle:
+		game.hud.vehicle_requested.emit()
+	if game.event_index != event:
+		game.hud.event_requested.emit()
+	assert(game.course_index == course and game.vehicle_index == vehicle and game.event_index == event)
+
+
+func _section(course: int, vehicle: int, event: int) -> String:
+	return "%s/%s/%s" % [COURSE_KEYS[course], VEHICLE_KEYS[vehicle], EVENT_KEYS[event]]
+
+
+func _verify_pause_and_restart() -> void:
 	game.hud.start_requested.emit()
 	assert(game.running)
 	Input.action_press("accelerate")
-	for frame in range(180):
+	for frame in range(150):
 		await physics_frame
 	assert(game.car.speed_kph > 60.0, "Full game input did not accelerate car")
+	assert(game.completed_laps == 0 and not game.finished)
 	Input.action_release("accelerate")
-	game.toggle_pause()
+
+	game.hud.pause_requested.emit()
+	assert(not game.running and not game.finished)
 	var paused_at := game.car.global_position
 	var paused_time := game.lap_time
 	for frame in range(30):
 		await physics_frame
 	assert(game.car.global_position.distance_to(paused_at) < 0.001)
 	assert(is_equal_approx(game.lap_time, paused_time))
-	game.toggle_pause()
-	var resume_at := game.car.global_position
+	game.hud.start_requested.emit()
+	assert(game.running)
 	for frame in range(30):
 		await physics_frame
 	assert(game.car.speed_kph > 45.0, "Pause/resume discarded momentum")
-	assert(game.car.global_position.distance_to(resume_at) > 3.0, "Resume failed to continue movement")
-	game.switch_view()
-	assert(game.camera_mode == 1)
-	game.restart_run()
+	assert(game.car.global_position.distance_to(paused_at) > 3.0, "Resume failed to continue movement")
+
+	var camera_mode := game.camera_mode
+	game.hud.view_requested.emit()
+	assert(game.camera_mode != camera_mode)
+	game.hud.restart_requested.emit()
+	assert(game.running and not game.finished and game.completed_laps == 0)
+	assert(is_zero_approx(game.lap_time) and game.splits.is_empty() and game.stamps == 0)
+	game.hud.pause_requested.emit()
+	game.hud.selection_requested.emit()
+	assert(not game.running and not game.finished and game.completed_laps == 0)
+	assert(is_zero_approx(game.lap_time) and game.splits.is_empty() and game.stamps == 0)
+
+
+func _verify_early_finish() -> void:
+	game.hud.start_requested.emit()
+	var spawn := game.track.sample_transform(-18.0)
+	spawn.origin.y += 0.75
+	game.car.reset_to(spawn)
+	await physics_frame
+	var initial_progress := game.track.progress_at(game.car.global_position)
+	assert(initial_progress > game.track.track_length - 20.0)
+	for frame in range(210):
+		_drive(false)
+		await physics_frame
+	CircuitDriver.release()
+	assert(game.track.progress_at(game.car.global_position) < 75.0, "Driver did not cross the finish line")
+	assert(game.running and not game.finished and game.completed_laps == 0 and game.splits.is_empty())
+	game.hud.pause_requested.emit()
+	game.hud.selection_requested.emit()
+
+
+func _race(section: String, collect_stamps: bool) -> Dictionary:
+	_max_speed = 0.0
+	_max_error = 0.0
+	game.hud.start_requested.emit()
+	assert(game.running)
 	var frames := 0
-	var distance_travelled: float = 0.0
+	var distance_travelled := 0.0
 	var previous_progress := game.track.progress_at(game.car.global_position)
-	while game.completed_laps < 1 and frames < 18000:
-		_drive()
+	while not game.finished and frames < 12000:
+		_drive(collect_stamps)
 		await physics_frame
 		frames += 1
 		var progress := game.track.progress_at(game.car.global_position)
@@ -52,54 +179,48 @@ func _run() -> void:
 			distance_travelled += travelled
 		previous_progress = progress
 		if frames % 1800 == 0:
-			print("Driving: frame=%s progress=%.1f speed=%.1f checkpoint=%s" % [frames, game.track.progress_at(game.car.global_position), game.car.speed_kph, game.get("_next_checkpoint")])
-	Input.action_release("accelerate")
-	Input.action_release("brake")
-	Input.action_release("steer_left")
-	Input.action_release("steer_right")
-	assert(game.completed_laps >= 1, "Automatic driver could not complete the physical circuit")
-	assert(distance_travelled > game.track.track_length - 1.0, "Recorded lap did not cover entire circuit")
-	assert(game.best_lap > 0.0)
-	var saved := ConfigFile.new()
-	assert(saved.load(game.record_path) == OK)
-	assert(is_equal_approx(float(saved.get_value("circuit_01", "best_lap_seconds")), game.best_lap))
-	var output := {"lap_seconds": frames / 60.0, "saved_best_lap_seconds": game.best_lap, "lap_distance_m": distance_travelled, "max_speed_kph": _max_speed, "max_lateral_error_m": _max_error, "frames": frames, "completed_laps": game.completed_laps}
-	var file := FileAccess.open("res://build/game-smoke.json", FileAccess.WRITE)
-	file.store_string(JSON.stringify(output, "\t"))
-	file.close()
-	file = null
-	saved = null
-	print("PASS game: start, acceleration, pause, camera switch, reset, physical lap, saved record ", JSON.stringify(output))
-	game.queue_free()
-	game = null
-	await process_frame
-	await process_frame
-	quit(0)
+			print("Driving %s: frame=%s progress=%.1f speed=%.1f" % [section, frames, progress, game.car.speed_kph])
+	CircuitDriver.release()
+	assert(game.finished and not game.running and game.completed_laps == 1, "Could not finish " + section)
+	assert(distance_travelled > game.track.track_length - 2.0, "Finished before driving a full circuit in " + section)
+	assert(game.splits.size() == 3)
+
+	var expected_score := game.lap_time
+	var expected_stamps := 3 if collect_stamps else 0
+	assert(game.stamps == expected_stamps, "Unexpected stamp count in " + section)
+	if game.event_index == 1:
+		expected_score += (3 - game.stamps) * 5.0
+	assert(is_equal_approx(game.score_time, expected_score))
+	assert(is_equal_approx(game.best_lap, game.score_time))
+	var split_total := 0.0
+	for duration in game.splits:
+		assert(duration > 0.0)
+		split_total += duration
+	assert(is_equal_approx(split_total, game.lap_time))
+
+	var raw_seconds := game.lap_time
+	for frame in range(30):
+		await physics_frame
+	assert(is_equal_approx(game.lap_time, raw_seconds) and game.completed_laps == 1)
+	var result := {
+		"lap_seconds": raw_seconds,
+		"score_seconds": game.score_time,
+		"splits": game.splits.duplicate(),
+		"stamps": game.stamps,
+		"lap_distance_m": distance_travelled,
+		"track_length_m": game.track.track_length,
+		"max_speed_kph": _max_speed,
+		"max_lateral_error_m": _max_error,
+		"frames": frames
+	}
+	print("PASS %s %s" % [section, JSON.stringify(result)])
+	return result
 
 
-func _drive() -> void:
+func _drive(collect_stamps: bool) -> void:
+	CircuitDriver.drive(game, collect_stamps)
 	var car := game.car
 	var track := game.track
 	var offset := track.progress_at(car.global_position)
-	var speed := car.speed_kph / 3.6
-	var lookahead := 7.0 + speed * 0.48
-	var aim := track.sample_transform(offset + lookahead).origin
-	var displacement := aim - car.global_position
-	displacement.y = 0.0
-	var right := car.global_basis.x
-	var curvature := 2.0 * displacement.dot(right) / maxf(displacement.length_squared(), 1.0)
-	var steering := clampf(curvature * maxf(speed, 4.0) / 1.05, -1.0, 1.0)
-	var tightest: float = 0.001
-	for distance in range(0, 81, 4):
-		var before := -track.sample_transform(offset + distance - 1.0).basis.z
-		var after := -track.sample_transform(offset + distance + 1.0).basis.z
-		tightest = maxf(tightest, before.angle_to(after) * 0.5)
-	var target_speed := clampf(sqrt(7.0 / tightest), 7.5, 29.0)
-	var throttle := clampf((target_speed - speed) * 0.6, 0.0, 1.0)
-	var brake := clampf((speed - target_speed) * 0.25, 0.0, 0.7)
-	Input.action_press("accelerate", throttle)
-	Input.action_press("brake", brake)
-	Input.action_press("steer_right", maxf(steering, 0.0))
-	Input.action_press("steer_left", maxf(-steering, 0.0))
 	_max_speed = maxf(_max_speed, car.speed_kph)
 	_max_error = maxf(_max_error, car.global_position.distance_to(track.sample_transform(offset).origin))

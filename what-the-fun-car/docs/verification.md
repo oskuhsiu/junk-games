@@ -1,4 +1,22 @@
-# Version 0.1 verification
+# Postcard Rally 0.2 verification
+
+Verified on 2026-11-18. The [offline illustrated report](postcard-rally.html) contains the rendered game, route diagrams, a 13-second recording with game audio, times for the eight physical laps and a native Simulator screenshot.
+
+| Check | Observed result |
+| --- | --- |
+| Courses and car classes | Godot drove both courses with both cars through normal throttle, brake and steering input. Breakwater Bay measures 1,101.98 m and Red Mesa measures 973.79 m. The four-second full-throttle test reached 111.03 km/h in the pickup and 134.46 km/h in the Comet. |
+| Time Trial and Stamp Run | All eight course/car/event combinations finished with three positive splits summing to the lap time. Two Bay stamp runs collected three gates. Two Mesa stamp runs deliberately missed all three and added exactly 15 seconds. A separate rendered Mesa lap missed gate two and scored 1:12.10 from 1:07.10 of driving. |
+| Validity and storage | An early finish crossing produced no result. Eight independent records survived a fresh game instance, with the old rolling-lap section preserved. A slower retry showed the sector difference and retained the faster personal best. Paint and reduced camera motion survived reload. |
+| Driving and feedback | The original injected-gravity and car-physics checks passed. Both cars stopped under combined accelerator and brake, recovered from drift, and produced directional impacts. Actual cone contacts moved a cone on each course and restart restored their positions. A rendered Comet slide displayed wheel tracks, smoke, and 105 km/h. |
+| Native iPad builds | The unsigned Debug arm64 device app and x86_64 Simulator app identify as 0.2.0 (2), device family 2. The iPad (A16) iOS 26.5 Simulator rendered the game at 2360 × 1640 with a native-resolution HUD. |
+| Native input | Native XCTest taps on the installed release selected the course, car and event, started driving, switched cameras, paused and returned to the entry ticket. A targeted run accelerated to 42 km/h, braked to 0, changed camera motion to Reduced, restored Full and returned to the selected event. |
+| First launch and report | Two fresh source copies imported the assets sequentially and launched the main scene from Play.command. The HTML report loaded offline in Chrome at 1440 and 390 px, switched courses, opened full-size pictures and played its embedded H.264/AAC recording. |
+
+Record and image evidence is under `build/game-smoke.json`, `build/postcard-preview/`, `build/postcard/` and `build/qa/postcard-native/`. The final native evidence is in `release-native.xcresult` and `release-controls.xcresult`. The first harness misread a combined speed/unit string and a camera control label. The targeted retest recognized the speed with its unit, tapped the observed pause-button coordinates and verified each resulting state on the same installed binary. The installed Simulator PCK and both build products have SHA-256 `29526bdffee114ece48fcf1a8fe1b4a134412c6ae27f8510df1aec06bd3b48e4`. The real-time behavior of the Intel Simulator varies with host load. One intermediate cold launch needed about 125 seconds to show the grid. Physical iPad sensor alignment, grip, audio and frame times still require a device session.
+
+A cold headless import using Godot’s parallel importer crashed in a worker thread. Sequential import completed on fresh project copies. Driving loops start when the race becomes active, fade to a stop on pause and restart on resume. Two fresh imports, launches and grid exits and the complete race smoke exited cleanly. The earlier audio-only shutdown reproducer is described below.
+
+# Version 0.1 archive
 
 Checked 2026-11-18 with Godot 4.7 and Xcode 26.5.
 

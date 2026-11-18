@@ -1,94 +1,114 @@
 class_name RacingGame
 extends Node3D
 
+const Gates = preload("res://scripts/stamp_gates.gd")
+const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
+const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
+const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
+const VEHICLE_NAMES := ["Rally Pickup", "Comet GT"]
+const VEHICLE_IDS := ["rally_pickup_v1", "comet_gt_v1"]
+const EVENT_NAMES := ["Time Trial", "Stamp Run"]
+const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
+const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd")]
+const MISS_PENALTY := 5.0
+
 var track: RacingTrack
 var car: ArcadeCar
 var camera: Camera3D
 var controls := MotionControls.new()
 var hud: DrivingHud
 var audio: RaceAudio
-var running: bool = false
-var lap: int = 1
-var lap_time: float = 0.0
-var best_lap: float = 0.0
-var completed_laps: int = 0
-var camera_mode: int = 0
-var record_path: String = "user://circuit_record.cfg"
+var gates: Gates
+var course_index := 0
+var vehicle_index := 0
+var event_index := 0
+var running := false
+var finished := false
+var lap := 1
+var lap_time := 0.0
+var best_lap := 0.0
+var completed_laps := 0
+var score_time := 0.0
+var stamps := 0
+var splits: Array[float] = []
+var _stamp_marks: Array[bool] = [false, false, false]
+var camera_mode := 0
+var record_path := "user://circuit_record.cfg"
 
-var _started: bool = false
-var _next_checkpoint: int = 0
-var _last_progress: float = 0.0
-var _last_speed: float = 0.0
-var _acceleration: float = 0.0
+var _started := false
+var _next_checkpoint := 0
+var _next_stamp := 0
+var _last_progress := 0.0
+var _last_position := Vector3.ZERO
+var _sector_start := 0.0
+var _last_speed := 0.0
+var _acceleration := 0.0
 var _impact_offset := Vector3.ZERO
-var _impact_strength: float = 0.0
-var _phase: float = 0.0
-var _camera_initialized: bool = false
-var _paint_index: int = 0
-var _motion_scale: float = 1.0
+var _impact_strength := 0.0
+var _phase := 0.0
+var _camera_initialized := false
+var _paint_indices := [0, 1]
+var _motion_scale := 1.0
 var _record := ConfigFile.new()
 var _paused_velocity := Vector3.ZERO
 var _paused_angular_velocity := Vector3.ZERO
-
-const PAINTS: Array[Color] = [Color("efb447"), Color("3d91a0"), Color("d95b45"), Color("e7e1d4")]
+var _sky_material: ShaderMaterial
+var _environment: Environment
+var _sun: DirectionalLight3D
 
 
 func _ready() -> void:
 	_register_actions()
 	_build_environment()
-	track = RacingTrack.new()
-	track.name = "Circuit"
-	add_child(track)
-	car = ArcadeCar.new()
-	car.name = "PlayerCar"
-	add_child(car)
-	car.collision_event.connect(_on_collision)
-	car.reset_to(track.get_spawn_transform())
-	car.freeze = true
-	car.set_physics_process(false)
-	_last_progress = track.progress_at(car.global_position)
 	camera = Camera3D.new()
 	camera.name = "RaceCamera"
 	camera.near = 0.08
-	camera.far = 1400.0
-	camera.fov = 74.0
+	camera.far = 1450.0
 	add_child(camera)
 	camera.make_current()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = DrivingHud.new()
 	layer.add_child(hud)
-	hud.setup_course(track.curve)
 	hud.start_requested.connect(start_run)
 	hud.pause_requested.connect(toggle_pause)
 	hud.restart_requested.connect(restart_run)
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
-	hud.set_driving_enabled(false)
-	hud.show_overlay("start")
-	hud.set_view_label("FIRST PERSON")
+	hud.motion_requested.connect(_toggle_motion)
+	hud.course_requested.connect(_cycle_course)
+	hud.vehicle_requested.connect(_cycle_vehicle)
+	hud.event_requested.connect(_cycle_event)
+	hud.selection_requested.connect(_enter_grid)
 	audio = RaceAudio.new()
 	add_child(audio)
 	var error := _record.load(record_path)
-	assert(error == OK or error == ERR_FILE_NOT_FOUND, "Could not load circuit record: %s" % error_string(error))
-	if error == OK and _record.has_section_key("circuit_01", "best_lap_seconds"):
-		best_lap = float(_record.get_value("circuit_01", "best_lap_seconds"))
+	if error != OK and error != ERR_FILE_NOT_FOUND:
+		push_error("Could not read race records: %s" % error_string(error))
+	var reduced_motion := bool(_record.get_value("camera", "reduced_motion", false))
+	_motion_scale = 0.0 if reduced_motion else 1.0
+	hud.set_motion_reduced(reduced_motion)
+	for index in VEHICLE_IDS.size():
+		var saved_paint := int(_record.get_value("paint", VEHICLE_IDS[index], _paint_indices[index]))
+		if saved_paint >= 0 and saved_paint < PAINTS.size():
+			_paint_indices[index] = saved_paint
+	_build_course()
+	_build_car()
+	_enter_grid()
 	controls.sample(0.0)
 	_update_camera(1.0)
-	hud.update_state(0.0, lap, lap_time, best_lap, 0.0, car.global_position)
 
 
 func _register_actions() -> void:
 	var bindings := {
-		"accelerate": [KEY_W, KEY_UP],
-		"brake": [KEY_S, KEY_DOWN, KEY_SPACE],
-		"steer_left": [KEY_A, KEY_LEFT],
-		"steer_right": [KEY_D, KEY_RIGHT],
-		"roll_left": [KEY_Q],
-		"roll_right": [KEY_E]
+		"accelerate": [KEY_W, KEY_UP], "brake": [KEY_S, KEY_DOWN, KEY_SPACE],
+		"steer_left": [KEY_A, KEY_LEFT], "steer_right": [KEY_D, KEY_RIGHT],
+		"roll_left": [KEY_Q], "roll_right": [KEY_E]
 	}
 	for action: String in bindings:
+		if InputMap.has_action(action):
+			continue
 		InputMap.add_action(action)
 		for key: int in bindings[action]:
 			var event := InputEventKey.new()
@@ -97,33 +117,131 @@ func _register_actions() -> void:
 
 
 func _build_environment() -> void:
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_SKY
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("5896c2")
-	sky_material.sky_horizon_color = Color("b4d4e5")
-	sky_material.ground_bottom_color = Color("6b8e4d")
-	sky_material.ground_horizon_color = Color("d2e1dc")
+	_environment = Environment.new()
+	_environment.background_mode = Environment.BG_SKY
+	_sky_material = ShaderMaterial.new()
+	_sky_material.shader = TOUR_SKY
 	var sky := Sky.new()
-	sky.sky_material = sky_material
-	environment.sky = sky
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("dce8ed")
-	environment.ambient_light_energy = 0.28
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.fog_enabled = true
-	environment.fog_light_color = Color("c9d8ca")
-	environment.fog_density = 0.00075
+	sky.sky_material = _sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	_environment.sky = sky
+	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_environment.ambient_light_energy = 0.40
+	_environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	_environment.fog_enabled = true
+	_environment.fog_sky_affect = 0.0
 	var world := WorldEnvironment.new()
-	world.environment = environment
+	world.environment = _environment
 	add_child(world)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52.0, -28.0, 0.0)
-	sun.light_color = Color("fff0d4")
-	sun.light_energy = 0.85
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140.0
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 100.0
+	add_child(_sun)
+
+
+func _build_course() -> void:
+	if track != null:
+		remove_child(track)
+		track.queue_free()
+		gates = null
+	track = RacingTrack.new()
+	track.course_index = course_index
+	track.name = "Circuit"
+	add_child(track)
+	hud.setup_course(track.curve)
+	var mesa := course_index == 1
+	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
+	_environment.ambient_light_color = Color("ebc9c3") if mesa else Color("c9e4f4")
+	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
+	_environment.fog_density = 0.00135 if mesa else 0.0011
+	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else Vector3(-39.0, -85.0, 0.0)
+	_sun.light_color = Color("ffd8ad") if mesa else Color("fff2d9")
+	_sun.light_energy = 0.77 if mesa else 0.75
+
+
+func _build_car() -> void:
+	if car != null:
+		remove_child(car)
+		car.queue_free()
+	car = ArcadeCar.new()
+	car.name = "PlayerCar"
+	car.vehicle_index = vehicle_index
+	add_child(car)
+	car.collision_event.connect(_on_collision)
+	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
+
+
+func _cycle_course() -> void:
+	if _started:
+		return
+	course_index = 1 - course_index
+	_build_course()
+	_enter_grid()
+
+
+func _cycle_vehicle() -> void:
+	if _started:
+		return
+	vehicle_index = 1 - vehicle_index
+	_build_car()
+	_enter_grid()
+
+
+func _cycle_event() -> void:
+	if _started:
+		return
+	event_index = 1 - event_index
+	_enter_grid()
+
+
+func _prepare_attempt() -> void:
+	running = false
+	finished = false
+	_started = false
+	car.freeze = true
+	car.set_physics_process(false)
+	car.reset_to(track.get_spawn_transform())
+	track.reset_cones()
+	_paused_velocity = Vector3.ZERO
+	_paused_angular_velocity = Vector3.ZERO
+	lap_time = 0.0
+	score_time = 0.0
+	completed_laps = 0
+	stamps = 0
+	_stamp_marks.fill(false)
+	splits.clear()
+	_sector_start = 0.0
+	_next_checkpoint = 0
+	_next_stamp = 0
+	_last_position = car.global_position
+	_last_progress = track.progress_at(_last_position)
+	_last_speed = 0.0
+	_acceleration = 0.0
+	_impact_offset = Vector3.ZERO
+	_impact_strength = 0.0
+	_camera_initialized = false
+	if gates != null:
+		gates.get_parent().remove_child(gates)
+		gates.queue_free()
+		gates = null
+	if event_index == 1:
+		gates = Gates.new()
+		track.add_child(gates)
+		gates.setup(track)
+	_update_race_hud()
+
+
+func _enter_grid() -> void:
+	_prepare_attempt()
+	best_lap = float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
+	hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], EVENT_NAMES[event_index], track.track_length, best_lap)
+	hud.set_driving_enabled(false)
+	hud.show_overlay("start")
+	hud.set_view_label("FIRST PERSON" if camera_mode == 0 else "CHASE CAM")
+
+
+func _record_section() -> String:
+	return "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[event_index]]
 
 
 func _physics_process(delta: float) -> void:
@@ -136,15 +254,45 @@ func _physics_process(delta: float) -> void:
 	var nearest := track.curve.sample_baked(progress, true)
 	var lateral := Vector2(car.position.x - nearest.x, car.position.z - nearest.z).length()
 	if step > 0.0 and step < 25.0 and lateral < track.road_width * 0.5 + 2.0:
-		var target := 0.0
+		if gates != null and _next_stamp < gates.offsets.size():
+			var gate_step := fposmod(gates.offsets[_next_stamp] - _last_progress, track.track_length)
+			if gate_step <= step:
+				var crossing := _last_position.lerp(car.global_position, gate_step / step)
+				var frame := track.sample_transform(gates.offsets[_next_stamp])
+				var lane := (crossing - frame.origin).dot(frame.basis.x)
+				var hit := absf(lane - gates.lane_centres[_next_stamp]) <= Gates.HALF_WIDTH
+				gates.mark(_next_stamp, hit)
+				_stamp_marks[_next_stamp] = hit
+				_next_stamp += 1
+				if hit:
+					stamps += 1
+				hud.show_message("STAMP %d  /  COLLECTED" % _next_stamp if hit else "MISSED STAMP  /  +5 s", 2.0)
+				audio.play_cue("stamp" if hit else "miss")
+				_update_race_hud()
+		if splits.size() < 2:
+			var split_offset := track.track_length * (splits.size() + 1) / 3.0
+			var split_step := fposmod(split_offset - _last_progress, track.track_length)
+			if split_step <= step:
+				var crossing_time := lap_time - delta + delta * split_step / step
+				var sector_time := crossing_time - _sector_start
+				splits.append(sector_time)
+				_sector_start = crossing_time
+				var split_message := "SECTOR %d  /  %.2f s" % [splits.size(), sector_time]
+				var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
+				if reference.size() == 3:
+					split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
+				hud.show_message(split_message, 2.0)
+				audio.play_cue("split")
+				_update_race_hud()
 		if _next_checkpoint < track.checkpoint_offsets.size():
-			target = track.checkpoint_offsets[_next_checkpoint]
-		if fposmod(target - _last_progress, track.track_length) <= step:
-			if _next_checkpoint < track.checkpoint_offsets.size():
+			if fposmod(track.checkpoint_offsets[_next_checkpoint] - _last_progress, track.track_length) <= step:
 				_next_checkpoint += 1
-			else:
-				_complete_lap()
+		elif splits.size() == 2 and progress < _last_progress:
+			lap_time -= delta * (1.0 - (track.track_length - _last_progress) / step)
+			_complete_lap()
+			return
 	_last_progress = progress
+	_last_position = car.global_position
 	var speed := car.speed_kph / 3.6
 	_acceleration = lerpf(_acceleration, (speed - _last_speed) / delta, 1.0 - exp(-8.0 * delta))
 	_last_speed = speed
@@ -152,12 +300,22 @@ func _physics_process(delta: float) -> void:
 		restart_run()
 
 
+func _update_race_hud() -> void:
+	var has_stamp := gates != null and _next_stamp < gates.centres.size()
+	var next_stamp := Vector2.ZERO
+	if has_stamp:
+		var point := gates.centres[_next_stamp]
+		next_stamp = Vector2(point.x, point.z)
+	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp)
+
+
 func _process(delta: float) -> void:
 	controls.sample(delta)
 	_phase += delta
 	_update_camera(delta)
 	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta)
-	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
+	if running:
+		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 
 
 func _update_camera(delta: float) -> void:
@@ -165,41 +323,56 @@ func _update_camera(delta: float) -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 	var right := forward.cross(Vector3.UP)
+	if not running:
+		var subject := car.global_position + Vector3.UP * 0.32
+		var eye := subject + right * 4.45 + forward * 5.65 + Vector3.UP * 0.97
+		var screen_right := (subject - eye).normalized().cross(Vector3.UP).normalized()
+		var viewport := get_viewport().get_visible_rect().size
+		camera.fov = 43.0
+		var framing := 0.355 * viewport.x / viewport.y * eye.distance_to(subject) * tan(deg_to_rad(camera.fov * 0.5))
+		camera.global_position = eye
+		camera.look_at(subject - screen_right * framing, Vector3.UP)
+		camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
+		car.visible = true
+		_camera_initialized = false
+		return
+	var speed_ratio := clampf(car.speed_kph / 145.0, 0.0, 1.0)
 	var target_position: Vector3
 	var look_target: Vector3
 	if camera_mode == 0:
 		target_position = car.global_position + Vector3.UP * 0.85 + forward * 0.45
 		look_target = target_position + forward * 30.0 + Vector3.DOWN * 0.8
 	else:
-		target_position = car.global_position - forward * 7.8 + Vector3.UP * 3.9
-		look_target = car.global_position + forward * 7.0 + Vector3.UP * 0.8
-	var progress := track.progress_at(car.global_position)
-	var centre := track.curve.sample_baked(progress, true)
-	var lateral := Vector2(car.position.x - centre.x, car.position.z - centre.z).length()
+		var travel := car.linear_velocity.slide(Vector3.UP)
+		var chase_forward := forward
+		if travel.length_squared() > 16.0:
+			chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
+		target_position = car.global_position - chase_forward * (6.55 + speed_ratio * 0.8) + Vector3.UP * 3.05
+		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64
 	var roughness := 0.0
-	if lateral > 5.9 and running:
-		roughness = clampf(car.speed_kph / 100.0, 0.0, 1.0) * 0.018
-	var side_motion := right * sin(_phase * 27.0) * car.drift_strength * 0.018
+	if running and car.global_position.distance_to(track.curve.sample_baked(_last_progress, true)) > 6.6:
+		roughness = speed_ratio * 0.030
+	var side_motion := right * (sin(_phase * 27.0) * 0.025 + clampf(car.slip_angle, -0.65, 0.65) * 0.30) * car.drift_strength
 	var road_motion := Vector3.UP * sin(_phase * 65.0) * roughness
-	var acceleration_motion := -forward * clampf(_acceleration * 0.009, -0.12, 0.10)
+	var acceleration_motion := -forward * clampf(_acceleration * 0.016, -0.20, 0.15)
 	_impact_offset = _impact_offset.lerp(Vector3.ZERO, 1.0 - exp(-12.0 * delta))
 	_impact_strength = move_toward(_impact_strength, 0.0, delta * 3.5)
-	var impact_motion := _impact_offset + Vector3.UP * sin(_phase * 43.0) * _impact_strength * 0.018
+	var impact_motion := _impact_offset + Vector3.UP * sin(_phase * 43.0) * _impact_strength * 0.024
 	target_position += (side_motion + road_motion + acceleration_motion + impact_motion) * _motion_scale
 	if not _camera_initialized or camera_mode == 0:
 		camera.global_position = target_position
-		_camera_initialized = true
 	else:
 		camera.global_position = camera.global_position.lerp(target_position, 1.0 - exp(-12.0 * delta))
 	camera.look_at(look_target, Vector3.UP)
 	camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
-	var target_fov := 74.0 + clampf(car.speed_kph / 145.0, 0.0, 1.0) * 9.0
-	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-4.0 * delta))
+	var target_fov := (72.0 if camera_mode == 0 else 63.0) + speed_ratio * 10.0 * _motion_scale
+	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-5.0 * delta)) if _camera_initialized else target_fov
+	_camera_initialized = true
 	car.visible = camera_mode != 0
 
 
 func start_run() -> void:
-	if running:
+	if running or finished:
 		return
 	car.freeze = false
 	if _started:
@@ -212,9 +385,12 @@ func start_run() -> void:
 	car.set_physics_process(true)
 	hud.show_overlay("hidden")
 	hud.set_driving_enabled(true)
+	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 
 
 func toggle_pause() -> void:
+	if not _started or finished:
+		return
 	if not running:
 		start_run()
 		return
@@ -229,19 +405,7 @@ func toggle_pause() -> void:
 
 
 func restart_run() -> void:
-	_paused_velocity = Vector3.ZERO
-	_paused_angular_velocity = Vector3.ZERO
-	car.reset_to(track.get_spawn_transform())
-	lap_time = 0.0
-	lap = 1
-	completed_laps = 0
-	_next_checkpoint = 0
-	_last_progress = track.progress_at(car.global_position)
-	_last_speed = 0.0
-	_acceleration = 0.0
-	_impact_offset = Vector3.ZERO
-	_impact_strength = 0.0
-	_camera_initialized = false
+	_prepare_attempt()
 	start_run()
 
 
@@ -256,9 +420,20 @@ func _calibrate() -> void:
 	hud.show_message("WHEEL CENTRED")
 
 
+func _toggle_motion() -> void:
+	_motion_scale = 1.0 - _motion_scale
+	var reduced := is_zero_approx(_motion_scale)
+	hud.set_motion_reduced(reduced)
+	_record.set_value("camera", "reduced_motion", reduced)
+	_save_record()
+
+
 func _cycle_paint() -> void:
-	_paint_index = (_paint_index + 1) % PAINTS.size()
-	car.set_paint(PAINTS[_paint_index])
+	_paint_indices[vehicle_index] = (_paint_indices[vehicle_index] + 1) % PAINTS.size()
+	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
+	_record.set_value("paint", VEHICLE_IDS[vehicle_index], _paint_indices[vehicle_index])
+	_save_record()
+	hud.show_message("PAINT  /  %s" % ["GOLD", "LAGOON", "VERMILION", "IVORY"][_paint_indices[vehicle_index]])
 
 
 func _on_collision(impact: float, direction: Vector3) -> void:
@@ -267,24 +442,37 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 	_impact_offset += direction * clampf(impact * 0.014, 0.0, 0.28)
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
 	audio.play_impact(impact)
-	if impact > 7.0:
-		hud.show_message("OUCH", 0.7)
 
 
 func _complete_lap() -> void:
-	completed_laps += 1
-	if best_lap <= 0.0 or lap_time < best_lap:
-		best_lap = lap_time
-		_record.set_value("circuit_01", "best_lap_seconds", best_lap)
-		_record.set_value("circuit_01", "vehicle_id", "pickup")
-		var error := _record.save(record_path)
-		assert(error == OK, "Could not save circuit record: %s" % error_string(error))
-		hud.show_message("NEW BEST", 3.0)
-	else:
-		hud.show_message("LAP COMPLETE", 2.0)
-	lap += 1
-	lap_time = 0.0
-	_next_checkpoint = 0
+	completed_laps = 1
+	splits.append(lap_time - _sector_start)
+	score_time = lap_time + ((gates.offsets.size() - stamps) * MISS_PENALTY if gates != null else 0.0)
+	var new_record := best_lap <= 0.0 or score_time < best_lap
+	if new_record:
+		best_lap = score_time
+		var section := _record_section()
+		_record.set_value(section, "best_lap_seconds", score_time)
+		_record.set_value(section, "raw_seconds", lap_time)
+		_record.set_value(section, "sector_seconds", splits.duplicate())
+		_record.set_value(section, "stamps", stamps)
+		_save_record()
+	finished = true
+	running = false
+	car.freeze = true
+	car.set_controls(0.0, 0.0, 0.0)
+	car.set_physics_process(false)
+	hud.set_driving_enabled(false)
+	hud.set_stamp_marks(_stamp_marks)
+	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
+	hud.show_overlay("result")
+	audio.play_cue("record" if new_record else "finish")
+
+
+func _save_record() -> void:
+	var error := _record.save(record_path)
+	if error != OK:
+		push_error("Could not save race records: %s" % error_string(error))
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -292,15 +480,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_ENTER:
-			if not running:
+			if finished:
+				restart_run()
+			elif not running:
 				start_run()
 		KEY_ESCAPE, KEY_P:
 			toggle_pause()
 		KEY_C:
-			switch_view()
+			if _started and not finished:
+				switch_view()
 		KEY_R:
-			restart_run()
+			if _started:
+				restart_run()
 		KEY_T:
 			_calibrate()
 		KEY_M:
-			_motion_scale = 1.0 - _motion_scale
+			_toggle_motion()
