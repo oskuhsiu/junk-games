@@ -13,6 +13,7 @@ signal vehicle_requested
 signal event_requested
 signal selection_requested
 signal free_drive_requested
+signal railway_requested
 signal events_requested
 signal course_previous_requested
 signal vehicle_previous_requested
@@ -325,10 +326,12 @@ func _build_overlay() -> void:
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
-	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 645, 196, 68), CORAL, CREAM, 36, start_requested)
-	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 645, 196, 68), INK, CREAM, 32, free_drive_requested)
-	_events_button = _button(start, "EVENTS", Rect2(241, 645, 196, 68), TEAL, INK, 32, events_requested)
+	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested)
+	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, free_drive_requested)
+	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested)
 	_events_button.hide()
+	var railway := _button(start, "ALDER VALE RAILWAY   ›", Rect2(35, 692, 402, 40), Color("226358"), CREAM, 24, railway_requested)
+	railway.name = "Railway"
 
 	var paused := _page("pause")
 	_label(paused, "POSTCARD RALLY", Rect2(38, 159, 400, 35), 31, INK, true)

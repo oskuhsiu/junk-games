@@ -1,3 +1,22 @@
+# Alder Vale Railway, 0.5.0 (10)
+
+Pp’s eighth-generation iPad installed and launched the development-signed arm64 Release. CoreDevice returned version 0.5.0 and build 10 for `com.changyow.whatthefuncar`. The signed iPad and Simulator Release apps contain the same game pack, SHA-256 `2d37cf736717dda4ba32b8439c2bfd9b0eceb53f3fb545e59e42c84587b019ec`.
+
+On the native iPad Simulator, XCTest boarded the train, changed West Point between Orchard Line and Kiln Cut, accelerated to 7 km/h, braked to zero, paused and resumed at the same distance, then returned to the Garage. A second test on the same release used two fingers on GO and POINTS. The board changed from Orchard Line at rest to Kiln Cut at 2 km/h. Screenshots and results are in `build/qa/alder-rail-native/`.
+
+A separate Simulator capture logged incoming touch events with the same Release engine, railway HUD and routing code. While finger zero held GO, the native test driver sent two distinct POINTS presses on finger one. Both toggles reached the turnout and left the throttle held. A calibrated gesture delivered one press and one release for each contact, selected the alternate branch once and kept accelerating after the points finger lifted. Both sequences are in `build/qa/alder-rail-input-probe/`.
+
+| Check | Observed result |
+| --- | --- |
+| Rail alignment | Six segments total 2,791.43 m. The two inner lines cross twice near x = ±123.4 m, z = 0. Each stays on its original edge at both crossings. |
+| Points and train | All eight route choices passed. The locomotive and coach follow the chosen branch while straddling a turnout, including when reversing. Trailing points align before the vehicle centres enter and keep their alignment after clearance. The complete route checks ran 16 km in each direction. |
+| Cab and observation views | Known gravity and angular-rate inputs exercised side and vertical looking, centring, near-flat holds and both landscape bottoms. Camera vectors confirmed the look direction in both gears and views. |
+| Garage and controls | The 148 railway observations passed, including accelerating, braking, rejecting a shift in motion, pause, restart, returning to the previous Garage selection and entering Free Drive. Viewport touch events held the pedal through a 180° HUD flip, threw the points with a second finger and released each contact independently. Disabling branch selection in an isolated test copy produced eight failures. |
+| Scenery and sound | Native Mac OpenGL captures show both positions of the same turnout from 20 m, the working cab, observation coach, orchard, harbour and station. Four original PCM streams passed playback checks. The windmill's rotation stopped on pause. |
+| Roads | All 20 course, car and race combinations completed and reloaded their records. The three dispatch calls completed. Port Alder passed 106 checks, and the motion regression retained the 120° bottom-edge threshold. |
+
+Runtime output and device receipts are in `build/alder-rail-release/`. The rail-specific test produces `build/railway-smoke.json`. [Interactive rail atlas, pictures and sound](alder-vale-railway.html)
+
 # Low-speed steering, 0.4.2 (9)
 
 Pp’s iPad received and launched development-signed Godot/Xcode Release 0.4.2 (9). CoreDevice read back the installed version. The signed arm64 app and the Release Simulator app share game-pack SHA-256 `c0c67c33237f7bb370bdbe49fb339411c94c8d48ac943969a1a2e0aa498441ad`. The 0.4.2 Garage tab in the report is a native screenshot of this installation.

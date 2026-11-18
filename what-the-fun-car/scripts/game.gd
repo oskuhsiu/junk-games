@@ -5,6 +5,7 @@ const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
+const Railway = preload("res://scripts/alder_railway.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
@@ -22,6 +23,7 @@ const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0c
 const MISS_PENALTY := 5.0
 
 var track: RacingTrack
+var railway: Railway
 var car: ArcadeCar
 var camera: Camera3D
 var controls := MotionControls.new()
@@ -108,6 +110,7 @@ func _ready() -> void:
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
 	hud.selection_requested.connect(_enter_grid)
 	hud.free_drive_requested.connect(enter_free_drive)
+	hud.railway_requested.connect(enter_railway)
 	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -185,14 +188,23 @@ func _build_course() -> void:
 		hud.setup_open_area(TownLayout.STREETS, TownLayout.SHORE, TownLayout.BOUNDS)
 	else:
 		hud.setup_course(track.curve)
-	var mesa := not free_drive and course_index == 1
+	_set_course_light(not free_drive and course_index == 1)
+
+
+func _set_course_light(mesa: bool, rail_light: bool = false) -> void:
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
 	_environment.ambient_light_color = Color("ebc9c3") if mesa else Color("c9e4f4")
+	_environment.ambient_light_sky_contribution = 0.12 if rail_light else 1.0
+	_environment.tonemap_exposure = 0.86 if rail_light else 1.0
 	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
 	_environment.fog_density = 0.00135 if mesa else 0.0011
 	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else Vector3(-39.0, -85.0, 0.0)
 	_sun.light_color = Color("ffd8ad") if mesa else Color("fff2d9")
 	_sun.light_energy = 0.77 if mesa else 0.75
+	if rail_light:
+		_environment.fog_light_color = Color("93b5b5")
+		_environment.fog_density = 0.0007
+		_sun.rotation_degrees = Vector3(-30.0, -67.0, 0.0)
 
 
 func _build_car() -> void:
@@ -345,6 +357,47 @@ func leave_free_drive() -> void:
 		course_index = _race_course
 	_build_course()
 	_enter_grid()
+
+
+func enter_railway() -> void:
+	if _started or railway != null:
+		return
+	hud.hide()
+	hud.process_mode = Node.PROCESS_MODE_DISABLED
+	track.hide()
+	track.process_mode = Node.PROCESS_MODE_DISABLED
+	car.hide()
+	audio.process_mode = Node.PROCESS_MODE_DISABLED
+	set_process(false)
+	set_physics_process(false)
+	set_process_unhandled_key_input(false)
+	_set_course_light(false, true)
+	railway = Railway.new()
+	railway.name = "AlderValeRailway"
+	railway.controls = controls
+	railway.garage_requested.connect(_leave_railway)
+	add_child(railway)
+
+
+func _leave_railway() -> void:
+	remove_child(railway)
+	railway.queue_free()
+	railway = null
+	_set_course_light(not free_drive and course_index == 1)
+	track.process_mode = Node.PROCESS_MODE_DISABLED if free_drive else Node.PROCESS_MODE_INHERIT
+	track.show()
+	car.show()
+	audio.process_mode = Node.PROCESS_MODE_INHERIT
+	set_process(true)
+	set_physics_process(true)
+	set_process_unhandled_key_input(true)
+	controls.sample(0.0)
+	hud.set_opposite_bottom(controls.opposite_bottom)
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	hud.show()
+	hud.show_overlay("start")
+	camera.make_current()
+	_update_camera(1.0)
 
 
 func _record_section() -> String:

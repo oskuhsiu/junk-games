@@ -4,6 +4,8 @@
 
 ## 使用方式與設計深度
 
+0.5 Alder Vale Railway 開放獨立的客運鐵路。玩家能駕駛 27 號柴油機車、操作道岔並用 iPad 看向沿線風景。E15.3 的賽道平交事件仍在規劃中。[鐵道路線圖與實玩畫面](alder-vale-railway.html)
+
 0.4 Port Alder 開放市集、果園及碼頭的自由駕駛。五台車共用一張有建物碰撞與可撞路物的海島地圖。[街區導覽與實玩畫面](port-alder.html)
 
 0.3 Coast Dispatch 已開放警車、消防車與救護車，第一批三份勤務位於 Breakwater Bay。[車隊實錄與鳴笛試聽](coast-dispatch.html)

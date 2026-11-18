@@ -16,23 +16,27 @@ var steering_deadzone: float = deg_to_rad(2.0)
 var _steering_trim := 0.0
 
 
-func sample(delta: float) -> void:
+func sample(delta: float) -> Vector3:
 	var gravity := Input.get_gravity()
 	device_active = gravity.length_squared() > 1.0
 	if device_active:
 		if OS.has_feature("ios"):
-			update_from_ipad_gravity(gravity)
-		else:
-			update_from_gravity(gravity)
+			gravity = ipad_screen_vector(gravity)
+		update_from_gravity(gravity)
 	elif not OS.has_feature("mobile"):
 		_set_device_angle(-visual_roll + Input.get_axis("roll_left", "roll_right") * delta * 1.2)
 		steering = Input.get_axis("steer_left", "steer_right")
 	throttle = Input.get_action_strength("accelerate")
 	brake = Input.get_action_strength("brake")
+	return gravity
+
+
+static func ipad_screen_vector(device_vector: Vector3) -> Vector3:
+	return Vector3(-device_vector.y, device_vector.x, device_vector.z)
 
 
 func update_from_ipad_gravity(device_gravity: Vector3) -> void:
-	update_from_gravity(Vector3(-device_gravity.y, device_gravity.x, device_gravity.z))
+	update_from_gravity(ipad_screen_vector(device_gravity))
 
 
 func update_from_gravity(gravity: Vector3) -> void:

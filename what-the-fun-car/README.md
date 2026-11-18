@@ -1,10 +1,22 @@
 # What the Fun Car
 
-**Port Alder · 0.4.2** is a Godot 4.7 driving game for iPad and desktop. Explore an island, race the two postcard circuits or take an emergency call at Breakwater Bay. [Port Alder map and illustrated report](docs/port-alder.html) · [Coast Dispatch and three playable sirens](docs/coast-dispatch.html) · [Postcard Rally footage and circuit maps](docs/postcard-rally.html)
+**Alder Vale Railway · 0.5.0** is a Godot 4.7 driving game for iPad and desktop. Operate a passenger train, explore Port Alder by car, race the postcard circuits or take an emergency call at Breakwater Bay. [Railway atlas and illustrated report](docs/alder-vale-railway.html) · [Port Alder island map](docs/port-alder.html) · [Coast Dispatch](docs/coast-dispatch.html) · [Postcard Rally](docs/postcard-rally.html)
 
 ## Run
 
 On this Mac, double-click `Play.command`. On other platforms, open `project.godot` in Godot 4.7 and press Play. From an imported project directory, you can also run `godot --path .`.
+
+### Railway
+
+Press **Alder Vale Railway** in the Garage to board diesel No. 27 and its observation coach. The first turnout is 62 m from the locomotive at the platform. Hold **GO** and tap **POINTS** to change between Orchard Line and Kiln Cut. The board names the selected branch, the map highlights it in gold and the indicator beside the rails turns with the points. Farther on, choose between Harbour Line and Reed Cut. All routes return to the station.
+
+The button works the next facing turnout along the current direction of travel. Once either end of the train enters a turnout, the board advances to the next available choice. A trailing turnout aligns with the arriving wheels. At the two diamond crossings, both sets of rails continue straight through.
+
+Tilt the iPad sideways to look out either side. Raise or lower its aim to look up or down. Turning the tablet horizontally also pans the view through its gyroscope. **Pause → Centre View** sets the current grip as neutral. Tap the view button to move inside the cab. Stop, select **Gear R**, and the interior view moves to the rear observation window. **Horn** sounds a three-note chord. **Pause → Garage** returns to your car selection.
+
+On desktop, use **W / S** for the pedals, **F** for points, **G** for direction, **C** for the camera and **H** for the horn. Hold **A / D** to look sideways and **I / K** to look up or down. **T** centres the view.
+
+### Road driving
 
 Choose any car and press **Free Drive** in the Garage to start on Market Street in Port Alder. At the first major junction, turn left for Orchard Lane or right for Cannery Row. The island spans 1.2 by 0.9 km and has 10.4 km of interconnected streets. Cross the open shoulders to explore the fields. Buildings stop the car. The 803 loose objects include cones, fruit crates, oil drums, folding market signs and rolling tires. Look for drum triangles on cleared lots near the cannery and tire slaloms beside the orchard road. The map arrow points where the car faces, and the odometer shows distance since the start of the drive.
 
@@ -110,6 +122,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd
 ```
 
 Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.

@@ -18,6 +18,12 @@ The first expansion adds vehicle classes and simple appearance changes, multiple
 
 ## User Stories
 
+### Alder Vale passenger railway
+
+The Garage's **Alder Vale Railway** action boards diesel No. 27 with one observation coach. Six segments and four spring turnouts form continuous routes across the coastal plain. **Points** works the nearest available facing turnout in the direction of travel. Both vehicles follow the committed path until the whole train clears. At the two diamond crossings each line keeps its own alignment. The board, map and trackside indicator show the selected route.
+
+The pedals control traction and braking. Changing direction requires a stop. Tilting the tablet pans and tilts the camera from the player's neutral grip, and the gyroscope supplies horizontal turning. The player can watch from outside, from the forward cab, or from the rear observation window when reversing. Returning to the Garage restores the selected road event. [Railway atlas, driving controls and evidence](alder-vale-railway.html)
+
 ### Port Alder free driving
 
 The Garage's **Free Drive** action takes the selected car straight to Market Square. Two-way streets connect the town centre, the eastern cannery and the western orchards. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
