@@ -1,0 +1,56 @@
+import argparse
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--simulator", action="store_true", help="build an unsigned iPad Simulator app for the current host")
+parser.add_argument("--sign", action="store_true")
+parser.add_argument("--team-id")
+options = parser.parse_args()
+if options.sign and not options.team_id:
+    parser.error("--sign requires --team-id")
+if options.simulator and options.sign:
+    parser.error("--simulator cannot be combined with --sign")
+project = Path(__file__).resolve().parents[1]
+preset = project / "export_presets.cfg"
+if not preset.exists():
+    shutil.copyfile(project / "export_presets.example.cfg", preset)
+if options.team_id:
+    text = preset.read_text()
+    lines = text.splitlines()
+    lines = [f'application/app_store_team_id="{options.team_id}"' if line.startswith("application/app_store_team_id=") else line for line in lines]
+    preset.write_text("\n".join(lines) + "\n")
+build = project / ("build/ios-simulator" if options.simulator else "build/ios")
+build.mkdir(parents=True, exist_ok=True)
+(project / "build/.gdignore").touch()
+subprocess.run([
+    "godot", "--headless", "--path", str(project),
+    "--log-file", str(project / ("build/ios-simulator-export.log" if options.simulator else "build/ios-export.log")),
+    "--export-debug", "iOS", str(build / "WhatTheFunCar.ipa"),
+], check=True)
+command = [
+    "xcodebuild", "-project", str(build / "WhatTheFunCar.xcodeproj"),
+    "-scheme", "WhatTheFunCar", "-configuration", "Debug",
+    "-destination", "generic/platform=iOS Simulator" if options.simulator else "generic/platform=iOS",
+    "-derivedDataPath", str(build / "DerivedData"),
+]
+if options.simulator:
+    command.extend(["-sdk", "iphonesimulator", f"ARCHS={platform.machine()}", "ONLY_ACTIVE_ARCH=YES"])
+if options.sign:
+    command.extend([
+        "-allowProvisioningUpdates", f"DEVELOPMENT_TEAM={options.team_id}",
+        "CODE_SIGN_STYLE=Automatic", "CODE_SIGN_IDENTITY=Apple Development",
+        "PROVISIONING_PROFILE_SPECIFIER=",
+    ])
+else:
+    command.append("CODE_SIGNING_ALLOWED=NO")
+command.append("build")
+build_log = build / "xcodebuild.log"
+print(f"Building {'Simulator' if options.simulator else 'physical iPad'} app; Xcode log: {build_log}", flush=True)
+with build_log.open("w") as log:
+    subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+product = "Debug-iphonesimulator" if options.simulator else "Debug-iphoneos"
+print(build / f"DerivedData/Build/Products/{product}/WhatTheFunCar.app")
