@@ -13,6 +13,10 @@ Verified on 2026-11-18 with Godot 4.7. [Open the illustrated report and siren pl
 | iPad and report | Xcode built unsigned arm64 device and x86_64 Simulator apps, both version 0.3.0 (3). Native iPad (A16) Simulator touches exercised vehicle selection, Take Call, siren switching, pause, mute, resume and acceleration. Offline Chrome at 390 px and 1,440 px loaded all five embedded illustrations, enlarged each gameplay picture, played all three sirens and completed the blind audition controls. |
 | Cold launch and upgrade | An imported 0.2 checkout at `934b1b8` kept its existing Godot cache during upgrade. Running `Play.command` imported the 0.3 assets, then completed all three duties and verified the siren streams. A second, fresh 0.3 copy imported and launched the main scene through the same command. Both exited successfully. |
 
+On the eighth-generation Pp iPad running iPadOS 26.7.3, CoreDevice installed and launched the development-signed game and read back version 0.3.0 (3). The signed arm64 app has the same game-pack SHA-256 as the verified Simulator and unsigned device builds, `239c610912d2f0305c3ce74e2429f54fb4652af01ccc225fde5a700046814d9f`.
+
+A Simulator XCTest that held GO and tapped Siren in Time Trial delivered two complete second-finger down/up pairs for one synthesized tap. The HUD fired twice and returned to its previous state. An isolated native trace captured both pairs. The engine-level three-contact check passed with one toggle per tap and independent pedal release. Physical two-finger siren operation has not been measured.
+
 Desktop evidence is in `build/game-smoke.json` and `build/dispatch-review/`. Native XCTest evidence is in `build/qa/responder-native/`. Physical iPad speaker listening, motion sensing and hand comfort remain open.
 
 # Postcard Rally 0.2 verification
