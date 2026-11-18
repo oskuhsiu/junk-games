@@ -12,6 +12,7 @@
 | `assets/cars/emergency_bodywork.gd` and `scripts/dispatch_scenery.gd` | What the Fun Car contributors. Original procedural bodies, equipment, lamps, parade float, dock fires, pickup tent and clinic. Model geometry is built in metres, with four named wheel pivots. Model +Z is rotated to the vehicle’s −Z driving direction. | MIT, source and exported models may be redistributed with the project notice |
 | `assets/audio/siren_patrol.wav`, `siren_fire.wav`, `siren_ambulance.wav`, `fire_pump.wav` | What the Fun Car contributors. Original additive and phase-modulated synthesis. The pump includes seeded noise. Mono 32 kHz 16-bit PCM loops. | MIT, including redistribution of the source WAVs |
 | `docs/coast-dispatch.html` | What the Fun Car contributors. Screenshots of the running Godot project, including a staged fleet portrait. The report embeds the three original sirens. | MIT for original content. Font notices accompany the bundled fonts |
+| `scripts/port_alder*.gd` and `docs/port-alder.html` | What the Fun Car contributors. Original island layout, buildings, field and harbour scenery, physical cargo and in-engine photography. The report map uses the game's street and lot coordinates. | MIT for original content. Bundled Barlow fonts retain their OFL notices |
 
 Third-party notices are included in `third_party/`. The source templates' maps, vehicle rig and dashboard are not included.
 

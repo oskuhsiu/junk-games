@@ -11,8 +11,8 @@ var road_width: float = 14.0
 var checkpoint_offsets: PackedFloat32Array
 
 var _materials: Dictionary = {}
-var _cones: Array[RigidBody3D] = []
-var _cone_starts: Array[Transform3D] = []
+var road_props: Array[RigidBody3D] = []
+var _prop_starts: Array[Transform3D] = []
 
 
 func _ready() -> void:
@@ -243,16 +243,16 @@ func _multimesh(name_value: String, mesh: Mesh, transforms: Array[Transform3D], 
 	add_child(instance)
 
 
-func reset_cones() -> void:
-	for index in range(_cones.size()):
-		var cone := _cones[index]
-		var start := global_transform * _cone_starts[index]
-		PhysicsServer3D.body_set_state(cone.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, start)
-		cone.global_transform = start
-		cone.reset_physics_interpolation()
-		cone.linear_velocity = Vector3.ZERO
-		cone.angular_velocity = Vector3.ZERO
-		cone.sleeping = true
+func reset_road_props() -> void:
+	for index in range(road_props.size()):
+		var prop := road_props[index]
+		var start := global_transform * _prop_starts[index]
+		PhysicsServer3D.body_set_state(prop.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, start)
+		prop.global_transform = start
+		prop.reset_physics_interpolation()
+		prop.linear_velocity = Vector3.ZERO
+		prop.angular_velocity = Vector3.ZERO
+		prop.sleeping = true
 
 
 func _build_cones() -> void:
@@ -306,6 +306,6 @@ func _build_cones() -> void:
 		collider.shape = shape
 		collider.position.y = 0.5
 		cone.add_child(collider)
-		_cones.append(cone)
-		_cone_starts.append(pose)
-	reset_cones()
+		road_props.append(cone)
+		_prop_starts.append(pose)
+	reset_road_props()

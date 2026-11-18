@@ -1,0 +1,505 @@
+extends RacingTrack
+
+const Layout = preload("res://scripts/port_alder_layout.gd")
+const Scenery = preload("res://scripts/port_alder_scenery.gd")
+const Water = preload("res://scripts/course_water.gdshader")
+const GRASS := Color("9fac7d")
+const SAND := Color("e9cf9b")
+const PAINT := Color("fff0ce")
+const GOLD := Color("e6b659")
+const PROP_CHUNK_SIZE := 96.0
+const PROP_DRAW_DISTANCE := 180.0
+const PROP_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
+const CROSSINGS := [
+	Rect2(-8, -15.8, 16, 3.6), Rect2(-8, 12.2, 16, 3.6),
+	Rect2(-15.8, -8.5, 3.6, 17), Rect2(12.2, -8.5, 3.6, 17),
+	Rect2(-8, 75.2, 16, 3.6), Rect2(-8, 97.2, 16, 3.6)
+]
+
+class RoadProp extends RigidBody3D:
+	var render_batch: MultiMeshInstance3D
+	var render_slot: int
+	var render_from_world: Transform3D
+	var render_mesh_bounds: AABB
+	var _rendered_transform := Transform3D.IDENTITY
+
+	func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+		sync_visual(state.transform)
+
+	func sync_visual(world_pose: Transform3D) -> void:
+		if world_pose.is_equal_approx(_rendered_transform):
+			return
+		_rendered_transform = world_pose
+		var pose := render_from_world * world_pose
+		render_batch.multimesh.set_instance_transform(render_slot, pose)
+		var bounds := pose * render_mesh_bounds
+		if not render_batch.multimesh.custom_aabb.encloses(bounds):
+			render_batch.multimesh.custom_aabb = render_batch.multimesh.custom_aabb.merge(bounds)
+		var radius := Vector2(pose.origin.x, pose.origin.z).length() + 1.5
+		render_batch.visibility_range_end = maxf(render_batch.visibility_range_end, PROP_DRAW_DISTANCE + radius)
+
+var _streets: Array[Dictionary] = []
+var _prop_meshes: Dictionary[String, ArrayMesh] = {}
+var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
+
+
+func _ready() -> void:
+	road_width = 14.0
+	_build_island()
+	_build_streets()
+	_build_forecourts()
+	_build_crossings()
+	_build_road_objects()
+	Scenery.new().build(self)
+
+
+func get_spawn_transform() -> Transform3D:
+	return global_transform * Transform3D(Basis.IDENTITY, Layout.SPAWN)
+
+
+func _build_island() -> void:
+	var shore := PackedVector2Array(Layout.SHORE)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	_flat_polygon(shore, -0.04, vertices, normals)
+	_mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND), true)
+	var grass_polygons := Geometry2D.offset_polygon(shore, -18.0, Geometry2D.JOIN_ROUND)
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	for polygon: PackedVector2Array in grass_polygons:
+		_flat_polygon(polygon, -0.032, vertices, normals)
+	_mesh("PortAlderMeadow", vertices, normals, _material("alder_grass", GRASS))
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	for index in range(shore.size()):
+		var a := Vector3(shore[index].x, -0.04, shore[index].y)
+		var next := shore[(index + 1) % shore.size()]
+		var b := Vector3(next.x, -0.04, next.y)
+		_quad(vertices, normals, a, b, b + Vector3.DOWN * 5.2, a + Vector3.DOWN * 5.2)
+	_mesh("PortAlderShore", vertices, normals, _material("alder_cliff", Color("b29e77")))
+	var water := ShaderMaterial.new()
+	water.shader = Water
+	_box("AlderSound", Vector3(4200, 0.2, 3800), Vector3(0, -3.0, 0), water)
+
+
+func _flat_polygon(polygon: PackedVector2Array, height: float, vertices: PackedVector3Array, normals: PackedVector3Array) -> void:
+	var triangles := Geometry2D.triangulate_polygon(polygon)
+	assert(not triangles.is_empty())
+	for index in range(0, triangles.size(), 3):
+		var a := Vector3(polygon[triangles[index]].x, height, polygon[triangles[index]].y)
+		var b := Vector3(polygon[triangles[index + 1]].x, height, polygon[triangles[index + 1]].y)
+		var c := Vector3(polygon[triangles[index + 2]].x, height, polygon[triangles[index + 2]].y)
+		if (b - a).cross(c - a).y > 0.0:
+			vertices.append_array(PackedVector3Array([a, c, b]))
+		else:
+			vertices.append_array(PackedVector3Array([a, b, c]))
+		normals.append_array(PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP]))
+
+
+func _build_streets() -> void:
+	var pavement := PackedVector3Array()
+	var pavement_normals := PackedVector3Array()
+	var shoulders := PackedVector3Array()
+	var shoulder_normals := PackedVector3Array()
+	for street_index in range(Layout.STREETS.size()):
+		var points := PackedVector2Array(Layout.STREETS[street_index])
+		var width: float = Layout.street_width(street_index)
+		for index in range(points.size() - 1):
+			_streets.append({"a": points[index], "b": points[index + 1], "width": width, "street": street_index})
+		_stroke(points, width + 2.6, -0.015, shoulders, shoulder_normals)
+		_stroke(points, width, 0.006, pavement, pavement_normals)
+	_mesh("PortAlderRoadShoulders", shoulders, shoulder_normals, _material("alder_road_dust", Color("c8b48c")))
+	var asphalt := ShaderMaterial.new()
+	asphalt.shader = Asphalt
+	asphalt.set_shader_parameter("asphalt", Color("424d4d"))
+	_mesh("PortAlderStreets", pavement, pavement_normals, asphalt)
+	var centre_vertices := PackedVector3Array()
+	var centre_normals := PackedVector3Array()
+	var edge_vertices := PackedVector3Array()
+	var edge_normals := PackedVector3Array()
+	for segment: Dictionary in _streets:
+		var a: Vector2 = segment.a
+		var b: Vector2 = segment.b
+		var length := a.distance_to(b)
+		var forward := (b - a).normalized()
+		var side := Vector2(-forward.y, forward.x)
+		var distance := 8.0
+		while distance < length - 8.0:
+			var centre := a + forward * distance
+			if _clear_of_junction(centre, segment.street, 4.0):
+				_line_mark(centre, forward, 3.2, 0.15, centre_vertices, centre_normals)
+			for direction: float in [-1.0, 1.0]:
+				var edge := centre + side * direction * (float(segment.width) * 0.5 - 0.42)
+				if _clear_of_junction(edge, segment.street, 5.0):
+					_line_mark(edge, forward, 7.6, 0.11, edge_vertices, edge_normals)
+			distance += 10.0
+	_mesh("PortAlderCentreDashes", centre_vertices, centre_normals, _material("alder_gold_paint", GOLD))
+	_mesh("PortAlderEdgePaint", edge_vertices, edge_normals, _material("alder_cream_paint", PAINT))
+
+
+func _stroke(points: PackedVector2Array, width: float, height: float, vertices: PackedVector3Array, normals: PackedVector3Array) -> void:
+	for index in range(points.size() - 1):
+		var a := points[index]
+		var b := points[index + 1]
+		var direction := (b - a).normalized()
+		var side := Vector2(-direction.y, direction.x) * width * 0.5
+		_flat_polygon(PackedVector2Array([a - side, b - side, b + side, a + side]), height, vertices, normals)
+	for point: Vector2 in points:
+		var disk := PackedVector2Array()
+		for index in range(16):
+			var angle := TAU * float(index) / 16.0
+			disk.append(point + Vector2(cos(angle), sin(angle)) * width * 0.5)
+		_flat_polygon(disk, height, vertices, normals)
+
+
+func _clear_of_junction(point: Vector2, street: int, clearance: float) -> bool:
+	for crossing: Rect2 in CROSSINGS:
+		if crossing.grow(4.0).has_point(point):
+			return false
+	for segment: Dictionary in _streets:
+		if segment.street == street:
+			continue
+		var nearest := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
+		if point.distance_to(nearest) < float(segment.width) * 0.5 + clearance:
+			return false
+	return true
+
+
+func _line_mark(centre: Vector2, forward: Vector2, length: float, width: float, vertices: PackedVector3Array, normals: PackedVector3Array, height: float = 0.024) -> void:
+	var side := Vector2(-forward.y, forward.x) * width * 0.5
+	var start := centre - forward * length * 0.5
+	var finish := centre + forward * length * 0.5
+	_flat_polygon(PackedVector2Array([start - side, finish - side, finish + side, start + side]), height, vertices, normals)
+
+
+func _build_crossings() -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for crossing: Rect2 in CROSSINGS:
+		var along_x := crossing.size.x > crossing.size.y
+		var span := crossing.size.x if along_x else crossing.size.y
+		var stripe_length := crossing.size.y if along_x else crossing.size.x
+		var forward := Vector2.DOWN if along_x else Vector2.RIGHT
+		var across := Vector2.RIGHT if along_x else Vector2.DOWN
+		var count := floori(span / 1.45)
+		for index in range(count):
+			var centre := crossing.get_center() + across * ((index - (count - 1) * 0.5) * 1.45)
+			_line_mark(centre, forward, stripe_length, 0.74, vertices, normals)
+	_mesh("PortAlderZebraCrossings", vertices, normals, _material("alder_cream_paint", PAINT))
+
+
+func _build_forecourts() -> void:
+	var treatments := {
+		"market": {"vertices": PackedVector3Array(), "normals": PackedVector3Array(), "tint": Color("ddc6a2")},
+		"cannery": {"vertices": PackedVector3Array(), "normals": PackedVector3Array(), "tint": Color("64747a")},
+		"farm": {"vertices": PackedVector3Array(), "normals": PackedVector3Array(), "tint": Color("bf9b65")}
+	}
+	var loading_vertices := PackedVector3Array()
+	var loading_normals := PackedVector3Array()
+	var paving_vertices := PackedVector3Array()
+	var paving_normals := PackedVector3Array()
+	for lot: Dictionary in Layout.lots():
+		var kind: String = lot.kind
+		if kind == "home":
+			continue
+		var size_value: Vector3 = lot.size
+		var forward := Vector2(sin(float(lot.yaw)), cos(float(lot.yaw)))
+		var right := Vector2(forward.y, -forward.x)
+		var facade: Vector2 = lot.point + forward * size_value.z * 0.5
+		var treatment := "market"
+		var depth := 4.5
+		if kind == "cannery" or kind == "water_tower":
+			treatment = "cannery"
+			depth = 12.0
+		elif kind == "barn" or kind == "grain_silo":
+			treatment = "farm"
+			depth = 8.0
+		var nearest_depth := INF
+		for segment: Dictionary in _streets:
+			var a: Vector2 = segment.a
+			var b: Vector2 = segment.b
+			var tangent := (b - a).normalized()
+			var normal := Vector2(-tangent.y, tangent.x)
+			var separation := (facade - a).dot(normal)
+			var approach := forward.dot(normal)
+			if separation * approach >= 0.0 or absf(approach) < 0.4:
+				continue
+			var distance := (absf(separation) - float(segment.width) * 0.5 - 1.0) / absf(approach)
+			var projected := (facade + forward * distance - a).dot(tangent)
+			if distance > 0.0 and distance < 32.0 and projected > -2.0 and projected < a.distance_to(b) + 2.0:
+				nearest_depth = minf(nearest_depth, distance)
+		if is_finite(nearest_depth):
+			depth = maxf(2.0, nearest_depth)
+		var half_width := size_value.x * 0.5 + (3.0 if treatment == "cannery" else 1.2)
+		var back := -0.4
+		if kind == "water_tower" or kind == "grain_silo":
+			back = -size_value.z - 2.0
+		var pad := PackedVector2Array([
+			facade - right * half_width + forward * back,
+			facade + right * half_width + forward * back,
+			facade + right * half_width + forward * depth,
+			facade - right * half_width + forward * depth
+		])
+		var batch: Dictionary = treatments[treatment]
+		_flat_polygon(pad, -0.006, batch.vertices, batch.normals)
+		if kind == "cannery" and depth > 5.0:
+			var bays := maxi(2, roundi(size_value.x / 8.0))
+			var bay_width := size_value.x / bays
+			var bay_depth := minf(7.0, depth - 0.7)
+			for index in range(bays):
+				var offset := -size_value.x * 0.5 + (index + 0.5) * bay_width
+				var centre := facade + right * offset + forward * (bay_depth * 0.5 + 0.4)
+				for side: float in [-1.0, 1.0]:
+					_line_mark(centre + right * side * bay_width * 0.36, forward, bay_depth, 0.10, loading_vertices, loading_normals, -0.002)
+				_line_mark(centre + forward * bay_depth * 0.5, right, bay_width * 0.72, 0.10, loading_vertices, loading_normals, -0.002)
+		if treatment == "market":
+			var distance := 2.0
+			while distance < depth:
+				_line_mark(facade + forward * distance, right, half_width * 2.0, 0.045, paving_vertices, paving_normals, -0.002)
+				distance += 2.5
+			var offset := -half_width + 2.5
+			while offset < half_width:
+				_line_mark(facade + right * offset + forward * (depth + back) * 0.5, forward, depth - back, 0.045, paving_vertices, paving_normals, -0.002)
+				offset += 2.5
+	for key: String in treatments:
+		var batch: Dictionary = treatments[key]
+		_mesh("PortAlderForecourt_" + key, batch.vertices, batch.normals, _material("alder_forecourt_" + key, batch.tint))
+	_mesh("PortAlderLoadingBays", loading_vertices, loading_normals, _material("alder_loading_paint", Color("b9c5b7")))
+	_mesh("PortAlderPavingJoints", paving_vertices, paving_normals, _material("alder_paving_joints", Color("b9a688")))
+
+
+func _build_road_objects() -> void:
+	var objects: Array[Dictionary] = Layout.props()
+	var chunks: Dictionary = {}
+	var resources: Dictionary = {}
+	var material := PhysicsMaterial.new()
+	material.friction = 0.65
+	material.bounce = 0.08
+	for kind: String in ["cone", "crate", "drum", "sign", "tire"]:
+		_prop_meshes[kind] = _cargo_mesh(kind)
+		var shape: Shape3D
+		var center := Vector3.ZERO
+		var orientation := Basis.IDENTITY
+		var mass_value := 18.0
+		var elevation := 0.53
+		match kind:
+			"cone":
+				var cylinder := CylinderShape3D.new()
+				cylinder.radius = 0.38
+				cylinder.height = 1.0
+				shape = cylinder
+				center.y = 0.5
+				mass_value = 4.5
+				elevation = -0.04
+			"crate":
+				var box := BoxShape3D.new()
+				box.size = Vector3(1.2, 1.14, 1.2)
+				shape = box
+			"drum":
+				var cylinder := CylinderShape3D.new()
+				cylinder.radius = 0.44
+				cylinder.height = 1.14
+				shape = cylinder
+				mass_value = 28.0
+			"sign":
+				var frame := ConvexPolygonShape3D.new()
+				var vertices := PackedVector3Array()
+				for side: float in [-1.0, 1.0]:
+					for end: float in [-1.0, 1.0]:
+						vertices.append(Vector3(side * 0.49, -0.58, end * 0.37))
+						vertices.append(Vector3(side * 0.49, 0.62, end * 0.07))
+				frame.points = vertices
+				shape = frame
+				mass_value = 5.0
+				elevation = 0.54
+			"tire":
+				var cylinder := CylinderShape3D.new()
+				cylinder.radius = 0.53
+				cylinder.height = 0.30
+				shape = cylinder
+				orientation = Basis(Vector3.RIGHT, PI * 0.5)
+				mass_value = 8.5
+				elevation = 0.49
+		resources[kind] = {"shape": shape, "center": center, "orientation": orientation, "mass": mass_value, "elevation": elevation}
+	for object: Dictionary in objects:
+		var kind: String = object.kind
+		var resource: Dictionary = resources[kind]
+		var body := RoadProp.new()
+		body.name = "%s%d" % [{"cone": "TrafficCone", "crate": "CargoCrate", "drum": "RoadDrum", "sign": "MarketSign", "tire": "SpareTire"}[kind], road_props.size() + 1]
+		body.set_meta("kind", kind)
+		body.mass = resource.mass
+		body.sleeping = true
+		body.continuous_cd = true
+		body.linear_damp = 0.2
+		body.angular_damp = 0.7
+		body.physics_material_override = material
+		body.transform = Transform3D(Basis(Vector3.UP, object.yaw), Vector3(object.point.x, resource.elevation, object.point.y))
+		var collider := CollisionShape3D.new()
+		collider.shape = resource.shape
+		collider.transform = Transform3D(resource.orientation, resource.center)
+		body.add_child(collider)
+		add_child(body)
+		var index := road_props.size()
+		road_props.append(body)
+		_prop_starts.append(body.transform)
+		var cell := Vector2i((object.point / PROP_CHUNK_SIZE).floor())
+		var key := "%s_%d_%d" % [kind, cell.x, cell.y]
+		if not chunks.has(key):
+			chunks[key] = {"kind": kind, "cell": cell, "indices": []}
+		chunks[key].indices.append(index)
+	for key: String in chunks:
+		var chunk: Dictionary = chunks[key]
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = _prop_meshes[chunk.kind]
+		instances.instance_count = chunk.indices.size()
+		var batch := MultiMeshInstance3D.new()
+		batch.name = "RoadProps_" + key
+		batch.position = Vector3((chunk.cell.x + 0.5) * PROP_CHUNK_SIZE, 0, (chunk.cell.y + 0.5) * PROP_CHUNK_SIZE)
+		batch.multimesh = instances
+		batch.visibility_range_end = PROP_DRAW_DISTANCE
+		add_child(batch)
+		var bounds := AABB()
+		for slot in range(chunk.indices.size()):
+			var body: RoadProp = road_props[chunk.indices[slot]]
+			body.render_batch = batch
+			body.render_slot = slot
+			body.render_from_world = batch.global_transform.affine_inverse()
+			body.render_mesh_bounds = instances.mesh.get_aabb()
+			var pose := body.render_from_world * body.global_transform
+			var body_bounds := pose * body.render_mesh_bounds
+			bounds = body_bounds if slot == 0 else bounds.merge(body_bounds)
+			body.sync_visual(body.global_transform)
+		instances.custom_aabb = bounds
+		_prop_batch_starts[batch] = bounds
+	reset_road_props()
+
+
+func reset_road_props() -> void:
+	super.reset_road_props()
+	for index in range(road_props.size()):
+		var body: RoadProp = road_props[index]
+		body.sync_visual(global_transform * _prop_starts[index])
+	for batch: MultiMeshInstance3D in _prop_batch_starts:
+		var bounds := _prop_batch_starts[batch]
+		batch.multimesh.custom_aabb = bounds
+		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
+		batch.visibility_range_end = PROP_DRAW_DISTANCE + radius
+
+
+func _cargo_mesh(kind: String) -> ArrayMesh:
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var material := _material("alder_prop_colors", Color.WHITE)
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.metallic_specular = 0.12
+	builder.set_material(material)
+	var wood := Color("ba7844")
+	var cream := Color("e5bb7d")
+	var dark := Color("334a49")
+	var orange := Color("dc623d")
+	match kind:
+		"cone":
+			_prop_part(builder, "box", Vector3(0.79, 0.09, 0.79), Vector3(0, 0.045, 0), Color("2c3438"))
+			var edges := [0.09, 0.43, 0.68, 0.97]
+			var radii := [0.35, 0.222, 0.157, 0.096]
+			for index in range(3):
+				var sleeve := CylinderMesh.new()
+				sleeve.height = edges[index + 1] - edges[index]
+				sleeve.bottom_radius = radii[index]
+				sleeve.top_radius = radii[index + 1]
+				sleeve.radial_segments = 10
+				_prop_geometry(builder, sleeve, Transform3D(Basis.IDENTITY, Vector3(0, (edges[index + 1] + edges[index]) * 0.5, 0)), PAINT if index == 1 else Color("ff7838"))
+		"crate":
+			_prop_part(builder, "box", Vector3(1.18, 0.11, 1.18), Vector3(0, -0.51, 0), wood)
+			for level in range(4):
+				var height := -0.35 + level * 0.245
+				for side: float in [-1.0, 1.0]:
+					_prop_part(builder, "box", Vector3(1.2, 0.18, 0.075), Vector3(0, height, side * 0.565), wood)
+					_prop_part(builder, "box", Vector3(0.075, 0.18, 1.2), Vector3(side * 0.565, height, 0), wood)
+			for side: float in [-1.0, 1.0]:
+				_prop_part(builder, "box", Vector3(1.45, 0.10, 0.055), Vector3(0, 0.02, side * 0.61), cream, Basis(Vector3.FORWARD, -0.69))
+				_prop_part(builder, "box", Vector3(0.055, 0.10, 1.45), Vector3(side * 0.61, 0.02, 0), cream, Basis(Vector3.RIGHT, -0.69))
+				for other: float in [-1.0, 1.0]:
+					_prop_part(builder, "box", Vector3(0.11, 1.14, 0.11), Vector3(side * 0.53, 0, other * 0.53), cream)
+					_prop_part(builder, "sphere", Vector3(0.39, 0.39, 0.39), Vector3(side * 0.225, 0.37, other * 0.225), orange)
+		"drum":
+			_prop_part(builder, "cylinder", Vector3(0.88, 1.14, 0.88), Vector3.ZERO, orange)
+			for side: float in [-1.0, 1.0]:
+				_prop_part(builder, "cylinder", Vector3(0.895, 0.16, 0.895), Vector3(0, side * 0.27, 0), PAINT)
+				_prop_part(builder, "cylinder", Vector3(0.91, 0.055, 0.91), Vector3(0, side * 0.535, 0), dark)
+			_prop_part(builder, "cylinder", Vector3(0.79, 0.025, 0.79), Vector3(0, 0.58, 0), cream)
+			_prop_part(builder, "cylinder", Vector3(0.09, 0.035, 0.09), Vector3(0.19, 0.60, 0.1), dark)
+		"sign":
+			for side: float in [-1.0, 1.0]:
+				var tilt := Basis(Vector3.RIGHT, -side * 0.28)
+				var center := Vector3(0, -0.005, side * 0.17)
+				_prop_part(builder, "box", Vector3(0.95, 1.17, 0.075), center, PAINT, tilt)
+				_prop_part(builder, "box", Vector3(0.78, 0.91, 0.026), center + tilt * Vector3(0, 0.015, side * 0.055), Color("326b69"), tilt)
+				var face := tilt * Basis(Vector3.UP, PI if side < 0 else 0.0)
+				_prop_part(builder, "text", Vector3.ONE, center + tilt * Vector3(0, 0.28, side * 0.078), PAINT, face)
+				_prop_part(builder, "sphere", Vector3(0.29, 0.29, 0.055), center + tilt * Vector3(0, -0.005, side * 0.088), orange, tilt)
+				_prop_part(builder, "box", Vector3(0.12, 0.055, 0.014), center + tilt * Vector3(0.045, 0.155, side * 0.09), Color("a8cc8c"), face * Basis(Vector3.BACK, 0.42))
+				for row in range(2):
+					_prop_part(builder, "box", Vector3(0.43 - row * 0.13, 0.022, 0.012), center + tilt * Vector3(0, -0.23 - row * 0.09, side * 0.078), PAINT, tilt)
+			_prop_part(builder, "cylinder", Vector3(1.01, 0.075, 0.075), Vector3(0, 0.60, 0), dark, Basis(Vector3.FORWARD, PI * 0.5))
+		"tire":
+			var tire := TorusMesh.new()
+			tire.inner_radius = 0.27
+			tire.outer_radius = 0.53
+			tire.rings = 20
+			tire.ring_segments = 6
+			_prop_geometry(builder, tire, Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled_local(Vector3(1, 1.15, 1)), Vector3.ZERO), Color("273238"))
+			for index in range(14):
+				var angle := TAU * index / 14.0
+				var radius := Vector3(cos(angle), sin(angle), 0)
+				var orientation := Basis(Vector3.BACK, angle)
+				_prop_part(builder, "box", Vector3(0.045, 0.15, 0.285), radius * 0.515, Color("344148"), orientation)
+			for index in range(4):
+				var angle := TAU * index / 4.0 + 0.25
+				var radius := Vector3(cos(angle), sin(angle), 0)
+				for side: float in [-1.0, 1.0]:
+					_prop_part(builder, "box", Vector3(0.035, 0.14, 0.012), radius * 0.405 + Vector3(0, 0, side * 0.151), PAINT, Basis(Vector3.BACK, angle))
+	builder.index()
+	return builder.commit()
+
+
+func _prop_part(builder: SurfaceTool, kind: String, size_value: Vector3, point: Vector3, color: Color, orientation := Basis.IDENTITY) -> void:
+	var primitive: PrimitiveMesh
+	match kind:
+		"cylinder":
+			var cylinder := CylinderMesh.new()
+			cylinder.height = 1.0
+			cylinder.radial_segments = 12
+			primitive = cylinder
+		"sphere":
+			var sphere := SphereMesh.new()
+			sphere.height = 1.0
+			sphere.radius = 0.5
+			sphere.radial_segments = 8
+			sphere.rings = 4
+			primitive = sphere
+		"text":
+			var text_mesh := TextMesh.new()
+			text_mesh.font = PROP_FONT
+			text_mesh.text = "FRUIT"
+			text_mesh.font_size = 32
+			text_mesh.pixel_size = 0.005
+			text_mesh.depth = 0.001
+			primitive = text_mesh
+		_:
+			primitive = BoxMesh.new()
+	_prop_geometry(builder, primitive, Transform3D(orientation.scaled_local(size_value), point), color)
+
+
+func _prop_geometry(builder: SurfaceTool, primitive: PrimitiveMesh, pose: Transform3D, color: Color) -> void:
+	var arrays := primitive.get_mesh_arrays()
+	var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var normal_basis := pose.basis.inverse().transposed()
+	builder.set_color(color)
+	for index in indices:
+		builder.set_normal((normal_basis * normals[index]).normalized())
+		builder.add_vertex(pose * positions[index])

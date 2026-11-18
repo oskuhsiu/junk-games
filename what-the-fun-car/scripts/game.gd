@@ -3,6 +3,8 @@ extends Node3D
 
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
+const PortAlder = preload("res://scripts/port_alder.gd")
+const TownLayout = preload("res://scripts/port_alder_layout.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
@@ -30,6 +32,8 @@ var duty: Duty
 var course_index := 0
 var vehicle_index := 0
 var event_index := 0
+var free_drive := false
+var distance_driven := 0.0
 var running := false
 var finished := false
 var lap := 1
@@ -103,6 +107,8 @@ func _ready() -> void:
 	hud.siren_volume_requested.connect(_cycle_siren_volume)
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
 	hud.selection_requested.connect(_enter_grid)
+	hud.free_drive_requested.connect(enter_free_drive)
+	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
 	add_child(audio)
 	var error := _record.load(record_path)
@@ -171,12 +177,15 @@ func _build_course() -> void:
 		track.queue_free()
 		gates = null
 		duty = null
-	track = RacingTrack.new()
+	track = PortAlder.new() if free_drive else RacingTrack.new()
 	track.course_index = course_index
-	track.name = "Circuit"
+	track.name = "PortAlder" if free_drive else "Circuit"
 	add_child(track)
-	hud.setup_course(track.curve)
-	var mesa := course_index == 1
+	if free_drive:
+		hud.setup_open_area(TownLayout.STREETS, TownLayout.SHORE, TownLayout.BOUNDS)
+	else:
+		hud.setup_course(track.curve)
+	var mesa := not free_drive and course_index == 1
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
 	_environment.ambient_light_color = Color("ebc9c3") if mesa else Color("c9e4f4")
 	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
@@ -199,7 +208,7 @@ func _build_car() -> void:
 
 
 func _cycle_course(direction: int = 1) -> void:
-	if _started or event_index == DISPATCH:
+	if _started or free_drive or event_index == DISPATCH:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
 	_race_course = course_index
@@ -211,6 +220,10 @@ func _cycle_vehicle(direction: int = 1) -> void:
 	if _started:
 		return
 	vehicle_index = posmod(vehicle_index + direction, VEHICLE_IDS.size())
+	if free_drive:
+		_build_car()
+		_enter_grid()
+		return
 	event_index = DISPATCH if CALLS.has(VEHICLE_IDS[vehicle_index]) else _race_event
 	var next_course := 0 if event_index == DISPATCH else _race_course
 	if course_index != next_course:
@@ -221,7 +234,7 @@ func _cycle_vehicle(direction: int = 1) -> void:
 
 
 func _cycle_event(direction: int = 1) -> void:
-	if _started:
+	if _started or free_drive:
 		return
 	var available := EVENT_NAMES.size() if course_index == 0 and CALLS.has(VEHICLE_IDS[vehicle_index]) else EVENT_IDS.size()
 	event_index = posmod(event_index + direction, available)
@@ -243,7 +256,10 @@ func _prepare_attempt() -> void:
 	siren_on = false
 	car.set_physics_process(false)
 	car.reset_to(track.get_spawn_transform())
-	track.reset_cones()
+	track.reset_road_props()
+	if free_drive:
+		track.process_mode = Node.PROCESS_MODE_DISABLED
+	distance_driven = 0.0
 	_paused_velocity = Vector3.ZERO
 	_paused_angular_velocity = Vector3.ZERO
 	lap_time = 0.0
@@ -256,7 +272,7 @@ func _prepare_attempt() -> void:
 	_next_checkpoint = 0
 	_next_stamp = 0
 	_last_position = car.global_position
-	_last_progress = track.progress_at(_last_position)
+	_last_progress = 0.0 if free_drive else track.progress_at(_last_position)
 	_last_speed = 0.0
 	_acceleration = 0.0
 	_impact_offset = Vector3.ZERO
@@ -270,41 +286,69 @@ func _prepare_attempt() -> void:
 		duty.get_parent().remove_child(duty)
 		duty.queue_free()
 		duty = null
-	if event_index == 1:
+	if not free_drive and event_index == 1:
 		gates = Gates.new()
 		track.add_child(gates)
 		gates.setup(track)
-	if event_index == DISPATCH:
+	if not free_drive and event_index == DISPATCH:
 		duty = Duty.new()
 		track.add_child(duty)
 		duty.setup(VEHICLE_IDS[vehicle_index], track)
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 		_update_duty_hud()
-	else:
+	elif not free_drive:
 		_update_race_hud()
 	_sync_responder()
 
 
 func _enter_grid() -> void:
 	_prepare_attempt()
-	best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
-	var event_title: String = CALLS[VEHICLE_IDS[vehicle_index]][1] if duty != null else EVENT_NAMES[event_index]
-	hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length, best_lap)
-	if duty != null:
-		var call: Array = CALLS[VEHICLE_IDS[vehicle_index]]
-		hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary())
-		_update_duty_hud()
+	if free_drive:
+		best_lap = 0.0
+		hud.set_selection("Port Alder", VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
+		hud.set_free_drive_selection()
+		hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 	else:
-		_update_race_hud()
+		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
+		var event_title: String = CALLS[VEHICLE_IDS[vehicle_index]][1] if duty != null else EVENT_NAMES[event_index]
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length, best_lap)
+		if duty != null:
+			var call: Array = CALLS[VEHICLE_IDS[vehicle_index]]
+			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary())
+			_update_duty_hud()
+		else:
+			_update_race_hud()
 	if not _view_chosen:
-		camera_mode = 1 if duty != null else 0
+		camera_mode = 1 if free_drive or duty != null else 0
 	_sync_responder()
 	hud.set_driving_enabled(false)
 	hud.show_overlay("start")
 	hud.set_view_label("FIRST PERSON" if camera_mode == 0 else "CHASE CAM")
 
 
+func enter_free_drive() -> void:
+	if free_drive:
+		start_run()
+		return
+	free_drive = true
+	_build_course()
+	_enter_grid()
+	start_run()
+
+
+func leave_free_drive() -> void:
+	if not free_drive:
+		return
+	free_drive = false
+	if event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index]):
+		event_index = _race_event
+		course_index = _race_course
+	_build_course()
+	_enter_grid()
+
+
 func _record_section() -> String:
+	assert(not free_drive)
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
 	return "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[event_index]]
@@ -317,15 +361,19 @@ func _physics_process(delta: float) -> void:
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
 		car.set_controls(controls.steering, controls.throttle, controls.brake)
-	lap_time += delta
-	var progress := track.progress_at(car.global_position)
+	if free_drive:
+		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
+		distance_driven += travelled
+	else:
+		lap_time += delta
+	var progress := 0.0 if free_drive else track.progress_at(car.global_position)
 	if duty != null:
 		var previous_siren := duty.wants_siren
 		var previous_stage := duty.stage
 		var was_locked := duty.locked
 		duty.advance(delta, car, controls.brake)
 		_after_duty_action(previous_siren, previous_stage, was_locked)
-	elif not car.reverse_gear:
+	elif not free_drive and not car.reverse_gear:
 		_advance_race(delta, progress)
 	if not running:
 		return
@@ -487,6 +535,8 @@ func _process(delta: float) -> void:
 	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta)
 	if running:
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
+		if free_drive:
+			hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 
 
 func _update_camera(delta: float) -> void:
@@ -534,7 +584,7 @@ func _update_camera(delta: float) -> void:
 		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) + speed_ratio * 0.8) + Vector3.UP * (4.0 if tall else 3.05)
 		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64
 	var roughness := 0.0
-	if running and car.global_position.distance_to(track.curve.sample_baked(_last_progress, true)) > 6.6:
+	if running and not free_drive and car.global_position.distance_to(track.curve.sample_baked(_last_progress, true)) > 6.6:
 		roughness = speed_ratio * 0.030
 	var side_motion := right * (sin(_phase * 27.0) * 0.025 + clampf(car.slip_angle, -0.65, 0.65) * 0.30) * car.drift_strength
 	var road_motion := Vector3.UP * sin(_phase * 65.0) * roughness
@@ -547,6 +597,13 @@ func _update_camera(delta: float) -> void:
 		camera.global_position = target_position
 	else:
 		camera.global_position = camera.global_position.lerp(target_position, 1.0 - exp(-12.0 * delta))
+	if free_drive and camera_mode == 1:
+		var camera_anchor := car.global_position + Vector3.UP * (1.45 if tall else 0.9)
+		var sight := PhysicsRayQueryParameters3D.create(camera_anchor, camera.global_position)
+		sight.exclude = [car.get_rid()]
+		var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
+		if not obstruction.is_empty():
+			camera.global_position = obstruction.position + obstruction.normal * 0.3
 	camera.look_at(look_target, Vector3.UP)
 	camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
 	var target_fov := (72.0 if camera_mode == 0 else 63.0) + speed_ratio * 10.0 * _motion_scale
@@ -559,6 +616,8 @@ func start_run() -> void:
 	if running or finished:
 		return
 	car.freeze = duty != null and duty.locked
+	if free_drive:
+		track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
 		car.linear_velocity = _paused_velocity
 		car.angular_velocity = _paused_angular_velocity
@@ -586,6 +645,8 @@ func toggle_pause() -> void:
 	_paused_velocity = car.linear_velocity
 	_paused_angular_velocity = car.angular_velocity
 	running = false
+	if free_drive:
+		track.process_mode = Node.PROCESS_MODE_DISABLED
 	if duty != null:
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 	_sync_responder()

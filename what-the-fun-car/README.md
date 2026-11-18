@@ -1,10 +1,14 @@
 # What the Fun Car
 
-**Coast Dispatch · 0.3.3** is a Godot 4.7 driving game for iPad and desktop. Drive a patrol car, fire engine or ambulance on a call at Breakwater Bay, or race any of the five vehicles. The [Coast Dispatch illustrated report](docs/coast-dispatch.html) includes in-game pictures and three playable sirens. The [Postcard Rally report](docs/postcard-rally.html) contains footage and maps of the original circuits.
+**Port Alder · 0.4.1** is a Godot 4.7 driving game for iPad and desktop. Explore an island, race the two postcard circuits or take an emergency call at Breakwater Bay. [Port Alder map and illustrated report](docs/port-alder.html) · [Coast Dispatch and three playable sirens](docs/coast-dispatch.html) · [Postcard Rally footage and circuit maps](docs/postcard-rally.html)
 
 ## Run
 
 On this Mac, double-click `Play.command`. On other platforms, open `project.godot` in Godot 4.7 and press Play. From an imported project directory, you can also run `godot --path .`.
+
+Choose any car and press **Free Drive** in the Garage to start on Market Street in Port Alder. At the first major junction, turn left for Orchard Lane or right for Cannery Row. The island spans 1.2 by 0.9 km and has 10.4 km of interconnected streets. Cross the open shoulders to explore the fields. Buildings stop the car. The 803 loose objects include cones, fruit crates, oil drums, folding market signs and rolling tires. Look for drum triangles on cleared lots near the cannery and tire slaloms beside the orchard road. The map arrow points where the car faces, and the odometer shows distance since the start of the drive.
+
+To change cars on the island, open **Pause → Change Event**, pick a car and tap **Explore**. **Events** returns to the racing garage. **Restart** or driving off the island returns the car and loose cargo to their starting places.
 
 Select **Patrol Car**, **Fire Engine** or **Ambulance** on the garage ticket. **Take Call** starts that vehicle's assignment at Breakwater Bay. The diamond on the map marks the next stop. Each Duty Log shows the work completed, elapsed time and quality score. A lower quality penalty wins, with elapsed time breaking ties. Retry starts a new assignment. Change Event returns to the garage.
 
@@ -49,7 +53,7 @@ Start in landscape with the Home button on the right. Rotate either way. At 90°
 
 The scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 
-In every race and duty, come to a stop, tap **Gear D** to select **R**, then press **GO** to back up. Brake before shifting back to **D**. Starting or retrying an event puts the car in Drive.
+In every mode, come to a stop, tap **Gear D** to select **R**, then press **GO** to back up. Brake before shifting back to **D**. Starting or retrying puts the car in Drive.
 
 iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. The Home-right sensor reading and rendered horizon have been cross-checked on the physical Pp iPad. See [verification](docs/verification.md).
 
@@ -72,6 +76,8 @@ For a development-signed build, provide your Apple team identifier:
 ```bash
 python3 tools/build_ios.py --sign --team-id YOUR_TEAM_ID
 ```
+
+For a development-signed **Release** installation with the optimized Godot engine and Xcode Release configuration, run `python3 tools/build_ios.py --release --sign --team-id YOUR_TEAM_ID`. Its device product is `build/ios-release/DerivedData/Build/Products/Release-iphoneos/WhatTheFunCar.app`. The default command builds Debug.
 
 Local identifiers are kept in ignored `export_presets.cfg`; `export_presets.example.cfg` contains shareable settings. Development signing and physical installation are separate from the unsigned build.
 
@@ -100,6 +106,13 @@ godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
+```
+
+Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.
+
+```bash
+godot --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
 ```
 
 Normal play saves `circuit_record.cfg` under Godot’s per-application user-data directory. The runtime checks and capture tool write separate records under `build/`.

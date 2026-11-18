@@ -18,6 +18,12 @@ The first expansion adds vehicle classes and simple appearance changes, multiple
 
 ## User Stories
 
+### Port Alder free driving
+
+The Garage's **Free Drive** action takes the selected car straight to Market Square. Two-way streets connect the town centre, the eastern cannery and the western orchards. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
+
+The five cars retain steering, both cameras, brakes and reverse. Emergency vehicles retain their sirens. The HUD shows the current district, trip distance, speed and the direction the car faces on the street map. The session runs until the player leaves. Restart restores all road objects and the Market Street spawn. [Street map and driving examples](port-alder.html)
+
 Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. Stories 70–72 specify the vehicle fleet planned after Postcard Rally. The selected slice and its acceptance determine implementation scope.
 
 1. As an iPad player, I want to steer by rotating the tablet like a wheel, so that driving uses the device I am holding.

@@ -7,6 +7,7 @@ import subprocess
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--simulator", action="store_true", help="build an unsigned iPad Simulator app for the current host")
+parser.add_argument("--release", action="store_true", help="use the Godot release template and Xcode Release configuration")
 parser.add_argument("--sign", action="store_true")
 parser.add_argument("--team-id")
 options = parser.parse_args()
@@ -23,17 +24,21 @@ if options.team_id:
     lines = text.splitlines()
     lines = [f'application/app_store_team_id="{options.team_id}"' if line.startswith("application/app_store_team_id=") else line for line in lines]
     preset.write_text("\n".join(lines) + "\n")
-build = project / ("build/ios-simulator" if options.simulator else "build/ios")
+configuration = "Release" if options.release else "Debug"
+build_name = "ios-simulator" if options.simulator else "ios"
+if options.release:
+    build_name += "-release"
+build = project / "build" / build_name
 build.mkdir(parents=True, exist_ok=True)
 (project / "build/.gdignore").touch()
 subprocess.run([
     "godot", "--headless", "--path", str(project),
-    "--log-file", str(project / ("build/ios-simulator-export.log" if options.simulator else "build/ios-export.log")),
-    "--export-debug", "iOS", str(build / "WhatTheFunCar.ipa"),
+    "--log-file", str(build.parent / f"{build_name}-export.log"),
+    "--export-release" if options.release else "--export-debug", "iOS", str(build / "WhatTheFunCar.ipa"),
 ], check=True)
 command = [
     "xcodebuild", "-project", str(build / "WhatTheFunCar.xcodeproj"),
-    "-scheme", "WhatTheFunCar", "-configuration", "Debug",
+    "-scheme", "WhatTheFunCar", "-configuration", configuration,
     "-destination", "generic/platform=iOS Simulator" if options.simulator else "generic/platform=iOS",
     "-derivedDataPath", str(build / "DerivedData"),
 ]
@@ -52,5 +57,5 @@ build_log = build / "xcodebuild.log"
 print(f"Building {'Simulator' if options.simulator else 'physical iPad'} app; Xcode log: {build_log}", flush=True)
 with build_log.open("w") as log:
     subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
-product = "Debug-iphonesimulator" if options.simulator else "Debug-iphoneos"
+product = f"{configuration}-{'iphonesimulator' if options.simulator else 'iphoneos'}"
 print(build / f"DerivedData/Build/Products/{product}/WhatTheFunCar.app")

@@ -12,6 +12,8 @@ signal course_requested
 signal vehicle_requested
 signal event_requested
 signal selection_requested
+signal free_drive_requested
+signal events_requested
 signal course_previous_requested
 signal vehicle_previous_requested
 signal event_previous_requested
@@ -39,11 +41,20 @@ class CourseMap extends Control:
 	var has_stamp := false
 	var duty_marker := false
 	var course_bounds := Rect2()
+	var streets: Array = []
+	var shore := PackedVector2Array()
+	var street_lines: Array[PackedVector2Array] = []
+	var island := PackedVector2Array()
+	var heading := Vector2.UP
+	var open_area := false
 
 	func _ready() -> void:
 		resized.connect(_update_route_line)
 
 	func set_course(curve: Curve3D) -> void:
+		open_area = false
+		streets = []
+		shore.clear()
 		points.clear()
 		var length := curve.get_baked_length()
 		var intervals := maxi(1, ceili(length / 5.0))
@@ -55,10 +66,27 @@ class CourseMap extends Control:
 			course_bounds = course_bounds.expand(point)
 		_update_route_line()
 
+	func set_open_area(roads: Array, coastline: Array, bounds: Rect2) -> void:
+		open_area = true
+		streets = roads
+		shore = PackedVector2Array(coastline)
+		course_bounds = bounds
+		points.clear()
+		_update_route_line()
+
 	func _update_route_line() -> void:
 		route_line.clear()
 		for point: Vector2 in points:
 			route_line.append(_map_point(point))
+		island.clear()
+		street_lines.clear()
+		for point: Vector2 in shore:
+			island.append(_map_point(point))
+		for street: Array in streets:
+			var line := PackedVector2Array()
+			for point: Vector2 in street:
+				line.append(_map_point(point))
+			street_lines.append(line)
 		queue_redraw()
 
 	func _map_point(point: Vector2) -> Vector2:
@@ -69,14 +97,24 @@ class CourseMap extends Control:
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.055, 0.13, 0.16, 0.88))
 		draw_rect(Rect2(Vector2.ZERO, size), TEAL, false, 1.0)
-		if route_line.size() < 2:
-			return
-		draw_polyline(route_line, CREAM, 2.4, true)
-		draw_rect(Rect2(route_line[0] - Vector2(3, 3), Vector2(6, 6)), CREAM)
+		if open_area:
+			draw_colored_polygon(island, Color("577e72"))
+			for line: PackedVector2Array in street_lines:
+				draw_polyline(line, CREAM, 1.7, true)
+		else:
+			if route_line.size() < 2:
+				return
+			draw_polyline(route_line, CREAM, 2.4, true)
+			draw_rect(Rect2(route_line[0] - Vector2(3, 3), Vector2(6, 6)), CREAM)
 		if has_stamp:
 			var stamp := _map_point(stamp_position)
 			draw_colored_polygon(PackedVector2Array([stamp + Vector2(0, -6), stamp + Vector2(6, 0), stamp + Vector2(0, 6), stamp + Vector2(-6, 0)]), Color("ff805e") if duty_marker else GOLD)
 		var marker := _map_point(car_position)
+		if open_area:
+			var side := heading.orthogonal()
+			draw_circle(marker, 6.4, INK, true, -1.0, true)
+			draw_colored_polygon(PackedVector2Array([marker + heading * 8, marker - heading * 4 + side * 4, marker - heading * 2, marker - heading * 4 - side * 4]), Color("ff875c"))
+			return
 		draw_circle(marker, 6.0, INK, true, -1.0, true)
 		draw_circle(marker, 4.2, Color("ff694a"), true, -1.0, true)
 
@@ -100,6 +138,7 @@ var _siren_volume_button: Button
 var _siren_mute_button: Button
 var _responder_available := false
 var _duty := false
+var _free_drive := false
 var _touch_actions: Dictionary[Button, Callable]
 var _touch_contacts: Dictionary[int, Button]
 
@@ -121,6 +160,8 @@ var _ticket: Control
 var _pages: Dictionary[String, Control]
 var _art: Dictionary[String, Control]
 var _drive_button: Button
+var _free_drive_button: Button
+var _events_button: Button
 var _motion_button: Button
 var _resume_button: Button
 var _retry_button: Button
@@ -278,11 +319,16 @@ func _build_overlay() -> void:
 	_course.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_vehicle = _selector(start, "Car", "Rally Pickup", 447, vehicle_requested, vehicle_previous_requested)
 	_event = _selector(start, "Event", "Time Trial", 502, event_requested, event_previous_requested)
+	_event.add_theme_color_override("font_disabled_color", INK)
+	_event.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_rule(start, 550, INK)
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
-	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 645, 402, 68), CORAL, CREAM, 51, start_requested)
+	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 645, 196, 68), CORAL, CREAM, 36, start_requested)
+	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 645, 196, 68), INK, CREAM, 32, free_drive_requested)
+	_events_button = _button(start, "EVENTS", Rect2(241, 645, 196, 68), TEAL, INK, 32, events_requested)
+	_events_button.hide()
 
 	var paused := _page("pause")
 	_label(paused, "POSTCARD RALLY", Rect2(38, 159, 400, 35), 31, INK, true)
@@ -464,8 +510,20 @@ func set_opposite_bottom(opposite: bool) -> void:
 func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
 
+func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
+	_map.set_open_area(streets, shore, bounds)
+
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
 	_duty = false
+	_free_drive = false
+	_free_drive_button.show()
+	_events_button.hide()
+	_best.show()
+	_time.add_theme_font_size_override("font_size", 48)
+	_timing.size.y = 123
+	_event.disabled = false
+	for arrow: Node in _event.get_children():
+		arrow.show()
 	_timing.show()
 	_duty_panel.hide()
 	_work_button.text = ""
@@ -480,6 +538,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_start_line_one.text = "WHAT THE"
 	_start_line_two.text = "FUN CAR"
 	_drive_button.text = "DRIVE  ››"
+	_drive_button.add_theme_font_size_override("font_size", 36)
 	_result_title.text = "FINISH"
 	_course.text = course
 	_course.accessibility_name = "Course " + course
@@ -492,10 +551,39 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_result_heading.text = "%s   /   %s" % [course.to_upper(), vehicle.to_upper()]
 	for art: Control in _art.values():
 		art.service = ""
+		art.town = false
 		art.mesa = course == "Red Mesa"
 		art.queue_redraw()
 
 	_sync_responder_buttons()
+
+func set_free_drive_selection() -> void:
+	_free_drive = true
+	_free_drive_button.hide()
+	_events_button.show()
+	_course.disabled = true
+	_event.disabled = true
+	for picker: Button in [_course, _event]:
+		for arrow: Node in picker.get_children():
+			arrow.hide()
+	_start_brand.text = "PORT ALDER"
+	_start_line_one.text = "TAKE THE"
+	_start_line_two.text = "LONG WAY"
+	_drive_button.text = "EXPLORE  ››"
+	_drive_button.add_theme_font_size_override("font_size", 32)
+	_event_detail.text = "Roll tires, tip market signs and knock down the oil drums."
+	_menu_best.text = "1.2 × 0.9 KM    /    3 DISTRICTS"
+	_time.add_theme_font_size_override("font_size", 36)
+	_best.hide()
+	_timing.size.y = 100
+	for art: Control in _art.values():
+		art.town = true
+		art.queue_redraw()
+
+func set_free_drive_progress(district: String, distance_m: float, forward: Vector3) -> void:
+	_lap.text = district.to_upper()
+	_time.text = "%.2f KM" % (distance_m / 1000.0)
+	_map.heading = Vector2(forward.x, forward.z).normalized()
 
 func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String) -> void:
 	_duty = true
@@ -510,6 +598,7 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 	_start_line_one.text = "FIRST"
 	_start_line_two.text = "RESPONSE"
 	_drive_button.text = "TAKE CALL  ››"
+	_drive_button.add_theme_font_size_override("font_size", 31)
 	_event_detail.text = brief
 	_menu_best.text = best_summary
 	_result_heading.text = title.to_upper()
@@ -571,7 +660,7 @@ func _sync_responder_buttons() -> void:
 	_siren_mute_button.visible = _responder_available
 
 func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: Vector2, has_next_stamp: bool) -> void:
-	if _duty:
+	if _duty or _free_drive:
 		return
 	_lap.text = "SECTOR %d / 3" % sector
 	if stamp_mode:
@@ -606,7 +695,7 @@ func update_state(speed_kph: float, _lap_number: int, elapsed: float, best: floa
 	_speed.text = str(roundi(absf(speed_kph)))
 	if _duty:
 		_duty_clock.text = "ELAPSED  " + format_time(elapsed)
-	else:
+	elif not _free_drive:
 		_time.text = format_time(elapsed)
 		_best.text = "BEST   %s" % _record_time(best)
 	_drift.visible = drift > 0.18 and _overlay_kind == "hidden"

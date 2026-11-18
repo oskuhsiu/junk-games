@@ -8,6 +8,7 @@ const GOLD := Color("dfa041")
 
 var mesa := false
 var service := ""
+var town := false
 static var _paper_grain: ImageTexture
 
 func _ready() -> void:
@@ -35,7 +36,9 @@ func _draw() -> void:
 		draw_circle(Vector2(39, y), 3.4, PAPER)
 		draw_circle(Vector2(227, y), 3.4, PAPER)
 	draw_rect(Rect2(48, 37, 170, 96), Color("ecc775") if mesa else Color("76b9bc"))
-	if not service.is_empty():
+	if town:
+		_draw_town_stamp()
+	elif not service.is_empty():
 		_draw_service_stamp()
 	elif mesa:
 		draw_circle(Vector2(186, 63), 20, Color("fae6a8"))
@@ -68,6 +71,27 @@ func _stripes(y: float) -> void:
 	for index in range(6):
 		var x := index * size.x / 6.0
 		_polygon([Vector2(x, y + 14), Vector2(x + 35, y + 14), Vector2(x + 55, y), Vector2(x + 20, y)], TEAL if index % 2 == 0 else GOLD)
+
+func _draw_town_stamp() -> void:
+	draw_rect(Rect2(48, 37, 170, 96), Color("83b9ad"))
+	draw_circle(Vector2(189, 57), 13, Color("ffdfa0"))
+	draw_rect(Rect2(48, 111, 170, 22), Color("406f61"))
+	_polygon([Vector2(81, 133), Vector2(119, 84), Vector2(132, 84), Vector2(169, 133)], INK)
+	draw_line(Vector2(124, 92), Vector2(125, 100), PAPER, 2.5)
+	draw_line(Vector2(125, 108), Vector2(127, 122), PAPER, 2.5)
+	for index in range(3):
+		var x := 53.0 + index * 21.0
+		var y := 87.0 - index * 3.0
+		draw_rect(Rect2(x, y, 18, 31), PAPER if index % 2 == 0 else GOLD)
+		draw_rect(Rect2(x, y - 5, 18, 6), CORAL)
+		draw_rect(Rect2(x + 5, y + 7, 5, 7), INK)
+		draw_rect(Rect2(x + 3, y + 21, 13, 5), TEAL)
+	draw_rect(Rect2(158, 81, 43, 35), CORAL)
+	_polygon([Vector2(154, 83), Vector2(179, 66), Vector2(205, 83)], INK)
+	draw_rect(Rect2(171, 94, 16, 22), PAPER)
+	draw_rect(Rect2(135, 57, 10, 45), GOLD)
+	draw_rect(Rect2(131, 52, 18, 8), INK)
+	draw_circle(Vector2(140, 66), 4, PAPER)
 
 func _draw_service_stamp() -> void:
 	var field := Color("244557")

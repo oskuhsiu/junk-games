@@ -1,3 +1,19 @@
+# Port Alder, 0.4.1 (8)
+
+Pp's eighth-generation iPad reported bundle `com.changyow.whatthefuncar`, version 0.4.1, build 8, after installation and launch. The preceding 0.4.0 (7) used the Godot Debug template and Xcode Debug. Build 8 uses the Godot Release template, Xcode Release and an Apple Development signature for direct device installation. The exported arm64 engine archive matches the official release template by SHA-256. The independently built device and Simulator game packs share SHA-256 `8dd182c2c8b2e62dce08bf94b4e0700674911239824cc8d09e9690583ee78568`. [Street map, collision photographs and physical iPad footage](port-alder.html)
+
+| Check | Observed result |
+| --- | --- |
+| Road network and scenery | All 79 street vertices form one connected network with 55 junctions and 10,399.5 m of roads. The 77 building footprints and 80 orchard trunks clear the pavement. Six cleared lots hold drum triangles or tire slaloms. |
+| Obstacle density | 803 movable bodies cover all 17 streets and several yards. The original 37 left eight streets empty. The largest measured along-road gap in the new layout is 39.12 m. Sampled cross-sections leave at least 6.21 m on one side for a bypass. Physics shape queries at all 803 starting poses found no overlap with fixed structures. |
+| Driving and collisions | The pickup drove 1,718 m from Market Square through Orchard Lane and Cannery Row and back. Throttle contact with a house stopped the car. Reverse took it 4.73 m clear. Native Jolt impacts dislodged each of the five loose-object types. Their rendered poses followed their physics bodies and reset together. |
+| Garage and records | All five cars entered town and reversed, and the three responders operated their sirens. Pause froze moving props, driving beyond the island recovered the car, and leaving Free Drive preserved the race save byte for byte. The race regression completed all 20 car/course/event combinations. Dispatch completed all three duties. |
+| Direct engine checks | The headless run passed 106 checks. The OpenGL run passed 116, including the ten checks that read GPU-backed MultiMesh instances. |
+| Physical iPad | The 0.4.0 native touch run opened Free Drive, accelerated, braked, paused and resumed. On 0.4.1 the player was already driving when the Garage-start automation attached. Its Garage prerequisite timed out before any touch was sent. The on-device footage records actual play across all three districts, with first-person and chase views. A separate live screenshot shows 3.06 km and 92 km/h. |
+| Rendering | In a continuous 12-second excerpt of the physical town drive, 359 consecutive frame transitions all changed visibly in the 30 fps recording. Nine device-wide Core Animation samples during the Release play session returned 58–60 fps. The player also switched to Red Mesa during that session. The recording and Core Animation sample cover different intervals. On a fixed set of desktop views, batching 803 props reduced their draw calls from 868 to 83 in Market Square, 674 to 57 at the cannery, and 567 to 49 in the orchard. |
+
+Local evidence is in `build/port-alder-smoke.json`, `build/port-alder-smoke-headless.json`, `build/port-alder-report/` and `build/qa/port-alder-native/`.
+
 # iPad gravity and all-vehicle reverse, 0.3.3 (6)
 
 The signed update was installed and launched on the eighth-generation Pp iPad. CoreDevice read back 0.3.3 build 6. [Illustrated before/after and native reverse capture](coast-dispatch.html#ipad).
