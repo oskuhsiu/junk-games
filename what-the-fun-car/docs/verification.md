@@ -1,3 +1,17 @@
+# iPad gravity and all-vehicle reverse, 0.3.3 (6)
+
+The signed update was installed and launched on the eighth-generation Pp iPad. CoreDevice read back 0.3.3 build 6. [Illustrated before/after and native reverse capture](coast-dispatch.html#ipad).
+
+| Test | Direct observation |
+| --- | --- |
+| Physical iPad before | In 0.3.1, a same-frame capture returned raw gravity (−8.154, −1.096, −5.337) m/s² and a clockwise camera roll of 82.35°. The native screenshot showed a readable garage ticket and a sideways lighthouse. |
+| Physical iPad after | With the iPad-axis correction, a second same-frame capture returned (−6.563, −0.134, −7.286) m/s² and a counterclockwise camera roll of 1.17°. The lighthouse stood above the track, with the original HUD edge still selected. Replaying this second vector through the old equation gives 88.83° clockwise. The shots were taken at slightly different physical tilts. |
+| Native Simulator UI rotation | A fixed-landscape iPad Simulator rendered both revisions with device-axis gravity injected at the engine boundary. Originally −30° held and −31° flipped. In the corrected 23-sample sweep, the image and HUD telemetry agreed for both directions. 30°, 31°, 90° and exactly 120° held. At 121° the HUD flipped once, held through 180° and the return to 60°, and switched back at 59°. The level camera roll was 0°. |
+| Reverse in every mode | The baseline failed gear visibility and shifting in all ten car/race-mode combinations. The corrected regression physically drove all five vehicles in Time Trial and Stamp Run plus all three duties. It checked backward travel across the start line, braking, returning to forward, moving-shift rejection, pause/resume, retry reset and an inverted touch. All 13 selections passed, and all 20 forward race combinations and the three duties still finished. |
+| Native Simulator reverse | A UIKit touch test started a Rally Pickup Time Trial, selected R, held GO, braked and reselected D. The speedometer showed 5 km/h and physics telemetry measured 1.107 m of backward displacement. XCTest reported one pass and zero failures. |
+
+Raw photo/measurement pairs and an independent native screenshot of the installed 0.3.3 shipping app are in `build/qa/pp-gravity-physical/`. The simulator sweep is in `build/qa/pp-gravity-sim/` and native reverse evidence is in `build/qa/pp-gear-sim/`. The physical sampling tool and the simulator input injector were present only in measurement copies. The installed shipping pack SHA-256 is `38b555830376987b209cbcc8ee54518891fd6d1bb43a905ac950a1d39e16e211`.
+
 # Landscape bottom edge 0.3.1
 
 The eighth-generation Pp iPad received the signed 0.3.1 (4) update and CoreDevice launched it. An on-device bundle query confirmed the installed version. Its fixed landscape orientation starts with the Home button on the right.

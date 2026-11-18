@@ -10,6 +10,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await _check_camera()
 	_check_bottom_edges()
+	_check_ipad_sensor_basis()
 	await _check_race_input()
 	if _failures == 0:
 		print("PASS motion: projected gravity, continuous turns, bottom-edge hysteresis, calibration, and inverted pedal input")
@@ -82,6 +83,24 @@ func _check_bottom_edges() -> void:
 		_check(motion.opposite_bottom and is_equal_approx(motion.visual_roll, roll_before), "Invalid gravity should preserve the last valid orientation")
 	motion.update_from_gravity(_gravity(59.0))
 	_check(not motion.opposite_bottom, "Calibrating steering should preserve the bottom-edge switching threshold")
+
+
+func _check_ipad_sensor_basis() -> void:
+	var motion := MotionControls.new()
+	motion.update_from_ipad_gravity(Vector3(-8.153633, -1.095665, -5.337431))
+	_check(absf(rad_to_deg(motion.visual_roll) + 7.6534) < 0.002, "Recorded Pp iPad pose should give a small counterclockwise camera roll")
+	_check(not motion.opposite_bottom, "Recorded Pp iPad pose should keep the Home-right edge")
+	for sign_of_turn: float in [-1.0, 1.0]:
+		motion = MotionControls.new()
+		for sample: Array in [[0.0, false], [30.0, false], [31.0, false], [90.0, false], [120.0, false], [121.0, true], [119.0, true], [60.0, true], [59.0, false]]:
+			var degrees: float = sign_of_turn * sample[0]
+			var angle := deg_to_rad(degrees)
+			var device_gravity := Vector3(-cos(angle), -sin(angle), 0.0) * 9.81
+			motion.update_from_ipad_gravity(device_gravity)
+			_check(motion.opposite_bottom == sample[1], "Wrong iPad HUD bottom at physical %s degrees" % degrees)
+			_check(absf(degrees + rad_to_deg(motion.visual_roll)) < 0.001, "Wrong camera roll at physical %s degrees" % degrees)
+			if degrees == 0.0:
+				_check(is_zero_approx(motion.steering), "Home-right level on iPad should steer straight")
 
 
 func _check_race_input() -> void:

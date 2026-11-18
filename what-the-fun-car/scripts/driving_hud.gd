@@ -238,7 +238,7 @@ func _build_controls() -> void:
 	_siren_button = _button(self, "", Rect2(25, 0, 174, 57), INK, CREAM, 23, siren_requested)
 	_work_button = _button(self, "", Rect2(0, 0, 220, 57), CORAL, CREAM, 23, work_requested)
 	_gear_button = _button(self, "", Rect2(0, 0, 135, 57), TEAL, INK, 23, gear_requested)
-	set_duty_gear(false)
+	set_gear(false)
 	_siren_button.focus_mode = Control.FOCUS_NONE
 	_gear_button.focus_mode = Control.FOCUS_NONE
 	_work_button.focus_mode = Control.FOCUS_NONE
@@ -450,7 +450,7 @@ func _layout() -> void:
 	_brake.position = Vector2(50, size.y * 0.58 - 48)
 	_accelerator.position = Vector2(size.x - 158, size.y * 0.58 - 48)
 	_siren_button.position = Vector2(25, _brake.position.y - 126)
-	_gear_button.position = _siren_button.position + Vector2(184, 0)
+	_gear_button.position = _siren_button.position + Vector2(184, 0) if _responder_available else Vector2(36.5, _siren_button.position.y)
 	_work_button.position = Vector2(size.x - _work_button.size.x - 25, _accelerator.position.y - 126)
 
 func set_opposite_bottom(opposite: bool) -> void:
@@ -470,7 +470,6 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_duty_panel.hide()
 	_work_button.text = ""
 	_duty_clock.text = "ELAPSED  0:00.00"
-	set_duty_gear(false)
 	_map.has_stamp = false
 	_map.duty_marker = false
 	_course.disabled = false
@@ -545,10 +544,11 @@ func set_duty_result(title: String, elapsed: float, work_label: String, quality_
 
 func set_responder_controls(available: bool, siren_on: bool, volume: float, muted: bool) -> void:
 	if _responder_available != available:
+		_responder_available = available
 		_pause_title.position.y = 185 if available else 196
 		_pause_title.add_theme_font_size_override("font_size", 74 if available else 103)
 		_pause_title.size.y = 82 if available else 110
-	_responder_available = available
+		_layout()
 	var state := "ON" if siren_on else "OFF"
 	var shortcut := "" if OS.has_feature("mobile") else "  /  H"
 	if muted or is_zero_approx(volume):
@@ -558,14 +558,14 @@ func set_responder_controls(available: bool, siren_on: bool, volume: float, mute
 	_siren_mute_button.text = "UNMUTE SIREN" if muted else "MUTE SIREN"
 	_sync_responder_buttons()
 
-func set_duty_gear(reverse: bool) -> void:
+func set_gear(reverse: bool) -> void:
 	var shortcut := "" if OS.has_feature("mobile") else "  /  G"
 	_gear_button.text = ("GEAR R" if reverse else "GEAR D") + shortcut
 
 func _sync_responder_buttons() -> void:
 	var on_road := _overlay_kind == "hidden"
 	_siren_button.visible = on_road and _responder_available
-	_gear_button.visible = on_road and _duty and _driving_enabled
+	_gear_button.visible = on_road and _driving_enabled
 	_work_button.visible = on_road and _duty and not _work_button.text.is_empty()
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available

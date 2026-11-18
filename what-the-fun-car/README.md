@@ -1,6 +1,6 @@
 # What the Fun Car
 
-**Coast Dispatch · 0.3.1** is a Godot 4.7 driving game for iPad and desktop. Drive a patrol car, fire engine or ambulance on a call at Breakwater Bay, or race any of the five vehicles. The [Coast Dispatch illustrated report](docs/coast-dispatch.html) includes in-game pictures and three playable sirens. The [Postcard Rally report](docs/postcard-rally.html) contains footage and maps of the original circuits.
+**Coast Dispatch · 0.3.3** is a Godot 4.7 driving game for iPad and desktop. Drive a patrol car, fire engine or ambulance on a call at Breakwater Bay, or race any of the five vehicles. The [Coast Dispatch illustrated report](docs/coast-dispatch.html) includes in-game pictures and three playable sirens. The [Postcard Rally report](docs/postcard-rally.html) contains footage and maps of the original circuits.
 
 ## Run
 
@@ -36,7 +36,7 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Change car color | Pause → Paint | Pause → Paint |
 | Toggle emergency siren | Siren | H |
 | Use pump / pick up / hand off | Context button above GO | F |
-| Change forward / reverse in a duty | Gear, while stopped | G, while stopped |
+| Change forward / reverse in any car or event | Gear, while stopped | G, while stopped |
 | Siren level / mute | Pause → Siren Volume / Mute Siren | Same pause controls |
 | Reduce camera motion | Pause → Camera Motion | M or the pause menu |
 | Simulate device roll | Uses gravity | Hold Q/E |
@@ -49,7 +49,9 @@ Start in landscape with the Home button on the right. Rotate either way. At 90°
 
 The scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 
-iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. Physical sensor behavior still requires the deferred iPad session.
+In every race and duty, come to a stop, tap **Gear D** to select **R**, then press **GO** to back up. Brake before shifting back to **D**. Starting or retrying an event puts the car in Drive.
+
+iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. The Home-right sensor reading and rendered horizon have been cross-checked on the physical Pp iPad. See [verification](docs/verification.md).
 
 ## iOS build
 
@@ -87,7 +89,7 @@ build/ios-simulator/DerivedData/Build/Products/Debug-iphonesimulator/WhatTheFunC
 
 Xcode logs are retained under `build/ios/xcodebuild.log` or `build/ios-simulator/xcodebuild.log`. The simulator option cannot be combined with development signing. Simulator launch and touch validation are recorded separately from successful compilation in [verification](docs/verification.md).
 
-The Simulator uses 12.5% 3D render scale while keeping the HUD at native resolution. Physical-device and desktop builds use the default 3D scale. Native acceleration and braking have been verified on the Intel Simulator; its slow software rendering limits timing and handling assessment. Current native coverage and pending checks are recorded in [verification](docs/verification.md). Physical iPad testing remains scheduled for a later session.
+The Simulator uses 12.5% 3D render scale while keeping the HUD at native resolution. Physical-device and desktop builds use the default 3D scale. Native acceleration and braking have been verified on the Intel Simulator; its slow software rendering limits timing and handling assessment. Current native coverage and pending checks are recorded in [verification](docs/verification.md). The Pp iPad gravity samples and before/after screenshots are recorded there alongside the remaining physical-device checks.
 
 ## Verification
 
@@ -97,6 +99,7 @@ godot --headless --path . --script res://tests/motion_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 ```
 
 Normal play saves `circuit_record.cfg` under Godot’s per-application user-data directory. The runtime checks and capture tool write separate records under `build/`.

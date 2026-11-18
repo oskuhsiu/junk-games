@@ -239,6 +239,7 @@ func _prepare_attempt() -> void:
 	_started = false
 	car.freeze = true
 	car.reverse_gear = false
+	hud.set_gear(car.reverse_gear)
 	siren_on = false
 	car.set_physics_process(false)
 	car.reset_to(track.get_spawn_transform())
@@ -324,7 +325,7 @@ func _physics_process(delta: float) -> void:
 		var was_locked := duty.locked
 		duty.advance(delta, car, controls.brake)
 		_after_duty_action(previous_siren, previous_stage, was_locked)
-	else:
+	elif not car.reverse_gear:
 		_advance_race(delta, progress)
 	if not running:
 		return
@@ -391,7 +392,6 @@ func _update_race_hud() -> void:
 
 func _update_duty_hud() -> void:
 	hud.set_duty_progress(duty.objective, duty.detail, duty.work_label, duty.quality_label, duty.action_label, duty.target_position)
-	hud.set_duty_gear(car.reverse_gear)
 
 
 func _operate() -> void:
@@ -424,13 +424,14 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 
 
 func _shift_gear() -> void:
-	if not running or duty == null:
+	if not running:
 		return
-	if duty.locked or car.speed_kph > 1.0:
-		hud.show_message("STOW THE PUMP TO SHIFT" if duty.locked else "STOP TO SHIFT", 1.4)
+	var pump_locked := duty != null and duty.locked
+	if pump_locked or car.speed_kph > 1.0:
+		hud.show_message("STOW THE PUMP TO SHIFT" if pump_locked else "STOP TO SHIFT", 1.4)
 		return
 	car.reverse_gear = not car.reverse_gear
-	hud.set_duty_gear(car.reverse_gear)
+	hud.set_gear(car.reverse_gear)
 
 
 func _toggle_siren() -> void:

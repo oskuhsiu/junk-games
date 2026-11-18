@@ -20,12 +20,19 @@ func sample(delta: float) -> void:
 	var gravity := Input.get_gravity()
 	device_active = gravity.length_squared() > 1.0
 	if device_active:
-		update_from_gravity(gravity)
+		if OS.has_feature("ios"):
+			update_from_ipad_gravity(gravity)
+		else:
+			update_from_gravity(gravity)
 	elif not OS.has_feature("mobile"):
 		_set_device_angle(-visual_roll + Input.get_axis("roll_left", "roll_right") * delta * 1.2)
 		steering = Input.get_axis("steer_left", "steer_right")
 	throttle = Input.get_action_strength("accelerate")
 	brake = Input.get_action_strength("brake")
+
+
+func update_from_ipad_gravity(device_gravity: Vector3) -> void:
+	update_from_gravity(Vector3(-device_gravity.y, device_gravity.x, device_gravity.z))
 
 
 func update_from_gravity(gravity: Vector3) -> void:
