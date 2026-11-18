@@ -1,3 +1,9 @@
+# Landscape bottom edge 0.3.1
+
+The eighth-generation Pp iPad received the signed 0.3.1 (4) update and CoreDevice launched it. An on-device bundle query confirmed the installed version. Its fixed landscape orientation starts with the Home button on the right.
+
+The Godot motion smoke used gravity samples in both directions over two turns. At 120° the original bottom stayed selected, at 121° it switched, at 60° on the return it stayed switched, and at 59° it switched back. It also checked an inverted first reading, flat posture, calibration, a centered wheel at 0° and 180°, continuous camera alignment, the real HUD and a press and release on the inverted accelerator. A separate viewport input run verified pedal holds across the flip, independent release, rotated menu buttons and resizing. All three dispatch missions passed again. The angle checks used injected motion. Hand rotation on the physical iPad is the player trial.
+
 # Coast Dispatch 0.3 verification
 
 Verified on 2026-11-18 with Godot 4.7. [Open the illustrated report and siren player](coast-dispatch.html).

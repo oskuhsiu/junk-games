@@ -140,6 +140,7 @@ var _accelerator: TouchScreenButton
 var _brake: TouchScreenButton
 var _driving_enabled := false
 var _overlay_kind := "start"
+var _opposite_bottom := false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -443,6 +444,7 @@ func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
 	return ImageTexture.create_from_image(image)
 
 func _layout() -> void:
+	pivot_offset = size * 0.5
 	var ticket_width := minf(size.x * 0.39, size.y * 0.73)
 	_ticket.scale = Vector2(ticket_width / TICKET_SIZE.x, size.y / TICKET_SIZE.y)
 	_brake.position = Vector2(50, size.y * 0.58 - 48)
@@ -450,6 +452,14 @@ func _layout() -> void:
 	_siren_button.position = Vector2(25, _brake.position.y - 126)
 	_gear_button.position = _siren_button.position + Vector2(184, 0)
 	_work_button.position = Vector2(size.x - _work_button.size.x - 25, _accelerator.position.y - 126)
+
+func set_opposite_bottom(opposite: bool) -> void:
+	if _opposite_bottom == opposite:
+		return
+	_opposite_bottom = opposite
+	_touch_contacts.clear()
+	_selector_mouse_press = null
+	rotation = PI if opposite else 0.0
 
 func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)

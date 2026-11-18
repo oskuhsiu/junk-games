@@ -122,6 +122,7 @@ func _ready() -> void:
 	_build_car()
 	_enter_grid()
 	controls.sample(0.0)
+	hud.set_opposite_bottom(controls.opposite_bottom)
 	_update_camera(1.0)
 
 
@@ -479,6 +480,7 @@ func _duty_best_summary() -> String:
 
 func _process(delta: float) -> void:
 	controls.sample(delta)
+	hud.set_opposite_bottom(controls.opposite_bottom)
 	_phase += delta
 	_update_camera(delta)
 	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta)

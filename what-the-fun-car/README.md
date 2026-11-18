@@ -1,6 +1,6 @@
 # What the Fun Car
 
-**Coast Dispatch · 0.3.0** is a Godot 4.7 driving game for iPad and desktop. Drive a patrol car, fire engine or ambulance on a call at Breakwater Bay, or race any of the five vehicles. The [Coast Dispatch illustrated report](docs/coast-dispatch.html) includes in-game pictures and three playable sirens. The [Postcard Rally report](docs/postcard-rally.html) contains footage and maps of the original circuits.
+**Coast Dispatch · 0.3.1** is a Godot 4.7 driving game for iPad and desktop. Drive a patrol car, fire engine or ambulance on a call at Breakwater Bay, or race any of the five vehicles. The [Coast Dispatch illustrated report](docs/coast-dispatch.html) includes in-game pictures and three playable sirens. The [Postcard Rally report](docs/postcard-rally.html) contains footage and maps of the original circuits.
 
 ## Run
 
@@ -45,9 +45,9 @@ Tab moves between menu buttons. Enter activates the focused choice. The left and
 
 ## Gravity alignment
 
-The scene's downward direction follows Earth's gravity projected onto the display plane. Steering calibration changes only the wheel's neutral angle; it does not rotate the scene. Camera motion uses translation rather than decorative roll. Pedal hotzones remain attached to the tablet edges.
+Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts.
 
-Godot 4.7 already remaps iOS gravity into interface coordinates. The project keeps a fixed landscape interface and applies continuous camera compensation independently of steering. When the tablet lies completely flat, the last valid direction is held until gravity has a meaningful projection again. Desktop Q/E simulates scene compensation while keyboard steering stays independent.
+The scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 
 iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. Physical sensor behavior still requires the deferred iPad session.
 
