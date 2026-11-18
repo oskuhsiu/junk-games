@@ -2,13 +2,20 @@ class_name RacingGame
 extends Node3D
 
 const Gates = preload("res://scripts/stamp_gates.gd")
+const Duty = preload("res://scripts/dispatch_duty.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
-const VEHICLE_NAMES := ["Rally Pickup", "Comet GT"]
-const VEHICLE_IDS := ["rally_pickup_v1", "comet_gt_v1"]
-const EVENT_NAMES := ["Time Trial", "Stamp Run"]
+const VEHICLE_NAMES := ["Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance"]
+const VEHICLE_IDS := ["rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance"]
+const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
+const DISPATCH := 2
+const CALLS := {
+	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
+	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
+	"ambulance": ["smooth_transfer_v1", "Smooth Transfer", "Pick up the patient and follow two guides to the clinic. Avoid hard braking and impacts."]
+}
 const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd")]
 const MISS_PENALTY := 5.0
 
@@ -19,6 +26,7 @@ var controls := MotionControls.new()
 var hud: DrivingHud
 var audio: RaceAudio
 var gates: Gates
+var duty: Duty
 var course_index := 0
 var vehicle_index := 0
 var event_index := 0
@@ -33,6 +41,9 @@ var stamps := 0
 var splits: Array[float] = []
 var _stamp_marks: Array[bool] = [false, false, false]
 var camera_mode := 0
+var siren_on := false
+var siren_muted := false
+var siren_volume := 0.75
 var record_path := "user://circuit_record.cfg"
 
 var _started := false
@@ -47,7 +58,10 @@ var _impact_offset := Vector3.ZERO
 var _impact_strength := 0.0
 var _phase := 0.0
 var _camera_initialized := false
-var _paint_indices := [0, 1]
+var _paint_indices := [0, 1, 1, 0, 2]
+var _race_course := 0
+var _race_event := 0
+var _view_chosen := false
 var _motion_scale := 1.0
 var _record := ConfigFile.new()
 var _paused_velocity := Vector3.ZERO
@@ -80,6 +94,14 @@ func _ready() -> void:
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
 	hud.event_requested.connect(_cycle_event)
+	hud.course_previous_requested.connect(_cycle_course.bind(-1))
+	hud.vehicle_previous_requested.connect(_cycle_vehicle.bind(-1))
+	hud.event_previous_requested.connect(_cycle_event.bind(-1))
+	hud.siren_requested.connect(_toggle_siren)
+	hud.work_requested.connect(_operate)
+	hud.gear_requested.connect(_shift_gear)
+	hud.siren_volume_requested.connect(_cycle_siren_volume)
+	hud.siren_mute_requested.connect(_toggle_siren_mute)
 	hud.selection_requested.connect(_enter_grid)
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -89,6 +111,9 @@ func _ready() -> void:
 	var reduced_motion := bool(_record.get_value("camera", "reduced_motion", false))
 	_motion_scale = 0.0 if reduced_motion else 1.0
 	hud.set_motion_reduced(reduced_motion)
+	siren_volume = clampf(float(_record.get_value("audio", "siren_volume", siren_volume)), 0.0, 1.0)
+	siren_muted = bool(_record.get_value("audio", "siren_muted", false))
+	audio.set_siren_mix(siren_volume, siren_muted)
 	for index in VEHICLE_IDS.size():
 		var saved_paint := int(_record.get_value("paint", VEHICLE_IDS[index], _paint_indices[index]))
 		if saved_paint >= 0 and saved_paint < PAINTS.size():
@@ -144,6 +169,7 @@ func _build_course() -> void:
 		remove_child(track)
 		track.queue_free()
 		gates = null
+		duty = null
 	track = RacingTrack.new()
 	track.course_index = course_index
 	track.name = "Circuit"
@@ -171,26 +197,38 @@ func _build_car() -> void:
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
 
 
-func _cycle_course() -> void:
-	if _started:
+func _cycle_course(direction: int = 1) -> void:
+	if _started or event_index == DISPATCH:
 		return
-	course_index = 1 - course_index
+	course_index = posmod(course_index + direction, COURSE_NAMES.size())
+	_race_course = course_index
 	_build_course()
 	_enter_grid()
 
 
-func _cycle_vehicle() -> void:
+func _cycle_vehicle(direction: int = 1) -> void:
 	if _started:
 		return
-	vehicle_index = 1 - vehicle_index
+	vehicle_index = posmod(vehicle_index + direction, VEHICLE_IDS.size())
+	event_index = DISPATCH if CALLS.has(VEHICLE_IDS[vehicle_index]) else _race_event
+	var next_course := 0 if event_index == DISPATCH else _race_course
+	if course_index != next_course:
+		course_index = next_course
+		_build_course()
 	_build_car()
 	_enter_grid()
 
 
-func _cycle_event() -> void:
+func _cycle_event(direction: int = 1) -> void:
 	if _started:
 		return
-	event_index = 1 - event_index
+	var available := EVENT_NAMES.size() if course_index == 0 and CALLS.has(VEHICLE_IDS[vehicle_index]) else EVENT_IDS.size()
+	event_index = posmod(event_index + direction, available)
+	if event_index != DISPATCH:
+		_race_event = event_index
+		if course_index != _race_course:
+			course_index = _race_course
+			_build_course()
 	_enter_grid()
 
 
@@ -199,6 +237,8 @@ func _prepare_attempt() -> void:
 	finished = false
 	_started = false
 	car.freeze = true
+	car.reverse_gear = false
+	siren_on = false
 	car.set_physics_process(false)
 	car.reset_to(track.get_spawn_transform())
 	track.reset_cones()
@@ -224,32 +264,79 @@ func _prepare_attempt() -> void:
 		gates.get_parent().remove_child(gates)
 		gates.queue_free()
 		gates = null
+	if duty != null:
+		duty.get_parent().remove_child(duty)
+		duty.queue_free()
+		duty = null
 	if event_index == 1:
 		gates = Gates.new()
 		track.add_child(gates)
 		gates.setup(track)
-	_update_race_hud()
+	if event_index == DISPATCH:
+		duty = Duty.new()
+		track.add_child(duty)
+		duty.setup(VEHICLE_IDS[vehicle_index], track)
+		duty.process_mode = Node.PROCESS_MODE_DISABLED
+		_update_duty_hud()
+	else:
+		_update_race_hud()
+	_sync_responder()
 
 
 func _enter_grid() -> void:
 	_prepare_attempt()
-	best_lap = float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
-	hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], EVENT_NAMES[event_index], track.track_length, best_lap)
+	best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
+	var event_title: String = CALLS[VEHICLE_IDS[vehicle_index]][1] if duty != null else EVENT_NAMES[event_index]
+	hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length, best_lap)
+	if duty != null:
+		var call: Array = CALLS[VEHICLE_IDS[vehicle_index]]
+		hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary())
+		_update_duty_hud()
+	else:
+		_update_race_hud()
+	if not _view_chosen:
+		camera_mode = 1 if duty != null else 0
+	_sync_responder()
 	hud.set_driving_enabled(false)
 	hud.show_overlay("start")
 	hud.set_view_label("FIRST PERSON" if camera_mode == 0 else "CHASE CAM")
 
 
 func _record_section() -> String:
+	if duty != null:
+		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
 	return "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[event_index]]
 
 
 func _physics_process(delta: float) -> void:
 	if not running:
 		return
-	car.set_controls(controls.steering, controls.throttle, controls.brake)
+	if duty != null and duty.locked:
+		car.set_controls(0.0, 0.0, 1.0)
+	else:
+		car.set_controls(controls.steering, controls.throttle, controls.brake)
 	lap_time += delta
 	var progress := track.progress_at(car.global_position)
+	if duty != null:
+		var previous_siren := duty.wants_siren
+		var previous_stage := duty.stage
+		var was_locked := duty.locked
+		duty.advance(delta, car, controls.brake)
+		_after_duty_action(previous_siren, previous_stage, was_locked)
+	else:
+		_advance_race(delta, progress)
+	if not running:
+		return
+	_last_progress = progress
+	_last_position = car.global_position
+	var speed := car.speed_kph / 3.6
+	_acceleration = lerpf(_acceleration, (speed - _last_speed) / delta, 1.0 - exp(-8.0 * delta))
+	_last_speed = speed
+	if car.global_position.y < -8.0:
+		restart_run()
+
+
+func _advance_race(delta: float, progress: float) -> void:
 	var step := fposmod(progress - _last_progress, track.track_length)
 	var nearest := track.curve.sample_baked(progress, true)
 	var lateral := Vector2(car.position.x - nearest.x, car.position.z - nearest.z).length()
@@ -290,14 +377,6 @@ func _physics_process(delta: float) -> void:
 		elif splits.size() == 2 and progress < _last_progress:
 			lap_time -= delta * (1.0 - (track.track_length - _last_progress) / step)
 			_complete_lap()
-			return
-	_last_progress = progress
-	_last_position = car.global_position
-	var speed := car.speed_kph / 3.6
-	_acceleration = lerpf(_acceleration, (speed - _last_speed) / delta, 1.0 - exp(-8.0 * delta))
-	_last_speed = speed
-	if car.global_position.y < -8.0:
-		restart_run()
 
 
 func _update_race_hud() -> void:
@@ -307,6 +386,95 @@ func _update_race_hud() -> void:
 		var point := gates.centres[_next_stamp]
 		next_stamp = Vector2(point.x, point.z)
 	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp)
+
+
+func _update_duty_hud() -> void:
+	hud.set_duty_progress(duty.objective, duty.detail, duty.work_label, duty.quality_label, duty.action_label, duty.target_position)
+	hud.set_duty_gear(car.reverse_gear)
+
+
+func _operate() -> void:
+	if not running or duty == null:
+		return
+	var previous_siren := duty.wants_siren
+	var previous_stage := duty.stage
+	var was_locked := duty.locked
+	duty.operate(car)
+	_after_duty_action(previous_siren, previous_stage, was_locked)
+
+
+func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: bool) -> void:
+	if duty.completed:
+		_complete_duty()
+		return
+	if was_locked != duty.locked:
+		car.freeze = duty.locked
+		if duty.locked:
+			car.linear_velocity = Vector3.ZERO
+			car.angular_velocity = Vector3.ZERO
+			car.speed_kph = 0.0
+	if previous_siren != duty.wants_siren:
+		siren_on = duty.wants_siren
+	if previous_siren != duty.wants_siren or was_locked != duty.locked:
+		_sync_responder()
+	if previous_stage != duty.stage:
+		audio.play_cue("stamp")
+	_update_duty_hud()
+
+
+func _shift_gear() -> void:
+	if not running or duty == null:
+		return
+	if duty.locked or car.speed_kph > 1.0:
+		hud.show_message("STOW THE PUMP TO SHIFT" if duty.locked else "STOP TO SHIFT", 1.4)
+		return
+	car.reverse_gear = not car.reverse_gear
+	hud.set_duty_gear(car.reverse_gear)
+
+
+func _toggle_siren() -> void:
+	if running and CALLS.has(VEHICLE_IDS[vehicle_index]):
+		siren_on = not siren_on
+		_sync_responder()
+
+
+func _sync_responder() -> void:
+	var active := running and siren_on
+	car.set_beacons(active)
+	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, running and duty != null and duty.pump_on)
+	hud.set_responder_controls(CALLS.has(VEHICLE_IDS[vehicle_index]), siren_on, siren_volume, siren_muted)
+
+
+func _cycle_siren_volume() -> void:
+	siren_volume = (roundi(siren_volume * 4.0) % 4 + 1) * 0.25
+	_save_siren_mix()
+
+
+func _toggle_siren_mute() -> void:
+	siren_muted = not siren_muted
+	_save_siren_mix()
+
+
+func _save_siren_mix() -> void:
+	_record.set_value("audio", "siren_volume", siren_volume)
+	_record.set_value("audio", "siren_muted", siren_muted)
+	_save_record()
+	audio.set_siren_mix(siren_volume, siren_muted)
+	_sync_responder()
+
+
+func _duty_best_summary() -> String:
+	var section := _record_section()
+	if not _record.has_section_key(section, "quality"):
+		return "BEST   —"
+	var quality := int(_record.get_value(section, "quality"))
+	var clock := hud.format_time(float(_record.get_value(section, "elapsed_seconds")))
+	var metric := ""
+	match VEHICLE_IDS[vehicle_index]:
+		"patrol_car": metric = "%.1f s delay" % (quality * 0.1)
+		"fire_engine": metric = "%.1f s off target" % (quality * 0.1)
+		"ambulance": metric = "%d rough event%s" % [quality, "" if quality == 1 else "s"]
+	return "BEST   %s   /   %s" % [metric, clock]
 
 
 func _process(delta: float) -> void:
@@ -323,9 +491,17 @@ func _update_camera(delta: float) -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 	var right := forward.cross(Vector3.UP)
+	var truck := vehicle_index == 3
+	var medic := vehicle_index == 4
+	var tall := truck or medic
 	if not running:
-		var subject := car.global_position + Vector3.UP * 0.32
+		var subject := car.global_position + Vector3.UP * (0.68 if tall else 0.32)
 		var eye := subject + right * 4.45 + forward * 5.65 + Vector3.UP * 0.97
+		if tall:
+			eye = subject + right * 5.85 + forward * 6.05 + Vector3.UP * 1.46
+		if duty != null and _started:
+			var road := track.sample_transform(track.progress_at(car.global_position)).basis
+			eye = subject - road.x * 5.5 - road.z * 5.0 + Vector3.UP * 3.6
 		var screen_right := (subject - eye).normalized().cross(Vector3.UP).normalized()
 		var viewport := get_viewport().get_visible_rect().size
 		camera.fov = 43.0
@@ -340,14 +516,19 @@ func _update_camera(delta: float) -> void:
 	var target_position: Vector3
 	var look_target: Vector3
 	if camera_mode == 0:
-		target_position = car.global_position + Vector3.UP * 0.85 + forward * 0.45
+		var driver_eye := Vector2(0.45, 0.85)
+		if truck:
+			driver_eye = Vector2(1.35, 1.25)
+		elif medic:
+			driver_eye = Vector2(1.15, 0.89)
+		target_position = car.global_position + forward * driver_eye.x + Vector3.UP * driver_eye.y
 		look_target = target_position + forward * 30.0 + Vector3.DOWN * 0.8
 	else:
 		var travel := car.linear_velocity.slide(Vector3.UP)
 		var chase_forward := forward
 		if travel.length_squared() > 16.0:
 			chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
-		target_position = car.global_position - chase_forward * (6.55 + speed_ratio * 0.8) + Vector3.UP * 3.05
+		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) + speed_ratio * 0.8) + Vector3.UP * (4.0 if tall else 3.05)
 		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64
 	var roughness := 0.0
 	if running and car.global_position.distance_to(track.curve.sample_baked(_last_progress, true)) > 6.6:
@@ -374,17 +555,22 @@ func _update_camera(delta: float) -> void:
 func start_run() -> void:
 	if running or finished:
 		return
-	car.freeze = false
+	car.freeze = duty != null and duty.locked
 	if _started:
 		car.linear_velocity = _paused_velocity
 		car.angular_velocity = _paused_angular_velocity
 		_last_speed = _paused_velocity.length()
 		_acceleration = 0.0
+	elif duty != null:
+		siren_on = duty.wants_siren
+	if duty != null:
+		duty.process_mode = Node.PROCESS_MODE_INHERIT
 	_started = true
 	running = true
 	car.set_physics_process(true)
 	hud.show_overlay("hidden")
 	hud.set_driving_enabled(true)
+	_sync_responder()
 	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 
 
@@ -397,6 +583,9 @@ func toggle_pause() -> void:
 	_paused_velocity = car.linear_velocity
 	_paused_angular_velocity = car.angular_velocity
 	running = false
+	if duty != null:
+		duty.process_mode = Node.PROCESS_MODE_DISABLED
+	_sync_responder()
 	car.freeze = true
 	car.set_physics_process(false)
 	hud.set_driving_enabled(false)
@@ -410,6 +599,7 @@ func restart_run() -> void:
 
 
 func switch_view() -> void:
+	_view_chosen = true
 	camera_mode = 1 - camera_mode
 	_camera_initialized = false
 	hud.set_view_label("FIRST PERSON" if camera_mode == 0 else "CHASE CAM")
@@ -442,6 +632,8 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 	_impact_offset += direction * clampf(impact * 0.014, 0.0, 0.28)
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
 	audio.play_impact(impact)
+	if duty != null and absf(direction.y) < 0.6:
+		duty.register_impact(impact)
 
 
 func _complete_lap() -> void:
@@ -457,14 +649,35 @@ func _complete_lap() -> void:
 		_record.set_value(section, "sector_seconds", splits.duplicate())
 		_record.set_value(section, "stamps", stamps)
 		_save_record()
+	hud.set_stamp_marks(_stamp_marks)
+	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
+	_show_result(new_record)
+
+
+func _complete_duty() -> void:
+	var section := _record_section()
+	var quality := roundi(duty.quality * (1.0 if VEHICLE_IDS[vehicle_index] == "ambulance" else 10.0))
+	var best_quality := int(_record.get_value(section, "quality", -1))
+	var new_record := best_quality < 0 or quality < best_quality or (quality == best_quality and lap_time < float(_record.get_value(section, "elapsed_seconds")))
+	if new_record:
+		_record.set_value(section, "quality", quality)
+		_record.set_value(section, "elapsed_seconds", lap_time)
+		_save_record()
+	duty.process_mode = Node.PROCESS_MODE_DISABLED
+	var best := _duty_best_summary()
+	hud.set_duty_result(CALLS[VEHICLE_IDS[vehicle_index]][1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record)
+	_show_result(new_record)
+
+
+func _show_result(new_record: bool) -> void:
 	finished = true
 	running = false
+	siren_on = false
 	car.freeze = true
 	car.set_controls(0.0, 0.0, 0.0)
 	car.set_physics_process(false)
 	hud.set_driving_enabled(false)
-	hud.set_stamp_marks(_stamp_marks)
-	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
+	_sync_responder()
 	hud.show_overlay("result")
 	audio.play_cue("record" if new_record else "finish")
 
@@ -496,3 +709,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_calibrate()
 		KEY_M:
 			_toggle_motion()
+		KEY_H:
+			_toggle_siren()
+		KEY_F:
+			_operate()
+		KEY_G:
+			_shift_gear()

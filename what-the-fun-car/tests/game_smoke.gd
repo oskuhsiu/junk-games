@@ -4,7 +4,7 @@ const CircuitDriver = preload("res://tools/circuit_driver.gd")
 
 const RECORD_PATH := "res://build/test_record.cfg"
 const COURSE_KEYS := ["breakwater_bay_v1", "red_mesa_v1"]
-const VEHICLE_KEYS := ["rally_pickup_v1", "comet_gt_v1"]
+const VEHICLE_KEYS := ["rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance"]
 const EVENT_KEYS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const LEGACY_SECONDS := 61.75
 
@@ -42,8 +42,9 @@ func _run() -> void:
 				assert(game.completed_laps == 0 and game.splits.is_empty() and game.stamps == 0)
 				assert(is_zero_approx(game.lap_time) and is_zero_approx(game.best_lap))
 				assert((game.gates == null) == (event == 0))
+				assert(game.duty == null and not game.siren_on and not game.audio._siren.playing)
 
-				var collect_stamps := event == 1 and course == 0
+				var collect_stamps := event == 1 and (course == 0 or vehicle == 3)
 				var section := _section(course, vehicle, event)
 				runs[section] = await _race(section, collect_stamps)
 				game.hud.selection_requested.emit()
@@ -78,7 +79,7 @@ func _run() -> void:
 	assert(file != null)
 	file.store_string(JSON.stringify(runs, "\t"))
 	file.close()
-	print("PASS game: pause, restart, ordered progression, physical finishes, stamp scoring and eight isolated reloaded records")
+	print("PASS game: pause, restart, ordered progression, physical finishes, stamp scoring and %d isolated reloaded records" % runs.size())
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(100)
@@ -93,12 +94,22 @@ func _open_game() -> void:
 
 
 func _select(course: int, vehicle: int, event: int) -> void:
+	var forward := posmod(vehicle - game.vehicle_index, VEHICLE_KEYS.size())
+	var backward := posmod(game.vehicle_index - vehicle, VEHICLE_KEYS.size())
+	if forward <= backward:
+		for step in range(forward):
+			game.hud.vehicle_requested.emit()
+	else:
+		for step in range(backward):
+			game.hud.vehicle_previous_requested.emit()
+	if game.event_index == EVENT_KEYS.size():
+		game.hud.event_requested.emit()
 	if game.course_index != course:
 		game.hud.course_requested.emit()
-	if game.vehicle_index != vehicle:
-		game.hud.vehicle_requested.emit()
-	if game.event_index != event:
+	if game.event_index < event:
 		game.hud.event_requested.emit()
+	elif game.event_index > event:
+		game.hud.event_previous_requested.emit()
 	assert(game.course_index == course and game.vehicle_index == vehicle and game.event_index == event)
 
 
@@ -166,6 +177,16 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 	_max_error = 0.0
 	game.hud.start_requested.emit()
 	assert(game.running)
+	assert(not game.siren_on and not game.audio._siren.playing, "Test drive starts with siren off")
+	if game.event_index == 0 and (game.vehicle_index < 2 or game.course_index == 0):
+		game.hud.siren_requested.emit()
+		if game.vehicle_index < 2:
+			assert(not game.siren_on and not game.audio._siren.playing, "Race cars ignore the siren button")
+		else:
+			assert(game.siren_on and game.audio._siren.playing, "Responder siren is available during a test drive")
+			game.hud.siren_requested.emit()
+			assert(not game.siren_on and not game.audio._siren.playing, "Responder siren can be switched off during a test drive")
+			game.hud.siren_requested.emit()
 	var frames := 0
 	var distance_travelled := 0.0
 	var previous_progress := game.track.progress_at(game.car.global_position)
@@ -182,12 +203,13 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 			print("Driving %s: frame=%s progress=%.1f speed=%.1f" % [section, frames, progress, game.car.speed_kph])
 	CircuitDriver.release()
 	assert(game.finished and not game.running and game.completed_laps == 1, "Could not finish " + section)
+	assert(not game.siren_on and not game.audio._siren.playing, "The result stops the test-drive siren")
 	assert(distance_travelled > game.track.track_length - 2.0, "Finished before driving a full circuit in " + section)
 	assert(game.splits.size() == 3)
 
 	var expected_score := game.lap_time
 	var expected_stamps := 3 if collect_stamps else 0
-	assert(game.stamps == expected_stamps, "Unexpected stamp count in " + section)
+	assert(game.stamps == expected_stamps, "Expected %d stamps in %s, collected %d" % [expected_stamps, section, game.stamps])
 	if game.event_index == 1:
 		expected_score += (3 - game.stamps) * 5.0
 	assert(is_equal_approx(game.score_time, expected_score))
@@ -218,7 +240,7 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 
 
 func _drive(collect_stamps: bool) -> void:
-	CircuitDriver.drive(game, collect_stamps)
+	CircuitDriver.drive(game, collect_stamps, 0.8 if game.vehicle_index == 3 else 1.0)
 	var car := game.car
 	var track := game.track
 	var offset := track.progress_at(car.global_position)

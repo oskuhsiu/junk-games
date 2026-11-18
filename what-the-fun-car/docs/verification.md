@@ -1,3 +1,20 @@
+# Coast Dispatch 0.3 verification
+
+Verified on 2026-11-18 with Godot 4.7. [Open the illustrated report and siren player](coast-dispatch.html).
+
+| Check | Observed result |
+| --- | --- |
+| Duties from the garage | Ordinary throttle, brake and steering inputs completed Parade Escort in 25.50 s, Dock Fire in 26.87 s and Smooth Transfer in 27.93 s. One deliberately held hard brake counted as one rough event in the ambulance. A separate rendered run delivered a patient with zero rough events. |
+| Working rules and records | Reaching a junction alone accrued convoy delay without clearing the junction. Running the pump while facing away accrued waste without extinguishing a fire. Work at the starting grid was rejected. Only completed duties wrote records. A slower, smoother ambulance run displaced the quicker rough run. Equal-quality parade runs retained the faster time. All three duty records survived reload alongside the seeded race result. |
+| Race compatibility | All five vehicles physically completed Time Trial and Stamp Run on both circuits. Twenty separate records reloaded. The three responders could sound their sirens during test drives. The original two cars retained their prior performance and the legacy rolling-lap entry. |
+| Vehicle geometry and handling | The procedural police, fire and ambulance bodies measure 2.00 × 1.70 × 3.72 m, 2.27 × 2.76 × 5.01 m and 2.09 × 2.41 × 4.38 m (width × height × length). All wheel bottoms meet the ground plane. From 18 m/s, full braking took 6.66 m, 8.41 m and 11.62 m respectively. The maximum reverse speed measured on the fire engine was 11.98 km/h. |
+| Inputs and scene resets | The duty smoke checked a stopped D/R shift, rejected moving shifts, physical reverse, braking, pump lock under throttle, reset to forward, split camera modes, pause/resume and fresh targets on retry. Synthetic screen contacts operated a side button while another contact remained on a pedal. Three different service stamps and unobstructed chase/result views were checked on desktop OpenGL. |
+| Siren and pump audio | Godot played and looped the three embedded WAVs and pump, stopped the old stream on vehicle changes and routed mute/level exclusively to the Siren bus. In an anonymous spectral identification test, A matched the fire engine’s long tone and paired pulses, B the patrol car’s four repeated rises, and C the ambulance’s evenly alternating tones. All matched the hidden key. The samples measure −18.00 to −18.01 LUFS. This check used signal analysis. |
+| iPad and report | Xcode built unsigned arm64 device and x86_64 Simulator apps, both version 0.3.0 (3). Native iPad (A16) Simulator touches exercised vehicle selection, Take Call, siren switching, pause, mute, resume and acceleration. Offline Chrome at 390 px and 1,440 px loaded all five embedded illustrations, enlarged each gameplay picture, played all three sirens and completed the blind audition controls. |
+| Cold launch and upgrade | An imported 0.2 checkout at `934b1b8` kept its existing Godot cache during upgrade. Running `Play.command` imported the 0.3 assets, then completed all three duties and verified the siren streams. A second, fresh 0.3 copy imported and launched the main scene through the same command. Both exited successfully. |
+
+Desktop evidence is in `build/game-smoke.json` and `build/dispatch-review/`. Native XCTest evidence is in `build/qa/responder-native/`. Physical iPad speaker listening, motion sensing and hand comfort remain open.
+
 # Postcard Rally 0.2 verification
 
 Verified on 2026-11-18. The [offline illustrated report](postcard-rally.html) contains the rendered game, route diagrams, a 13-second recording with game audio, times for the eight physical laps and a native Simulator screenshot.

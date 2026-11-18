@@ -4,10 +4,12 @@ extends RigidBody3D
 signal collision_event(impact: float, direction: Vector3)
 
 const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
+const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
 
 var vehicle_index: int = 0
+var reverse_gear: bool = false
 var speed_kph: float = 0.0
 var drift_strength: float = 0.0
 var slip_angle: float = 0.0
@@ -30,7 +32,11 @@ var _smoke: Array[CPUParticles3D] = []
 var _brake_material: StandardMaterial3D
 var _paint_color: Color
 var _paint_selected: bool = false
+var _emergency_bodywork: EMERGENCY_BODYWORK
 var _drive_acceleration: float = 10.5
+var _brake_deceleration: float = 22.0
+var _steering_response: float = 6.0
+var _steering_gain: float = 0.16
 var _maximum_yaw: float = 1.05
 var _drift_yaw: float = 1.35
 var _wheel_radius: float = 0.375
@@ -57,45 +63,97 @@ func _ready() -> void:
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.friction = 0.0
 	physics_material_override.bounce = 0.12
+	var pickup := vehicle_index == 0
+	var emergency := vehicle_index >= 2
+	var size := Vector3(1.8, 1.35, 3.6)
+	var collision_center_z := 0.0
+	match vehicle_index:
+		1:
+			_drive_acceleration = 13.45
+			_maximum_yaw = 1.22
+			_drift_yaw = 1.52
+			_wheel_radius = 0.3175
+			_body_lean = 0.087
+		2:
+			size = Vector3(2.01, 1.61, 3.73)
+			mass = 1220.0
+			_drive_acceleration = 14.35
+			_brake_deceleration = 24.0
+			_steering_response = 8.8
+			_steering_gain = 0.19
+			_maximum_yaw = 1.38
+			_drift_yaw = 1.60
+			_wheel_radius = 0.364
+			_body_lean = 0.105
+		3:
+			size = Vector3(2.28, 2.77, 5.02)
+			collision_center_z = 0.13
+			mass = 2850.0
+			_drive_acceleration = 7.25
+			_brake_deceleration = 18.5
+			_steering_response = 5.9
+			_steering_gain = 0.105
+			_maximum_yaw = 0.79
+			_drift_yaw = 0.88
+			_wheel_radius = 0.48
+			_body_lean = 0.122
+		4:
+			size = Vector3(2.10, 2.42, 4.38)
+			collision_center_z = 0.045
+			mass = 1860.0
+			_drive_acceleration = 10.15
+			_brake_deceleration = 13.0
+			_steering_response = 7.1
+			_steering_gain = 0.14
+			_maximum_yaw = 1.06
+			_drift_yaw = 1.21
+			_wheel_radius = 0.393
+			_body_lean = 0.19
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(1.8, 1.35, 3.6)
+	shape.size = size
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
+	collision.position = Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z)
 	add_child(collision)
-	var pickup := vehicle_index == 0
-	if not pickup:
-		_drive_acceleration = 13.45
-		_maximum_yaw = 1.22
-		_drift_yaw = 1.52
-		_wheel_radius = 0.3175
-		_body_lean = 0.087
-	if not _paint_selected:
-		_paint_color = Color("ffbf40") if pickup else Color("34bfb4")
-	var model := BODYWORK.pickup(_paint_color) if pickup else BODYWORK.comet(_paint_color)
+	var model: Node3D
+	if emergency:
+		if not _paint_selected:
+			_paint_color = [Color("25b5ac"), Color("f8bb39"), Color("e45035")][vehicle_index - 2]
+		_emergency_bodywork = EMERGENCY_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
+		model = _emergency_bodywork.model
+		_brake_material = _emergency_bodywork.brake
+	else:
+		if not _paint_selected:
+			_paint_color = Color("ffbf40") if pickup else Color("34bfb4")
+		model = BODYWORK.pickup(_paint_color) if pickup else BODYWORK.comet(_paint_color)
+		model.scale = Vector3.ONE * 1.25
+		_brake_material = BODYWORK.material(Color("9d2325"))
+		_brake_material.emission_enabled = true
+		_brake_material.emission = Color(1.0, 0.035, 0.01)
 	model.name = "Model"
-	model.scale = Vector3.ONE * 1.25
 	model.position.y = -0.675
 	model.rotation.y = PI
 	add_child(model)
 	_body = model.get_node("body") as MeshInstance3D
 	for wheel_name: String in BODYWORK.WHEEL_NAMES:
 		_wheels.append(model.get_node(wheel_name) as Node3D)
-	_brake_material = BODYWORK.material(Color("9d2325"))
-	_brake_material.emission_enabled = true
-	_brake_material.emission = Color(1.0, 0.035, 0.01)
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.2, 0.14, 0.05) if pickup else Vector3(0.29, 0.071, 0.029)
 	for side: float in [-1.0, 1.0]:
-		var lamp_pos := Vector3(side * 0.57, 0.28, -1.415) if pickup else Vector3(side * 0.366, 0.358, -1.555)
-		BODYWORK.part(_body, lamp_pos, lamp, _brake_material)
-		if not pickup:
-			BODYWORK.block(_body, Vector3(side * 0.142, 0.358, -1.553), Vector3(0.078, 0.048, 0.022), Color("e5ad65"))
+		if not emergency:
+			var lamp_pos := Vector3(side * 0.57, 0.28, -1.415) if pickup else Vector3(side * 0.366, 0.358, -1.555)
+			BODYWORK.part(_body, lamp_pos, lamp, _brake_material)
+			if not pickup:
+				BODYWORK.block(_body, Vector3(side * 0.142, 0.358, -1.553), Vector3(0.078, 0.048, 0.022), Color("e5ad65"))
 		var smoke := CPUParticles3D.new()
 		smoke.emitting = false
 		smoke.amount = 20
 		smoke.lifetime = 0.75
 		smoke.local_coords = false
 		smoke.position = Vector3(side * (0.6875 if pickup else 0.805), -0.49, 0.821 if pickup else 1.1925)
+		if emergency:
+			var rear_wheel := _wheels[2 if side < 0.0 else 3]
+			smoke.position = model.transform * rear_wheel.position - Vector3.UP * _wheel_radius * 0.6
 		smoke.direction = Vector3.UP
 		smoke.spread = 65.0
 		smoke.gravity = Vector3(0.0, 0.6, 0.0)
@@ -151,10 +209,17 @@ func set_paint(color: Color) -> void:
 	_paint_selected = true
 	if _body == null:
 		return
-	if vehicle_index == 0:
+	if _emergency_bodywork != null:
+		_emergency_bodywork.accent.albedo_color = color
+	elif vehicle_index == 0:
 		(_body.material_override as ShaderMaterial).set_shader_parameter("paint_color", color)
 	else:
 		(_body.material_override as StandardMaterial3D).albedo_color = color
+
+
+func set_beacons(active: bool) -> void:
+	if _emergency_bodywork != null:
+		_emergency_bodywork.set_beacons(active)
 
 
 func reset_to(spawn: Transform3D) -> void:
@@ -237,16 +302,19 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var grip := lerpf(9.0, 1.15, _drift_grip_loss)
 		var lateral_acceleration := clampf(-lateral_speed * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
-		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * _drive_acceleration
+		var drive_acceleration := _drive_acceleration
+		if reverse_gear:
+			drive_acceleration = -clampf((forward_speed + 3.45) * 3.0, 0.0, 3.6)
+		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
 		state.apply_central_force(forward * drive * mass)
 		if speed > 0.01:
-			var resistance := 0.3 + speed * speed * 0.0063 + _brake * 22.0
+			var resistance := 0.3 + speed * speed * 0.0063 + _brake * _brake_deceleration
 			state.apply_central_force(-horizontal_velocity.normalized() * minf(resistance, speed / delta) * mass)
 		if _brake > 0.1 and speed < 0.1:
 			state.linear_velocity = Vector3(0.0, state.linear_velocity.y, 0.0)
 		var yaw_limit := lerpf(_maximum_yaw, _drift_yaw, _drift_grip_loss)
-		var target_yaw := -_steering * minf(absf(forward_speed) * 0.16, yaw_limit) * signf(forward_speed)
-		state.apply_torque(Vector3.UP * (target_yaw - state.angular_velocity.y) * mass * 6.0)
+		var target_yaw := -_steering * minf(absf(forward_speed) * _steering_gain, yaw_limit) * signf(forward_speed)
+		state.apply_torque(Vector3.UP * (target_yaw - state.angular_velocity.y) * mass * _steering_response)
 	_previous_throttle = _throttle
 	drift_strength = clampf(absf(slip_angle) / 0.65, 0.0, 1.0) * clampf((speed - 4.0) / 8.0, 0.0, 1.0) if grounded else 0.0
 	engine_load = clampf(_throttle * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
@@ -260,6 +328,8 @@ func _physics_process(delta: float) -> void:
 	var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
 	_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
 	_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
+	if _emergency_bodywork != null:
+		_emergency_bodywork.update_beacons(delta)
 	_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
 	var skidding := grounded and drift_strength > 0.2 and speed_kph > 25.0
 	for smoke: CPUParticles3D in _smoke:

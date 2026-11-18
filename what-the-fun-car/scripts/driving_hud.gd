@@ -12,6 +12,14 @@ signal course_requested
 signal vehicle_requested
 signal event_requested
 signal selection_requested
+signal course_previous_requested
+signal vehicle_previous_requested
+signal event_previous_requested
+signal siren_requested
+signal work_requested
+signal gear_requested
+signal siren_volume_requested
+signal siren_mute_requested
 
 const Ticket := preload("res://scripts/postcard_ticket.gd")
 const INK := Color("152d35")
@@ -29,6 +37,7 @@ class CourseMap extends Control:
 	var car_position := Vector2.ZERO
 	var stamp_position := Vector2.ZERO
 	var has_stamp := false
+	var duty_marker := false
 	var course_bounds := Rect2()
 
 	func _ready() -> void:
@@ -66,10 +75,33 @@ class CourseMap extends Control:
 		draw_rect(Rect2(route_line[0] - Vector2(3, 3), Vector2(6, 6)), CREAM)
 		if has_stamp:
 			var stamp := _map_point(stamp_position)
-			draw_colored_polygon(PackedVector2Array([stamp + Vector2(0, -6), stamp + Vector2(6, 0), stamp + Vector2(0, 6), stamp + Vector2(-6, 0)]), GOLD)
+			draw_colored_polygon(PackedVector2Array([stamp + Vector2(0, -6), stamp + Vector2(6, 0), stamp + Vector2(0, 6), stamp + Vector2(-6, 0)]), Color("ff805e") if duty_marker else GOLD)
 		var marker := _map_point(car_position)
 		draw_circle(marker, 6.0, INK, true, -1.0, true)
 		draw_circle(marker, 4.2, Color("ff694a"), true, -1.0, true)
+
+var _timing: Panel
+var _duty_panel: Panel
+var _duty_objective: Label
+var _duty_detail: Label
+var _duty_progress: Label
+var _duty_clock: Label
+var _selector_mouse_press: Button
+var _course_caption: Label
+var _start_brand: Label
+var _start_line_one: Label
+var _start_line_two: Label
+var _result_title: Label
+var _pause_title: Label
+var _siren_button: Button
+var _work_button: Button
+var _gear_button: Button
+var _siren_volume_button: Button
+var _siren_mute_button: Button
+var _responder_available := false
+var _duty := false
+var _touch_actions: Dictionary[Button, Callable]
+var _touch_contacts: Dictionary[int, Button]
 
 var _speed: Label
 var _lap: Label
@@ -125,15 +157,30 @@ func _build_telemetry() -> void:
 	_telemetry.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_telemetry.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_telemetry)
-	var timing := Panel.new()
-	timing.position = Vector2(25, 24)
-	timing.size = Vector2(216, 123)
-	timing.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	timing.add_theme_stylebox_override("panel", _style(CREAM))
-	_telemetry.add_child(timing)
-	_lap = _label(timing, "SECTOR 1 / 3", Rect2(13, 8, 192, 22), 18, INK, true)
-	_time = _label(timing, "0:00.00", Rect2(13, 29, 192, 52), 48, INK, true)
-	_best = _label(timing, "BEST   —", Rect2(15, 83, 192, 29), 17, INK)
+	_timing = Panel.new()
+	_timing.position = Vector2(25, 24)
+	_timing.size = Vector2(216, 123)
+	_timing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_timing.add_theme_stylebox_override("panel", _style(CREAM))
+	_telemetry.add_child(_timing)
+	_lap = _label(_timing, "SECTOR 1 / 3", Rect2(13, 8, 192, 22), 18, INK, true)
+	_time = _label(_timing, "0:00.00", Rect2(13, 29, 192, 52), 48, INK, true)
+	_best = _label(_timing, "BEST   —", Rect2(15, 83, 192, 29), 17, INK)
+
+	_duty_panel = Panel.new()
+	_duty_panel.position = Vector2(25, 24)
+	_duty_panel.size = Vector2(326, 179)
+	_duty_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_duty_panel.add_theme_stylebox_override("panel", _style(CREAM))
+	_telemetry.add_child(_duty_panel)
+	_duty_objective = _label(_duty_panel, "", Rect2(14, 6, 297, 45), 23, INK, true)
+	_duty_objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_duty_detail = _label(_duty_panel, "", Rect2(14, 52, 297, 53), 18, INK)
+	_duty_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_duty_progress = _label(_duty_panel, "", Rect2(14, 109, 297, 30), 16, INK)
+	_duty_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rule(_duty_panel, 141, INK, 14, 297, 1)
+	_duty_clock = _label(_duty_panel, "ELAPSED  0:00.00", Rect2(14, 146, 297, 25), 18, INK, true)
 
 	_map = CourseMap.new()
 	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -185,6 +232,15 @@ func _build_controls() -> void:
 	_view_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pause := _button(_top_actions, "PAUSE", Rect2(), CREAM, INK, 19, pause_requested)
 	pause.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_view_button.focus_mode = Control.FOCUS_NONE
+	pause.focus_mode = Control.FOCUS_NONE
+	_siren_button = _button(self, "", Rect2(25, 0, 174, 57), INK, CREAM, 23, siren_requested)
+	_work_button = _button(self, "", Rect2(0, 0, 220, 57), CORAL, CREAM, 23, work_requested)
+	_gear_button = _button(self, "", Rect2(0, 0, 135, 57), TEAL, INK, 23, gear_requested)
+	set_duty_gear(false)
+	_siren_button.focus_mode = Control.FOCUS_NONE
+	_gear_button.focus_mode = Control.FOCUS_NONE
+	_work_button.focus_mode = Control.FOCUS_NONE
 	_brake = _pedal("brake", false)
 	_accelerator = _pedal("accelerate", true)
 	add_child(_brake)
@@ -212,13 +268,15 @@ func _build_overlay() -> void:
 	_grid_controls.add_theme_constant_override("shadow_offset_y", 2)
 
 	var start := _page("start")
-	_label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
-	_label(start, "WHAT THE", Rect2(33, 177, 407, 112), 103, INK, true)
-	_label(start, "FUN CAR", Rect2(33, 255, 407, 112), 106, INK, true)
+	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
+	_start_line_one = _label(start, "WHAT THE", Rect2(33, 177, 407, 112), 103, INK, true)
+	_start_line_two = _label(start, "FUN CAR", Rect2(33, 255, 407, 112), 106, INK, true)
 	_rule(start, 372, INK)
-	_course = _selector(start, "COURSE", "Breakwater Bay", 392, course_requested)
-	_vehicle = _selector(start, "CAR", "Rally Pickup", 447, vehicle_requested)
-	_event = _selector(start, "EVENT", "Time Trial", 502, event_requested)
+	_course = _selector(start, "Course", "Breakwater Bay", 392, course_requested, course_previous_requested)
+	_course.add_theme_color_override("font_disabled_color", INK)
+	_course.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
+	_vehicle = _selector(start, "Car", "Rally Pickup", 447, vehicle_requested, vehicle_previous_requested)
+	_event = _selector(start, "Event", "Time Trial", 502, event_requested, event_previous_requested)
 	_rule(start, 550, INK)
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -227,7 +285,7 @@ func _build_overlay() -> void:
 
 	var paused := _page("pause")
 	_label(paused, "POSTCARD RALLY", Rect2(38, 159, 400, 35), 31, INK, true)
-	_label(paused, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
+	_pause_title = _label(paused, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
 	_rule(paused, 320, INK)
 	_resume_button = _button(paused, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested)
 	_button(paused, "RESTART", Rect2(35, 438, 402, 62), TEAL, INK, 31, restart_requested)
@@ -238,9 +296,12 @@ func _build_overlay() -> void:
 	_pause_message = _label(paused, "", Rect2(36, 321, 401, 27), 20, INK, true)
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+	_siren_volume_button = _button(paused, "", Rect2(35, 276, 196, 38), INK, CREAM, 22, siren_volume_requested)
+	_siren_mute_button = _button(paused, "", Rect2(241, 276, 196, 38), INK, CREAM, 22, siren_mute_requested)
+
 	var result := _page("result")
 	_result_heading = _label(result, "", Rect2(36, 154, 400, 26), 20, INK, true)
-	_label(result, "FINISH", Rect2(31, 187, 404, 91), 97, INK, true)
+	_result_title = _label(result, "FINISH", Rect2(31, 187, 404, 91), 97, INK, true)
 	_rule(result, 294, INK)
 	_result_time = _label(result, "", Rect2(32, 297, 406, 84), 76, INK, true)
 	_result_penalty = _label(result, "", Rect2(37, 378, 400, 28), 19, INK)
@@ -269,24 +330,45 @@ func _page(key: String) -> Control:
 	_art[key] = art
 	return page
 
-func _selector(parent: Control, caption: String, value: String, y: float, trigger: Signal) -> Button:
-	_label(parent, caption, Rect2(37, y, 97, 45), 23, INK, true)
+func _selector(parent: Control, caption: String, value: String, y: float, trigger: Signal, previous: Signal) -> Button:
+	var caption_label := _label(parent, caption.to_upper(), Rect2(37, y, 97, 45), 23, INK, true)
+	if caption == "Course":
+		_course_caption = caption_label
 	var picker := _button(parent, value, Rect2(138, y, 300, 43), TEAL, INK, 28, trigger)
 	picker.accessibility_name = caption + " " + value
 	_label(picker, "‹", Rect2(10, -2, 26, 43), 29, INK, true)
 	_label(picker, "›", Rect2(272, -2, 22, 43), 29, INK, true)
+	_touch_actions[picker] = func(local: Vector2) -> void:
+		if local.x < 52:
+			previous.emit()
+		else:
+			trigger.emit()
 	picker.gui_input.connect(func(input: InputEvent) -> void:
-		if input.is_action_pressed("ui_left") or input.is_action_pressed("ui_right"):
+		if picker.disabled:
+			return
+		if input.is_action_pressed("ui_left"):
+			picker.accept_event()
+			previous.emit()
+		elif input.is_action_pressed("ui_right"):
 			picker.accept_event()
 			trigger.emit()
+		elif input is InputEventMouseButton and input.button_index == MOUSE_BUTTON_LEFT:
+			picker.accept_event()
+			if input.pressed:
+				_selector_mouse_press = picker
+				picker.grab_focus()
+			elif _selector_mouse_press == picker:
+				_selector_mouse_press = null
+				if Rect2(Vector2.ZERO, picker.size).has_point(input.position):
+					_touch_actions[picker].call(input.position)
 	)
 	return picker
 
-func _rule(parent: Control, y: float, color: Color) -> void:
+func _rule(parent: Control, y: float, color: Color, x: float = 36, width: float = 401, height: float = 2) -> void:
 	var line := ColorRect.new()
 	line.color = color
-	line.position = Vector2(36, y)
-	line.size = Vector2(401, 2)
+	line.position = Vector2(x, y)
+	line.size = Vector2(width, height)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(line)
 
@@ -329,6 +411,7 @@ func _button(parent: Control, caption: String, rect: Rect2, background: Color, f
 	focus.set_expand_margin_all(2)
 	button.add_theme_stylebox_override("focus", focus)
 	button.pressed.connect(func() -> void: action.emit())
+	_touch_actions[button] = func(_local: Vector2) -> void: action.emit()
 	parent.add_child(button)
 	return button
 
@@ -364,11 +447,31 @@ func _layout() -> void:
 	_ticket.scale = Vector2(ticket_width / TICKET_SIZE.x, size.y / TICKET_SIZE.y)
 	_brake.position = Vector2(50, size.y * 0.58 - 48)
 	_accelerator.position = Vector2(size.x - 158, size.y * 0.58 - 48)
+	_siren_button.position = Vector2(25, _brake.position.y - 126)
+	_gear_button.position = _siren_button.position + Vector2(184, 0)
+	_work_button.position = Vector2(size.x - _work_button.size.x - 25, _accelerator.position.y - 126)
 
 func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
 
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
+	_duty = false
+	_timing.show()
+	_duty_panel.hide()
+	_work_button.text = ""
+	_duty_clock.text = "ELAPSED  0:00.00"
+	set_duty_gear(false)
+	_map.has_stamp = false
+	_map.duty_marker = false
+	_course.disabled = false
+	_course_caption.text = "COURSE"
+	for arrow: Node in _course.get_children():
+		arrow.show()
+	_start_brand.text = "POSTCARD RALLY"
+	_start_line_one.text = "WHAT THE"
+	_start_line_two.text = "FUN CAR"
+	_drive_button.text = "DRIVE  ››"
+	_result_title.text = "FINISH"
 	_course.text = course
 	_course.accessibility_name = "Course " + course
 	_vehicle.text = vehicle
@@ -379,10 +482,87 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_menu_best.text = "%.1f KM    /    BEST   %s" % [distance_m / 1000.0, _record_time(best)]
 	_result_heading.text = "%s   /   %s" % [course.to_upper(), vehicle.to_upper()]
 	for art: Control in _art.values():
+		art.service = ""
 		art.mesa = course == "Red Mesa"
 		art.queue_redraw()
 
+	_sync_responder_buttons()
+
+func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String) -> void:
+	_duty = true
+	_map.duty_marker = true
+	_course.disabled = true
+	_course_caption.text = "ROUTE"
+	for arrow: Node in _course.get_children():
+		arrow.hide()
+	if _course.has_focus():
+		_vehicle.grab_focus()
+	_start_brand.text = "COAST DISPATCH"
+	_start_line_one.text = "FIRST"
+	_start_line_two.text = "RESPONSE"
+	_drive_button.text = "TAKE CALL  ››"
+	_event_detail.text = brief
+	_menu_best.text = best_summary
+	_result_heading.text = title.to_upper()
+	for art: Control in _art.values():
+		art.service = vehicle_id
+		art.queue_redraw()
+	_timing.hide()
+	_duty_panel.show()
+
+func set_duty_progress(objective: String, detail: String, work_label: String, quality_label: String, action_label: String, target: Vector3) -> void:
+	_duty_objective.text = objective
+	_duty_detail.text = detail
+	_duty_progress.text = "   /   ".join(PackedStringArray([work_label, quality_label])) if not work_label.is_empty() and not quality_label.is_empty() else work_label + quality_label
+	_work_button.text = action_label + ("  /  F" if not OS.has_feature("mobile") else "") if not action_label.is_empty() else ""
+	_map.has_stamp = not objective.is_empty()
+	_map.stamp_position = Vector2(target.x, target.z)
+	_map.queue_redraw()
+	_sync_responder_buttons()
+
+func set_duty_result(title: String, elapsed: float, work_label: String, quality_label: String, best_summary: String, new_best: bool) -> void:
+	_result_heading.text = title.to_upper()
+	_result_title.text = "DUTY LOG"
+	_result_time.text = format_time(elapsed)
+	_result_penalty.text = ""
+	_result_best.text = ("NEW BEST   /   " if new_best else "") + best_summary
+	_result_splits[0].text = work_label
+	_result_splits[1].text = quality_label
+	_result_splits[2].text = ""
+	_result_stamps.text = ""
+	for mark: Label in _stamp_marks:
+		mark.hide()
+
+func set_responder_controls(available: bool, siren_on: bool, volume: float, muted: bool) -> void:
+	if _responder_available != available:
+		_pause_title.position.y = 185 if available else 196
+		_pause_title.add_theme_font_size_override("font_size", 74 if available else 103)
+		_pause_title.size.y = 82 if available else 110
+	_responder_available = available
+	var state := "ON" if siren_on else "OFF"
+	var shortcut := "" if OS.has_feature("mobile") else "  /  H"
+	if muted or is_zero_approx(volume):
+		shortcut = " · MUTED"
+	_siren_button.text = "SIREN " + state + shortcut
+	_siren_volume_button.text = "SIREN VOLUME  %d%%" % roundi(volume * 100.0)
+	_siren_mute_button.text = "UNMUTE SIREN" if muted else "MUTE SIREN"
+	_sync_responder_buttons()
+
+func set_duty_gear(reverse: bool) -> void:
+	var shortcut := "" if OS.has_feature("mobile") else "  /  G"
+	_gear_button.text = ("GEAR R" if reverse else "GEAR D") + shortcut
+
+func _sync_responder_buttons() -> void:
+	var on_road := _overlay_kind == "hidden"
+	_siren_button.visible = on_road and _responder_available
+	_gear_button.visible = on_road and _duty and _driving_enabled
+	_work_button.visible = on_road and _duty and not _work_button.text.is_empty()
+	_siren_volume_button.visible = _responder_available
+	_siren_mute_button.visible = _responder_available
+
 func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: Vector2, has_next_stamp: bool) -> void:
+	if _duty:
+		return
 	_lap.text = "SECTOR %d / 3" % sector
 	if stamp_mode:
 		_lap.text += "   /   STAMPS %d/3" % stamps
@@ -402,11 +582,11 @@ func set_stamp_marks(collected: Array[bool]) -> void:
 		label.add_theme_stylebox_override("normal", paper)
 
 func set_result(elapsed: float, best: float, splits: Array[float], stamps: int, stamp_mode: bool, record: bool, score: float) -> void:
-	_result_time.text = _format_time(score)
-	_result_penalty.text = "%s RAW   +   %.0f s PENALTY" % [_format_time(elapsed), score - elapsed] if stamp_mode else ""
-	_result_best.text = "NEW BEST   %s" % _format_time(best) if record else "BEST   %s" % _record_time(best)
+	_result_time.text = format_time(score)
+	_result_penalty.text = "%s RAW   +   %.0f s PENALTY" % [format_time(elapsed), score - elapsed] if stamp_mode else ""
+	_result_best.text = "NEW BEST   %s" % format_time(best) if record else "BEST   %s" % _record_time(best)
 	for index in range(_result_splits.size()):
-		var split := _format_time(splits[index]) if index < splits.size() and splits[index] > 0.0 else "—"
+		var split := format_time(splits[index]) if index < splits.size() and splits[index] > 0.0 else "—"
 		_result_splits[index].text = "SECTOR %d     %s" % [index + 1, split]
 	_result_stamps.text = "STAMPS   %d / 3" % stamps if stamp_mode else ""
 	for mark: Label in _stamp_marks:
@@ -414,25 +594,30 @@ func set_result(elapsed: float, best: float, splits: Array[float], stamps: int, 
 
 func update_state(speed_kph: float, _lap_number: int, elapsed: float, best: float, drift: float, car_position: Vector3) -> void:
 	_speed.text = str(roundi(absf(speed_kph)))
-	_time.text = _format_time(elapsed)
-	_best.text = "BEST   %s" % _record_time(best)
+	if _duty:
+		_duty_clock.text = "ELAPSED  " + format_time(elapsed)
+	else:
+		_time.text = format_time(elapsed)
+		_best.text = "BEST   %s" % _record_time(best)
 	_drift.visible = drift > 0.18 and _overlay_kind == "hidden"
 	_drift.modulate.a = clampf(drift, 0.55, 1.0)
 	_map.car_position = Vector2(car_position.x, car_position.z)
 	_map.queue_redraw()
 
-func _format_time(seconds: float) -> String:
+func format_time(seconds: float) -> String:
 	var hundredths := maxi(0, floori(seconds * 100.0))
 	@warning_ignore("integer_division")
 	return "%d:%02d.%02d" % [hundredths / 6000, (hundredths / 100) % 60, hundredths % 100]
 
 func _record_time(seconds: float) -> String:
-	return _format_time(seconds) if seconds > 0.0 else "—"
+	return format_time(seconds) if seconds > 0.0 else "—"
 
 func show_overlay(kind: String) -> void:
 	assert(kind == "hidden" or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
+	_touch_contacts.clear()
+	_selector_mouse_press = null
 	_overlay.visible = kind != "hidden"
 	_grid_controls.visible = kind == "start"
 	_telemetry.visible = kind == "hidden"
@@ -454,6 +639,7 @@ func show_overlay(kind: String) -> void:
 		_pause_message.hide()
 	_drift.visible = false
 	_sync_pedals()
+	_sync_responder_buttons()
 
 func set_view_label(caption: String) -> void:
 	_view_button.text = caption
@@ -470,6 +656,7 @@ func show_message(message: String, seconds: float = 2.0) -> void:
 func set_driving_enabled(enabled: bool) -> void:
 	_driving_enabled = enabled
 	_sync_pedals()
+	_sync_responder_buttons()
 
 func _sync_pedals() -> void:
 	var enabled := _driving_enabled and _overlay_kind == "hidden"
@@ -478,6 +665,30 @@ func _sync_pedals() -> void:
 			Input.action_release(pedal.action)
 		pedal.visible = enabled
 		pedal.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+
+func _input(event: InputEvent) -> void:
+	if event is not InputEventScreenTouch or event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if not event.pressed:
+		if not _touch_contacts.has(event.index):
+			return
+		var captured := _touch_contacts[event.index]
+		_touch_contacts.erase(event.index)
+		get_viewport().set_input_as_handled()
+		var local: Vector2 = captured.get_global_transform_with_canvas().affine_inverse() * event.position
+		if not event.canceled and captured.is_visible_in_tree() and not captured.disabled and Rect2(Vector2.ZERO, captured.size).has_point(local):
+			_touch_actions[captured].call(local)
+		return
+	for button: Button in _touch_actions:
+		if not button.is_visible_in_tree() or button.disabled:
+			continue
+		var local: Vector2 = button.get_global_transform_with_canvas().affine_inverse() * event.position
+		if Rect2(Vector2.ZERO, button.size).has_point(local):
+			_touch_contacts[event.index] = button
+			if button.focus_mode != Control.FOCUS_NONE:
+				button.grab_focus()
+			get_viewport().set_input_as_handled()
+			return
 
 func _process(delta: float) -> void:
 	if _message_remaining > 0.0:

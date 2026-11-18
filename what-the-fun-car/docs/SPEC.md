@@ -146,6 +146,8 @@ Stories 1–33 capture the confirmed baseline and core direction. Stories 34–6
 
 Postcard Rally 0.2 implements a finite solo session, two cars, two courses and optional stamp gates. The broader catalogue, physical hardware checks and external publication have separate acceptance criteria.
 
+Coast Dispatch 0.3 adds three playable emergency vehicles, three scored standalone calls on Breakwater Bay, and their sirens. All five vehicles can enter the existing races. See the [gameplay report](coast-dispatch.html) and [verification](verification.md).
+
 - App Store publication, monetization, accounts, cloud services and online multiplayer in the current milestone.
 - A full realistic tire, drivetrain or gearbox simulator as a prerequisite for the first playable.
 - Android delivery or Android device testing in the current milestone.

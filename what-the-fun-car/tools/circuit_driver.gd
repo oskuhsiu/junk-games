@@ -1,7 +1,7 @@
 extends RefCounted
 
 
-static func drive(game: RacingGame, collect_stamps: bool) -> void:
+static func drive(game: RacingGame, collect_stamps: bool, pace: float = 1.0) -> void:
 	var car := game.car
 	var track := game.track
 	var offset := track.progress_at(car.global_position)
@@ -26,7 +26,7 @@ static func drive(game: RacingGame, collect_stamps: bool) -> void:
 		var before := -track.sample_transform(offset + distance - 1.0).basis.z
 		var after := -track.sample_transform(offset + distance + 1.0).basis.z
 		tightest = maxf(tightest, before.angle_to(after) * 0.5)
-	var target_speed := clampf(sqrt(7.0 / tightest), 7.5, 29.0)
+	var target_speed := clampf(sqrt(7.0 / tightest), 7.5, 29.0) * pace
 	var throttle := clampf((target_speed - speed) * 0.6, 0.0, 1.0)
 	var brake := clampf((speed - target_speed) * 0.25, 0.0, 0.7)
 	Input.action_press("accelerate", throttle)

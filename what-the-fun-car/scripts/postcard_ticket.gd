@@ -7,6 +7,7 @@ const CORAL := Color("d54f2d")
 const GOLD := Color("dfa041")
 
 var mesa := false
+var service := ""
 static var _paper_grain: ImageTexture
 
 func _ready() -> void:
@@ -34,7 +35,9 @@ func _draw() -> void:
 		draw_circle(Vector2(39, y), 3.4, PAPER)
 		draw_circle(Vector2(227, y), 3.4, PAPER)
 	draw_rect(Rect2(48, 37, 170, 96), Color("ecc775") if mesa else Color("76b9bc"))
-	if mesa:
+	if not service.is_empty():
+		_draw_service_stamp()
+	elif mesa:
 		draw_circle(Vector2(186, 63), 20, Color("fae6a8"))
 		_polygon([Vector2(48, 106), Vector2(81, 84), Vector2(95, 60), Vector2(146, 59), Vector2(162, 76), Vector2(183, 117), Vector2(218, 121), Vector2(218, 133), Vector2(48, 133)], Color("b65339"))
 		_polygon([Vector2(48, 116), Vector2(88, 91), Vector2(131, 103), Vector2(151, 117), Vector2(218, 107), Vector2(218, 133), Vector2(48, 133)], Color("e09b52"))
@@ -65,6 +68,35 @@ func _stripes(y: float) -> void:
 	for index in range(6):
 		var x := index * size.x / 6.0
 		_polygon([Vector2(x, y + 14), Vector2(x + 35, y + 14), Vector2(x + 55, y), Vector2(x + 20, y)], TEAL if index % 2 == 0 else GOLD)
+
+func _draw_service_stamp() -> void:
+	var field := Color("244557")
+	var stamp_ink := Color("f9d781")
+	if service == "fire_engine":
+		field = Color("aa422b")
+		stamp_ink = Color("ffdf98")
+	elif service == "ambulance":
+		field = Color("277778")
+		stamp_ink = Color("d0efdc")
+	draw_rect(Rect2(48, 37, 170, 96), field)
+	for i in range(4):
+		var y := 68.0 + i * 8.0
+		draw_line(Vector2(52, y), Vector2(91 - i * 3, y), stamp_ink.darkened(0.25), 2)
+		draw_line(Vector2(175 + i * 3, y), Vector2(214, y), stamp_ink.darkened(0.25), 2)
+	match service:
+		"patrol_car":
+			_polygon([Vector2(99, 57), Vector2(133, 48), Vector2(167, 57), Vector2(163, 88), Vector2(153, 104), Vector2(133, 121), Vector2(113, 104), Vector2(103, 88)], stamp_ink)
+			var star := PackedVector2Array()
+			for i in range(10):
+				star.append(Vector2(133, 82) + Vector2.UP.rotated(i * PI / 5.0) * (23.0 if i % 2 == 0 else 10.0))
+			draw_colored_polygon(star, field)
+		"fire_engine":
+			_polygon([Vector2(104, 104), Vector2(99, 91), Vector2(102, 78), Vector2(117, 62), Vector2(117, 78), Vector2(130, 65), Vector2(138, 45), Vector2(146, 59), Vector2(150, 80), Vector2(160, 68), Vector2(168, 85), Vector2(165, 103), Vector2(153, 115), Vector2(123, 119)], stamp_ink)
+			_polygon([Vector2(121, 104), Vector2(124, 90), Vector2(136, 76), Vector2(138, 92), Vector2(147, 87), Vector2(151, 98), Vector2(142, 109), Vector2(130, 111)], CORAL)
+		"ambulance":
+			draw_rect(Rect2(119, 51, 29, 67), stamp_ink)
+			draw_rect(Rect2(100, 71, 67, 27), stamp_ink)
+			draw_polyline(PackedVector2Array([Vector2(104, 85), Vector2(122, 85), Vector2(129, 75), Vector2(137, 96), Vector2(144, 85), Vector2(163, 85)]), field, 4, true)
 
 func _polygon(points: Array[Vector2], color: Color) -> void:
 	draw_colored_polygon(PackedVector2Array(points), color)

@@ -2,6 +2,12 @@ class_name RaceAudio
 extends Node
 
 const CUE_RATE := 22050
+const SIREN_GAIN := -8.0
+const SIRENS := {
+	"patrol_car": preload("res://assets/audio/siren_patrol.wav"),
+	"fire_engine": preload("res://assets/audio/siren_fire.wav"),
+	"ambulance": preload("res://assets/audio/siren_ambulance.wav"),
+}
 const CUE_NOTES := {
 	"stamp": [Vector3(0.00, 72, 0.20), Vector3(0.085, 79, 0.26)],
 	"miss": [Vector3(0.00, 67, 0.14), Vector3(0.075, 63, 0.20)],
@@ -17,6 +23,8 @@ var _engine: AudioStreamPlayer
 var _skid: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _impact: AudioStreamPlayer
+var _siren: AudioStreamPlayer
+var _pump: AudioStreamPlayer
 var _cues: Dictionary[String, AudioStreamPlayer] = {}
 
 
@@ -42,6 +50,14 @@ func _ready() -> void:
 	_impact.stream = preload("res://assets/audio/impact.ogg")
 	_impact.max_polyphony = 4
 	add_child(_impact)
+	_siren = AudioStreamPlayer.new()
+	_siren.bus = &"Siren"
+	_siren.volume_db = SIREN_GAIN
+	add_child(_siren)
+	_pump = AudioStreamPlayer.new()
+	_pump.stream = preload("res://assets/audio/fire_pump.wav")
+	_pump.volume_db = -5.0
+	add_child(_pump)
 	for cue: String in CUE_NOTES:
 		var player := AudioStreamPlayer.new()
 		player.stream = _render_cue(CUE_NOTES[cue])
@@ -94,6 +110,28 @@ func play_impact(strength: float) -> void:
 	_impact.play()
 
 
+func set_responder_audio(vehicle_id: String, siren_active: bool, pump_active: bool) -> void:
+	var siren_stream: AudioStream = SIRENS.get(vehicle_id) if siren_active else null
+	if _siren.stream != siren_stream:
+		_siren.stop()
+		_siren.stream = siren_stream
+		if siren_stream != null:
+			_siren.play()
+	if vehicle_id == "fire_engine" and pump_active:
+		if not _pump.playing:
+			_pump.play()
+	elif _pump.playing:
+		_pump.stop()
+
+
+func set_siren_mix(level: float, muted: bool) -> void:
+	var gain := clampf(level, 0.0, 1.0)
+	var bus := AudioServer.get_bus_index(&"Siren")
+	AudioServer.set_bus_mute(bus, muted or gain == 0.0)
+	if gain > 0.0:
+		AudioServer.set_bus_volume_linear(bus, gain)
+
+
 func play_cue(cue: String) -> void:
 	_cues[cue].play()
 
@@ -125,7 +163,7 @@ func _render_cue(notes: Array) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _impact]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _impact, _siren, _pump]:
 		player.stop()
 		player.stream = null
 	for player: AudioStreamPlayer in _cues.values():
