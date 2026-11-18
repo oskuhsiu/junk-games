@@ -8,7 +8,9 @@ On this Mac, double-click `Play.command`. On other platforms, open `project.godo
 
 ### Flight
 
-Choose any vehicle in the Garage, hold the iPad comfortably in landscape and tap **Fly**. Your selected vehicle starts in level flight over Port Alder with its paint and body kit. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level. Cloud banks and floating beacons mark the flight path. You can fly through both. Hitting the ground triggers an explosion, then your vehicle reappears in the air.
+Tap **Fly** in the Garage, then choose your current vehicle or a **Seagull**, **Pigeon** or **Eagle**. Hold the iPad comfortably in landscape as the flight starts over Port Alder. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level.
+
+Climbing makes the birds flap. Level off or descend to watch them spread their wings and glide. The seagull has long, angled wings, the pigeon beats quickly and the eagle takes slow, deep strokes. Vehicles fly with their selected paint and body kit. All can pass through cloud banks and floating beacons. After a ground impact, the same bird or vehicle reappears in the air.
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 

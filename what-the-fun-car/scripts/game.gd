@@ -7,6 +7,7 @@ const PortAlder = preload("res://scripts/port_alder.gd")
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
+const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
@@ -122,6 +123,7 @@ func _ready() -> void:
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
 	hud.flight_requested.connect(enter_flight)
+	hud.bird_flight_requested.connect(enter_flight)
 	hud.flight_garage_requested.connect(_leave_flight)
 	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
@@ -405,14 +407,21 @@ func _leave_railway() -> void:
 	_return_to_garage()
 
 
-func enter_flight() -> void:
+func enter_flight(bird_species: int = -1) -> void:
 	if _started or railway != null or flight != null:
 		return
 	_set_road_active(false)
 	flight = Flight.new()
 	flight.name = "AirplaneFlight"
 	flight.controls = controls
-	flight.vehicle = car
+	if bird_species == -1:
+		flight.vehicle = car
+		hud.set_flight_subject(VEHICLE_NAMES[vehicle_index])
+	else:
+		flight.bird = BirdVisual.new()
+		flight.bird.species = bird_species as BirdVisual.Species
+		flight.bird.name = BirdVisual.NAMES[bird_species]
+		hud.set_flight_subject(BirdVisual.NAMES[bird_species])
 	flight.ground_impact.connect(audio.play_impact.bind(18.0))
 	var island := PortAlder.new()
 	island.name = "PortAlder"
@@ -634,7 +643,7 @@ func _process(delta: float) -> void:
 	if flight != null:
 		hud.set_opposite_bottom(flight.opposite_bottom)
 		hud.set_flight_altitude(flight.plane.position.y)
-		audio.update_car(Flight.AIRSPEED * 3.6, 0.55, 0.0, not flight.paused and not flight.crashed, delta)
+		audio.update_car(flight.airspeed * 3.6, 0.55, 0.0, not flight.paused and not flight.crashed, delta, flight.vehicle != null)
 		return
 	controls.sample(delta)
 	hud.set_opposite_bottom(controls.opposite_bottom)
@@ -878,6 +887,11 @@ func _save_record() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if hud.is_choosing_flight():
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.show_overlay("start")
+		get_viewport().set_input_as_handled()
 		return
 	if flight != null:
 		match event.physical_keycode:

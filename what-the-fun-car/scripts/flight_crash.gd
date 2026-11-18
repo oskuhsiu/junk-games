@@ -52,7 +52,6 @@ func _burst_part(mesh: Mesh, finish: StandardMaterial3D) -> MeshInstance3D:
 
 func set_progress(fraction: float) -> void:
 	show()
-	global_basis = Basis.IDENTITY
 	var flash_alpha := 1.0 - smoothstep(0.05, 0.29, fraction)
 	_flash_finish.albedo_color.a = flash_alpha
 	_flash.visible = flash_alpha > 0.0

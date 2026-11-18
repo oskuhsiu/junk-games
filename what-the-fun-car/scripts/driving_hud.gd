@@ -16,6 +16,7 @@ signal selection_requested
 signal free_drive_requested
 signal railway_requested
 signal flight_requested
+signal bird_flight_requested(species: int)
 signal flight_garage_requested
 signal events_requested
 signal course_previous_requested
@@ -28,6 +29,7 @@ signal siren_volume_requested
 signal siren_mute_requested
 
 const Ticket := preload("res://scripts/postcard_ticket.gd")
+const BirdVisual := preload("res://assets/birds/bird_visual.gd")
 const INK := Color("152d35")
 const CREAM := Color("faedce")
 const CORAL := Color("c74224")
@@ -163,7 +165,9 @@ var _flight_deck: Control
 var _flight_altitude: Label
 var _flight_hint: Label
 var _flight_resume: Button
-var _flight_vehicle: Label
+var _flight_subject: Label
+var _fly_button: Button
+var _vehicle_flight_button: Button
 var _overlay: Control
 var _ticket: Control
 var _garage_finish: HBoxContainer
@@ -284,15 +288,15 @@ func _build_controls() -> void:
 	_top_actions.offset_bottom = 68
 	_top_actions.add_theme_constant_override("separation", 10)
 	add_child(_top_actions)
-	_view_button = _button(_top_actions, "VIEW", Rect2(), CREAM, INK, 19, view_requested)
+	_view_button = _button(_top_actions, "VIEW", Rect2(), CREAM, INK, 19, view_requested.emit)
 	_view_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var pause := _button(_top_actions, "PAUSE", Rect2(), CREAM, INK, 19, pause_requested)
+	var pause := _button(_top_actions, "PAUSE", Rect2(), CREAM, INK, 19, pause_requested.emit)
 	pause.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_view_button.focus_mode = Control.FOCUS_NONE
 	pause.focus_mode = Control.FOCUS_NONE
-	_siren_button = _button(self, "", Rect2(25, 0, 174, 57), INK, CREAM, 23, siren_requested)
-	_work_button = _button(self, "", Rect2(0, 0, 220, 57), CORAL, CREAM, 23, work_requested)
-	_gear_button = _button(self, "", Rect2(0, 0, 135, 57), TEAL, INK, 23, gear_requested)
+	_siren_button = _button(self, "", Rect2(25, 0, 174, 57), INK, CREAM, 23, siren_requested.emit)
+	_work_button = _button(self, "", Rect2(0, 0, 220, 57), CORAL, CREAM, 23, work_requested.emit)
+	_gear_button = _button(self, "", Rect2(0, 0, 135, 57), TEAL, INK, 23, gear_requested.emit)
 	set_gear(false)
 	_siren_button.focus_mode = Control.FOCUS_NONE
 	_gear_button.focus_mode = Control.FOCUS_NONE
@@ -311,7 +315,7 @@ func _build_flight_controls() -> void:
 	_flight_altitude = _label(_flight_deck, "", Rect2(25, 24, 156, 48), 28, CREAM, true)
 	_flight_altitude.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flight_altitude.add_theme_stylebox_override("normal", _style(INK))
-	var pause := _button(_flight_deck, "PAUSE", Rect2(0, 0, 108, 48), CREAM, INK, 22, pause_requested)
+	var pause := _button(_flight_deck, "PAUSE", Rect2(0, 0, 108, 48), CREAM, INK, 22, pause_requested.emit)
 	pause.name = "Pause"
 	pause.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 25)
 	pause.focus_mode = Control.FOCUS_NONE
@@ -351,9 +355,9 @@ func _build_overlay() -> void:
 	_garage_finish.offset_top = -113
 	_garage_finish.offset_bottom = -63
 	_garage_finish.add_theme_constant_override("separation", 10)
-	_garage_paint = _button(_garage_finish, "PAINT", Rect2(0, 0, 177, 50), CREAM, INK, 21, paint_requested)
+	_garage_paint = _button(_garage_finish, "PAINT", Rect2(0, 0, 177, 50), CREAM, INK, 21, paint_requested.emit)
 	_garage_paint.name = "Paint"
-	_garage_kit = _button(_garage_finish, "BODY KIT", Rect2(0, 0, 185, 50), INK, CREAM, 21, exterior_requested)
+	_garage_kit = _button(_garage_finish, "BODY KIT", Rect2(0, 0, 185, 50), INK, CREAM, 21, exterior_requested.emit)
 	_garage_kit.name = "BodyKit"
 
 	var start := _page("start")
@@ -372,41 +376,61 @@ func _build_overlay() -> void:
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
-	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested)
-	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, free_drive_requested)
-	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested)
+	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested.emit)
+	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, free_drive_requested.emit)
+	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested.emit)
 	_events_button.hide()
-	var railway := _button(start, "ALDER VALE RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, railway_requested)
+	var railway := _button(start, "ALDER VALE RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, railway_requested.emit)
 	railway.name = "Railway"
-	var fly := _button(start, "FLY  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, flight_requested)
-	fly.name = "Fly"
+	_fly_button = _button(start, "FLY  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
+	_fly_button.name = "Fly"
+
+	var flight_select := _page("flight_select")
+	flight_select.name = "FlightSelection"
+	_label(flight_select, "FLY", Rect2(33, 154, 406, 110), 103, INK, true)
+	_rule(flight_select, 271, INK)
+	_vehicle_flight_button = _button(flight_select, "", Rect2(35, 293, 402, 70), GOLD, INK, 36, flight_requested.emit)
+	_vehicle_flight_button.name = "VehicleFlight"
+	var previous_choice := _vehicle_flight_button
+	for species in range(BirdVisual.NAMES.size()):
+		var bird_name: String = BirdVisual.NAMES[species]
+		var launch := bird_flight_requested.emit.bind(species)
+		var bird := _button(flight_select, bird_name.to_upper(), Rect2(35, 389 + species * 79, 402, 69), TEAL, INK, 36, launch)
+		bird.name = bird_name
+		previous_choice.focus_neighbor_bottom = previous_choice.get_path_to(bird)
+		bird.focus_neighbor_top = bird.get_path_to(previous_choice)
+		previous_choice = bird
+	var garage := _button(flight_select, "GARAGE", Rect2(35, 648, 402, 58), INK, CREAM, 29, show_overlay.bind("start"))
+	garage.name = "Garage"
+	previous_choice.focus_neighbor_bottom = previous_choice.get_path_to(garage)
+	garage.focus_neighbor_top = garage.get_path_to(previous_choice)
 
 	var flight_pause := _page("flight_pause")
-	_flight_vehicle = _label(flight_pause, "", Rect2(38, 159, 400, 35), 31, INK, true)
+	_flight_subject = _label(flight_pause, "", Rect2(38, 159, 400, 35), 31, INK, true)
 	_label(flight_pause, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
 	_rule(flight_pause, 320, INK)
-	_flight_resume = _button(flight_pause, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested)
-	_button(flight_pause, "CENTRE CONTROLS", Rect2(35, 439, 402, 58), TEAL, INK, 29, calibrate_requested)
-	_button(flight_pause, "RESTART", Rect2(35, 511, 402, 58), TEAL, INK, 29, restart_requested)
-	_button(flight_pause, "GARAGE", Rect2(35, 601, 402, 58), INK, CREAM, 29, flight_garage_requested).name = "Garage"
+	_flight_resume = _button(flight_pause, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested.emit)
+	_button(flight_pause, "CENTRE CONTROLS", Rect2(35, 439, 402, 58), TEAL, INK, 29, calibrate_requested.emit)
+	_button(flight_pause, "RESTART", Rect2(35, 511, 402, 58), TEAL, INK, 29, restart_requested.emit)
+	_button(flight_pause, "GARAGE", Rect2(35, 601, 402, 58), INK, CREAM, 29, flight_garage_requested.emit).name = "Garage"
 
 	var paused := _page("pause")
 	_label(paused, "POSTCARD RALLY", Rect2(38, 159, 400, 35), 31, INK, true)
 	_pause_title = _label(paused, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
 	_rule(paused, 320, INK)
-	_resume_button = _button(paused, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested)
-	_button(paused, "RESTART", Rect2(35, 438, 196, 62), TEAL, INK, 31, restart_requested)
-	_pause_kit = _button(paused, "BODY KIT", Rect2(241, 438, 196, 62), TEAL, INK, 22, exterior_requested)
+	_resume_button = _button(paused, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested.emit)
+	_button(paused, "RESTART", Rect2(35, 438, 196, 62), TEAL, INK, 31, restart_requested.emit)
+	_pause_kit = _button(paused, "BODY KIT", Rect2(241, 438, 196, 62), TEAL, INK, 22, exterior_requested.emit)
 	_pause_kit.name = "BodyKit"
-	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested)
-	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested)
-	_button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested)
-	_motion_button = _button(paused, "CAMERA MOTION   /   FULL", Rect2(35, 669, 402, 43), INK, CREAM, 22, motion_requested)
+	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested.emit)
+	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested.emit)
+	_button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested.emit)
+	_motion_button = _button(paused, "CAMERA MOTION   /   FULL", Rect2(35, 669, 402, 43), INK, CREAM, 22, motion_requested.emit)
 	_pause_message = _label(paused, "", Rect2(36, 321, 401, 27), 20, INK, true)
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	_siren_volume_button = _button(paused, "", Rect2(35, 276, 196, 38), INK, CREAM, 22, siren_volume_requested)
-	_siren_mute_button = _button(paused, "", Rect2(241, 276, 196, 38), INK, CREAM, 22, siren_mute_requested)
+	_siren_volume_button = _button(paused, "", Rect2(35, 276, 196, 38), INK, CREAM, 22, siren_volume_requested.emit)
+	_siren_mute_button = _button(paused, "", Rect2(241, 276, 196, 38), INK, CREAM, 22, siren_mute_requested.emit)
 
 	var result := _page("result")
 	_result_heading = _label(result, "", Rect2(36, 154, 400, 26), 20, INK, true)
@@ -423,8 +447,8 @@ func _build_overlay() -> void:
 		var mark := _label(result, "", Rect2(207 + index * 79, 557, 70, 33), 21, INK)
 		mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_stamp_marks.append(mark)
-	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested)
-	_button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, selection_requested)
+	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
+	_button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, selection_requested.emit)
 
 func _page(key: String) -> Control:
 	var page := Control.new()
@@ -443,7 +467,7 @@ func _selector(parent: Control, caption: String, value: String, y: float, trigge
 	var caption_label := _label(parent, caption.to_upper(), Rect2(37, y, 97, 45), 23, INK, true)
 	if caption == "Course":
 		_course_caption = caption_label
-	var picker := _button(parent, value, Rect2(138, y, 300, 43), TEAL, INK, 28, trigger)
+	var picker := _button(parent, value, Rect2(138, y, 300, 43), TEAL, INK, 28, trigger.emit)
 	picker.accessibility_name = caption + " " + value
 	_label(picker, "‹", Rect2(10, -2, 26, 43), 29, INK, true)
 	_label(picker, "›", Rect2(272, -2, 22, 43), 29, INK, true)
@@ -500,7 +524,7 @@ func _label(parent: Node, caption: String, rect: Rect2, font_size: int, color: C
 	parent.add_child(label)
 	return label
 
-func _button(parent: Control, caption: String, rect: Rect2, background: Color, foreground: Color, font_size: int, action: Signal) -> Button:
+func _button(parent: Control, caption: String, rect: Rect2, background: Color, foreground: Color, font_size: int, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.position = rect.position
@@ -519,8 +543,8 @@ func _button(parent: Control, caption: String, rect: Rect2, background: Color, f
 	focus.set_border_width_all(2)
 	focus.set_expand_margin_all(2)
 	button.add_theme_stylebox_override("focus", focus)
-	button.pressed.connect(func() -> void: action.emit())
-	_touch_actions[button] = func(_local: Vector2) -> void: action.emit()
+	button.pressed.connect(action)
+	_touch_actions[button] = action.unbind(1)
 	parent.add_child(button)
 	return button
 
@@ -606,7 +630,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_course.accessibility_name = "Course " + course
 	_vehicle.text = vehicle
 	_vehicle.accessibility_name = "Car " + vehicle
-	_flight_vehicle.text = vehicle.to_upper()
+	_vehicle_flight_button.text = vehicle.to_upper()
 	_event.text = event_name
 	_event.accessibility_name = "Event " + event_name
 	_event_detail.text = "Steer through all three stamp gates. +5 s per miss." if event_name == "Stamp Run" else "One timed lap across three sectors."
@@ -791,16 +815,22 @@ func show_overlay(kind: String) -> void:
 	match kind:
 		"start":
 			var focused := get_viewport().gui_get_focus_owner()
-			if not focused or not _pages["start"].is_ancestor_of(focused):
+			if previous == "flight_select":
+				_fly_button.grab_focus()
+			elif not focused or not _pages["start"].is_ancestor_of(focused):
 				_drive_button.grab_focus()
 		"pause":
 			_resume_button.grab_focus()
 		"result":
 			_retry_button.grab_focus()
+		"flight_select":
+			_art["flight_select"].town = true
+			_art["flight_select"].queue_redraw()
+			_vehicle_flight_button.grab_focus()
 		"flight_pause":
 			_flight_resume.grab_focus()
 		"flight":
-			if previous == "start":
+			if previous == "start" or previous == "flight_select":
 				_art["flight_pause"].town = true
 				_art["flight_pause"].queue_redraw()
 				_flight_hint.show()
@@ -812,6 +842,12 @@ func show_overlay(kind: String) -> void:
 	_drift.visible = false
 	_sync_pedals()
 	_sync_responder_buttons()
+
+func is_choosing_flight() -> bool:
+	return _overlay_kind == "flight_select"
+
+func set_flight_subject(subject: String) -> void:
+	_flight_subject.text = subject.to_upper()
 
 func set_flight_altitude(metres: float) -> void:
 	_flight_altitude.text = "ALT   %d M" % maxi(0, roundi(metres))

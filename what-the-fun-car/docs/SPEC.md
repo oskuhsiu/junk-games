@@ -32,9 +32,9 @@ All vehicles retain steering, both cameras, brakes and reverse. Emergency vehicl
 
 At parking speeds each vehicle has its own steering curvature in Drive and Reverse. Full low-speed lock is available through 12.6 km/h, with a smooth transition to normal road steering by 36 km/h. The iPad reaches full steering input at 38 degrees of tilt. [Measured turning circles](port-alder.html#steering)
 
-### Flying the selected vehicle
+### Flying over Port Alder
 
-**Fly** starts the selected vehicle in the air above Port Alder. Its body, paint and fitted exterior appear in flight. Tilting from the starting grip controls pitch and bank. Translucent clouds and navigation balloons pass at different distances and heights. Players can fly through them. An impact with the island or sea triggers an explosion and returns the vehicle to level flight.
+**Fly** opens a choice of the current vehicle, a seagull, a pigeon or an eagle. Tilting from the starting grip controls pitch and bank. Birds flap through a climb and spread their wings to glide in level flight or a descent. The chase camera frames the full wingspan. Pausing holds the current wing pose. Vehicles retain their paint and fitted exterior. Translucent clouds and navigation balloons mark the route and let players pass through. An impact with the island or sea returns the same bird or vehicle to level flight after the crash effect.
 
 Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. Stories 70–72 specify the vehicle fleet planned after Postcard Rally. The selected slice and its acceptance determine implementation scope.
 

@@ -75,25 +75,27 @@ func _loop(stream: AudioStream) -> AudioStreamPlayer:
 	return player
 
 
-func update_car(speed_kph: float, load: float, drift: float, active: bool, delta: float) -> void:
-	if not _engine.playing:
+func update_car(speed_kph: float, load: float, drift: float, active: bool, delta: float, motorized: bool = true) -> void:
+	if not _wind.playing:
 		if not active:
 			return
-		_engine.play()
-		_skid.play()
 		_wind.play()
-	elif not active and _engine.volume_db < -78.0:
+	elif not active and maxf(_engine.volume_db, _wind.volume_db) < -78.0:
 		_engine.stop()
 		_skid.stop()
 		_wind.stop()
 		return
+	if active and motorized and not _engine.playing:
+		_engine.play()
+		_skid.play()
 	var amount := 1.0 - exp(-10.0 * delta)
 	var speed := clampf(speed_kph / 145.0, 0.0, 1.0)
 	var engine_target := -80.0
 	var skid_target := -80.0
 	var wind_target := -80.0
 	if active:
-		engine_target = -24.0 + load * 9.0 + speed * 4.0
+		if motorized:
+			engine_target = -24.0 + load * 9.0 + speed * 4.0
 		wind_target = -55.0 + speed * 35.0
 		if drift > 0.08 and speed_kph > 15.0:
 			skid_target = -30.0 + drift * 19.0

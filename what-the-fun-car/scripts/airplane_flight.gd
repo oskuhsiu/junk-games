@@ -5,8 +5,10 @@ signal ground_impact
 const Crash = preload("res://scripts/flight_crash.gd")
 const Landmarks = preload("res://scripts/flight_landmarks.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
+const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const AIR_START := Vector3(-32.0, 54.0, 194.0)
 const AIRSPEED := 37.0
+const BIRD_AIRSPEED := 18.0
 const FULL_BANK := deg_to_rad(42.0)
 const FULL_PITCH := deg_to_rad(34.0)
 const TURN_RATE := deg_to_rad(42.0)
@@ -15,6 +17,8 @@ const TABLETOP_Z := -cos(deg_to_rad(35.0))
 
 var controls: MotionControls
 var vehicle: ArcadeCar
+var bird: BirdVisual
+var airspeed := AIRSPEED
 var camera: Camera3D
 var plane: CharacterBody3D
 var landmarks: Landmarks
@@ -25,6 +29,8 @@ var opposite_bottom: bool:
 		return _tabletop_edge if _tabletop else controls.opposite_bottom
 
 var _burst: Crash
+var _visual: Node3D
+var _chase_scale: float
 var _neutral_grip := Vector2.ZERO
 var _has_neutral := false
 var _tabletop := false
@@ -38,18 +44,35 @@ var _camera_target := Vector3.ZERO
 
 func _ready() -> void:
 	plane = CharacterBody3D.new()
-	plane.name = "Airplane"
+	plane.name = "Bird" if bird != null else "Airplane"
 	plane.collision_layer = 0
 	add_child(plane)
-	for child in vehicle.get_children():
-		if child is CollisionShape3D:
-			var hull := CollisionShape3D.new()
-			hull.shape = child.shape
-			hull.transform = child.transform
-			plane.add_child(hull)
-	vehicle.model.reparent(plane, false)
+	if bird != null:
+		plane.add_child(bird)
+		_visual = bird
+		_chase_scale = bird.wingspan / 7.5
+		airspeed = BIRD_AIRSPEED
+		var body := CapsuleShape3D.new()
+		body.radius = bird.wingspan * 0.08
+		body.height = bird.wingspan * 0.43
+		var hull := CollisionShape3D.new()
+		hull.shape = body
+		hull.rotation.x = PI * 0.5
+		plane.add_child(hull)
+	else:
+		for child in vehicle.get_children():
+			if child is CollisionShape3D:
+				var hull := CollisionShape3D.new()
+				hull.shape = child.shape
+				hull.transform = child.transform
+				plane.add_child(hull)
+		vehicle.model.reparent(plane, false)
+		_visual = vehicle.model
+		_chase_scale = vehicle.chase_scale
 	_burst = Crash.new()
 	_burst.name = "CrashBurst"
+	if bird != null:
+		_burst.scale = Vector3.ONE * _chase_scale
 	plane.add_child(_burst)
 	landmarks = Landmarks.new()
 	landmarks.name = "FlightLandmarks"
@@ -66,8 +89,9 @@ func _ready() -> void:
 
 
 func release_vehicle() -> void:
-	vehicle.model.show()
-	vehicle.model.reparent(vehicle, false)
+	if vehicle != null:
+		vehicle.model.show()
+		vehicle.model.reparent(vehicle, false)
 
 
 func _pilot_input(delta: float) -> Vector2:
@@ -120,13 +144,13 @@ func _physics_process(delta: float) -> void:
 	_pitch = lerpf(_pitch, stick.y * FULL_PITCH, blend)
 	_heading = wrapf(_heading + TURN_RATE * _bank / FULL_BANK * delta, -PI, PI)
 	plane.rotation = Vector3(_pitch, _heading, _bank)
-	var collision := plane.move_and_collide(-plane.basis.z * AIRSPEED * delta, false, 0.02, true)
+	var collision := plane.move_and_collide(-plane.basis.z * airspeed * delta, false, 0.02, true)
 	if collision != null:
 		crashed = true
 		plane.rotation = Vector3.ZERO
-		vehicle.model.hide()
+		_visual.hide()
 		_burst.set_progress(0.0)
-		_camera_target = plane.global_position + Vector3.UP * 1.1
+		_camera_target = plane.global_position + Vector3.UP * 1.1 * _burst.scale.y
 		_aim_camera()
 		ground_impact.emit()
 		return
@@ -138,7 +162,10 @@ func _physics_process(delta: float) -> void:
 			wrapf(plane.position.z, bounds.position.y, bounds.end.y)
 		)
 	landmarks.update_near(plane.position)
-	vehicle.advance_flight_visual(delta)
+	if bird != null:
+		bird.advance_flight(delta, _pitch / FULL_PITCH)
+	else:
+		vehicle.advance_flight_visual(delta)
 	_chase_camera(true)
 
 
@@ -146,14 +173,14 @@ func _chase_camera(check_sight: bool) -> void:
 	var forward := -plane.global_basis.z
 	var heading := Vector3(forward.x, 0.0, forward.z).normalized()
 	var centre := plane.global_position
-	var eye := centre + (-heading * 10.0 + Vector3.UP * (4.0 - 2.5 * forward.y)) * vehicle.chase_scale
+	var eye := centre + (-heading * 10.0 + Vector3.UP * (4.0 - 2.5 * forward.y)) * _chase_scale
 	if check_sight:
 		var sight := PhysicsRayQueryParameters3D.create(centre, eye, plane.collision_mask, [plane.get_rid()])
 		var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
 		if not obstruction.is_empty():
 			eye = obstruction.position + obstruction.normal * 0.25
 	camera.global_position = eye
-	_camera_target = centre + (forward * 2.3 + Vector3.UP * 0.42) * vehicle.chase_scale
+	_camera_target = centre + (forward * 2.3 + Vector3.UP * 0.42) * _chase_scale
 	_aim_camera()
 
 
@@ -182,7 +209,9 @@ func restart() -> void:
 	_bank = 0.0
 	_heading = 0.0
 	plane.transform = Transform3D(Basis.IDENTITY, AIR_START)
-	vehicle.model.show()
+	if bird != null:
+		bird.reset_pose()
+	_visual.show()
 	_burst.hide()
 	landmarks.update_near(plane.position)
 	_chase_camera(false)

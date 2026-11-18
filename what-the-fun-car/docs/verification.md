@@ -1,3 +1,11 @@
+# Port Alder bird flight
+
+Godot 4.7 passed 103 checks through the Garage flight picker using touch events and simulated gravity. The seagull, pigeon and eagle each climbed, dived and turned both ways. Pausing held the wing pose and position. After a ground impact, the same bird returned to the starting altitude in 1.15 seconds and could flap again. The existing fleet passed 134 checks through the new picker.
+
+The 18.7-second desktop capture in `build/bird-flight-qa/bird-flight.mp4` shows all three birds climbing and gliding at 1024 × 768 and 30 fps. Both pigeon wingtips stay visible through the top and bottom of a straight climbing stroke at 3.6 beats per second. The frame sequence and joint measurements are in the same folder.
+
+The unsigned arm64 iPad Debug build succeeded. A desktop Godot run loaded its bundled game pack, launched each bird, and verified the flight animations, wind audio, vehicle engine audio and asset credits. The game-pack SHA-256 is `b39e5335df9f8cb831fef6c9ac40961c8af89a4f3c2542a789212a67d9b8b872`. Bird flight has not been exercised on a physical iPad.
+
 # Vehicle fleet, flight and Alder Airfield
 
 Godot 4.7 passed 123 checks through the Garage and pause controls. All 11 vehicles flew with the same painted, equipped model used on the ground. Reloading the game restored each vehicle’s paint and body kit alongside existing race and dispatch records. The pickup, locomotive and airplane flew through a cloud bank and beacon, hit the island on a dive and respawned. The motion checks covered both landscape orientations with injected gravity.
