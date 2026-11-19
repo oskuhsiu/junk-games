@@ -12,13 +12,21 @@ const EXTERIOR = preload("res://assets/cars/exterior.gd")
 const DEFAULT_PAINT: Array[Color] = [
 	Color("ffbf40"), Color("34bfb4"), Color("25b5ac"), Color("f8bb39"), Color("e45035"),
 	Color("ce6644"), Color("eeb53e"), Color("43a89e"), Color("597b78"), RAIL_STOCK.PETROL, AIRPLANE.PAINT,
+	Color("e45035"), Color("25b5ac"), Color("fff0cd"),
 ]
+const AIRCRAFT_KINDS := {
+	10: AIRPLANE.Kind.SINGLE, 11: AIRPLANE.Kind.BIPLANE,
+	12: AIRPLANE.Kind.TWIN_TURBOPROP, 13: AIRPLANE.Kind.JET,
+}
 const RAIL_SCALE := 0.72
 const PLANE_LIFT := Vector3(0.0, 0.425, 0.0)
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
 
 var vehicle_index: int = 0
+var is_aircraft: bool:
+	get:
+		return AIRCRAFT_KINDS.has(vehicle_index)
 var model: Node3D
 var cockpit_eye := Vector3(0.0, 0.85, -0.45)
 var chase_scale := 1.0
@@ -216,31 +224,38 @@ func _ready() -> void:
 			_wheel_radius = RAIL_STOCK.WHEEL_RADIUS * RAIL_SCALE
 			cockpit_eye = RAIL_STOCK.CAB_EYE * RAIL_SCALE - Vector3.UP * 0.675
 			chase_scale = 1.65
-		10:
-			mass = 840.0
-			_drive_acceleration = 9.6
-			_brake_deceleration = 14.4
-			_steering_response = 11.0
-			_steering_gain = 0.11
-			_parking_steering_gain = 0.255
-			_maximum_yaw = 0.96
-			_drift_yaw = 1.19
-			_road_grip = 6.5
-			_sliding_grip = 1.38
-			cockpit_eye = PLANE_LIFT + Vector3(0, 0.77, -0.6)
-			chase_scale = 1.55
 	if not _paint_selected:
 		_paint_color = DEFAULT_PAINT[vehicle_index]
-	if vehicle_index == 10:
-		_add_hull(Vector3(1.12, 1.37, 6.24), PLANE_LIFT + Vector3(0.0, 0.13, 0.12))
-		_add_hull(Vector3(8.1, 0.30, 2.04), PLANE_LIFT + Vector3(0.0, -0.12, -0.14))
-		_add_hull(Vector3(2.92, 0.16, 1.34), PLANE_LIFT + Vector3(0.0, 0.30, 2.58))
-		_add_hull(Vector3(0.16, 1.08, 1.1), PLANE_LIFT + Vector3(0.0, 0.80, 2.68))
-		_add_hull(Vector3(2.02, 0.63, 0.66), PLANE_LIFT + Vector3(0.0, -0.785, -0.72))
-	else:
-		_add_hull(size, Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z))
-	if vehicle_index == 10:
+	var main_wheel := Vector3(0.91, -1.0, -0.72)
+	if is_aircraft:
 		_airplane = AIRPLANE.new()
+		_airplane.kind = AIRCRAFT_KINDS[vehicle_index]
+		mass = 840.0
+		_drive_acceleration = 9.6
+		_brake_deceleration = 14.4
+		_steering_response = 11.0
+		_steering_gain = 0.11
+		_parking_steering_gain = 0.255
+		_maximum_yaw = 0.96
+		_drift_yaw = 1.19
+		_road_grip = 6.5
+		_sliding_grip = 1.38
+		match _airplane.kind:
+			AIRPLANE.Kind.SINGLE:
+				cockpit_eye = PLANE_LIFT + Vector3(0, 0.77, -0.6)
+				chase_scale = 1.55
+			AIRPLANE.Kind.BIPLANE:
+				cockpit_eye = PLANE_LIFT + Vector3(0, 0.65, 0.48)
+				chase_scale = 1.55
+				main_wheel = Vector3(0.88, -1.0, -1.03)
+			AIRPLANE.Kind.TWIN_TURBOPROP:
+				cockpit_eye = PLANE_LIFT + Vector3(0, 0.72, -2.75)
+				chase_scale = 1.85
+				main_wheel = Vector3(0.99, -1.0, 0.47)
+			AIRPLANE.Kind.JET:
+				cockpit_eye = PLANE_LIFT + Vector3(0, 0.78, -3.35)
+				chase_scale = 1.95
+				main_wheel = Vector3(1.36, -1.0, 0.75)
 		_airplane.set_paint(_paint_color)
 		model = _airplane
 		model.position = PLANE_LIFT
@@ -273,6 +288,10 @@ func _ready() -> void:
 		for wheel_name: String in BODYWORK.WHEEL_NAMES:
 			_wheels.append(model.get_node(wheel_name) as Node3D)
 	add_child(model)
+	if is_aircraft:
+		_build_aircraft_hulls()
+	else:
+		_add_hull(size, Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z))
 	set_exterior(_exterior_fitted)
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.2, 0.14, 0.05) if pickup else Vector3(0.29, 0.071, 0.029)
@@ -289,7 +308,7 @@ func _ready() -> void:
 		smoke.local_coords = false
 		smoke.position = Vector3(side * (0.6875 if pickup else 0.805), -0.49, 0.821 if pickup else 1.1925)
 		if _airplane != null:
-			smoke.position = PLANE_LIFT + Vector3(side * 0.91, -1.0, -0.72)
+			smoke.position = PLANE_LIFT + Vector3(side * main_wheel.x, main_wheel.y, main_wheel.z)
 		elif _rail_stock != null:
 			smoke.position = model.transform * Vector3(side * 0.72, 0.12, 4.2)
 		elif vehicle_index >= 2:
@@ -337,6 +356,22 @@ func _ready() -> void:
 	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trail)
 	trail.global_transform = Transform3D.IDENTITY
+
+
+func _build_aircraft_hulls() -> void:
+	if _airplane.kind == AIRPLANE.Kind.SINGLE:
+		_add_hull(Vector3(1.12, 1.37, 6.24), PLANE_LIFT + Vector3(0.0, 0.13, 0.12))
+		_add_hull(Vector3(8.1, 0.30, 2.04), PLANE_LIFT + Vector3(0.0, -0.12, -0.14))
+		_add_hull(Vector3(2.92, 0.16, 1.34), PLANE_LIFT + Vector3(0.0, 0.30, 2.58))
+		_add_hull(Vector3(0.16, 1.08, 1.1), PLANE_LIFT + Vector3(0.0, 0.80, 2.68))
+		_add_hull(Vector3(2.02, 0.63, 0.66), PLANE_LIFT + Vector3(0.0, -0.785, -0.72))
+		return
+	var world_to_body := global_transform.affine_inverse()
+	for part in _airplane.collision_meshes:
+		var collision := CollisionShape3D.new()
+		collision.shape = part.mesh.create_convex_shape()
+		collision.transform = world_to_body * part.global_transform
+		add_child(collision)
 
 
 func _add_hull(size: Vector3, centre: Vector3) -> void:

@@ -71,15 +71,24 @@ static func build(vehicle: int) -> Node3D:
 			flag.add_vertex(Vector3(0.10, 0.92, -0.65))
 			flag.add_vertex(Vector3(0, 0.69, 0))
 			PARTS.part(kit, Vector3.ZERO, flag.commit(), cloth)
-		10:
+		10, 11, 12, 13:
+			var mount := Vector3(2.50, -0.125, -0.23)
+			match vehicle:
+				11:
+					mount = Vector3(2.05, -0.36, 0.05)
+				12:
+					mount = Vector3(3.62, 0.66, 0.02)
+				13:
+					mount = Vector3(3.55, 0.13, 1.07)
 			for side: float in [-1.0, 1.0]:
-				var x := side * 2.50
-				PARTS.block(kit, Vector3(x, -0.25, -0.23), Vector3(0.13, 0.25, 0.6), DARK)
+				var anchor := Vector3(side * mount.x, mount.y, mount.z)
+				PARTS.block(kit, anchor + Vector3.DOWN * 0.125, Vector3(0.13, 0.25, 0.6), DARK)
+				var pod_center := anchor + Vector3(0, -0.355, 0.01)
 				var pod := SphereMesh.new()
 				pod.radius = 0.22
 				pod.height = 1.66
 				pod.radial_segments = 12
 				pod.rings = 6
-				PARTS.part(kit, Vector3(x, -0.48, -0.22), pod, PARTS.material(CREAM)).rotation.x = PI * 0.5
-				PARTS.cylinder(kit, Vector3(x, -0.48, -0.22), 0.225, 0.105, ORANGE, 12).rotation.x = PI * 0.5
+				PARTS.part(kit, pod_center, pod, PARTS.material(CREAM)).rotation.x = PI * 0.5
+				PARTS.cylinder(kit, pod_center, 0.225, 0.105, ORANGE, 12).rotation.x = PI * 0.5
 	return kit

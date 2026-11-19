@@ -1,3 +1,11 @@
+# Civil aircraft and circuit records
+
+On 2026-11-19, Godot 4.7 exercised the original Airplane, Biplane, Twin Turboprop and Jet Airliner through the Garage. Each climbed, descended, turned both ways, hit the ground and returned to flight with the selected model, paint and body kit. Each also reached 50 km/h on the Alder Airfield runway, turned and braked to a stop. The chase and side captures show the biplane’s stacked wings, the turboprop’s two propellers and the jet’s swept wings and underwing engines. The logs, measurements and six-view contact sheet are in `build/civil-aircraft-qa/`.
+
+All 56 combinations of 14 vehicles, two circuits and two race events finished a full lap with three sectors. A fresh game loaded all 56 best scores from an isolated file. The touch-driven Red Mesa Stamp Run retained the first 82.132 s score after an 88.049 s retry. The prototype record and seeded earlier route and rule versions kept their values. On each circuit, crossing the finish after skipping checkpoint 2 produced no record. Falling past the edge returned the car to the selected grid with its clock and checkpoints reset. Results are in `build/game-smoke.json`, `build/swarm-race-acceptance/` and `build/w05-circuits.log`.
+
+Xcode built an unsigned arm64 iPad Debug app. Desktop Godot loaded the app’s bundled game pack and passed all 89 flight and taxi checks using injected input. The source build also passed 47 graphical checks. Physical iPad flight and handling were not exercised in this run.
+
 # Port Alder bird flight
 
 Godot 4.7 passed 103 checks through the Garage flight picker using touch events and simulated gravity. The seagull, pigeon and eagle each climbed, dived and turned both ways. Pausing held the wing pose and position. After a ground impact, the same bird returned to the starting altitude in 1.15 seconds and could flap again. The existing fleet passed 134 checks through the new picker.
@@ -10,7 +18,7 @@ The unsigned arm64 iPad Debug build succeeded. A desktop Godot run loaded its bu
 
 Godot 4.7 passed 123 checks through the Garage and pause controls. All 11 vehicles flew with the same painted, equipped model used on the ground. Reloading the game restored each vehicle’s paint and body kit alongside existing race and dispatch records. The pickup, locomotive and airplane flew through a cloud bank and beacon, hit the island on a dive and respawned. The motion checks covered both landscape orientations with injected gravity.
 
-All 44 combinations of vehicle, circuit and event completed a full lap with three sectors. The race checks compared each score and reloaded all 44 best results in a fresh game. The legacy rolling-lap record survived. Per-race results are in `build/game-smoke.json`.
+All 44 combinations of vehicle, circuit and event completed a full lap with three sectors. The race checks compared each score and reloaded all 44 best results in a fresh game. The legacy rolling-lap record survived. This run’s per-race results are in `build/swarm-race-acceptance/previous-44.json`.
 
 On Port Alder, the airplane taxied 279.7 m from the runway onto the town road with zero impacts. The locomotive accelerated to 40 km/h on Market Street. With the same two-second throttle input, the road roller reached 31 km/h and the box truck reached 51 km/h. The original railway passed 148 checks. The desktop OpenGL capture includes a six-second bus flight video and screenshots of the airplane and locomotive on the ground.
 

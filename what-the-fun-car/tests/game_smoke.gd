@@ -4,7 +4,7 @@ const CircuitDriver = preload("res://tools/circuit_driver.gd")
 
 const COURSE_KEYS := ["breakwater_bay_v1", "red_mesa_v1"]
 const VEHICLE_KEYS := RacingGame.VEHICLE_IDS
-const HEAVY_VEHICLES := ["fire_engine", "city_bus", "alder_locomotive"]
+const SLOW_APPROACH_VEHICLES := ["fire_engine", "city_bus", "alder_locomotive", "twin_turboprop", "jet_airliner"]
 const EVENT_KEYS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const LEGACY_SECONDS := 61.75
 
@@ -32,6 +32,8 @@ func _run() -> void:
 	assert(game.gates == null)
 	await _verify_pause_and_restart()
 	await _verify_early_finish()
+	for course in range(COURSE_KEYS.size()):
+		await _verify_skipped_checkpoint_and_respawn(course)
 
 	var runs: Dictionary = {}
 	for course in range(COURSE_KEYS.size()):
@@ -45,7 +47,7 @@ func _run() -> void:
 				assert((game.gates == null) == (event == 0))
 				assert(game.duty == null and not game.siren_on and not game.audio._siren.playing)
 
-				var collect_stamps := event == 1 and (course == 0 or HEAVY_VEHICLES.has(VEHICLE_KEYS[vehicle]))
+				var collect_stamps := event == 1 and (course == 0 or SLOW_APPROACH_VEHICLES.has(VEHICLE_KEYS[vehicle]))
 				var section := _section(course, vehicle, event)
 				runs[section] = await _race(section, collect_stamps)
 				game.hud.selection_requested.emit()
@@ -173,6 +175,65 @@ func _verify_early_finish() -> void:
 	game.hud.selection_requested.emit()
 
 
+func _verify_skipped_checkpoint_and_respawn(course: int) -> void:
+	_select(course, 0, 0)
+	await physics_frame
+	var track := game.track
+	var grid := track.get_spawn_transform()
+	assert(track.course_index == course and game.hud._course.text == RacingGame.COURSE_NAMES[course])
+	assert(game.car.global_transform.is_equal_approx(grid))
+	game.hud.start_requested.emit()
+	var checkpoints := track.checkpoint_offsets
+	for offset: float in [checkpoints[0], track.track_length / 3.0, checkpoints[2], track.track_length * 2.0 / 3.0, checkpoints[3]]:
+		await _drive_through(offset)
+	assert(game.splits.size() == 2)
+	await _drive_through(track.track_length)
+	assert(game.running and not game.finished and game.completed_laps == 0, "Finished despite skipping checkpoint 2")
+	assert(game._next_checkpoint == 1 and game.splits.size() == 2 and game.lap_time > 0.0)
+	assert(is_zero_approx(game.score_time) and is_zero_approx(game.best_lap))
+	var saved := ConfigFile.new()
+	assert(saved.load(record_path) == OK and saved.get_sections() == PackedStringArray(["circuit_01"]))
+
+	var off_road := grid
+	off_road.origin = Vector3(350.0, 2.0, grid.origin.z)
+	game.car.reset_to(off_road)
+	var lowest_y := off_road.origin.y
+	for frame in range(180):
+		await physics_frame
+		lowest_y = minf(lowest_y, game.car.global_position.y)
+		if is_zero_approx(game.lap_time):
+			break
+	assert(lowest_y < -6.0, "Car did not fall off " + RacingGame.COURSE_NAMES[course])
+	assert(game.car.global_transform.is_equal_approx(grid), "Did not respawn at the selected grid")
+	assert(game.running and not game.finished and game.completed_laps == 0)
+	assert(is_zero_approx(game.lap_time) and is_zero_approx(game.score_time))
+	assert(game._next_checkpoint == 0 and game.splits.is_empty() and game.stamps == 0)
+	assert(Vector2(game.car.linear_velocity.x, game.car.linear_velocity.z).is_zero_approx())
+	game.hud.pause_requested.emit()
+	game.hud.selection_requested.emit()
+	print("PASS %s: grid, skipped checkpoint 2 rejected at finish, off-road fall to %.2f m and clean respawn" % [RacingGame.COURSE_NAMES[course], lowest_y])
+
+
+func _drive_through(offset: float) -> void:
+	var track := game.track
+	var approach := offset - 15.0
+	var spawn := track.sample_transform(approach)
+	spawn.origin.y += 0.75
+	game.car.reset_to(spawn)
+	await physics_frame
+	await physics_frame
+	var travelled := 0.0
+	for frame in range(210):
+		_drive(false)
+		await physics_frame
+		travelled = fposmod(track.progress_at(game.car.global_position) - approach, track.track_length)
+		if travelled > 15.0 and travelled < 35.0:
+			break
+	CircuitDriver.release()
+	assert(travelled > 15.0 and travelled < 35.0, "Driver did not cross the track mark at %.1f m" % offset)
+	await physics_frame
+
+
 func _race(section: String, collect_stamps: bool) -> Dictionary:
 	_max_speed = 0.0
 	_max_error = 0.0
@@ -242,8 +303,8 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 
 
 func _drive(collect_stamps: bool) -> void:
-	var heavy := HEAVY_VEHICLES.has(VEHICLE_KEYS[game.vehicle_index])
-	CircuitDriver.drive(game, collect_stamps, 0.8 if heavy else 1.0)
+	var slow_approach := SLOW_APPROACH_VEHICLES.has(VEHICLE_KEYS[game.vehicle_index])
+	CircuitDriver.drive(game, collect_stamps, 0.8 if slow_approach else 1.0)
 	var car := game.car
 	var track := game.track
 	var offset := track.progress_at(car.global_position)

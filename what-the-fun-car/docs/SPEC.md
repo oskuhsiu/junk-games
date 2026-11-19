@@ -26,7 +26,7 @@ The pedals control traction and braking. Changing direction requires a stop. Til
 
 ### Port Alder free driving
 
-The Garage's **Free Drive** action takes the selected vehicle straight to Port Alder. The airplane starts on the 512 m runway at Alder Airfield and can taxi south into town. The locomotive and other vehicles start on Market Street. Two-way streets connect the town centre, the eastern cannery and the western orchards. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
+The Garage's **Free Drive** action takes the selected vehicle straight to Port Alder. All four aircraft start on the 512 m runway at Alder Airfield and can taxi south into town. The locomotive and road vehicles start on Market Street. Two-way streets connect the town centre, the eastern cannery and the western orchards. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
 
 All vehicles retain steering, both cameras, brakes and reverse. Emergency vehicles retain their sirens. The HUD shows the current district, trip distance, speed and heading on the street map. Restart restores the road objects and the selected vehicle’s starting position. [Street map and driving examples](port-alder.html)
 
@@ -35,6 +35,8 @@ At parking speeds each vehicle has its own steering curvature in Drive and Rever
 ### Flying over Port Alder
 
 **Fly** opens a choice of the current vehicle, a seagull, a pigeon or an eagle. Tilting from the starting grip controls pitch and bank. Birds flap through a climb and spread their wings to glide in level flight or a descent. The chase camera frames the full wingspan. Pausing holds the current wing pose. Vehicles retain their paint and fitted exterior. Translucent clouds and navigation balloons mark the route and let players pass through. An impact with the island or sea returns the same bird or vehicle to level flight after the crash effect.
+
+The Garage offers a single-engine airplane, a biplane with stacked wings and struts, a high-wing twin turboprop and a swept-wing jet airliner. Each uses the same airframe and landing gear for flight and taxiing. The single-engine airplane, biplane and turboprop have animated propellers.
 
 Stories 1–33 capture the confirmed baseline and core direction. Stories 34–69 reserve extension design space and map to E01–E36 in ROADMAP. Stories 70–72 specify the vehicle fleet planned after Postcard Rally. The selected slice and its acceptance determine implementation scope.
 

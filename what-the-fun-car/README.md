@@ -10,6 +10,8 @@ On this Mac, double-click `Play.command`. On other platforms, open `project.godo
 
 Tap **Fly** in the Garage, then choose your current vehicle or a **Seagull**, **Pigeon** or **Eagle**. Hold the iPad comfortably in landscape as the flight starts over Port Alder. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level.
 
+Use the Garage’s **Car** selector to choose an aircraft before tapping **Fly**. **Airplane** is the original single-engine model. **Biplane** has two stacked wings, **Twin Turboprop** has a propeller on each wing, and **Jet Airliner** has swept wings and two underwing engines.
+
 Climbing makes the birds flap. Level off or descend to watch them spread their wings and glide. The seagull has long, angled wings, the pigeon beats quickly and the eagle takes slow, deep strokes. Vehicles fly with their selected paint and body kit. All can pass through cloud banks and floating beacons. After a ground impact, the same bird or vehicle reappears in the air.
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
@@ -26,7 +28,7 @@ On desktop, use **W / S** for the pedals, **F** for points, **G** for direction,
 
 ### Road driving
 
-Choose a vehicle and press **Free Drive** in the Garage. The **Airplane** starts on the runway at Alder Airfield. Use the pedals and steering to taxi, then follow the taxiway south into town. The **Alder Vale Locomotive** and the other vehicles start on Market Street. You can steer the locomotive through the streets. The **Alder Vale Railway** button boards the train on its tracks.
+Choose a vehicle and press **Free Drive** in the Garage. All four aircraft start on the runway at Alder Airfield. Use the pedals and steering to taxi, then follow the taxiway south into town. The **Alder Vale Locomotive** and the road vehicles start on Market Street. You can steer the locomotive through the streets. The **Alder Vale Railway** button boards the train on its tracks.
 
 At the first major junction from Market Street, turn left for Orchard Lane or right for Cannery Row. The island spans 1.2 by 0.9 km and has 10.4 km of interconnected streets. Buildings stop the car. The 803 loose objects include cones, fruit crates, oil drums, folding market signs and rolling tires. The map arrow points where the vehicle faces, and the odometer shows distance since the start of the drive.
 
@@ -47,7 +49,7 @@ To take a responder for a test drive, switch **Event** to Time Trial or Stamp Ru
 | Selection | Options |
 | --- | --- |
 | Course | Breakwater Bay · 1,102 m coastal circuit. Red Mesa · 974 m canyon circuit. |
-| Vehicle | Rally Pickup #07, Comet GT #23, Patrol Car, Fire Engine, Ambulance, Box Truck, Road Roller, City Bus, Parade Tank, Alder Vale Locomotive and Airplane. |
+| Vehicle | Rally Pickup #07, Comet GT #23, Patrol Car, Fire Engine, Ambulance, Box Truck, Road Roller, City Bus, Parade Tank, Alder Vale Locomotive, Airplane, Biplane, Twin Turboprop and Jet Airliner. |
 | Event | Time Trial records the driving time. Stamp Run adds five seconds for each of three missed gates. |
 
 Each course, car and event combination keeps its own local best. In Stamp Run the official time includes penalties. Subsequently crossing a sector displays its driving-time difference against the corresponding sector of the stored best. The old rolling-lap record remains in its original `circuit_01` section. The new standing-start sessions use separate entries.

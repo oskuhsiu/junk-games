@@ -14,10 +14,12 @@ const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
 const VEHICLE_NAMES := [
 	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
 	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
+	"Biplane", "Twin Turboprop", "Jet Airliner",
 ]
 const VEHICLE_IDS := [
 	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
 	"box_truck", "road_roller", "city_bus", "parade_tank", "alder_locomotive", "airfield_plane",
+	"biplane", "twin_turboprop", "jet_airliner",
 ]
 const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
@@ -74,7 +76,7 @@ var _impact_offset := Vector3.ZERO
 var _impact_strength := 0.0
 var _phase := 0.0
 var _camera_initialized := false
-var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0]
+var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3]
 var _race_course := 0
 var _race_event := 0
 var _view_chosen := false
@@ -285,7 +287,7 @@ func _prepare_attempt() -> void:
 	siren_on = false
 	car.set_physics_process(false)
 	var spawn := track.get_spawn_transform()
-	if free_drive and VEHICLE_IDS[vehicle_index] == "airfield_plane":
+	if free_drive and car.is_aircraft:
 		spawn = (track as PortAlder).get_airfield_spawn_transform()
 	car.reset_to(spawn)
 	track.reset_road_props()
@@ -338,7 +340,7 @@ func _enter_grid() -> void:
 	if free_drive:
 		best_lap = 0.0
 		hud.set_selection("Port Alder", VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
-		hud.set_free_drive_selection(VEHICLE_IDS[vehicle_index] == "airfield_plane")
+		hud.set_free_drive_selection(car.is_aircraft)
 		hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
