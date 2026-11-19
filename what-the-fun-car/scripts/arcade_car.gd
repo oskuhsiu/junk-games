@@ -544,6 +544,8 @@ func _update_engine_smoke() -> void:
 
 
 func reset_to(spawn: Transform3D) -> void:
+	axis_lock_angular_x = true
+	axis_lock_angular_z = true
 	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
 	if damage > 0.0:
 		damage = 0.0
@@ -612,6 +614,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		return
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 	grounded = false
+	var support_normal := Vector3.ZERO
 	var current_contacts: Dictionary = {}
 	var new_impacts: Dictionary[PhysicsBody3D, Dictionary] = {}
 	var impact_speed: float = 0.0
@@ -620,6 +623,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var normal := state.get_contact_local_normal(index).normalized()
 		if normal.y > 0.6:
 			grounded = true
+			if free_drive_impacts and (state.get_contact_collider_object(index) as Node).is_in_group(&"driving_terrain"):
+				support_normal += normal
 			_ground_height = state.get_contact_collider_position(index).y
 		var collider_id := state.get_contact_collider_id(index)
 		current_contacts[collider_id] = true
@@ -642,12 +647,18 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if impact_speed > 1.8 and _impact_cooldown <= 0.0:
 		collision_event.emit(impact_speed, impact_direction)
 		_impact_cooldown = 0.15
+	var road_up := Vector3.UP
+	if not support_normal.is_zero_approx():
+		road_up = support_normal.normalized()
+		if road_up.y > 0.9999:
+			road_up = Vector3.UP
+		_align_to_ground(state, road_up)
 	var forward := -state.transform.basis.z
 	var right := state.transform.basis.x
-	var horizontal_velocity := Vector3(state.linear_velocity.x, 0.0, state.linear_velocity.z)
-	var speed := horizontal_velocity.length()
-	var forward_speed := horizontal_velocity.dot(forward)
-	var lateral_speed := horizontal_velocity.dot(right)
+	var travel_velocity := state.linear_velocity.slide(road_up)
+	var speed := travel_velocity.length()
+	var forward_speed := travel_velocity.dot(forward)
+	var lateral_speed := travel_velocity.dot(right)
 	speed_kph = speed * 3.6
 	slip_angle = atan2(lateral_speed, maxf(absf(forward_speed), 0.1)) if speed > 0.5 else 0.0
 	var counter_steering := _steering * lateral_speed > 0.5
@@ -662,7 +673,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if speed < 5.0:
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, 3.0 * delta)
 		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss)
-		var axle_slip := lateral_speed + state.angular_velocity.y * _grip_axle_z * (1.0 - _road_steering_blend(speed))
+		var axle_slip := lateral_speed + state.angular_velocity.dot(road_up) * _grip_axle_z * (1.0 - _road_steering_blend(speed))
 		var lateral_acceleration := clampf(-axle_slip * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
 		var drive_acceleration := _drive_acceleration * forward_drive_scale * clampf(_speed_limit - speed, 0.0, 1.0)
@@ -670,18 +681,37 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			drive_acceleration = -clampf((forward_speed + 3.45) * 3.0, 0.0, 3.6)
 		var drive := _throttle * drive_power * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
 		state.apply_central_force(forward * drive * mass)
-		if speed > 0.01:
+		var parking_speed := 0.1 if road_up == Vector3.UP else 0.35
+		if _brake > 0.1 and speed < parking_speed:
+			state.linear_velocity = state.linear_velocity.project(road_up)
+			state.apply_central_force(-state.total_gravity.slide(road_up) * mass)
+		elif speed > 0.01:
 			var resistance := 0.3 + speed * speed * 0.0063 + _brake * _brake_deceleration
-			state.apply_central_force(-horizontal_velocity.normalized() * minf(resistance, speed / delta) * mass)
-		if _brake > 0.1 and speed < 0.1:
-			state.linear_velocity = Vector3(0.0, state.linear_velocity.y, 0.0)
+			state.apply_central_force(-travel_velocity.normalized() * minf(resistance, speed / delta) * mass)
 		var yaw_limit := lerpf(_maximum_yaw, _drift_yaw, _drift_grip_loss)
 		var gain := lerpf(_parking_steering_gain, _steering_gain, _road_steering_blend(speed))
 		var target_yaw := -_steering * minf(absf(forward_speed) * gain, yaw_limit) * signf(forward_speed)
-		state.apply_torque(Vector3.UP * (target_yaw - state.angular_velocity.y) * mass * _steering_response)
+		state.apply_torque(road_up * (target_yaw - state.angular_velocity.dot(road_up)) * mass * _steering_response)
 	_previous_throttle = _throttle
 	drift_strength = clampf(absf(slip_angle) / 0.65, 0.0, 1.0) * clampf((speed - 4.0) / 8.0, 0.0, 1.0) if grounded else 0.0
 	engine_load = clampf(_throttle * drive_power * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
+
+
+func _align_to_ground(state: PhysicsDirectBodyState3D, up: Vector3) -> void:
+	var chassis := state.transform
+	var level := up == Vector3.UP and chassis.basis.y.y > 0.9999
+	if axis_lock_angular_x != level:
+		axis_lock_angular_x = level
+		axis_lock_angular_z = level
+	if level and chassis.basis.y.is_equal_approx(Vector3.UP):
+		return
+	var back := chassis.basis.z
+	back.y = -(back.x * up.x + back.z * up.z) / up.y
+	back = back.normalized()
+	var orientation := Basis(up.cross(back), up, back)
+	chassis.basis = orientation if level else chassis.basis.slerp(orientation, 1.0 - exp(-18.0 * state.step))
+	state.transform = chassis
+	state.angular_velocity = state.angular_velocity.project(up)
 
 
 func _road_steering_blend(speed_mps: float) -> float:
