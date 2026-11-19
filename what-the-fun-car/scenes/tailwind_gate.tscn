@@ -1,0 +1,49 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="FontFile" path="res://assets/type/BarlowCondensed-BlackItalic.ttf" id="1"]
+
+[sub_resource type="StandardMaterial3D" id="Gold"]
+albedo_color = Color(1, 0.68, 0.13, 1)
+metallic = 0.2
+roughness = 0.45
+emission_enabled = true
+emission = Color(0.36, 0.15, 0.01, 1)
+
+[sub_resource type="BoxMesh" id="Post"]
+material = SubResource("Gold")
+size = Vector3(0.29, 5.4, 0.4)
+
+[sub_resource type="BoxMesh" id="Header"]
+material = SubResource("Gold")
+size = Vector3(14.8, 0.83, 0.42)
+
+[sub_resource type="BoxMesh" id="Stripe"]
+material = SubResource("Gold")
+size = Vector3(14.4, 0.025, 0.38)
+
+[node name="TailwindGate" type="Node3D"]
+
+[node name="Left" type="MeshInstance3D" parent="."]
+position = Vector3(-7.25, 2.7, 0)
+mesh = SubResource("Post")
+
+[node name="Right" type="MeshInstance3D" parent="."]
+position = Vector3(7.25, 2.7, 0)
+mesh = SubResource("Post")
+
+[node name="Crossbar" type="MeshInstance3D" parent="."]
+position = Vector3(0, 5.39, 0)
+mesh = SubResource("Header")
+
+[node name="Wordmark" type="Label3D" parent="."]
+position = Vector3(0, 5.4, 0.23)
+font = ExtResource("1")
+font_size = 80
+pixel_size = 0.009
+modulate = Color(0.08, 0.13, 0.14, 1)
+outline_size = 0
+text = "»    TAILWIND    »"
+
+[node name="RoadStripe" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.044, 0)
+mesh = SubResource("Stripe")

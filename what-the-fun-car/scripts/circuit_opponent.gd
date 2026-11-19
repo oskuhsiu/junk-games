@@ -112,3 +112,10 @@ func advance(track: RacingTrack, delta: float, elapsed: float) -> void:
 	var target_speed := minf(_corner_speed, 12.0) if _avoid_seconds > 0.0 else _corner_speed
 	var steering := pursuit_steering(self, aim, speed)
 	set_controls(steering, clampf((target_speed - speed) * 0.6, 0.0, 1.0), clampf((speed - target_speed) * 0.25, 0.0, 0.7))
+
+
+func wants_tailwind(track: RacingTrack) -> bool:
+	if _throttle < 0.1 or braking or reverse_gear or _avoid_seconds > 0.0 or absf(_steering) > 0.26:
+		return false
+	var ahead := -track.sample_transform(progress + 18.0).basis.z
+	return (-global_basis.z).angle_to(ahead) < 0.18

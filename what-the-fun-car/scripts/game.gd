@@ -1,6 +1,7 @@
 class_name RacingGame
 extends Node3D
 
+const Tailwind = preload("res://scripts/tailwind_race.gd")
 const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
@@ -8,6 +9,7 @@ const Duty = preload("res://scripts/dispatch_duty.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
 const HaulDuty = preload("res://scripts/haul_duty.gd")
 const CivicDuty = preload("res://scripts/civic_duty.gd")
+const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
@@ -50,6 +52,8 @@ static var _fleet_jobs: Dictionary[String, GDScript] = {}
 const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY"]
 const MISS_PENALTY := 5.0
 
+var items_enabled := false
+var tailwind: Tailwind
 var opponent_count := 0
 var expert_opponents := false
 var opponents: Array[CircuitOpponent] = []
@@ -119,7 +123,7 @@ var _sun: DirectionalLight3D
 
 
 static func _static_init() -> void:
-	for job: GDScript in [HaulDuty, CivicDuty]:
+	for job: GDScript in [HaulDuty, CivicDuty, WorksDuty]:
 		for id: String in job.CALLS:
 			CALLS[id] = job.CALLS[id]
 			_fleet_jobs[id] = job
@@ -149,6 +153,7 @@ func _ready() -> void:
 	hud.preferences_applied.connect(_save_driving_preferences)
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
+	hud.items_requested.connect(_toggle_items)
 	hud.opponents_requested.connect(_cycle_opponents)
 	hud.pace_requested.connect(_cycle_pace)
 	hud.event_requested.connect(_cycle_event)
@@ -401,8 +406,33 @@ func race_standings() -> Array[Dictionary]:
 	return rows
 
 
+func _toggle_items() -> void:
+	if _started or free_drive or event_index != 0:
+		return
+	items_enabled = not items_enabled
+	_enter_grid()
+
+
+func _clear_tailwind() -> void:
+	if tailwind == null:
+		return
+	for racer: ArcadeCar in tailwind.slots.keys():
+		tailwind.remove_racer(racer)
+	tailwind.get_parent().remove_child(tailwind)
+	tailwind.queue_free()
+	tailwind = null
+	hud.set_tailwind_status(false, false, false)
+
+
+func _tailwind_changed(racer: ArcadeCar) -> void:
+	if racer == car:
+		var slot := tailwind.slots[car]
+		hud.set_tailwind_status(true, slot.held, slot.seconds > 0.0)
+
+
 func _prepare_attempt() -> void:
 	audio.reset_vehicle_effects()
+	_clear_tailwind()
 	running = false
 	finished = false
 	_started = false
@@ -495,6 +525,7 @@ func _enter_grid() -> void:
 			_update_duty_hud()
 		else:
 			_update_race_hud()
+	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
 	hud.set_opponent_selection(not free_drive and event_index == 0, opponent_count, expert_opponents)
 	if not _view_chosen:
 		camera_mode = 1 if free_drive or duty != null or trial != null else 0
@@ -609,7 +640,11 @@ func _record_section() -> String:
 	assert(not free_drive)
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
-	return "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[event_index]]
+	var rule: String = "tailwind_1lap_v1" if event_index == 0 and items_enabled else EVENT_IDS[event_index]
+	var section := "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], rule]
+	if event_index == 0 and opponent_count > 0:
+		section += "/%d_rivals_%s" % [opponent_count, "expert" if expert_opponents else "club"]
+	return section
 
 
 func _physics_process(delta: float) -> void:
@@ -621,6 +656,8 @@ func _physics_process(delta: float) -> void:
 				continue
 			rival.advance(track, delta, _field_elapsed)
 			if rival.finish_time >= 0.0:
+				if tailwind != null:
+					tailwind.remove_racer(rival)
 				for racer in race_participants():
 					if racer != rival:
 						rival.add_collision_exception_with(racer)
@@ -645,6 +682,8 @@ func _physics_process(delta: float) -> void:
 		distance_driven += travelled
 	else:
 		lap_time += delta
+	if tailwind != null:
+		tailwind.advance(track, delta)
 	var progress := 0.0 if free_drive else track.progress_at(car.global_position)
 	if duty != null:
 		var previous_siren := duty.wants_siren
@@ -742,6 +781,9 @@ func _update_duty_hud() -> void:
 
 
 func _operate() -> void:
+	if running and tailwind != null:
+		tailwind.use(car)
+		return
 	if not running or duty == null:
 		return
 	var previous_siren := duty.wants_siren
@@ -934,6 +976,12 @@ func start_run() -> void:
 		duty.process_mode = Node.PROCESS_MODE_INHERIT
 		if duty is FleetDuty:
 			duty.pause_tool(false)
+	if not _started and items_enabled and not free_drive and event_index == 0:
+		tailwind = Tailwind.new()
+		track.add_child(tailwind)
+		tailwind.setup(track, race_participants())
+		tailwind.slot_changed.connect(_tailwind_changed)
+		_tailwind_changed(car)
 	_started = true
 	running = true
 	car.set_physics_process(true)
@@ -1104,6 +1152,7 @@ func _complete_duty() -> void:
 
 
 func _show_result(new_record: bool) -> void:
+	_clear_tailwind()
 	finished = true
 	running = false
 	siren_on = false

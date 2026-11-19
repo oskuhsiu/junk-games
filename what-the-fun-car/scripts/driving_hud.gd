@@ -12,6 +12,7 @@ signal preferences_requested
 signal preferences_applied(preferences: DrivingPreferences)
 signal course_requested
 signal vehicle_requested
+signal items_requested
 signal opponents_requested
 signal pace_requested
 signal event_requested
@@ -191,6 +192,8 @@ var _fly_button: Button
 var _vehicle_flight_button: Button
 var _overlay: Control
 var _ticket: Control
+var _garage_items: Button
+var _item_race := false
 var _garage_finish: HBoxContainer
 var _garage_preferences: Button
 var _garage_paint: Button
@@ -412,7 +415,7 @@ func _build_overlay() -> void:
 	_garage_finish.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(_garage_finish)
 	_garage_finish.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_garage_finish.offset_left = -400
+	_garage_finish.offset_left = -558
 	_garage_finish.offset_right = -28
 	_garage_finish.offset_top = -113
 	_garage_finish.offset_bottom = -63
@@ -421,6 +424,8 @@ func _build_overlay() -> void:
 	_garage_paint.name = "Paint"
 	_garage_kit = _button(_garage_finish, "BODY KIT", Rect2(0, 0, 185, 50), INK, CREAM, 21, exterior_requested.emit)
 	_garage_kit.name = "BodyKit"
+	_garage_items = _button(_garage_finish, "", Rect2(0, 0, 148, 50), GOLD, INK, 21, items_requested.emit)
+	_garage_items.name = "Items"
 	_garage_preferences = _button(_overlay, "SETTINGS", Rect2(0, 0, 185, 48), INK, CREAM, 22, preferences_requested.emit)
 	_garage_preferences.name = "GarageSettings"
 	_garage_preferences.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 28)
@@ -961,7 +966,7 @@ func _sync_responder_buttons() -> void:
 	var on_road := _overlay_kind == "hidden"
 	_siren_button.visible = on_road and _responder_available
 	_gear_button.visible = on_road and _driving_enabled
-	_work_button.visible = on_road and _duty and not _work_button.text.is_empty()
+	_work_button.visible = on_road and (_duty or _item_race) and not _work_button.text.is_empty()
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available
 
@@ -973,6 +978,23 @@ func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: V
 		_lap.text += "   /   STAMPS %d/3" % stamps
 	_map.stamp_position = next_stamp
 	_map.has_stamp = stamp_mode and has_next_stamp
+
+func set_items_selection(available: bool, enabled: bool) -> void:
+	_garage_items.visible = available
+	_garage_items.text = "ITEMS   ON" if enabled else "ITEMS   OFF"
+	_garage_finish.offset_left = -558 if available else -400
+
+
+func set_tailwind_status(enabled: bool, held: bool, active: bool) -> void:
+	_item_race = enabled
+	if enabled:
+		_work_button.text = "TAILWIND ACTIVE" if active else "NO TAILWIND"
+		if held:
+			_work_button.text = "USE TAILWIND" if OS.has_feature("mobile") else "USE TAILWIND  /  F"
+	else:
+		_work_button.text = ""
+	_sync_responder_buttons()
+
 
 func set_opponent_selection(available: bool, count: int, expert: bool) -> void:
 	_opponent_button.visible = available
