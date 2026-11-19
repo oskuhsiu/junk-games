@@ -4,6 +4,23 @@ extends Node
 const CUE_RATE := 22050
 const SIREN_GAIN := -8.0
 const SILENT_DB := -80.0
+const IMPACT_SOUNDS := {
+	&"": preload("res://assets/audio/impact.ogg"),
+	&"crate_hit": preload("res://assets/audio/impacts/crate_hit.wav"),
+	&"crate_break": preload("res://assets/audio/impacts/crate_break.wav"),
+	&"drum_hit": preload("res://assets/audio/impacts/drum_hit.wav"),
+	&"drum_break": preload("res://assets/audio/impacts/drum_break.wav"),
+	&"cone_hit": preload("res://assets/audio/impacts/cone_hit.wav"),
+	&"cone_break": preload("res://assets/audio/impacts/cone_break.wav"),
+	&"tire_hit": preload("res://assets/audio/impacts/tire_hit.wav"),
+	&"tire_break": preload("res://assets/audio/impacts/tire_break.wav"),
+	&"sign_hit": preload("res://assets/audio/impacts/sign_hit.wav"),
+	&"sign_break": preload("res://assets/audio/impacts/sign_break.wav"),
+	&"trunk_hit": preload("res://assets/audio/impacts/trunk_hit.wav"),
+	&"trunk_break": preload("res://assets/audio/impacts/trunk_break.wav"),
+	&"wall_hit": preload("res://assets/audio/impacts/wall_hit.wav"),
+	&"wall_collapse": preload("res://assets/audio/impacts/wall_collapse.wav"),
+}
 const SIRENS := {
 	"patrol_car": preload("res://assets/audio/siren_patrol.wav"),
 	"fire_engine": preload("res://assets/audio/siren_fire.wav"),
@@ -30,7 +47,8 @@ var _engine: AudioStreamPlayer
 var _skid: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _curb: AudioStreamPlayer
-var _impact: AudioStreamPlayer
+var _impacts: Array[AudioStreamPlayer] = []
+var _next_impact := 0
 var _siren: AudioStreamPlayer
 var _pump: AudioStreamPlayer
 var _road_vehicle := ""
@@ -40,9 +58,13 @@ var _van_locked := false
 var _suspension_peak := 0.0
 var _rebound_delay := 0.0
 var _cues: Dictionary[String, AudioStreamPlayer] = {}
+var score := DrivingScore.new()
+var soundscape := DrivingSoundscape.new()
 
 
 func _ready() -> void:
+	add_child(score)
+	add_child(soundscape)
 	_engine = _loop(preload("res://assets/audio/engine.ogg"))
 	_skid = _loop(preload("res://assets/audio/skid.ogg"))
 	var noise := AudioStreamWAV.new()
@@ -70,10 +92,10 @@ func _ready() -> void:
 	var curb_noise := noise.duplicate() as AudioStreamWAV
 	curb_noise.data = curb_samples
 	_curb = _loop(curb_noise)
-	_impact = AudioStreamPlayer.new()
-	_impact.stream = preload("res://assets/audio/impact.ogg")
-	_impact.max_polyphony = 4
-	add_child(_impact)
+	for index in 4:
+		var impact := AudioStreamPlayer.new()
+		add_child(impact)
+		_impacts.append(impact)
 	_siren = AudioStreamPlayer.new()
 	_siren.bus = &"Siren"
 	_siren.volume_db = SIREN_GAIN
@@ -102,7 +124,8 @@ func _loop(stream: AudioStream) -> AudioStreamPlayer:
 func set_road_vehicle(vehicle_id: String) -> void:
 	_road_vehicle = vehicle_id
 	_engine.stop()
-	_engine.stream = ROAD_ENGINES.get(vehicle_id, preload("res://assets/audio/engine.ogg"))
+	var engine_stream := DrivingSoundscape.engine_for(vehicle_id)
+	_engine.stream = engine_stream if engine_stream != null else ROAD_ENGINES.get(vehicle_id, preload("res://assets/audio/engine.ogg"))
 	_engine.volume_db = -80.0
 	_wind.stop()
 	_wind.pitch_scale = 1.0
@@ -150,7 +173,9 @@ func update_car(speed_kph: float, load: float, drift: float, active: bool, delta
 	var speed := clampf(speed_kph / 145.0, 0.0, 1.0)
 	var wind_target := -55.0 + speed * 35.0
 	var wind_pitch := 1.0
-	var pitch := 0.65 + speed * 1.8 + load * 0.15
+	var pitch := DrivingSoundscape.engine_pitch(_road_vehicle, speed, load)
+	if pitch <= 0.0:
+		pitch = 0.65 + speed * 1.8 + load * 0.15
 	match _road_vehicle:
 		"passenger_van":
 			pitch = 0.74 + speed * 0.80 + load * 0.24
@@ -189,7 +214,8 @@ func _stop_loops() -> void:
 func stop_driving_feedback() -> void:
 	_stop_loops()
 	_road_effect.stop()
-	_impact.stop()
+	for impact in _impacts:
+		impact.stop()
 	for cue: AudioStreamPlayer in _cues.values():
 		cue.stop()
 
@@ -201,10 +227,14 @@ func set_volume(level: float) -> void:
 		AudioServer.set_bus_volume_linear(master, level)
 
 
-func play_impact(strength: float) -> void:
-	_impact.volume_db = lerpf(-23.0, -4.0, clampf(strength / 18.0, 0.0, 1.0))
-	_impact.pitch_scale = lerpf(1.25, 0.8, clampf(strength / 18.0, 0.0, 1.0))
-	_impact.play()
+func play_impact(strength: float, cue: StringName = &"") -> void:
+	var player := _impacts[_next_impact]
+	_next_impact = (_next_impact + 1) % _impacts.size()
+	var force := clampf(strength / 18.0, 0.0, 1.0)
+	player.stream = IMPACT_SOUNDS[cue]
+	player.volume_db = lerpf(-23.0, -4.0, force) if cue == &"" else lerpf(-11.0, -3.0, force)
+	player.pitch_scale = lerpf(1.25, 0.8, force) if cue == &"" else lerpf(1.04, 0.94, force)
+	player.play()
 
 
 func set_responder_audio(vehicle_id: String, siren_active: bool, pump_active: bool) -> void:
@@ -260,7 +290,10 @@ func _render_cue(notes: Array) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _impact, _siren, _pump, _road_effect]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _pump, _road_effect]:
+		player.stop()
+		player.stream = null
+	for player in _impacts:
 		player.stop()
 		player.stream = null
 	for player: AudioStreamPlayer in _cues.values():

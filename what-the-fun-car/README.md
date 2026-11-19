@@ -42,6 +42,8 @@ Trees in all three Free Drive maps topple in the direction of a hard hit. Try a 
 
 Buildings crack where you hit them. Harder impacts can bring down part of a wall or collapse the building and leave a passage through the rubble. Try the sage-green farmhouse northeast of the Alder Orchards barn. Approach its front door from the west at about 65 km/h. A Family Sedan cracks the wall and stops. A Concrete Mixer can break through. The ruins and fallen trees stay in place for the rest of the drive.
 
+At low speed, a fruit crate knocks, an oil drum rings and the two faces of a folding sign clap together. Breaking them makes a different sound. A solid trunk gives a dull thud. A collapsing building ends with a tumble of rubble.
+
 Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Explore**. **Events** returns to the racing garage.
 
 For a tight turn, slow to about 10 km/h and apply full steering. The pickup follows a 7.85 m diameter circle at its body centre. The fire engine needs 11.44 m. The same maneuver works in reverse. From 12.6 to 36 km/h each car blends into its normal road steering. [Five-car turning measurements](docs/port-alder.html#steering)
@@ -86,7 +88,7 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
-Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, effect intensity and game volume. **Apply** saves the choices for the next launch. **Defaults** restores the standard values in the preview.
+Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects and audio. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. Turn **Dynamic music** on to bring in a rhythm part as you gain speed. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
 
 Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. To drift on the road, build up speed, steer into the turn, then tap and release the brake while holding the accelerator. Counter-steer as the rear steps out and return the wheel toward centre as the tires regain grip. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
 

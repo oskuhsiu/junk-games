@@ -4,6 +4,9 @@
 | :--- | :--- | :--- |
 | `assets/cars/vehicle-truck-yellow.glb`, `assets/cars/Textures/colormap.png`, `assets/cars/smoke.png` | [Kenney Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing), revision `2f2e5f2646dda89cb21d4e8539bab60c6e955dc8` | CC0, as stated in the source README |
 | `assets/audio/engine.ogg`, `assets/audio/impact.ogg` | Kenney Starter Kit Racing, same revision | CC0 |
+| `assets/audio/impacts/` | What the Fun Car contributors. Original synthesized contact, fracture and collapse sounds. | MIT |
+| `assets/audio/music/` | What the Fun Car contributors. Original instrumental score, garage and driving arrangements, and synchronized driving percussion. | MIT |
+| `assets/audio/world/` | What the Fun Car contributors. Original engine loops and soundscapes for Port Alder, Copper Basin and Pine Pass. | MIT |
 | `assets/audio/skid.ogg` | Landeplage, distributed in Kenney Starter Kit Racing | CC0, as stated in the source README |
 | `assets/type/BarlowCondensed-BlackItalic.ttf` | [Google Fonts Barlow Condensed](https://github.com/google/fonts/blob/89f5431ff0db41bd2fe3f7ba21a723a01622428b/ofl/barlowcondensed/BarlowCondensed-BlackItalic.ttf) | SIL Open Font License 1.1, see `third_party/BarlowCondensed-OFL.txt` |
 | `assets/type/Barlow-SemiBold.ttf` | [Google Fonts Barlow](https://github.com/google/fonts/blob/89f5431ff0db41bd2fe3f7ba21a723a01622428b/ofl/barlow/Barlow-SemiBold.ttf) | SIL Open Font License 1.1, see `third_party/Barlow-OFL.txt` |

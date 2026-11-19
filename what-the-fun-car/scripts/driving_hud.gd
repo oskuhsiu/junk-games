@@ -60,6 +60,8 @@ const PREFERENCE_TABS := {
 		&"field_of_view": ["Field of view offset", "%+d°"],
 		&"effect_intensity": ["Visual effects", "%d%%"],
 		&"audio_volume": ["Audio volume", "%d%%"],
+		&"music_volume": ["Music volume", "%d%%"],
+		&"dynamic_music": ["Dynamic music", "%s"],
 	},
 }
 
@@ -576,7 +578,7 @@ func _build_preferences() -> void:
 		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		page.add_child(group)
 		_preference_groups[tab] = group
-		var row_y := 190
+		var row_y := 190 if tab == &"Controls" else 152
 		var rows: Dictionary = PREFERENCE_TABS[tab]
 		for key: StringName in rows:
 			var caption: String = rows[key][0]
@@ -649,6 +651,8 @@ func _refresh_preferences() -> void:
 			var value: Variant = _draft_preferences.values[key]
 			if key == &"camera_motion":
 				value = "Reduced" if value == 0 else "Full"
+			elif key == &"dynamic_music":
+				value = "Off" if value == 0 else "On"
 			_preference_values[key].text = rows[key][1] % value
 	_layout_pedals()
 

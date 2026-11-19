@@ -19,6 +19,7 @@ const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const WRECK_PULLBACK_SECONDS := 2.4
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
+const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass"]
 const VEHICLE_NAMES := [
 	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
 	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
@@ -298,6 +299,9 @@ func _build_car() -> void:
 	add_child(car)
 	car.set_effect_intensity(_effect_intensity)
 	car.collision_event.connect(_on_collision)
+	car.impact_sound.connect(func(impact: float, cue: StringName) -> void:
+		if running:
+			audio.play_impact(impact, cue))
 	car.free_drive_impact.connect(_on_free_drive_impact)
 	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
@@ -592,6 +596,8 @@ func enter_railway() -> void:
 	_set_road_active(false)
 	hud.hide()
 	hud.process_mode = Node.PROCESS_MODE_DISABLED
+	audio.score.update_score(&"silent", 0.0, 0.0)
+	audio.soundscape.update_destination(&"", 0.0)
 	audio.process_mode = Node.PROCESS_MODE_DISABLED
 	set_process(false)
 	set_process_unhandled_key_input(false)
@@ -888,6 +894,7 @@ func _process(delta: float) -> void:
 		hud.set_opposite_bottom(flight.opposite_bottom)
 		hud.set_flight_altitude(flight.plane.position.y)
 		audio.update_car(flight.airspeed * 3.6, 0.55, 0.0, not flight.paused and not flight.crashed, delta, flight.vehicle != null)
+		audio.score.update_score(&"paused" if flight.paused else &"drive", smoothstep(28.0, 100.0, flight.airspeed * 3.6), delta)
 		return
 	controls.sample(delta)
 	hud.set_opposite_bottom(controls.opposite_bottom)
@@ -897,10 +904,18 @@ func _process(delta: float) -> void:
 	_update_camera(delta, roughness)
 	audio.update_vehicle_effects(car, running, delta)
 	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta, car.damage < 1.0, roughness)
+	var music_context := &"garage"
+	var destination := &""
 	if running:
+		music_context = &"drive"
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 		if free_drive:
+			destination = DESTINATION_SOUNDS[hud.selected_free_drive_map]
 			_update_free_drive_hud()
+	elif _started and not finished:
+		music_context = &"paused"
+	audio.score.update_score(music_context, smoothstep(28.0, 100.0, car.speed_kph), delta)
+	audio.soundscape.update_destination(destination, delta)
 
 
 func _road_roughness() -> float:
@@ -1136,6 +1151,7 @@ func _apply_driving_preferences() -> void:
 	if track is PortAlder:
 		track.crash_effect_intensity = _effect_intensity
 	audio.set_volume(values[&"audio_volume"] / 100.0)
+	audio.score.configure(values[&"music_volume"] / 100.0, values[&"dynamic_music"] > 0)
 	hud.set_preferences(_driving_preferences)
 
 
@@ -1192,7 +1208,6 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 		return
 	_impact_offset += direction * clampf(impact * 0.014, 0.0, 0.28)
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
-	audio.play_impact(impact)
 	if duty != null and absf(direction.y) < 0.6:
 		duty.register_impact(impact)
 
