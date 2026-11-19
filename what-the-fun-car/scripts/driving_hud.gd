@@ -42,6 +42,9 @@ const GOLD := Color("ffd38a")
 const TITLE_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
+enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS }
+const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass"]
+const FREE_DRIVE_MAP_DETAILS := ["Island streets, orchard hills and coastal switchbacks.", "Quarry terraces, red rock and haul roads.", "Forested climbs, an alpine pass and a meadow trail."]
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
 const PREFERENCE_TABS := {
@@ -72,6 +75,7 @@ class CourseMap extends Control:
 	var shore := PackedVector2Array()
 	var street_lines: Array[PackedVector2Array] = []
 	var island := PackedVector2Array()
+	var ground_tint := Color("577e72")
 	var heading := Vector2.UP
 	var open_area := false
 
@@ -125,7 +129,7 @@ class CourseMap extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.055, 0.13, 0.16, 0.88))
 		draw_rect(Rect2(Vector2.ZERO, size), TEAL, false, 1.0)
 		if open_area:
-			draw_colored_polygon(island, Color("577e72"))
+			draw_colored_polygon(island, ground_tint)
 			for line: PackedVector2Array in street_lines:
 				draw_polyline(line, CREAM, 1.7, true)
 		else:
@@ -203,6 +207,12 @@ var _pages: Dictionary[String, Control]
 var _art: Dictionary[String, Control]
 var _drive_button: Button
 var _free_drive_button: Button
+var selected_free_drive_map := Destination.PORT_ALDER
+var _destination_buttons: Array[Button] = []
+var _map_picker_return := "start"
+var _map_picker_back: Button
+var _pause_garage: Button
+var _pause_maps: Button
 var _events_button: Button
 var _resume_button: Button
 var _retry_button: Button
@@ -451,13 +461,34 @@ func _build_overlay() -> void:
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
 	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested.emit)
-	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, free_drive_requested.emit)
+	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, open_free_drive_maps)
 	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested.emit)
 	_events_button.hide()
 	var railway := _button(start, "ALDER VALE RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, railway_requested.emit)
 	railway.name = "Railway"
 	_fly_button = _button(start, "FLY  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
 	_fly_button.name = "Fly"
+
+	var destinations := _page("free_drive_select")
+	destinations.name = "FreeDriveSelection"
+	_label(destinations, "FREE DRIVE", Rect2(33, 153, 406, 111), 88, INK, true)
+	_rule(destinations, 273, INK)
+	var destination_colors := [TEAL, GOLD, Color("b4cba9")]
+	for index in FREE_DRIVE_MAP_NAMES.size():
+		var map_name: String = FREE_DRIVE_MAP_NAMES[index]
+		var top := 293.0 + 109.0 * index
+		var choice := _button(destinations, map_name.to_upper(), Rect2(35, top, 402, 62), destination_colors[index], INK, 34, _choose_free_drive_map.bind(index))
+		choice.name = map_name.replace(" ", "")
+		choice.accessibility_description = FREE_DRIVE_MAP_DETAILS[index]
+		_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 63, 400, 32), 16, INK)
+		_destination_buttons.append(choice)
+	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 648, 402, 58), INK, CREAM, 29, close_free_drive_maps)
+	_map_picker_back.name = "Garage"
+	for index in _destination_buttons.size():
+		var here := _destination_buttons[index]
+		var below := _destination_buttons[index + 1] if index + 1 < _destination_buttons.size() else _map_picker_back
+		here.focus_neighbor_bottom = here.get_path_to(below)
+		below.focus_neighbor_top = below.get_path_to(here)
 
 	var flight_select := _page("flight_select")
 	flight_select.name = "FlightSelection"
@@ -498,7 +529,9 @@ func _build_overlay() -> void:
 	_pause_kit.name = "BodyKit"
 	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested.emit)
 	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested.emit)
-	_button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested.emit)
+	_pause_garage = _button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested.emit)
+	_pause_maps = _button(paused, "CHANGE MAP", Rect2(241, 595, 196, 62), GOLD, INK, 28, open_free_drive_maps)
+	_pause_maps.hide()
 	_button(paused, "SETTINGS", Rect2(35, 669, 402, 43), INK, CREAM, 22, preferences_requested.emit).name = "PauseSettings"
 	_pause_message = _label(paused, "", Rect2(36, 321, 401, 27), 20, INK, true)
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -808,6 +841,7 @@ func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
 
 func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
+	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50")][selected_free_drive_map]
 	_map.set_open_area(streets, shore, bounds)
 
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
@@ -815,6 +849,10 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_free_drive = false
 	_free_drive_button.show()
 	_events_button.hide()
+	_pause_garage.text = "CHANGE EVENT"
+	_pause_garage.custom_minimum_size.x = 402
+	_pause_garage.size.x = 402
+	_pause_maps.hide()
 	_best.show()
 	_time.add_theme_font_size_override("font_size", 48)
 	_timing.size.y = 123
@@ -850,6 +888,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	for art: Control in _art.values():
 		art.service = ""
 		art.town = false
+		art.pine = false
 		art.mesa = course == "Red Mesa"
 		art.queue_redraw()
 
@@ -859,23 +898,43 @@ func set_free_drive_selection(at_airfield: bool) -> void:
 	_free_drive = true
 	_free_drive_button.hide()
 	_events_button.show()
-	_course.disabled = true
+	_pause_garage.text = "GARAGE"
+	_pause_garage.custom_minimum_size.x = 196
+	_pause_garage.size.x = 196
+	_pause_maps.show()
+	_course_caption.text = "MAP"
+	_course.accessibility_name = "Choose map, " + FREE_DRIVE_MAP_NAMES[selected_free_drive_map]
 	_event.disabled = true
 	for picker: Button in [_course, _event]:
 		for arrow: Node in picker.get_children():
 			arrow.hide()
 	_start_brand.text = "FREE DRIVE"
-	_start_line_one.text = "PORT"
-	_start_line_two.text = "ALDER"
+	var words: PackedStringArray = FREE_DRIVE_MAP_NAMES[selected_free_drive_map].to_upper().split(" ")
+	_start_line_one.text = words[0]
+	_start_line_two.text = words[1]
 	_drive_button.text = "EXPLORE  ››"
 	_drive_button.add_theme_font_size_override("font_size", 32)
-	_event_detail.text = "Taxi the runway or follow the marked taxiway into town." if at_airfield else "Drive between the market, orchard, cannery and airfield."
-	_menu_best.text = "1.2 × 0.9 KM    /    PORT ALDER"
+	_event_detail.text = "Taxi the runway or follow the marked taxiway into town." if at_airfield else FREE_DRIVE_MAP_DETAILS[selected_free_drive_map]
+	_menu_best.text = "%.2f × %.2f KM" % [_map.course_bounds.size.x / 1000.0, _map.course_bounds.size.y / 1000.0]
 	_time.add_theme_font_size_override("font_size", 36)
 	set_free_drive_damage(0.0)
 	for art: Control in _art.values():
-		art.town = true
+		art.town = selected_free_drive_map == Destination.PORT_ALDER
+		art.mesa = selected_free_drive_map == Destination.COPPER_BASIN
+		art.pine = selected_free_drive_map == Destination.PINE_PASS
 		art.queue_redraw()
+
+func open_free_drive_maps() -> void:
+	_map_picker_return = _overlay_kind
+	_map_picker_back.text = "BACK" if _map_picker_return == "pause" else "GARAGE"
+	show_overlay("free_drive_select")
+
+func close_free_drive_maps() -> void:
+	show_overlay(_map_picker_return)
+
+func _choose_free_drive_map(index: Destination) -> void:
+	selected_free_drive_map = index
+	free_drive_requested.emit()
 
 func set_free_drive_progress(district: String, distance_m: float, forward: Vector3) -> void:
 	_lap.text = district.to_upper()
@@ -1098,14 +1157,18 @@ func show_overlay(kind: String) -> void:
 			var focused := get_viewport().gui_get_focus_owner()
 			if previous == "flight_select":
 				_fly_button.grab_focus()
+			elif previous == "free_drive_select":
+				(_course if _free_drive else _free_drive_button).grab_focus()
 			elif not focused or not _pages["start"].is_ancestor_of(focused):
 				_drive_button.grab_focus()
 		"pause":
-			_resume_button.grab_focus()
+			(_pause_maps if previous == "free_drive_select" else _resume_button).grab_focus()
 		"result":
 			_retry_button.grab_focus()
 		"preferences":
 			_preference_apply.grab_focus()
+		"free_drive_select":
+			_destination_buttons[selected_free_drive_map].grab_focus()
 		"flight_select":
 			_art["flight_select"].town = true
 			_art["flight_select"].queue_redraw()
@@ -1128,6 +1191,9 @@ func show_overlay(kind: String) -> void:
 
 func is_choosing_flight() -> bool:
 	return _overlay_kind == "flight_select"
+
+func is_choosing_free_drive_map() -> bool:
+	return _overlay_kind == "free_drive_select"
 
 func set_flight_subject(subject: String) -> void:
 	_flight_subject.text = subject.to_upper()

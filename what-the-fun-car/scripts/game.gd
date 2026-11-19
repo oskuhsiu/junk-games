@@ -11,7 +11,7 @@ const HaulDuty = preload("res://scripts/haul_duty.gd")
 const CivicDuty = preload("res://scripts/civic_duty.gd")
 const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
-const TownLayout = preload("res://scripts/port_alder_layout.gd")
+const Backcountry = preload("res://scripts/backcountry_drive.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
@@ -246,15 +246,25 @@ func _build_course() -> void:
 		gates = null
 		duty = null
 		trial = null
-	track = PortAlder.new() if free_drive else RacingTrack.new()
+	if free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
+		var backcountry := Backcountry.new()
+		backcountry.pine = hud.selected_free_drive_map == DrivingHud.Destination.PINE_PASS
+		track = backcountry
+	else:
+		track = PortAlder.new() if free_drive else RacingTrack.new()
 	track.course_index = course_index
-	track.name = "PortAlder" if free_drive else "Circuit"
+	track.name = DrivingHud.FREE_DRIVE_MAP_NAMES[hud.selected_free_drive_map].replace(" ", "") if free_drive else "Circuit"
 	add_child(track)
 	if free_drive:
-		hud.setup_open_area(TownLayout.STREETS + TownLayout.AIRFIELD_MAP_LINES, TownLayout.SHORE, TownLayout.BOUNDS)
+		var area := track as PortAlder
+		hud.setup_open_area(area.destination_lines(), area.destination_shore(), area.destination_bounds())
 	else:
 		hud.setup_course(track.curve)
-	_set_course_light(not free_drive and course_index == 1)
+	_set_course_light(_is_desert())
+
+
+func _is_desert() -> bool:
+	return hud.selected_free_drive_map == DrivingHud.Destination.COPPER_BASIN if free_drive else course_index == 1
 
 
 func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
@@ -292,7 +302,12 @@ func _build_car() -> void:
 
 
 func _cycle_course(direction: int = 1) -> void:
-	if _started or free_drive or event_index >= DISPATCH:
+	if _started:
+		return
+	if free_drive:
+		hud.open_free_drive_maps()
+		return
+	if event_index >= DISPATCH:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
 	_race_course = course_index
@@ -516,9 +531,9 @@ func _enter_grid() -> void:
 	_prepare_attempt()
 	if free_drive:
 		best_lap = 0.0
-		hud.set_selection("Port Alder", VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
-		hud.set_free_drive_selection(car.is_aircraft)
-		hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
+		hud.set_selection(DrivingHud.FREE_DRIVE_MAP_NAMES[hud.selected_free_drive_map], VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
+		hud.set_free_drive_selection(car.is_aircraft and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER)
+		_update_free_drive_hud()
 	elif trial != null:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], trial.title, 0.0, 0.0)
@@ -546,13 +561,17 @@ func _enter_grid() -> void:
 
 
 func enter_free_drive() -> void:
-	if free_drive:
-		start_run()
+	if running:
 		return
 	free_drive = true
 	_build_course()
 	_enter_grid()
 	start_run()
+
+
+func _update_free_drive_hud() -> void:
+	var area := track as PortAlder
+	hud.set_free_drive_progress(area.district_at(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 
 
 func leave_free_drive() -> void:
@@ -634,7 +653,7 @@ func _set_road_active(active: bool) -> void:
 	car.visible = active
 	car.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 	set_physics_process(active)
-	_set_course_light(active and not free_drive and course_index == 1, not active)
+	_set_course_light(active and _is_desert(), not active)
 
 
 func _return_to_garage() -> void:
@@ -891,7 +910,7 @@ func _process(delta: float) -> void:
 	if running:
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 		if free_drive:
-			hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
+			_update_free_drive_hud()
 
 
 func _road_roughness() -> float:
@@ -933,18 +952,20 @@ func _update_camera(delta: float, roughness: float = 0.0) -> void:
 		_camera_initialized = false
 		return
 	var speed_ratio := clampf(car.speed_kph / 145.0, 0.0, 1.0)
+	var road_forward := -car.global_basis.z if free_drive else forward
 	var target_position: Vector3
 	var look_target: Vector3
 	if camera_mode == 0:
 		target_position = car.global_transform * car.cockpit_eye
-		look_target = target_position + forward * 30.0 + Vector3.DOWN * 0.8
+		look_target = target_position + road_forward * 30.0 + Vector3.DOWN * 0.8
 	else:
 		var travel := car.linear_velocity.slide(Vector3.UP)
 		var chase_forward := forward
 		if travel.length_squared() > 16.0:
 			chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
+		chase_forward = chase_forward * road_forward.slide(Vector3.UP).length() + Vector3.UP * road_forward.y
 		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
-		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
+		look_target = car.global_position + road_forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
 	var side_motion := right * (sin(_phase * 27.0) * 0.025 + clampf(car.slip_angle, -0.65, 0.65) * 0.30) * car.drift_strength
 	var road_motion := Vector3.UP * sin(_phase * 65.0) * roughness * 0.040
 	var acceleration_motion := -forward * clampf(_acceleration * 0.016, -0.20, 0.15)
@@ -1260,6 +1281,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if hud.is_editing_preferences():
 		if event.physical_keycode == KEY_ESCAPE:
 			hud.close_preferences()
+		get_viewport().set_input_as_handled()
+		return
+	if hud.is_choosing_free_drive_map():
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.close_free_drive_maps()
 		get_viewport().set_input_as_handled()
 		return
 	if hud.is_choosing_flight():

@@ -7,6 +7,7 @@ const CORAL := Color("d54f2d")
 const GOLD := Color("dfa041")
 
 var mesa := false
+var pine := false
 var service := ""
 var town := false
 static var _paper_grain: ImageTexture
@@ -38,6 +39,13 @@ func _draw() -> void:
 	draw_rect(Rect2(48, 37, 170, 96), Color("ecc775") if mesa else Color("76b9bc"))
 	if town:
 		_draw_town_stamp()
+	elif pine:
+		_polygon([Vector2(48, 110), Vector2(93, 65), Vector2(112, 82), Vector2(144, 48), Vector2(207, 100), Vector2(218, 99), Vector2(218, 133), Vector2(48, 133)], Color("647d7a"))
+		_polygon([Vector2(123, 71), Vector2(144, 48), Vector2(166, 67), Vector2(150, 62), Vector2(142, 68), Vector2(137, 62)], PAPER)
+		_polygon([Vector2(48, 103), Vector2(87, 91), Vector2(125, 106), Vector2(163, 95), Vector2(218, 84), Vector2(218, 133), Vector2(48, 133)], Color("51785e"))
+		draw_polyline(PackedVector2Array([Vector2(94, 131), Vector2(128, 118), Vector2(114, 111), Vector2(147, 101)]), GOLD, 3.0, true)
+		for tree: Vector2 in [Vector2(65, 116), Vector2(79, 108), Vector2(194, 111), Vector2(207, 117)]:
+			_polygon([tree + Vector2(-7, 0), tree + Vector2(0, -23), tree + Vector2(7, 0)], INK)
 	elif not service.is_empty():
 		_draw_service_stamp()
 	elif mesa:
