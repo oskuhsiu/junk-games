@@ -1169,10 +1169,8 @@ func _cycle_exterior() -> void:
 func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3) -> void:
 	if not running:
 		return
-	if target.has_method(&"apply_crash_impact"):
-		target.call(&"apply_crash_impact", strength)
 	var previous_damage := car.damage
-	car.apply_crash_damage(strength, target, normal)
+	car.resolve_free_drive_impact(strength, target, normal)
 	if car.damage > previous_damage:
 		hud.set_free_drive_damage(car.damage)
 		if car.damage >= 1.0:

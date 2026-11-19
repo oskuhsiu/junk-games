@@ -36,7 +36,11 @@ Choose a vehicle in the Garage, press **Free Drive**, then pick a map. **Pause �
 
 On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On the other two maps, all vehicles start at the trailhead. The **Alder Vale Railway** button in the Garage boards the train on its tracks.
 
-All 803 loose objects on Port Alder can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. Each has its own threshold. A heavier vehicle delivers a stronger hit at the same closing speed. In the orchard, try the sage-green farmhouse northeast of the Alder Orchards barn. Approach its front door from the west at about 65 km/h. A Family Sedan stops at the wall. A Concrete Mixer can open a path through the rubble.
+All 803 loose objects on Port Alder can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. A heavier vehicle delivers a stronger hit at the same closing speed.
+
+Trees in all three Free Drive maps topple in the direction of a hard hit. Try a row of fruit trees in Port Alder, tall spruces in Pine Pass or saguaros in Copper Basin. Larger trees take more force. Fallen trunks stay where they land and can still block your wheels.
+
+Buildings crack where you hit them. Harder impacts can bring down part of a wall or collapse the building and leave a passage through the rubble. Try the sage-green farmhouse northeast of the Alder Orchards barn. Approach its front door from the west at about 65 km/h. A Family Sedan cracks the wall and stops. A Concrete Mixer can break through. The ruins and fallen trees stay in place for the rest of the drive.
 
 Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Explore**. **Events** returns to the racing garage.
 
@@ -155,6 +159,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.g
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/free_drive_maps_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/crashable_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/scenery_destruction_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd

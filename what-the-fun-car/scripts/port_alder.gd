@@ -16,6 +16,7 @@ const FLIGHT_DEPTH_STEP := 4.0 / 16777216.0
 const ISLAND_SURFACE_Y := -0.04
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
+const CRASH_BURST_LIMIT := 6
 const BREAK_THRESHOLDS := {"cone": 4400.0, "sign": 6600.0, "tire": 8800.0, "crate": 13200.0, "drum": 16500.0}
 const PROP_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const CROSSINGS := [
@@ -85,7 +86,7 @@ class RoadProp extends RigidBody3D:
 		var radius := Vector2(pose.origin.x, pose.origin.z).length() + 1.5
 		render_batch.visibility_range_end = maxf(render_batch.visibility_range_end, PROP_DRAW_DISTANCE + radius)
 
-	func apply_crash_impact(strength: float) -> void:
+	func apply_crash_impact(strength: float, _direction: Vector3, _point: Vector3) -> void:
 		if not broken and strength >= break_threshold:
 			broken = true
 			_scatter.call_deferred()
@@ -144,6 +145,9 @@ var _route_districts: Array[Dictionary] = []
 var _streets: Array[Dictionary] = []
 var _prop_meshes: Dictionary[String, ArrayMesh] = {}
 var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
+var _crash_chip_mesh: BoxMesh
+var _crash_bursts: Array[CPUParticles3D] = []
+var _next_crash_burst := 0
 
 
 func _ready() -> void:
@@ -652,6 +656,10 @@ func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
 
 func reset_road_props() -> void:
 	super.reset_road_props()
+	for burst in _crash_bursts:
+		burst.emitting = false
+		burst.hide()
+	_next_crash_burst = 0
 	for index in range(road_props.size()):
 		var body: RoadProp = road_props[index]
 		if body.broken:
@@ -663,6 +671,44 @@ func reset_road_props() -> void:
 		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
 		batch.visibility_range_end = PROP_DRAW_DISTANCE + radius
 	road_objects_reset.emit()
+
+
+func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: float) -> void:
+	if _crash_chip_mesh == null:
+		var finish := StandardMaterial3D.new()
+		finish.vertex_color_use_as_albedo = true
+		finish.roughness = 1.0
+		_crash_chip_mesh = BoxMesh.new()
+		_crash_chip_mesh.size = Vector3(1.0, 0.44, 0.65)
+		_crash_chip_mesh.material = finish
+	if _next_crash_burst == _crash_bursts.size():
+		var chips := CPUParticles3D.new()
+		chips.name = "CrashChips%d" % _next_crash_burst
+		chips.emitting = false
+		chips.one_shot = true
+		chips.amount = 5
+		chips.explosiveness = 0.95
+		chips.lifetime = 0.67
+		chips.spread = 54.0
+		chips.initial_velocity_min = 2.0
+		chips.initial_velocity_max = 5.0
+		chips.angular_velocity_min = -240.0
+		chips.angular_velocity_max = 240.0
+		chips.gravity = Vector3.DOWN * 14.0
+		chips.mesh = _crash_chip_mesh
+		chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(chips)
+		chips.add_to_group(&"crash_debris")
+		_crash_bursts.append(chips)
+	var burst := _crash_bursts[_next_crash_burst]
+	_next_crash_burst = (_next_crash_burst + 1) % CRASH_BURST_LIMIT
+	burst.global_position = point
+	burst.direction = (Vector3.UP - direction * 0.8).normalized()
+	burst.color = tint
+	burst.scale_amount_min = size * 0.6
+	burst.scale_amount_max = size
+	burst.show()
+	burst.restart()
 
 
 func _build_wreckage() -> Dictionary:

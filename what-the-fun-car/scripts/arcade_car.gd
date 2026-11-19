@@ -503,7 +503,9 @@ func set_beacons(active: bool) -> void:
 		_emergency_bodywork.set_beacons(active)
 
 
-func apply_crash_damage(strength: float, target: PhysicsBody3D, normal: Vector3) -> void:
+func resolve_free_drive_impact(strength: float, target: PhysicsBody3D, normal: Vector3) -> void:
+	if target.has_method(&"apply_crash_impact"):
+		target.call(&"apply_crash_impact", strength, -normal, _impact_contact)
 	var absorbed_speed := strength / mass
 	if target is RigidBody3D and not target.freeze:
 		absorbed_speed *= target.mass / (target.mass + mass)
