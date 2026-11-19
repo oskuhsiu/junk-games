@@ -240,7 +240,7 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 	game.hud.start_requested.emit()
 	assert(game.running)
 	assert(not game.siren_on and not game.audio._siren.playing, "Test drive starts with siren off")
-	var responder := RacingGame.CALLS.has(VEHICLE_KEYS[game.vehicle_index])
+	var responder := RaceAudio.SIRENS.has(VEHICLE_KEYS[game.vehicle_index])
 	if game.event_index == 0 and (not responder or game.course_index == 0):
 		game.hud.siren_requested.emit()
 		if not responder:

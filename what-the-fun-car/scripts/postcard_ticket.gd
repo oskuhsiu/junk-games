@@ -121,6 +121,13 @@ func _draw_service_stamp() -> void:
 			draw_rect(Rect2(119, 51, 29, 67), stamp_ink)
 			draw_rect(Rect2(100, 71, 67, 27), stamp_ink)
 			draw_polyline(PackedVector2Array([Vector2(104, 85), Vector2(122, 85), Vector2(129, 75), Vector2(137, 96), Vector2(144, 85), Vector2(163, 85)]), field, 4, true)
+		_:
+			draw_rect(Rect2(110, 53, 46, 65), stamp_ink)
+			draw_rect(Rect2(122, 49, 22, 9), CORAL)
+			for row in 3:
+				var y := 70.0 + row * 15
+				draw_polyline(PackedVector2Array([Vector2(115, y), Vector2(118, y + 3), Vector2(124, y - 3)]), field, 2, true)
+				draw_line(Vector2(130, y), Vector2(149, y), field, 2)
 
 func _polygon(points: Array[Vector2], color: Color) -> void:
 	draw_colored_polygon(PackedVector2Array(points), color)

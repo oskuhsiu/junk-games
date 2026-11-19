@@ -833,9 +833,18 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 	if _course.has_focus():
 		_vehicle.grab_focus()
 	_start_brand.text = "ROAD TRIAL" if trial else "COAST DISPATCH"
-	_start_line_one.text = "ROAD" if trial else "FIRST"
-	_start_line_two.text = "TRIAL" if trial else "RESPONSE"
-	_drive_button.text = "TEST DRIVE  ››" if trial else "TAKE CALL  ››"
+	if trial:
+		_start_line_one.text = "ROAD"
+		_start_line_two.text = "TRIAL"
+		_drive_button.text = "TEST DRIVE  ››"
+	elif RaceAudio.SIRENS.has(vehicle_id):
+		_start_line_one.text = "FIRST"
+		_start_line_two.text = "RESPONSE"
+		_drive_button.text = "TAKE CALL  ››"
+	else:
+		_start_line_one.text = "FLEET"
+		_start_line_two.text = "DISPATCH"
+		_drive_button.text = "TAKE JOB  ››"
 	_drive_button.add_theme_font_size_override("font_size", 31)
 	_event_detail.text = brief
 	_menu_best.text = best_summary

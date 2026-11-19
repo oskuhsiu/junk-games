@@ -6,6 +6,8 @@ const RoadTrial = preload("res://scripts/road_trial.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
+const HaulDuty = preload("res://scripts/haul_duty.gd")
+const CivicDuty = preload("res://scripts/civic_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
@@ -38,12 +40,13 @@ const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
 const ROAD_TRIAL := 3
-const CALLS := {
+static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
 	"ambulance": ["smooth_transfer_v1", "Smooth Transfer", "Pick up the patient and follow two guides to the clinic. Avoid hard braking and impacts."]
 }
 const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd")]
+static var _fleet_jobs: Dictionary[String, GDScript] = {}
 const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY"]
 const MISS_PENALTY := 5.0
 
@@ -111,6 +114,13 @@ var _paused_angular_velocity := Vector3.ZERO
 var _sky_material: ShaderMaterial
 var _environment: Environment
 var _sun: DirectionalLight3D
+
+
+static func _static_init() -> void:
+	for job: GDScript in [HaulDuty, CivicDuty]:
+		for id: String in job.CALLS:
+			CALLS[id] = job.CALLS[id]
+			_fleet_jobs[id] = job
 
 
 func _ready() -> void:
@@ -444,7 +454,8 @@ func _prepare_attempt() -> void:
 		track.add_child(gates)
 		gates.setup(track)
 	if not free_drive and event_index == DISPATCH:
-		duty = Duty.new()
+		var job: GDScript = _fleet_jobs.get(VEHICLE_IDS[vehicle_index], Duty)
+		duty = job.new()
 		track.add_child(duty)
 		duty.setup(VEHICLE_IDS[vehicle_index], track)
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
