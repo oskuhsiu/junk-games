@@ -44,6 +44,51 @@ class PropBatch extends MultiMeshInstance3D:
 		multimesh.visible_instance_count = intact.size()
 
 
+class CrashChips extends MultiMeshInstance3D:
+	const LIFE := 0.67
+	const VELOCITIES := [
+		Vector3(-1.6, 2.5, -0.8), Vector3(1.0, 3.7, -1.7), Vector3(-0.4, 4.5, -2.4),
+		Vector3(2.2, 2.9, -1.1), Vector3(-2.0, 3.8, -2.0)
+	]
+	var _age := 0.0
+	var _size: float
+
+	func _init() -> void:
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		multimesh = MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.instance_count = VELOCITIES.size()
+		multimesh.custom_aabb = AABB(Vector3(-3, -4, -3), Vector3(6, 7, 6))
+		stop()
+
+	func scatter(mesh: Mesh, point: Vector3, direction: Vector3, size: float, count: int) -> void:
+		global_transform = Transform3D(Basis(Vector3.UP, atan2(direction.x, direction.z)), point)
+		multimesh.mesh = mesh
+		multimesh.visible_instance_count = count
+		_size = size
+		_age = 0.0
+		_physics_process(0.0)
+		show()
+		set_physics_process(true)
+
+	func _physics_process(delta: float) -> void:
+		_age += delta
+		if _age >= LIFE:
+			stop()
+			return
+		var scale_out := 1.0 - smoothstep(LIFE * 0.70, LIFE, _age)
+		for i in multimesh.visible_instance_count:
+			var velocity: Vector3 = VELOCITIES[i]
+			var offset := velocity * _age + Vector3.DOWN * (7.0 * _age * _age)
+			var spin := Basis(Vector3.FORWARD, i + velocity.x * 3.0 * _age) * Basis(Vector3.RIGHT, velocity.y * _age)
+			multimesh.set_instance_transform(i, Transform3D(spin.scaled_local(Vector3.ONE * _size * scale_out), offset))
+
+	func stop() -> void:
+		set_physics_process(false)
+		multimesh.visible_instance_count = 0
+		hide()
+
+
 class WreckPiece:
 	var mesh: ArrayMesh
 	var shape: ConvexPolygonShape3D
@@ -145,8 +190,8 @@ var _route_districts: Array[Dictionary] = []
 var _streets: Array[Dictionary] = []
 var _prop_meshes: Dictionary[String, ArrayMesh] = {}
 var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
-var _crash_chip_mesh: BoxMesh
-var _crash_bursts: Array[CPUParticles3D] = []
+var _crash_chip_meshes: Dictionary[Color, ArrayMesh] = {}
+var _crash_bursts: Array[CrashChips] = []
 var _next_crash_burst := 0
 var crash_effect_intensity := 1.0:
 	set(value):
@@ -678,47 +723,27 @@ func reset_road_props() -> void:
 func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: float) -> void:
 	if is_zero_approx(crash_effect_intensity):
 		return
-	if _crash_chip_mesh == null:
-		var finish := StandardMaterial3D.new()
-		finish.vertex_color_use_as_albedo = true
-		finish.roughness = 1.0
-		_crash_chip_mesh = BoxMesh.new()
-		_crash_chip_mesh.size = Vector3(1.0, 0.44, 0.65)
-		_crash_chip_mesh.material = finish
+	if not _crash_chip_meshes.has(tint):
+		var builder := SurfaceTool.new()
+		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		builder.set_material(_material("alder_prop_colors", Color.WHITE))
+		_prop_part(builder, "box", Vector3(1.0, 0.44, 0.65), Vector3.ZERO, tint)
+		builder.index()
+		_crash_chip_meshes[tint] = builder.commit()
 	if _next_crash_burst == _crash_bursts.size():
-		var chips := CPUParticles3D.new()
+		var chips := CrashChips.new()
 		chips.name = "CrashChips%d" % _next_crash_burst
-		chips.emitting = false
-		chips.one_shot = true
-		chips.explosiveness = 0.95
-		chips.lifetime = 0.67
-		chips.spread = 54.0
-		chips.initial_velocity_min = 2.0
-		chips.initial_velocity_max = 5.0
-		chips.angular_velocity_min = -240.0
-		chips.angular_velocity_max = 240.0
-		chips.gravity = Vector3.DOWN * 14.0
-		chips.mesh = _crash_chip_mesh
-		chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(chips)
 		chips.add_to_group(&"crash_debris")
 		_crash_bursts.append(chips)
 	var burst := _crash_bursts[_next_crash_burst]
 	_next_crash_burst = (_next_crash_burst + 1) % CRASH_BURST_LIMIT
-	burst.global_position = point
-	burst.direction = (Vector3.UP - direction * 0.8).normalized()
-	burst.color = tint
-	burst.amount = ceili(5.0 * crash_effect_intensity)
-	burst.scale_amount_min = size * 0.6
-	burst.scale_amount_max = size
-	burst.show()
-	burst.restart()
+	burst.scatter(_crash_chip_meshes[tint], point, direction, size, ceili(CrashChips.VELOCITIES.size() * crash_effect_intensity))
 
 
 func _clear_crash_debris() -> void:
 	for burst in _crash_bursts:
-		burst.emitting = false
-		burst.hide()
+		burst.stop()
 	_next_crash_burst = 0
 
 
