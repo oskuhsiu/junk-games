@@ -1152,6 +1152,7 @@ func show_message(message: String, seconds: float = 2.0) -> void:
 
 func set_driving_enabled(enabled: bool) -> void:
 	_driving_enabled = enabled
+	_view_button.visible = enabled
 	_sync_pedals()
 	_sync_responder_buttons()
 

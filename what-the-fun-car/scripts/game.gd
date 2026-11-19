@@ -16,6 +16,7 @@ const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
+const WRECK_PULLBACK_SECONDS := 2.4
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
 const VEHICLE_NAMES := [
@@ -105,6 +106,11 @@ var _impact_offset := Vector3.ZERO
 var _impact_strength := 0.0
 var _phase := 0.0
 var _camera_initialized := false
+var _wreck_elapsed := -1.0
+var _wreck_entry_pose := Transform3D.IDENTITY
+var _wreck_entry_fov := 0.0
+var _wreck_normal := Vector3.ZERO
+var _wreck_offset := Vector3.ZERO
 var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
 	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3]
 var _race_course := 0
@@ -470,6 +476,7 @@ func _prepare_attempt() -> void:
 	_acceleration = 0.0
 	_stop_driving_feedback()
 	_camera_initialized = false
+	_wreck_elapsed = -1.0
 	if gates != null:
 		gates.get_parent().remove_child(gates)
 		gates.queue_free()
@@ -676,7 +683,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if duty != null:
 		duty.throttle_input = controls.throttle
-	if duty != null and duty.locked:
+	if _wreck_elapsed >= 0.0 or (duty != null and duty.locked):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
 		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake)
@@ -898,6 +905,9 @@ func _road_roughness() -> float:
 
 
 func _update_camera(delta: float, roughness: float = 0.0) -> void:
+	if _wreck_elapsed >= 0.0:
+		_update_wreck_camera(delta if running else 0.0)
+		return
 	var forward := -car.global_basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
@@ -949,17 +959,61 @@ func _update_camera(delta: float, roughness: float = 0.0) -> void:
 		camera.global_position = camera.global_position.lerp(target_position, 1.0 - exp(-12.0 * delta))
 	if free_drive and camera_mode == 1:
 		var camera_anchor := car.global_position + Vector3.UP * ((1.45 if tall else 0.9) * car.chase_scale)
-		var sight := PhysicsRayQueryParameters3D.create(camera_anchor, camera.global_position)
-		sight.exclude = [car.get_rid()]
-		var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
-		if not obstruction.is_empty():
-			camera.global_position = obstruction.position + obstruction.normal * 0.3
+		camera.global_position = _clear_camera_position(camera_anchor, camera.global_position)
 	camera.look_at(look_target, Vector3.UP)
 	camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
 	var target_fov := (72.0 if camera_mode == 0 else 63.0) + _fov_offset + speed_ratio * 10.0 * _motion_scale
 	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-5.0 * delta)) if _camera_initialized else target_fov
 	_camera_initialized = true
 	car.visible = camera_mode != 0
+
+
+func _clear_camera_position(subject: Vector3, eye: Vector3) -> Vector3:
+	var sight := PhysicsRayQueryParameters3D.create(subject, eye)
+	sight.exclude = [car.get_rid()]
+	var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
+	if obstruction.is_empty():
+		return eye
+	return obstruction.position + obstruction.normal * 0.3
+
+
+func _choose_wreck_offset(subject: Vector3) -> Vector3:
+	var outward := _wreck_normal.slide(Vector3.UP).normalized()
+	if outward.is_zero_approx():
+		outward = car.global_basis.z.slide(Vector3.UP).normalized()
+	var side := Vector3.UP.cross(outward)
+	if side.dot(_wreck_entry_pose.origin - subject) < 0.0:
+		side = -side
+	var sides := [side - outward * 0.48, -side - outward * 0.48, side + outward * 0.55, -side + outward * 0.55, outward]
+	var best_offset := Vector3.ZERO
+	var best_clearance := -1.0
+	for heading: Vector3 in sides:
+		var offset := (heading.normalized() * 10.0 + Vector3.UP * 3.7) * car.chase_scale
+		var eye := _clear_camera_position(subject, subject + offset)
+		if eye.is_equal_approx(subject + offset):
+			return offset
+		var clearance := subject.distance_squared_to(eye)
+		if clearance > best_clearance:
+			best_offset = offset
+			best_clearance = clearance
+	return best_offset
+
+
+func _update_wreck_camera(delta: float) -> void:
+	var subject := car.global_position + Vector3.UP * 0.65 * car.chase_scale
+	if _wreck_offset.is_zero_approx():
+		_wreck_offset = _choose_wreck_offset(subject)
+	_wreck_elapsed = minf(_wreck_elapsed + delta, WRECK_PULLBACK_SECONDS)
+	var blend := smoothstep(0.0, WRECK_PULLBACK_SECONDS, _wreck_elapsed)
+	var eye := _wreck_entry_pose.origin.lerp(subject + _wreck_offset, blend)
+	eye = _clear_camera_position(subject, eye)
+	var look := subject - eye
+	if look.slide(Vector3.UP).is_zero_approx():
+		look = -_wreck_offset
+	var facing := Basis.looking_at(look, Vector3.UP)
+	camera.global_transform = Transform3D(_wreck_entry_pose.basis.slerp(facing, smoothstep(0.0, 0.8, blend)), eye)
+	camera.fov = lerpf(_wreck_entry_fov, 52.0 + _fov_offset, blend)
+	car.visible = camera_mode != 0 or blend >= 0.5 or eye.distance_to(subject) > 1.8 * car.chase_scale
 
 
 func start_run() -> void:
@@ -991,7 +1045,7 @@ func start_run() -> void:
 	for rival in opponents:
 		rival.set_racing(true)
 	hud.show_overlay("hidden")
-	hud.set_driving_enabled(true)
+	hud.set_driving_enabled(_wreck_elapsed < 0.0)
 	_sync_responder()
 	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 
@@ -1036,6 +1090,8 @@ func restart_run() -> void:
 
 
 func switch_view() -> void:
+	if _wreck_elapsed >= 0.0:
+		return
 	_view_chosen = true
 	camera_mode = 1 - camera_mode
 	_camera_initialized = false
@@ -1107,6 +1163,13 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 	if car.damage > previous_damage:
 		hud.set_free_drive_damage(car.damage)
 		if car.damage >= 1.0:
+			_wreck_elapsed = 0.0
+			_wreck_entry_pose = camera.global_transform
+			_wreck_entry_fov = camera.fov
+			_wreck_normal = normal
+			_wreck_offset = Vector3.ZERO
+			_stop_driving_feedback()
+			hud.set_driving_enabled(false)
 			hud.show_message("PAUSE TO RESTART")
 
 
