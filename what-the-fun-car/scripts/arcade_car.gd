@@ -70,6 +70,9 @@ var _exterior: Node3D
 var _exterior_fitted := false
 var _road_grip := 9.0
 var _sliding_grip := 1.15
+var forward_drive_scale := 1.0
+var braking: bool:
+	get: return _brake > 0.0
 var _drive_acceleration: float = 10.5
 var _brake_deceleration: float = 22.0
 var _steering_response: float = 6.0
@@ -559,7 +562,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss)
 		var lateral_acceleration := clampf(-lateral_speed * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
-		var drive_acceleration := _drive_acceleration * clampf(_speed_limit - speed, 0.0, 1.0)
+		var drive_acceleration := _drive_acceleration * forward_drive_scale * clampf(_speed_limit - speed, 0.0, 1.0)
 		if reverse_gear:
 			drive_acceleration = -clampf((forward_speed + 3.45) * 3.0, 0.0, 3.6)
 		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
