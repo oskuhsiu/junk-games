@@ -34,7 +34,7 @@ At the first major junction from Market Street, turn left for Orchard Lane or ri
 
 All 803 loose objects can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. Each has its own threshold. A heavier vehicle delivers a stronger hit at the same closing speed. In the orchard, try the sage-green farmhouse northeast of the Alder Orchards barn. Approach its front door from the west at about 65 km/h. A Family Sedan stops at the wall. A Concrete Mixer can open a path through the rubble.
 
-Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops. **Pause → Restart** repairs the vehicle and restores the town. Leaving the island or taking a fresh vehicle out of the Garage also resets damage. To change cars, open **Pause → Change Event**, pick a car and tap **Explore**. **Events** returns to the racing garage.
+Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the town and returns to your selected driving view. Leaving the island or taking a fresh vehicle out of the Garage also resets damage. To change cars, open **Pause → Change Event**, pick a car and tap **Explore**. **Events** returns to the racing garage.
 
 For a tight turn, slow to about 10 km/h and apply full steering. The pickup follows a 7.85 m diameter circle at its body centre. The fire engine needs 11.44 m. The same maneuver works in reverse. From 12.6 to 36 km/h each car blends into its normal road steering. [Five-car turning measurements](docs/port-alder.html#steering)
 
@@ -148,6 +148,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/tailwind_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/crashable_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd
 ```

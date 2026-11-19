@@ -1011,6 +1011,8 @@ func _update_wreck_camera(delta: float) -> void:
 	if look.slide(Vector3.UP).is_zero_approx():
 		look = -_wreck_offset
 	var facing := Basis.looking_at(look, Vector3.UP)
+	if controls.opposite_bottom:
+		facing = facing * Basis(Vector3.BACK, PI)
 	camera.global_transform = Transform3D(_wreck_entry_pose.basis.slerp(facing, smoothstep(0.0, 0.8, blend)), eye)
 	camera.fov = lerpf(_wreck_entry_fov, 52.0 + _fov_offset, blend)
 	car.visible = camera_mode != 0 or blend >= 0.5 or eye.distance_to(subject) > 1.8 * car.chase_scale
