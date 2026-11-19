@@ -463,26 +463,39 @@ func _silo(size: Vector3, body: StaticBody3D, variant: int) -> void:
 
 
 func _orchard() -> void:
+	const TreeBody = preload("res://scripts/fellable_tree.gd")
 	_pose = Transform3D.IDENTITY
+	var stand := TreeBody.Stand.new(_track, CELL_SIZE)
 	var trees: PackedVector2Array = Layout.orchard_trees()
 	for index in trees.size():
 		var point := trees[index]
 		var origin := Vector3(point.x, _track.ground_height(point), point.y)
 		var height := 5.1 + float(index % 3) * 0.35
-		_section(1, WOOD, origin + Vector3.UP * 1.85, Vector3(0.36, 3.7, 0.36))
-		_section(2, LEAF, origin + Vector3.UP * height, Vector3(4.9, 3.3, 4.9))
-		_section(2, LEAF_LIGHT, origin + Vector3(-0.67, height + 0.65, 0.18), Vector3(3.7, 2.7, 3.7))
+		var trunk: StaticBody3D
+		var draw: Callable
+		if _track.for_flight:
+			trunk = StaticBody3D.new()
+			trunk.position = origin
+			_track.add_child(trunk)
+			_cylinder_collision(trunk, 0.36, 3.7, Vector3.UP * 1.85)
+			draw = _section
+		else:
+			var tree := TreeBody.new()
+			tree.plant(_track, &"orchard", origin, 0.36, 3.7, 16500.0 + (height - 5.1) * 5000.0)
+			trunk = tree
+			draw = func(kind: int, tint: Color, center: Vector3, size: Vector3):
+				stand.orchard_part(tree, kind, tint, center, size, DETAIL_RANGE if _near_detail else 0.0)
+		trunk.name = "OrchardTree%02d" % index
+		trunk.add_to_group("port_alder_tree_trunks")
+		draw.call(1, WOOD, origin + Vector3.UP * 1.85, Vector3(0.36, 3.7, 0.36))
+		draw.call(2, LEAF, origin + Vector3.UP * height, Vector3(4.9, 3.3, 4.9))
+		draw.call(2, LEAF_LIGHT, origin + Vector3(-0.67, height + 0.65, 0.18), Vector3(3.7, 2.7, 3.7))
 		_near_detail = true
 		for fruit in range(3):
 			var angle := float(fruit) * TAU / 3.0 + float(index)
-			_section(1, OCHRE, origin + Vector3(cos(angle) * 2.15, height - 0.30 + fruit * 0.40, sin(angle) * 2.15), Vector3(0.35, 0.36, 0.35))
+			draw.call(1, OCHRE, origin + Vector3(cos(angle) * 2.15, height - 0.30 + fruit * 0.40, sin(angle) * 2.15), Vector3(0.35, 0.36, 0.35))
 		_near_detail = false
-		var trunk := StaticBody3D.new()
-		trunk.name = "OrchardTree%02d" % index
-		trunk.position = origin
-		_track.add_child(trunk)
-		trunk.add_to_group("port_alder_tree_trunks")
-		_cylinder_collision(trunk, 0.36, 3.7, Vector3.UP * 1.85)
+	stand.finish()
 
 
 func _district_sign() -> void:

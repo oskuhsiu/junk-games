@@ -5,9 +5,6 @@ const STEEL := Color("404952")
 const SIGNAL_YELLOW := Color("e8ae50")
 const TIMBER := Color("745544")
 
-var _foliage_cells: Dictionary = {}
-
-
 func build_destination(track: Node3D) -> void:
 	_track = track
 	_rng.seed = 1913 if track.pine else 1862
@@ -138,6 +135,8 @@ func _route_board(point: Vector2, caption: String, paint_color: Color) -> void:
 
 
 func _plant_country(material: StandardMaterial3D) -> void:
+	const TreeBody = preload("res://scripts/fellable_tree.gd")
+	var stand := TreeBody.Stand.new(_track, 128.0)
 	var pine: bool = _track.pine
 	var flora := SurfaceTool.new()
 	flora.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -184,15 +183,9 @@ func _plant_country(material: StandardMaterial3D) -> void:
 			continue
 		var size := _rng.randf_range(8.0, 15.0) if pine else _rng.randf_range(2.3, 4.7)
 		var pose := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled_local(Vector3.ONE * size), Vector3(point.x, h, point.y))
-		var key := Vector2i((point / 128.0).floor())
-		if not _foliage_cells.has(key):
-			var holder := StaticBody3D.new()
-			holder.name = "Grove_%d_%d" % [key.x, key.y]
-			_track.add_child(holder)
-			var transforms: Array[Transform3D] = []
-			_foliage_cells[key] = {"hulls": holder, "poses": transforms}
-		var cell: Dictionary = _foliage_cells[key]
-		cell.poses.append(pose)
-		_cylinder_collision(cell.hulls, size * (0.068 if pine else 0.145), size * 0.88, pose.origin + Vector3.UP * size * 0.43)
-	for cell: Dictionary in _foliage_cells.values():
-		_track._multimesh("SpruceGrove" if pine else "SaguaroStand", art, cell.poses, material)
+		var tree := TreeBody.new()
+		tree.name = ("Spruce" if pine else "Saguaro") + str(i)
+		var threshold := 32000.0 + (size - 8.0) * 3800.0 if pine else 5200.0 + (size - 2.3) * 2100.0
+		tree.plant(_track, &"spruce" if pine else &"saguaro", pose.origin, size * (0.068 if pine else 0.145), size * (0.68 if pine else 1.0), threshold)
+		stand.add_art(tree, art, Transform3D(pose.basis, Vector3.ZERO))
+	stand.finish()
