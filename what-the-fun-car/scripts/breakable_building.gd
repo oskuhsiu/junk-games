@@ -170,6 +170,8 @@ func _add_cracks(contact: Vector3, normal: Vector3) -> void:
 				continue
 			for j in marks.size():
 				for patch: PackedVector2Array in Geometry2D.intersect_polygons(face, marks[j]):
+					if not Geometry2D.is_polygon_clockwise(patch):
+						patch.reverse()
 					for k in range(1, patch.size() - 1):
 						for vertex: Vector2 in [patch[0], patch[k], patch[k + 1]]:
 							var z := a.z - (facet.x * (vertex.x - a.x) + facet.y * (vertex.y - a.y)) / facet.z
@@ -179,12 +181,8 @@ func _add_cracks(contact: Vector3, normal: Vector3) -> void:
 							drawn = true
 	if drawn:
 		var scar := MeshInstance3D.new()
-		var material := StandardMaterial3D.new()
-		material.vertex_color_use_as_albedo = true
-		material.vertex_color_is_srgb = true
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		scar.mesh = art.commit()
-		scar.material_override = material
+		scar.material_override = spans.values()[0].batch.material_override
 		damage_art.add_child(scar)
 
 
