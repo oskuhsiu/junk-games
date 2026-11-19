@@ -9,6 +9,8 @@ signal calibrate_requested
 signal paint_requested
 signal exterior_requested
 signal motion_requested
+signal preferences_requested
+signal preferences_applied(preferences: DrivingPreferences)
 signal course_requested
 signal vehicle_requested
 signal event_requested
@@ -38,6 +40,15 @@ const GOLD := Color("ffd38a")
 const TITLE_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
+const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
+const PEDAL_HIT_SIZE := Vector2(204, 224)
+const PREFERENCE_ROWS := {
+	&"steering_sensitivity": ["Steering sensitivity", "%d%%"],
+	&"steering_deadzone": ["Steering dead zone", "%d°"],
+	&"pedal_height": ["Pedal height", "%d%%"],
+	&"pedal_size": ["Pedal size", "%d%%"],
+	&"pedal_opacity": ["Pedal opacity", "%d%%"],
+}
 
 class CourseMap extends Control:
 	var points := PackedVector2Array()
@@ -171,6 +182,7 @@ var _vehicle_flight_button: Button
 var _overlay: Control
 var _ticket: Control
 var _garage_finish: HBoxContainer
+var _garage_preferences: Button
 var _garage_paint: Button
 var _garage_kit: Button
 var _pause_kit: Button
@@ -199,6 +211,13 @@ var _brake: TouchScreenButton
 var _driving_enabled := false
 var _overlay_kind := "start"
 var _opposite_bottom := false
+var _preferences := DrivingPreferences.new()
+var _draft_preferences := DrivingPreferences.new()
+var _preferences_return := "start"
+var _preference_values: Dictionary[StringName, Label]
+var _preference_apply: Button
+var _steering_track: ColorRect
+var _steering_marker: ColorRect
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -359,6 +378,11 @@ func _build_overlay() -> void:
 	_garage_paint.name = "Paint"
 	_garage_kit = _button(_garage_finish, "BODY KIT", Rect2(0, 0, 185, 50), INK, CREAM, 21, exterior_requested.emit)
 	_garage_kit.name = "BodyKit"
+	_garage_preferences = _button(_overlay, "SETTINGS", Rect2(0, 0, 185, 48), INK, CREAM, 22, preferences_requested.emit)
+	_garage_preferences.name = "GarageSettings"
+	_garage_preferences.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 28)
+	_garage_preferences.offset_top -= 95
+	_garage_preferences.offset_bottom -= 95
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
@@ -425,7 +449,8 @@ func _build_overlay() -> void:
 	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested.emit)
 	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested.emit)
 	_button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested.emit)
-	_motion_button = _button(paused, "CAMERA MOTION   /   FULL", Rect2(35, 669, 402, 43), INK, CREAM, 22, motion_requested.emit)
+	_motion_button = _button(paused, "CAMERA MOTION   /   FULL", Rect2(35, 669, 196, 43), INK, CREAM, 18, motion_requested.emit)
+	_button(paused, "SETTINGS", Rect2(241, 669, 196, 43), INK, CREAM, 22, preferences_requested.emit).name = "PauseSettings"
 	_pause_message = _label(paused, "", Rect2(36, 321, 401, 27), 20, INK, true)
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -449,6 +474,87 @@ func _build_overlay() -> void:
 		_stamp_marks.append(mark)
 	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
 	_button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, selection_requested.emit)
+	_build_preferences()
+
+func _build_preferences() -> void:
+	var page := Panel.new()
+	page.name = "DrivingSettings"
+	page.position = Vector2(0, 86)
+	page.size = Vector2(TICKET_SIZE.x, 578)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_theme_stylebox_override("panel", _style(CREAM))
+	_ticket.add_child(page)
+	_pages["preferences"] = page
+	_label(page, "DRIVING SETTINGS", Rect2(30, 18, 412, 63), 52, INK, true)
+	_steering_track = ColorRect.new()
+	_steering_track.color = TEAL
+	_steering_track.position = Vector2(35, 93)
+	_steering_track.size = Vector2(402, 15)
+	_steering_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(_steering_track)
+	_rule(_steering_track, 0, INK, 200, 2, 15)
+	_steering_marker = ColorRect.new()
+	_steering_marker.color = CORAL
+	_steering_marker.size = Vector2(10, 15)
+	_steering_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_steering_track.add_child(_steering_marker)
+	var row_y := 134
+	for key: StringName in PREFERENCE_ROWS:
+		var caption: String = PREFERENCE_ROWS[key][0]
+		_label(page, caption, Rect2(35, row_y, 238, 49), 25, INK)
+		var decrease := _button(page, "−", Rect2(262, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, -1))
+		decrease.name = String(key) + "_decrease"
+		decrease.accessibility_name = "Decrease " + caption
+		_preference_values[key] = _label(page, "", Rect2(310, row_y, 79, 49), 23, INK)
+		_preference_values[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var increase := _button(page, "+", Rect2(389, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, 1))
+		increase.name = String(key) + "_increase"
+		increase.accessibility_name = "Increase " + caption
+		row_y += 65
+	_button(page, "CANCEL", Rect2(35, 505, 125, 49), INK, CREAM, 24, close_preferences).name = "Cancel"
+	_button(page, "DEFAULTS", Rect2(171, 505, 127, 49), TEAL, INK, 24, _reset_preferences).name = "Defaults"
+	_preference_apply = _button(page, "APPLY", Rect2(310, 505, 127, 49), CORAL, CREAM, 27, _apply_preferences)
+	_preference_apply.name = "Apply"
+
+func set_preferences(preferences: DrivingPreferences) -> void:
+	_preferences = preferences
+	_layout_pedals()
+
+func open_preferences(preferences: DrivingPreferences) -> void:
+	_preferences_return = _overlay_kind
+	_draft_preferences.values.assign(preferences.values)
+	show_overlay("preferences")
+	_refresh_preferences()
+
+func close_preferences() -> void:
+	show_overlay(_preferences_return)
+
+func is_editing_preferences() -> bool:
+	return _overlay_kind == "preferences"
+
+func _apply_preferences() -> void:
+	preferences_applied.emit(_draft_preferences)
+	close_preferences()
+
+func _reset_preferences() -> void:
+	_draft_preferences.reset()
+	_refresh_preferences()
+
+func _adjust_preference(key: StringName, direction: int) -> void:
+	_draft_preferences.adjust(key, direction)
+	_refresh_preferences()
+
+func _refresh_preferences() -> void:
+	for key: StringName in PREFERENCE_ROWS:
+		_preference_values[key].text = PREFERENCE_ROWS[key][1] % _draft_preferences.values[key]
+	_layout_pedals()
+
+func update_steering_preview(controls: MotionControls) -> void:
+	if _overlay_kind != "preferences":
+		return
+	var draft := _draft_preferences.values
+	var steering := controls.steering_for_tilt(draft[&"steering_sensitivity"] / 100.0, deg_to_rad(draft[&"steering_deadzone"]))
+	_steering_marker.position.x = (_steering_track.size.x - _steering_marker.size.x) * (steering + 1.0) * 0.5
 
 func _page(key: String) -> Control:
 	var page := Control.new()
@@ -555,21 +661,33 @@ func _pedal(action: String, accelerator: bool) -> TouchScreenButton:
 	pedal.texture_normal = _pedal_texture(accelerator, false)
 	pedal.texture_pressed = _pedal_texture(accelerator, true)
 	var hit_area := RectangleShape2D.new()
-	hit_area.size = Vector2(204, 224)
+	hit_area.size = PEDAL_HIT_SIZE
 	pedal.shape = hit_area
 	pedal.shape_centered = true
 	pedal.visibility_mode = TouchScreenButton.VISIBILITY_ALWAYS
 	var label := _label(pedal, "GO" if accelerator else "BRAKE", Rect2(0, 52, 108, 32), 24, CREAM, true)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var bounds := ReferenceRect.new()
+	bounds.name = "HitRegion"
+	bounds.position = (PEDAL_TEXTURE_SIZE - PEDAL_HIT_SIZE) * 0.5
+	bounds.size = PEDAL_HIT_SIZE
+	bounds.editor_only = false
+	bounds.border_color = TEAL
+	bounds.border_width = 2.0
+	bounds.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bounds.hide()
+	pedal.add_child(bounds)
+	pedal.z_index = 1
 	return pedal
 
 func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
-	var fill := "#c74224" if accelerator else "#152d35"
-	var opacity := "0.97" if pressed else "0.74"
+	var fill := CORAL if accelerator else INK
+	if pressed:
+		fill = fill.lightened(0.28)
 	var icon := '<path d="M47 47V29M61 47V29" stroke="#faedce" stroke-width="4" stroke-linecap="round"/>'
 	if accelerator:
 		icon = '<path d="m43 38 11-10 11 10M43 49l11-10 11 10" fill="none" stroke="#faedce" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="108" height="96" viewBox="0 0 108 96"><rect x="2" y="2" width="104" height="92" rx="11" fill="%s" fill-opacity="%s" stroke="#faedce" stroke-opacity="0.85" stroke-width="2"/>%s</svg>' % [fill, opacity, icon]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="108" height="96" viewBox="0 0 108 96"><rect x="2" y="2" width="104" height="92" rx="11" fill="#%s" stroke="#faedce" stroke-opacity="0.85" stroke-width="2"/>%s</svg>' % [fill.to_html(false), icon]
 	var image := Image.new()
 	var result := image.load_svg_from_string(svg)
 	assert(result == OK)
@@ -577,13 +695,34 @@ func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
 
 func _layout() -> void:
 	pivot_offset = size * 0.5
+	var settings := _overlay_kind == "preferences"
 	var ticket_width := minf(size.x * 0.39, size.y * 0.73)
-	_ticket.scale = Vector2(ticket_width / TICKET_SIZE.x, size.y / TICKET_SIZE.y)
-	_brake.position = Vector2(50, size.y * 0.58 - 48)
-	_accelerator.position = Vector2(size.x - 158, size.y * 0.58 - 48)
-	_siren_button.position = Vector2(25, _brake.position.y - 126)
+	var ticket_scale := ticket_width / TICKET_SIZE.x
+	_ticket.scale = Vector2(ticket_scale, ticket_scale if settings else size.y / TICKET_SIZE.y)
+	_ticket.position = (size - TICKET_SIZE * _ticket.scale) * 0.5 if settings else Vector2.ZERO
+	_layout_pedals()
+
+func _layout_pedals() -> void:
+	var prefs := _draft_preferences.values if _overlay_kind == "preferences" else _preferences.values
+	var scale_factor := prefs[&"pedal_size"] / 100.0
+	var centre := Vector2(104.0 * scale_factor, size.y * prefs[&"pedal_height"] / 100.0)
+	var offset := PEDAL_TEXTURE_SIZE * scale_factor * 0.5
+	var brake_position := centre - offset
+	var accelerator_position := Vector2(size.x - centre.x, centre.y) - offset
+	if _brake.position != brake_position or _accelerator.position != accelerator_position or _brake.scale.x != scale_factor:
+		_brake.hide()
+		_accelerator.hide()
+		_brake.position = brake_position
+		_accelerator.position = accelerator_position
+		for pedal: TouchScreenButton in [_brake, _accelerator]:
+			pedal.scale = Vector2.ONE * scale_factor
+	_sync_pedals()
+	for pedal: TouchScreenButton in [_brake, _accelerator]:
+		pedal.self_modulate.a = prefs[&"pedal_opacity"] / 100.0
+	var utility_y := centre.y - maxf(174.0, PEDAL_HIT_SIZE.y * scale_factor / 2.0 + 66.0)
+	_siren_button.position = Vector2(25, utility_y)
 	_gear_button.position = _siren_button.position + Vector2(184, 0) if _responder_available else Vector2(36.5, _siren_button.position.y)
-	_work_button.position = Vector2(size.x - _work_button.size.x - 25, _accelerator.position.y - 126)
+	_work_button.position = Vector2(size.x - _work_button.size.x - 25, utility_y)
 
 func set_opposite_bottom(opposite: bool) -> void:
 	if _opposite_bottom == opposite:
@@ -592,6 +731,9 @@ func set_opposite_bottom(opposite: bool) -> void:
 	_touch_contacts.clear()
 	_selector_mouse_press = null
 	rotation = PI if opposite else 0.0
+	_brake.hide()
+	_accelerator.hide()
+	_sync_pedals()
 
 func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
@@ -808,6 +950,7 @@ func show_overlay(kind: String) -> void:
 	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
 	_garage_finish.visible = kind == "start"
+	_garage_preferences.visible = kind == "start"
 	_telemetry.visible = kind == "hidden"
 	_top_actions.visible = kind == "hidden"
 	for page: String in _pages:
@@ -823,6 +966,8 @@ func show_overlay(kind: String) -> void:
 			_resume_button.grab_focus()
 		"result":
 			_retry_button.grab_focus()
+		"preferences":
+			_preference_apply.grab_focus()
 		"flight_select":
 			_art["flight_select"].town = true
 			_art["flight_select"].queue_redraw()
@@ -840,7 +985,7 @@ func show_overlay(kind: String) -> void:
 	if kind == "pause" and previous != "pause":
 		_pause_message.hide()
 	_drift.visible = false
-	_sync_pedals()
+	_layout()
 	_sync_responder_buttons()
 
 func is_choosing_flight() -> bool:
@@ -877,11 +1022,15 @@ func set_driving_enabled(enabled: bool) -> void:
 
 func _sync_pedals() -> void:
 	var enabled := _driving_enabled and _overlay_kind == "hidden"
-	for pedal: TouchScreenButton in [_accelerator, _brake]:
-		if not enabled and pedal.visible:
-			Input.action_release(pedal.action)
-		pedal.visible = enabled
-		pedal.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+	var preview := _overlay_kind == "preferences"
+	for pedal: TouchScreenButton in [_brake, _accelerator]:
+		var action := ("accelerate" if pedal == _accelerator else "brake") if enabled else ""
+		if pedal.action != action:
+			pedal.hide()
+			pedal.action = action
+		pedal.get_node("HitRegion").visible = preview
+		pedal.visible = enabled or preview
+		pedal.process_mode = Node.PROCESS_MODE_INHERIT if enabled or preview else Node.PROCESS_MODE_DISABLED
 
 func _input(event: InputEvent) -> void:
 	if event is not InputEventScreenTouch or event.device == InputEvent.DEVICE_ID_EMULATION:

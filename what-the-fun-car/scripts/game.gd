@@ -81,6 +81,7 @@ var _race_course := 0
 var _race_event := 0
 var _view_chosen := false
 var _motion_scale := 1.0
+var _driving_preferences := DrivingPreferences.new()
 var _record := ConfigFile.new()
 var _paused_velocity := Vector3.ZERO
 var _paused_angular_velocity := Vector3.ZERO
@@ -110,6 +111,8 @@ func _ready() -> void:
 	hud.paint_requested.connect(_cycle_paint)
 	hud.exterior_requested.connect(_cycle_exterior)
 	hud.motion_requested.connect(_toggle_motion)
+	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences))
+	hud.preferences_applied.connect(_save_driving_preferences)
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
 	hud.event_requested.connect(_cycle_event)
@@ -133,6 +136,8 @@ func _ready() -> void:
 	var error := _record.load(record_path)
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		push_error("Could not read race records: %s" % error_string(error))
+	_driving_preferences.load_from(_record)
+	_apply_driving_preferences()
 	var reduced_motion := bool(_record.get_value("camera", "reduced_motion", false))
 	_motion_scale = 0.0 if reduced_motion else 1.0
 	hud.set_motion_reduced(reduced_motion)
@@ -649,6 +654,7 @@ func _process(delta: float) -> void:
 		return
 	controls.sample(delta)
 	hud.set_opposite_bottom(controls.opposite_bottom)
+	hud.update_steering_preview(controls)
 	_phase += delta
 	_update_camera(delta)
 	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta)
@@ -806,6 +812,20 @@ func _toggle_motion() -> void:
 	_save_record()
 
 
+func _apply_driving_preferences() -> void:
+	var values := _driving_preferences.values
+	controls.steering_sensitivity = values[&"steering_sensitivity"] / 100.0
+	controls.steering_deadzone = deg_to_rad(values[&"steering_deadzone"])
+	hud.set_preferences(_driving_preferences)
+
+
+func _save_driving_preferences(preferences: DrivingPreferences) -> void:
+	_driving_preferences.values.assign(preferences.values)
+	_apply_driving_preferences()
+	_driving_preferences.store_in(_record)
+	_save_record()
+
+
 func _cycle_paint() -> void:
 	_paint_indices[vehicle_index] = (_paint_indices[vehicle_index] + 1) % PAINTS.size()
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
@@ -889,6 +909,11 @@ func _save_record() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if hud.is_editing_preferences():
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.close_preferences()
+		get_viewport().set_input_as_handled()
 		return
 	if hud.is_choosing_flight():
 		if event.physical_keycode == KEY_ESCAPE:
