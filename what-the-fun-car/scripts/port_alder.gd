@@ -12,6 +12,7 @@ const GRASS := Color("9fac7d")
 const SAND := Color("e9cf9b")
 const PAINT := Color("fff0ce")
 const GOLD := Color("e6b659")
+const FLIGHT_DEPTH_STEP := 4.0 / 16777216.0
 const ISLAND_SURFACE_Y := -0.04
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
@@ -225,6 +226,14 @@ func ground_height(point: Vector2) -> float:
 	return _terrain.height_at(point)
 
 
+func _ground_material(key: String, tint: Color, flight_layer: int) -> StandardMaterial3D:
+	var material := _material(key, tint)
+	if for_flight:
+		material.use_z_clip_scale = true
+		material.z_clip_scale = 1.0 - flight_layer * FLIGHT_DEPTH_STEP
+	return material
+
+
 func _build_island() -> void:
 	var shore := PackedVector2Array(Layout.SHORE)
 	var vertices := PackedVector3Array()
@@ -234,14 +243,14 @@ func _build_island() -> void:
 	_terrain.add_flat_ground(shore, Gully.CUT_AREA, ground_body, ISLAND_SURFACE_Y)
 	_terrain.project(shore, ISLAND_SURFACE_Y, vertices, normals, ground_body)
 	_terrain.add_driving_surface(shore, ground_body, ISLAND_SURFACE_Y)
-	var ground := _mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND))
+	var ground := _mesh("PortAlderGround", vertices, normals, _ground_material("alder_sand", SAND, -6))
 	ground.add_child(ground_body)
 	var grass_polygons := Geometry2D.offset_polygon(shore, -18.0, Geometry2D.JOIN_ROUND)
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
 	for polygon: PackedVector2Array in grass_polygons:
 		_flat_polygon(polygon, -0.032, vertices, normals)
-	_mesh("PortAlderMeadow", vertices, normals, _material("alder_grass", GRASS))
+	_mesh("PortAlderMeadow", vertices, normals, _ground_material("alder_grass", GRASS, -5))
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
 	for index in range(shore.size()):
@@ -300,8 +309,8 @@ func _build_streets() -> void:
 			var surface_normals := PackedVector3Array()
 			_stroke(points, route.width, -0.010 + index * 0.003, surface, surface_normals)
 			var route_name := district.replace(" ", "") + "Surface" + str(index + 1)
-			_mesh(route_name, surface, surface_normals, _material("alder_route_" + route.color.to_html(), route.color))
-	_mesh("PortAlderRoadShoulders", shoulders, shoulder_normals, _material("alder_road_dust", Color("c8b48c")))
+			_mesh(route_name, surface, surface_normals, _ground_material("alder_route_" + route.color.to_html(), route.color, -1))
+	_mesh("PortAlderRoadShoulders", shoulders, shoulder_normals, _ground_material("alder_road_dust", Color("c8b48c"), -4))
 	var asphalt := ShaderMaterial.new()
 	asphalt.shader = Asphalt
 	asphalt.set_shader_parameter("asphalt", Color("424d4d"))
@@ -326,8 +335,8 @@ func _build_streets() -> void:
 				if _clear_of_junction(edge, segment.street, 5.0):
 					_line_mark(edge, forward, 7.6, 0.11, edge_vertices, edge_normals)
 			distance += 10.0
-	_mesh("PortAlderCentreDashes", centre_vertices, centre_normals, _material("alder_gold_paint", GOLD))
-	_mesh("PortAlderEdgePaint", edge_vertices, edge_normals, _material("alder_cream_paint", PAINT))
+	_mesh("PortAlderCentreDashes", centre_vertices, centre_normals, _ground_material("alder_gold_paint", GOLD, 1))
+	_mesh("PortAlderEdgePaint", edge_vertices, edge_normals, _ground_material("alder_cream_paint", PAINT, 1))
 
 
 func _stroke(points: PackedVector2Array, width: float, height: float, vertices: PackedVector3Array, normals: PackedVector3Array) -> void:
@@ -372,11 +381,11 @@ func _build_airfield() -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	_line_mark(apron.get_center(), Vector2.RIGHT, apron.size.x, apron.size.y, vertices, normals, 0.002)
-	_mesh("AirfieldApron", vertices, normals, _material("alder_apron", Color("667172")))
+	_mesh("AirfieldApron", vertices, normals, _ground_material("alder_apron", Color("667172"), -2))
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
 	_stroke(PackedVector2Array(Layout.AIRFIELD_ACCESS), 18.0, 0.004, vertices, normals)
-	_mesh("AirfieldTaxiway", vertices, normals, _material("alder_taxiway", Color("525e61")))
+	_mesh("AirfieldTaxiway", vertices, normals, _ground_material("alder_taxiway", Color("525e61"), -1))
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
 	_line_mark(center, Vector2.RIGHT, runway.size.x, runway.size.y, vertices, normals, 0.009)
@@ -412,7 +421,7 @@ func _build_airfield() -> void:
 			Vector3(edge + direction * 26.0, 0.034, center.y)
 		)
 		add_child(designation)
-	_mesh("AirfieldRunwayPaint", vertices, normals, _material("alder_cream_paint", PAINT))
+	_mesh("AirfieldRunwayPaint", vertices, normals, _ground_material("alder_cream_paint", PAINT, 1))
 
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
@@ -423,7 +432,7 @@ func _build_airfield() -> void:
 	_line_mark(Vector2(69.5, -295), Vector2.DOWN, 7.45, 0.25, vertices, normals)
 	for z: float in [-317.0, -316.35]:
 		_line_mark(Vector2(0, z), Vector2.RIGHT, 16.0, 0.28, vertices, normals)
-	_mesh("AirfieldTaxiPaint", vertices, normals, _material("alder_gold_paint", GOLD))
+	_mesh("AirfieldTaxiPaint", vertices, normals, _ground_material("alder_gold_paint", GOLD, 1))
 
 
 func _build_crossings() -> void:
@@ -439,7 +448,7 @@ func _build_crossings() -> void:
 		for index in range(count):
 			var centre := crossing.get_center() + across * ((index - (count - 1) * 0.5) * 1.45)
 			_line_mark(centre, forward, stripe_length, 0.74, vertices, normals)
-	_mesh("PortAlderZebraCrossings", vertices, normals, _material("alder_cream_paint", PAINT))
+	_mesh("PortAlderZebraCrossings", vertices, normals, _ground_material("alder_cream_paint", PAINT, 1))
 
 
 func _build_forecourts() -> void:
@@ -517,9 +526,9 @@ func _build_forecourts() -> void:
 				offset += 2.5
 	for key: String in treatments:
 		var batch: Dictionary = treatments[key]
-		_mesh("PortAlderForecourt_" + key, batch.vertices, batch.normals, _material("alder_forecourt_" + key, batch.tint))
-	_mesh("PortAlderLoadingBays", loading_vertices, loading_normals, _material("alder_loading_paint", Color("b9c5b7")))
-	_mesh("PortAlderPavingJoints", paving_vertices, paving_normals, _material("alder_paving_joints", Color("b9a688")))
+		_mesh("PortAlderForecourt_" + key, batch.vertices, batch.normals, _ground_material("alder_forecourt_" + key, batch.tint, -3))
+	_mesh("PortAlderLoadingBays", loading_vertices, loading_normals, _ground_material("alder_loading_paint", Color("b9c5b7"), -2))
+	_mesh("PortAlderPavingJoints", paving_vertices, paving_normals, _ground_material("alder_paving_joints", Color("b9a688"), -2))
 
 
 func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
