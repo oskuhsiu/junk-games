@@ -151,6 +151,8 @@ godot --headless --fixed-fps 60 --path . --script res://tests/opponent_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/tailwind_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/free_drive_maps_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/crashable_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
@@ -161,6 +163,12 @@ Run the Port Alder check again with graphics enabled to verify that each batched
 
 ```bash
 godot --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
+```
+
+To capture the driver's view at both ends of the orchard road and at the summit, run the terrain check with graphics enabled.
+
+```bash
+godot --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd -- --route=orchard --pictures="$PWD/build/orchard"
 ```
 
 Normal play saves `circuit_record.cfg` under Godot’s per-application user-data directory. The runtime checks and capture tool write separate records under `build/`.

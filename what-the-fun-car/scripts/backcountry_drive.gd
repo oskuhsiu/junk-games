@@ -307,5 +307,6 @@ func _build_land(mask: Image) -> void:
 	collider.shape = shape
 	collider.scale = Vector3.ONE * GRID_STEP
 	var body := StaticBody3D.new()
+	body.add_to_group(&"driving_terrain")
 	body.add_child(collider)
 	land.add_child(body)
