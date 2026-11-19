@@ -281,6 +281,7 @@ func _build_car() -> void:
 	add_child(car)
 	car.set_effect_intensity(_effect_intensity)
 	car.collision_event.connect(_on_collision)
+	car.free_drive_impact.connect(_on_free_drive_impact)
 	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
 
@@ -438,6 +439,7 @@ func _prepare_attempt() -> void:
 	_started = false
 	car.freeze = true
 	car.reverse_gear = false
+	car.free_drive_impacts = free_drive
 	hud.set_gear(car.reverse_gear)
 	siren_on = false
 	car.set_physics_process(false)
@@ -1092,6 +1094,11 @@ func _cycle_exterior() -> void:
 	_record.set_value("exterior", id, fitted)
 	_save_record()
 	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
+
+
+func _on_free_drive_impact(target: PhysicsBody3D, strength: float, _normal: Vector3) -> void:
+	if running and target.has_method(&"apply_crash_impact"):
+		target.call(&"apply_crash_impact", strength)
 
 
 func _on_collision(impact: float, direction: Vector3) -> void:

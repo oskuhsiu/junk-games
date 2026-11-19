@@ -2,6 +2,7 @@ class_name ArcadeCar
 extends RigidBody3D
 
 signal collision_event(impact: float, direction: Vector3)
+signal free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3)
 
 const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
 const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
@@ -53,6 +54,7 @@ var _previous_throttle: float = 0.0
 var _drift_grip_loss: float = 0.0
 var _wheel_spin: float = 0.0
 var _contact_ids: Dictionary = {}
+var free_drive_impacts := false
 var _impact_cooldown: float = 0.0
 var _pending_reset: bool = false
 var _reset_transform: Transform3D = Transform3D.IDENTITY
@@ -543,6 +545,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 	grounded = false
 	var current_contacts: Dictionary = {}
+	var new_impacts: Dictionary[PhysicsBody3D, Vector3] = {}
 	var impact_speed: float = 0.0
 	var impact_direction := Vector3.ZERO
 	for index: int in state.get_contact_count():
@@ -555,10 +558,18 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if not _contact_ids.has(collider_id):
 			var relative_velocity := state.get_contact_local_velocity_at_position(index) - state.get_contact_collider_velocity_at_position(index)
 			var closing_speed := maxf(0.0, -relative_velocity.dot(normal))
+			if free_drive_impacts and closing_speed > 0.0:
+				var target := state.get_contact_collider_object(index) as PhysicsBody3D
+				var previous: Vector3 = new_impacts.get(target, Vector3.ZERO)
+				if target != null and closing_speed > previous.length():
+					new_impacts[target] = normal * closing_speed
 			if closing_speed > impact_speed:
 				impact_speed = closing_speed
 				impact_direction = normal
 	_contact_ids = current_contacts
+	for target in new_impacts:
+		var approach := new_impacts[target]
+		free_drive_impact.emit(target, mass * approach.length(), approach.normalized())
 	if impact_speed > 1.8 and _impact_cooldown <= 0.0:
 		collision_event.emit(impact_speed, impact_direction)
 		_impact_cooldown = 0.15
