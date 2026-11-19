@@ -1,6 +1,7 @@
 class_name ArcadeCar
 extends RigidBody3D
 
+signal impact_sound(impact_speed: float, cue: StringName)
 signal collision_event(impact: float, direction: Vector3)
 signal free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3)
 
@@ -30,6 +31,9 @@ const RAIL_SCALE := 0.72
 const PLANE_LIFT := Vector3(0.0, 0.425, 0.0)
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
+const MIN_IMPACT_SPEED := 1.8
+const PROP_IMPACT_RELEASE := 0.6
+const IMPACT_COOLDOWN := 0.15
 const CRUSH_SPEED_RANGE := 20.0
 const ROLLING_RESISTANCE := 0.3
 const AIR_DRAG := 0.0063
@@ -73,6 +77,8 @@ var _smoke: Array[CPUParticles3D] = []
 var _engine_smoke: CPUParticles3D
 var _wreck_bodywork: WRECK_BODYWORK
 var _impact_contact := Vector3.INF
+var _impact_cue: StringName
+var _impact_sound_contacts: Dictionary[int, float] = {}
 var _damage_body: Node3D
 var _undamaged_scale := Vector3.ONE
 var _brake_material: StandardMaterial3D
@@ -505,7 +511,7 @@ func set_beacons(active: bool) -> void:
 
 func resolve_free_drive_impact(strength: float, target: PhysicsBody3D, normal: Vector3) -> void:
 	if target.has_method(&"apply_crash_impact"):
-		target.call(&"apply_crash_impact", strength, -normal, _impact_contact)
+		_impact_cue = target.call(&"apply_crash_impact", strength, -normal, _impact_contact)
 	var absorbed_speed := strength / mass
 	if target is RigidBody3D and not target.freeze:
 		absorbed_speed *= target.mass / (target.mass + mass)
@@ -580,6 +586,7 @@ func reset_to(spawn: Transform3D) -> void:
 	_brake_hold_time = 0.0
 	_previous_throttle = 0.0
 	_contact_ids.clear()
+	_impact_sound_contacts.clear()
 	_drift_grip_loss = 0.0
 	_impact_cooldown = 0.2
 	speed_kph = 0.0
@@ -623,6 +630,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_pending_reset = false
 		return
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
+	for source_id in _impact_sound_contacts.keys():
+		_impact_sound_contacts[source_id] -= delta
+		if _impact_sound_contacts[source_id] <= 0.0:
+			_impact_sound_contacts.erase(source_id)
 	grounded = false
 	var support_normal := Vector3.ZERO
 	var current_contacts: Dictionary = {}
@@ -631,20 +642,25 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var impact_direction := Vector3.ZERO
 	for index: int in state.get_contact_count():
 		var normal := state.get_contact_local_normal(index).normalized()
+		var target := state.get_contact_collider_object(index) as PhysicsBody3D
 		if normal.y > 0.6:
 			grounded = true
-			if free_drive_impacts and (state.get_contact_collider_object(index) as Node).is_in_group(&"driving_terrain"):
+			if free_drive_impacts and target != null and target.is_in_group(&"driving_terrain"):
 				support_normal += normal
 			_ground_height = state.get_contact_collider_position(index).y
 		var collider_id := state.get_contact_collider_id(index)
 		current_contacts[collider_id] = true
+		var source_id := collider_id
+		if free_drive_impacts and target != null:
+			source_id = target.get_meta(&"impact_sound_source_id", collider_id)
+			if _impact_sound_contacts.has(source_id):
+				_impact_sound_contacts[source_id] = PROP_IMPACT_RELEASE if target is RigidBody3D else IMPACT_COOLDOWN
 		if not _contact_ids.has(collider_id):
 			var relative_velocity := state.get_contact_local_velocity_at_position(index) - state.get_contact_collider_velocity_at_position(index)
 			var closing_speed := maxf(0.0, -relative_velocity.dot(normal))
-			if free_drive_impacts and closing_speed > 0.0:
-				var target := state.get_contact_collider_object(index) as PhysicsBody3D
-				if target != null and (not new_impacts.has(target) or closing_speed > new_impacts[target].speed):
-					new_impacts[target] = {"speed": closing_speed, "contact": index}
+			if free_drive_impacts and target != null and closing_speed > 0.0:
+				if not new_impacts.has(target) or closing_speed > new_impacts[target].speed:
+					new_impacts[target] = {"speed": closing_speed, "contact": index, "source_id": source_id}
 			if closing_speed > impact_speed:
 				impact_speed = closing_speed
 				impact_direction = normal
@@ -652,11 +668,18 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	for target in new_impacts:
 		var hit := new_impacts[target]
 		_impact_contact = state.get_contact_collider_position(hit.contact)
+		_impact_cue = target.get_meta(&"impact_sound_cue", &"")
 		free_drive_impact.emit(target, mass * hit.speed, state.get_contact_local_normal(hit.contact).normalized())
+		var destruction := _impact_cue.ends_with("_break") or _impact_cue == &"wall_collapse"
+		if destruction or (hit.speed > MIN_IMPACT_SPEED and not _impact_sound_contacts.has(hit.source_id)):
+			_impact_sound_contacts[hit.source_id] = PROP_IMPACT_RELEASE if target is RigidBody3D else IMPACT_COOLDOWN
+			impact_sound.emit(hit.speed, _impact_cue)
 		_impact_contact = Vector3.INF
-	if impact_speed > 1.8 and _impact_cooldown <= 0.0:
+	if impact_speed > MIN_IMPACT_SPEED and _impact_cooldown <= 0.0:
 		collision_event.emit(impact_speed, impact_direction)
-		_impact_cooldown = 0.15
+		if not free_drive_impacts:
+			impact_sound.emit(impact_speed, &"")
+		_impact_cooldown = IMPACT_COOLDOWN
 	var road_up := Vector3.UP
 	if not support_normal.is_zero_approx():
 		road_up = support_normal.normalized()

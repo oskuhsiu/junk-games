@@ -131,10 +131,13 @@ class RoadProp extends RigidBody3D:
 		var radius := Vector2(pose.origin.x, pose.origin.z).length() + 1.5
 		render_batch.visibility_range_end = maxf(render_batch.visibility_range_end, PROP_DRAW_DISTANCE + radius)
 
-	func apply_crash_impact(strength: float, _direction: Vector3, _point: Vector3) -> void:
+	func apply_crash_impact(strength: float, _direction: Vector3, _point: Vector3) -> StringName:
+		var kind: String = get_meta("kind")
 		if not broken and strength >= break_threshold:
 			broken = true
 			_scatter.call_deferred()
+			return StringName(kind + "_break")
+		return StringName(kind + "_hit")
 
 	func _scatter() -> void:
 		if not broken or wreck_mesh != null:
@@ -153,6 +156,8 @@ class RoadProp extends RigidBody3D:
 		for index in range(1, pieces.size()):
 			var piece := pieces[index]
 			var fragment := RigidBody3D.new()
+			fragment.set_meta(&"impact_sound_source_id", get_instance_id())
+			fragment.set_meta(&"impact_sound_cue", StringName(get_meta("kind") + "_hit"))
 			fragment.mass = mass
 			fragment.continuous_cd = true
 			fragment.physics_material_override = physics_material_override

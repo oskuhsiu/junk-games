@@ -44,13 +44,16 @@ var _displayed_stage := 0
 var _wreck_builder: SurfaceTool
 
 
-func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> void:
+func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 	var ratio := strength / float(COLLAPSE[kind])
 	var stage := 3 if ratio >= 1.0 else (2 if ratio >= 0.56 else int(ratio >= 0.08))
-	if stage <= damage_stage:
-		return
-	damage_stage = stage
-	_show_damage.call_deferred(stage, to_local(point), global_basis.inverse() * -direction)
+	var collapse := stage == 3 and stage > damage_stage
+	if stage > damage_stage:
+		damage_stage = stage
+		_show_damage.call_deferred(stage, to_local(point), global_basis.inverse() * -direction)
+	if kind in OPEN_FRAMES:
+		return &""
+	return &"wall_collapse" if collapse else &"wall_hit"
 
 
 func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:

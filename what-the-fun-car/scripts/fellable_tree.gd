@@ -91,9 +91,9 @@ func plant(track: Node3D, kind: StringName, origin: Vector3, diameter: float, tr
 	add_child(collider)
 
 
-func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> void:
+func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 	if stage != Stage.UPRIGHT or strength < break_threshold:
-		return
+		return &"trunk_hit"
 	var track := get_parent_node_3d()
 	var push := (track.global_basis.inverse() * direction).slide(Vector3.UP)
 	if push.length_squared() < 0.0001:
@@ -125,6 +125,7 @@ func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> 
 	_fall = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	_fall.tween_method(_tip, 0.0, 1.0, 0.42 + 0.055 * _trunk_height).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_fall.tween_callback(_settle)
+	return &"trunk_break"
 
 
 func _tip(fraction: float) -> void:
