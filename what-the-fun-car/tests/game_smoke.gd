@@ -5,6 +5,7 @@ const CircuitDriver = preload("res://tools/circuit_driver.gd")
 const COURSE_KEYS := ["breakwater_bay_v1", "red_mesa_v1"]
 const VEHICLE_KEYS := RacingGame.VEHICLE_IDS
 const SLOW_APPROACH_VEHICLES := ["fire_engine", "city_bus", "alder_locomotive", "twin_turboprop", "jet_airliner"]
+const SLOW_STAMP_VEHICLES := ["refuse_truck", "mobile_crane", "concrete_mixer", "broadcast_truck"]
 const EVENT_KEYS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const LEGACY_SECONDS := 61.75
 
@@ -49,7 +50,11 @@ func _run() -> void:
 
 				var collect_stamps := event == 1 and (course == 0 or SLOW_APPROACH_VEHICLES.has(VEHICLE_KEYS[vehicle]))
 				var section := _section(course, vehicle, event)
-				runs[section] = await _race(section, collect_stamps)
+				var result := await _race(section, collect_stamps)
+				if result.is_empty():
+					quit(1)
+					return
+				runs[section] = result
 				game.hud.selection_requested.emit()
 
 	var saved := ConfigFile.new()
@@ -303,7 +308,10 @@ func _race(section: String, collect_stamps: bool) -> Dictionary:
 
 
 func _drive(collect_stamps: bool) -> void:
-	var slow_approach := SLOW_APPROACH_VEHICLES.has(VEHICLE_KEYS[game.vehicle_index])
+	var vehicle_id: String = VEHICLE_KEYS[game.vehicle_index]
+	var slow_approach := vehicle_id in SLOW_APPROACH_VEHICLES or (
+		game.event_index == 1 and vehicle_id in SLOW_STAMP_VEHICLES
+	)
 	CircuitDriver.drive(game, collect_stamps, 0.8 if slow_approach else 1.0)
 	var car := game.car
 	var track := game.track
