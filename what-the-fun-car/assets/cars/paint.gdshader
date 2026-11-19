@@ -5,10 +5,11 @@ uniform sampler2D colormap : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec4 paint_color : source_color = vec4(1.0, 0.75, 0.25, 1.0);
 uniform vec3 glass_tint : source_color = vec3(0.15, 0.27, 0.33);
 uniform vec3 metal_tint : source_color = vec3(0.55, 0.60, 0.62);
+uniform bool wrecked = false;
 varying vec3 body_position;
 
 void vertex() {
-	body_position = VERTEX;
+	body_position = wrecked ? vec3(VERTEX.x, UV2) : VERTEX;
 }
 
 void fragment() {

@@ -10,6 +10,7 @@ const FLEET_BODYWORK = preload("res://assets/cars/fleet_bodywork.gd")
 const VEHICLE_BODYWORK = preload("res://assets/cars/vehicle_bodywork.gd")
 const RAIL_STOCK = preload("res://scripts/alder_rail_stock.gd")
 const AIRPLANE = preload("res://scripts/airplane_visual.gd")
+const WRECK_BODYWORK = preload("res://assets/cars/wreck_bodywork.gd")
 const EXTERIOR = preload("res://assets/cars/exterior.gd")
 const DEFAULT_PAINT: Array[Color] = [
 	Color("ffbf40"), Color("34bfb4"), Color("25b5ac"), Color("f8bb39"), Color("e45035"),
@@ -64,6 +65,8 @@ var _body: MeshInstance3D
 var _wheels: Array[Node3D] = []
 var _smoke: Array[CPUParticles3D] = []
 var _engine_smoke: CPUParticles3D
+var _wreck_bodywork: WRECK_BODYWORK
+var _impact_contact := Vector3.INF
 var _damage_body: Node3D
 var _undamaged_scale := Vector3.ONE
 var _brake_material: StandardMaterial3D
@@ -502,9 +505,16 @@ func apply_crash_damage(strength: float, target: PhysicsBody3D, normal: Vector3)
 	if added == 0.0:
 		return
 	damage = minf(1.0, damage + added)
-	var direction := (_damage_body.global_basis.orthonormalized().inverse() * normal).abs()
-	var crush := Vector3(0.22 * direction.x, 0.18, 0.25 * direction.z)
-	_damage_body.scale -= _undamaged_scale * crush * added
+	var hit_side := model.global_basis.orthonormalized().inverse() * -normal
+	if damage >= 1.0:
+		_damage_body.scale = _undamaged_scale
+		var contact := model.to_local(_impact_contact) if _impact_contact.is_finite() else Vector3.ZERO
+		_wreck_bodywork = WRECK_BODYWORK.new()
+		_wreck_bodywork.fold(model, _damage_body, _wheels, hit_side, contact)
+		stop_slip_feedback()
+	else:
+		var crush := Vector3(0.22 * absf(hit_side.x), 0.18, 0.25 * absf(hit_side.z))
+		_damage_body.scale -= _undamaged_scale * crush * added
 	if _engine_smoke == null:
 		_engine_smoke = _smoke[0].duplicate(0) as CPUParticles3D
 		_engine_smoke.name = "EngineSmoke"
@@ -532,6 +542,9 @@ func reset_to(spawn: Transform3D) -> void:
 	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
 	if damage > 0.0:
 		damage = 0.0
+		if _wreck_bodywork != null:
+			_wreck_bodywork.restore()
+			_wreck_bodywork = null
 		_damage_body.scale = _undamaged_scale
 		_engine_smoke.restart()
 		_engine_smoke.emitting = false
@@ -594,7 +607,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
 	grounded = false
 	var current_contacts: Dictionary = {}
-	var new_impacts: Dictionary[PhysicsBody3D, Vector3] = {}
+	var new_impacts: Dictionary[PhysicsBody3D, Dictionary] = {}
 	var impact_speed: float = 0.0
 	var impact_direction := Vector3.ZERO
 	for index: int in state.get_contact_count():
@@ -609,16 +622,17 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			var closing_speed := maxf(0.0, -relative_velocity.dot(normal))
 			if free_drive_impacts and closing_speed > 0.0:
 				var target := state.get_contact_collider_object(index) as PhysicsBody3D
-				var previous: Vector3 = new_impacts.get(target, Vector3.ZERO)
-				if target != null and closing_speed > previous.length():
-					new_impacts[target] = normal * closing_speed
+				if target != null and (not new_impacts.has(target) or closing_speed > new_impacts[target].speed):
+					new_impacts[target] = {"speed": closing_speed, "contact": index}
 			if closing_speed > impact_speed:
 				impact_speed = closing_speed
 				impact_direction = normal
 	_contact_ids = current_contacts
 	for target in new_impacts:
-		var approach := new_impacts[target]
-		free_drive_impact.emit(target, mass * approach.length(), approach.normalized())
+		var hit := new_impacts[target]
+		_impact_contact = state.get_contact_collider_position(hit.contact)
+		free_drive_impact.emit(target, mass * hit.speed, state.get_contact_local_normal(hit.contact).normalized())
+		_impact_contact = Vector3.INF
 	if impact_speed > 1.8 and _impact_cooldown <= 0.0:
 		collision_event.emit(impact_speed, impact_direction)
 		_impact_cooldown = 0.15
@@ -669,6 +683,8 @@ func _road_steering_blend(speed_mps: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	if _wreck_bodywork != null:
+		return
 	var forward_speed := linear_velocity.dot(-global_basis.z)
 	var wheel_lock := lerpf(deg_to_rad(39.0), 0.5, _road_steering_blend(speed_kph / 3.6))
 	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / _wheel_radius, TAU)
