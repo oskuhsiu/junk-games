@@ -58,7 +58,7 @@ func build(track: Node3D) -> void:
 		var point: Vector2 = lot.point
 		var size: Vector3 = lot.size
 		var variant: int = lot.variant
-		_pose = Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(point.x, 0, point.y))
+		_pose = Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(point.x, _track.ground_height(point), point.y))
 		var body: StaticBody3D
 		if point == Layout.CRASHABLE_FARMHOUSE_POINT and not track.for_flight:
 			farmhouse = CrashableFarmhouse.new()
@@ -467,7 +467,7 @@ func _orchard() -> void:
 	var trees: PackedVector2Array = Layout.orchard_trees()
 	for index in trees.size():
 		var point := trees[index]
-		var origin := Vector3(point.x, 0, point.y)
+		var origin := Vector3(point.x, _track.ground_height(point), point.y)
 		var height := 5.1 + float(index % 3) * 0.35
 		_section(1, WOOD, origin + Vector3.UP * 1.85, Vector3(0.36, 3.7, 0.36))
 		_section(2, LEAF, origin + Vector3.UP * height, Vector3(4.9, 3.3, 4.9))

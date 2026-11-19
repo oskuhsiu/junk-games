@@ -3,6 +3,9 @@ extends RacingTrack
 signal road_objects_reset
 
 const Layout = preload("res://scripts/port_alder_layout.gd")
+const Gully = preload("res://scripts/alder_gully.gd")
+const Ridge = preload("res://scripts/alder_ridge.gd")
+const Terrain = preload("res://scripts/port_alder_terrain.gd")
 const Scenery = preload("res://scripts/port_alder_scenery.gd")
 const Water = preload("res://scripts/course_water.gdshader")
 const GRASS := Color("9fac7d")
@@ -10,7 +13,6 @@ const SAND := Color("e9cf9b")
 const PAINT := Color("fff0ce")
 const GOLD := Color("e6b659")
 const ISLAND_SURFACE_Y := -0.04
-const CLIFF_DEPTH := 5.2
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
 const BREAK_THRESHOLDS := {"cone": 4400.0, "sign": 6600.0, "tire": 8800.0, "crate": 13200.0, "drum": 16500.0}
@@ -135,6 +137,9 @@ class RoadProp extends RigidBody3D:
 
 
 var for_flight := false
+var _orchard_lots: Array[Dictionary] = []
+var _terrain := Terrain.new(_elevation)
+var _route_districts: Array[Dictionary] = []
 var _streets: Array[Dictionary] = []
 var _prop_meshes: Dictionary[String, ArrayMesh] = {}
 var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
@@ -142,6 +147,14 @@ var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
 
 func _ready() -> void:
 	road_width = 14.0
+	for lot in Layout.lots():
+		var center: Vector2 = lot.point
+		var size: Vector3 = lot.size
+		var rotation := Vector2.from_angle(lot.yaw).abs()
+		var footprint := Vector2(size.x * rotation.x + size.z * rotation.y, size.z * rotation.x + size.x * rotation.y)
+		var pad := Rect2(center - footprint * 0.5, footprint).grow(Terrain.STEP)
+		if pad.grow(9.0).intersects(Rect2(-275, -108, 210, 216)):
+			_orchard_lots.append({"pad": pad, "height": _orchard_height(center)})
 	_build_island()
 	_build_streets()
 	_build_airfield()
@@ -150,6 +163,8 @@ func _ready() -> void:
 	if not for_flight:
 		_build_road_objects()
 	Scenery.new().build(self)
+	Gully.build_landmarks(self)
+	Ridge.build_landmarks(self)
 
 
 func get_spawn_transform() -> Transform3D:
@@ -160,19 +175,64 @@ func get_airfield_spawn_transform() -> Transform3D:
 	return global_transform * Transform3D(Basis(Vector3.UP, -PI * 0.5), Layout.AIRFIELD_SPAWN)
 
 
+func destination_lines() -> Array:
+	var lines := Layout.STREETS + Layout.AIRFIELD_MAP_LINES
+	for route: Dictionary in Gully.ROUTES + Ridge.ROUTES:
+		lines.append(route.points)
+	return lines
+
+
+func destination_shore() -> Array:
+	return Layout.SHORE
+
+
+func destination_bounds() -> Rect2:
+	return Layout.BOUNDS
+
+
+func district_at(point: Vector2) -> String:
+	for route in _route_districts:
+		var bounds: Rect2 = route.bounds
+		if not bounds.has_point(point):
+			continue
+		var points: PackedVector2Array = route.points
+		for index in range(1, points.size()):
+			var nearest := Geometry2D.get_closest_point_to_segment(point, points[index - 1], points[index])
+			if point.distance_to(nearest) <= route.radius and _clear_of_junction(point, -1, 0.0):
+				return route.district
+	return Layout.district(point)
+
+
+func _orchard_height(point: Vector2) -> float:
+	var rise := smoothstep(65.0, 178.0, -point.x) * (1.0 - smoothstep(197.0, 275.0, -point.x))
+	var driveway := (1.0 - smoothstep(-236.0, -211.0, point.x)) * smoothstep(11.0, 25.0, point.y) * (1.0 - smoothstep(42.0, 66.0, point.y))
+	return 15.0 * rise * (1.0 - smoothstep(32.0, 108.0, absf(point.y))) * (1.0 - driveway)
+
+
+func _elevation(point: Vector2) -> float:
+	var orchard := _orchard_height(point)
+	if orchard > 0.0:
+		for lot in _orchard_lots:
+			var pad: Rect2 = lot.pad
+			var distance := point.distance_to(point.clamp(pad.position, pad.end))
+			if distance < 9.0:
+				var weight := (1.0 - smoothstep(0.0, 9.0, distance)) * smoothstep(8.0, 12.0, absf(point.y))
+				orchard = lerpf(orchard, lot.height, weight)
+	return orchard + Gully.height_offset(point) + Ridge.height_offset(point)
+
+
+func ground_height(point: Vector2) -> float:
+	return _terrain.height_at(point)
+
+
 func _build_island() -> void:
 	var shore := PackedVector2Array(Layout.SHORE)
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	_flat_polygon(shore, ISLAND_SURFACE_Y, vertices, normals)
-	var ground := _mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND))
 	var ground_body := StaticBody3D.new()
-	var island := CollisionPolygon3D.new()
-	island.depth = CLIFF_DEPTH
-	island.polygon = shore
-	island.rotation.x = PI * 0.5
-	island.position.y = ISLAND_SURFACE_Y - island.depth * 0.5
-	ground_body.add_child(island)
+	_terrain.add_flat_ground(shore, Gully.CUT_AREA, ground_body, ISLAND_SURFACE_Y)
+	_terrain.project(shore, ISLAND_SURFACE_Y, vertices, normals, ground_body)
+	var ground := _mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND))
 	ground.add_child(ground_body)
 	var grass_polygons := Geometry2D.offset_polygon(shore, -18.0, Geometry2D.JOIN_ROUND)
 	vertices = PackedVector3Array()
@@ -183,30 +243,32 @@ func _build_island() -> void:
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
 	for index in range(shore.size()):
-		var a := Vector3(shore[index].x, ISLAND_SURFACE_Y, shore[index].y)
-		var next := shore[(index + 1) % shore.size()]
-		var b := Vector3(next.x, ISLAND_SURFACE_Y, next.y)
-		_quad(vertices, normals, a, b, b + Vector3.DOWN * CLIFF_DEPTH, a + Vector3.DOWN * CLIFF_DEPTH)
+		var start := shore[index]
+		var finish := shore[(index + 1) % shore.size()]
+		var steps := ceili(start.distance_to(finish) / Terrain.STEP)
+		for step in steps:
+			var near := start.lerp(finish, float(step) / steps)
+			var far := start.lerp(finish, float(step + 1) / steps)
+			var a := Vector3(near.x, ground_height(near) + ISLAND_SURFACE_Y, near.y)
+			var b := Vector3(far.x, ground_height(far) + ISLAND_SURFACE_Y, far.y)
+			_quad(vertices, normals, a, b, Vector3(b.x, Terrain.FLOOR_Y, b.z), Vector3(a.x, Terrain.FLOOR_Y, a.z))
 	_mesh("PortAlderShore", vertices, normals, _material("alder_cliff", Color("b29e77")))
 	var water := ShaderMaterial.new()
 	water.shader = Water
-	var sea := _box("AlderSound", Vector3(4200, 0.2, 3800), Vector3(0, -3.0, 0), water)
-	if for_flight:
-		sea.create_trimesh_collision()
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	for edge: float in [-1900.0, 1900.0]:
+		var span := PackedVector2Array([Vector2(-2100, 0), Vector2(2100, 0), Vector2(2100, edge), Vector2(-2100, edge)])
+		for ocean in Geometry2D.clip_polygons(span, shore):
+			for vertex in Geometry2D.triangulate_polygon(ocean):
+				var point := ocean[vertex]
+				vertices.append(Vector3(point.x, -2.9, point.y))
+				normals.append(Vector3.UP)
+	_mesh("AlderSound", vertices, normals, water, for_flight)
 
 
 func _flat_polygon(polygon: PackedVector2Array, height: float, vertices: PackedVector3Array, normals: PackedVector3Array) -> void:
-	var triangles := Geometry2D.triangulate_polygon(polygon)
-	assert(not triangles.is_empty())
-	for index in range(0, triangles.size(), 3):
-		var a := Vector3(polygon[triangles[index]].x, height, polygon[triangles[index]].y)
-		var b := Vector3(polygon[triangles[index + 1]].x, height, polygon[triangles[index + 1]].y)
-		var c := Vector3(polygon[triangles[index + 2]].x, height, polygon[triangles[index + 2]].y)
-		if (b - a).cross(c - a).y > 0.0:
-			vertices.append_array(PackedVector3Array([a, c, b]))
-		else:
-			vertices.append_array(PackedVector3Array([a, b, c]))
-		normals.append_array(PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP]))
+	_terrain.project(polygon, height, vertices, normals)
 
 
 func _build_streets() -> void:
@@ -221,6 +283,22 @@ func _build_streets() -> void:
 			_streets.append({"a": points[index], "b": points[index + 1], "width": width, "street": street_index})
 		_stroke(points, width + 2.6, -0.015, shoulders, shoulder_normals)
 		_stroke(points, width, 0.006, pavement, pavement_normals)
+	for district: String in ["Cannery Wash", "Cape Lookout"]:
+		var routes: Array = Gully.ROUTES if district == "Cannery Wash" else Ridge.ROUTES
+		for index in routes.size():
+			var route: Dictionary = routes[index]
+			var points := PackedVector2Array(route.points)
+			var bounds := Rect2(points[0], Vector2.ZERO)
+			for point in points:
+				bounds = bounds.expand(point)
+			var radius: float = route.width * 0.5
+			_route_districts.append({"points": points, "radius": radius, "bounds": bounds.grow(radius), "district": district})
+			_stroke(points, route.width + 2.2, -0.018, shoulders, shoulder_normals)
+			var surface := PackedVector3Array()
+			var surface_normals := PackedVector3Array()
+			_stroke(points, route.width, -0.010 + index * 0.003, surface, surface_normals)
+			var route_name := district.replace(" ", "") + "Surface" + str(index + 1)
+			_mesh(route_name, surface, surface_normals, _material("alder_route_" + route.color.to_html(), route.color))
 	_mesh("PortAlderRoadShoulders", shoulders, shoulder_normals, _material("alder_road_dust", Color("c8b48c")))
 	var asphalt := ShaderMaterial.new()
 	asphalt.shader = Asphalt
@@ -442,8 +520,7 @@ func _build_forecourts() -> void:
 	_mesh("PortAlderPavingJoints", paving_vertices, paving_normals, _material("alder_paving_joints", Color("b9a688")))
 
 
-func _build_road_objects() -> void:
-	var objects: Array[Dictionary] = Layout.props()
+func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
 	var chunks: Dictionary = {}
 	var resources: Dictionary = {}
 	var wreckage := _build_wreckage()
@@ -511,7 +588,12 @@ func _build_road_objects() -> void:
 		body.linear_damp = 0.2
 		body.angular_damp = 0.7
 		body.physics_material_override = material
-		body.transform = Transform3D(Basis(Vector3.UP, object.yaw), Vector3(object.point.x, resource.elevation, object.point.y))
+		var point: Vector2 = object.point
+		var grade_x := ground_height(point + Vector2.RIGHT * 0.5) - ground_height(point - Vector2.RIGHT * 0.5)
+		var grade_z := ground_height(point + Vector2.DOWN * 0.5) - ground_height(point - Vector2.DOWN * 0.5)
+		var normal := Vector3(-grade_x, 1.0, -grade_z).normalized()
+		var orientation := Basis(Quaternion(Vector3.UP, normal)) * Basis(Vector3.UP, object.yaw)
+		body.transform = Transform3D(orientation, Vector3(point.x, ground_height(point) + resource.elevation / normal.y, point.y))
 		var collider := CollisionShape3D.new()
 		collider.shape = resource.shape
 		collider.transform = Transform3D(resource.orientation, resource.center)
