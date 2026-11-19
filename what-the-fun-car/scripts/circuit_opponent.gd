@@ -90,10 +90,8 @@ func advance(track: RacingTrack, delta: float, elapsed: float) -> void:
 
 	if _reverse_seconds > 0.0:
 		_reverse_seconds -= delta
-		reverse_gear = true
-		set_controls(_reverse_steer, 1.0, 0.0)
+		set_controls(_reverse_steer, -1.0, 0.0)
 		return
-	reverse_gear = false
 	var change := fposmod(progress - _recovery_anchor + track.track_length * 0.5, track.track_length) - track.track_length * 0.5
 	if change > 1.8:
 		_recovery_anchor = progress

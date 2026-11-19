@@ -31,6 +31,9 @@ const PLANE_LIFT := Vector3(0.0, 0.425, 0.0)
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
 const CRUSH_SPEED_RANGE := 20.0
+const ROLLING_RESISTANCE := 0.3
+const AIR_DRAG := 0.0063
+const FORWARD_TIER_RATIOS := [0.6, 0.8, 1.0]
 
 var vehicle_index: int = 0
 var is_aircraft: bool:
@@ -54,6 +57,8 @@ var wreck_corner_direction := Vector3.ZERO
 var _steering: float = 0.0
 var _throttle: float = 0.0
 var _brake: float = 0.0
+var _drive_tier := 3
+var _brake_hold_time := 0.0
 var _previous_throttle: float = 0.0
 var _drift_grip_loss: float = 0.0
 var _wheel_spin: float = 0.0
@@ -456,10 +461,11 @@ func advance_flight_visual(delta: float) -> void:
 		_emergency_bodywork.update_beacons(delta)
 
 
-func set_controls(steering: float, throttle: float, brake: float) -> void:
+func set_controls(steering: float, throttle: float, brake: float, drive_tier: int = 3) -> void:
 	_steering = clampf(steering, -1.0, 1.0)
-	_throttle = clampf(throttle, 0.0, 1.0)
+	_throttle = clampf(throttle, -1.0, 1.0)
 	_brake = clampf(brake, 0.0, 1.0)
+	_drive_tier = clampi(drive_tier, 1, 3)
 
 
 func set_paint(color: Color) -> void:
@@ -568,6 +574,8 @@ func reset_to(spawn: Transform3D) -> void:
 	angular_velocity = Vector3.ZERO
 	sleeping = false
 	set_controls(0.0, 0.0, 0.0)
+	reverse_gear = false
+	_brake_hold_time = 0.0
 	_previous_throttle = 0.0
 	_contact_ids.clear()
 	_drift_grip_loss = 0.0
@@ -663,10 +671,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	slip_angle = atan2(lateral_speed, maxf(absf(forward_speed), 0.1)) if speed > 0.5 else 0.0
 	var counter_steering := _steering * lateral_speed > 0.5
 	var drive_power := 0.0 if damage >= 1.0 else 1.0 - damage * 0.72
+	var brake_tap := _brake_hold_time > 0.0 and _brake_hold_time <= 0.30 and _brake <= 0.08 and absf(_steering) >= 0.30
+	var lifting := _previous_throttle > 0.35 and _throttle < 0.1 and not braking and _brake_hold_time == 0.0
+	_brake_hold_time = _brake_hold_time + delta if _brake > 0.08 else 0.0
 	if grounded:
-		var lifting := _previous_throttle > 0.35 and _throttle < 0.1
-		if speed > 8.0 and absf(_steering) > 0.18 and (_brake > 0.08 or lifting):
+		if forward_speed >= 8.0 and not reverse_gear and _throttle >= 0.0 and (brake_tap or (lifting and absf(_steering) > 0.18)):
 			_drift_grip_loss = 1.0
+			if brake_tap:
+				state.apply_torque_impulse(-road_up * _steering * mass * 0.85)
 		else:
 			var recovery := 0.4 + (1.4 if counter_steering else 0.0) + (0.8 if absf(_steering) < 0.12 else 0.0)
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, recovery * delta)
@@ -676,17 +688,22 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var axle_slip := lateral_speed + state.angular_velocity.dot(road_up) * _grip_axle_z * (1.0 - _road_steering_blend(speed))
 		var lateral_acceleration := clampf(-axle_slip * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
-		var drive_acceleration := _drive_acceleration * forward_drive_scale * clampf(_speed_limit - speed, 0.0, 1.0)
-		if reverse_gear:
-			drive_acceleration = -clampf((forward_speed + 3.45) * 3.0, 0.0, 3.6)
-		var drive := _throttle * drive_power * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
-		state.apply_central_force(forward * drive * mass)
+		var drag := ROLLING_RESISTANCE + speed * speed * AIR_DRAG
+		var braking_deceleration := _brake * _brake_deceleration
+		if not braking and _throttle != 0.0:
+			var request_reverse := _throttle < 0.0
+			if request_reverse != reverse_gear and speed > 0.4:
+				braking_deceleration = absf(_throttle) * _brake_deceleration * drive_power
+			else:
+				reverse_gear = request_reverse
+				var acceleration := _gear_acceleration(speed, forward_speed, drag)
+				state.apply_central_force(forward * _throttle * drive_power * acceleration * mass)
 		var parking_speed := 0.1 if road_up == Vector3.UP else 0.35
 		if _brake > 0.1 and speed < parking_speed:
 			state.linear_velocity = state.linear_velocity.project(road_up)
 			state.apply_central_force(-state.total_gravity.slide(road_up) * mass)
 		elif speed > 0.01:
-			var resistance := 0.3 + speed * speed * 0.0063 + _brake * _brake_deceleration
+			var resistance := drag + braking_deceleration
 			state.apply_central_force(-travel_velocity.normalized() * minf(resistance, speed / delta) * mass)
 		var yaw_limit := lerpf(_maximum_yaw, _drift_yaw, _drift_grip_loss)
 		var gain := lerpf(_parking_steering_gain, _steering_gain, _road_steering_blend(speed))
@@ -694,7 +711,20 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_torque(road_up * (target_yaw - state.angular_velocity.dot(road_up)) * mass * _steering_response)
 	_previous_throttle = _throttle
 	drift_strength = clampf(absf(slip_angle) / 0.65, 0.0, 1.0) * clampf((speed - 4.0) / 8.0, 0.0, 1.0) if grounded else 0.0
-	engine_load = clampf(_throttle * drive_power * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
+	engine_load = clampf(absf(_throttle) * drive_power * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
+
+
+func _gear_acceleration(speed: float, forward_speed: float, drag: float) -> float:
+	if reverse_gear:
+		var reverse_limit := minf(5.72, _speed_limit * 0.6)
+		return clampf((forward_speed + reverse_limit) * 3.0, 0.0, 3.6)
+	var power := _drive_acceleration * forward_drive_scale
+	var acceleration := power * clampf(_speed_limit - speed, 0.0, 1.0)
+	if _drive_tier == 3:
+		return acceleration
+	var natural_limit := sqrt((power - ROLLING_RESISTANCE) / AIR_DRAG)
+	var limit := minf(natural_limit, _speed_limit) * float(FORWARD_TIER_RATIOS[_drive_tier - 1])
+	return minf(acceleration, maxf(-3.0, drag + (limit - speed) * 2.0))
 
 
 func _align_to_ground(state: PhysicsDirectBodyState3D, up: Vector3) -> void:
