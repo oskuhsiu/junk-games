@@ -65,10 +65,13 @@ func _run() -> void:
 	_tap(game.hud._vehicle, 0.9)
 
 	var records: Array[Dictionary] = []
+	var paints: Array[int] = []
 	for mission in range(MISSIONS.size()):
 		if not _expect(game.vehicle_index == mission + 2 and game.event_index == 2 and game.duty != null, "Dispatch vehicle defaults to the corresponding Duty"):
 			_end(1)
 			return
+		_tap(game.hud._garage_paint)
+		paints.append(game._paint_indices[game.vehicle_index])
 		var record := await _run_mission(mission)
 		if record.is_empty():
 			_end(1)
@@ -103,6 +106,12 @@ func _run() -> void:
 			_expect(game.duty._world._flames[0].visible and game.duty._world._flames[1].visible and not game.audio._pump.playing, "Retry restores both fires and stops the pump")
 		elif mission == 2:
 			_expect(game.duty._world._patient.visible and not game.duty._world._handoff.visible and not game.duty._medical_loaded, "Retry returns the patient to the pickup point and clears the clinic")
+		var completed_save := FileAccess.get_file_as_bytes(record_path)
+		match mission:
+			0: await _verify_escort_wait(2)
+			1: await _verify_bad_pump_aim()
+			2: await _verify_medical_errors()
+		_expect(FileAccess.get_file_as_bytes(record_path) == completed_save, "An invalid attempt after a completed duty preserves all records")
 		game.hud.pause_requested.emit()
 		game.hud.selection_requested.emit()
 		_expect(not game.running and not game.finished and not game.siren_on and game.duty.stage == 0, "Returning to the garage must clear the attempt and stop the siren")
@@ -110,6 +119,15 @@ func _run() -> void:
 		_expect(game.event_index == 1 and game.duty == null and game.gates != null, "Dispatch vehicle can enter Stamp Run without a duty")
 		game.hud.event_previous_requested.emit()
 		_expect(game.event_index == 0 and game.duty == null and game.gates == null, "Dispatch vehicle can enter Time Trial without a duty")
+		_tap(game.hud._drive_button)
+		var view := game.camera_mode
+		game.hud.view_requested.emit()
+		_expect(game.running and game.camera_mode != view, "Garage test drive starts and switches view")
+		_tap(game.hud._siren_button)
+		_expect(game.audio._siren.playing and game.audio._siren.stream == RaceAudio.SIRENS[RacingGame.VEHICLE_IDS[game.vehicle_index]], "Test drive uses this responder's siren")
+		game.hud.pause_requested.emit()
+		game.hud.selection_requested.emit()
+		_expect(not game.audio._siren.playing and not game.audio._pump.playing, "Garage silences the previous vehicle")
 		_tap(game.hud._vehicle, 0.9)
 		await process_frame
 
@@ -134,6 +152,8 @@ func _run() -> void:
 	for mission in range(MISSIONS.size()):
 		_tap(game.hud._vehicle, 0.9)
 		var section := _section(mission)
+		var id: String = RacingGame.VEHICLE_IDS[game.vehicle_index]
+		_expect(saved.get_value("paint", id) == paints[mission] and game.car._emergency_bodywork.accent.albedo_color == RacingGame.PAINTS[paints[mission]], "Reload restores the selected responder's paint by vehicle ID")
 		_expect(saved.get_value(section, "quality", -1) == records[mission].quality, "Saved quality must match " + section)
 		_expect(is_equal_approx(saved.get_value(section, "elapsed_seconds", 0.0), records[mission].elapsed), "Saved elapsed time must match " + section)
 		_expect(game.hud._menu_best.text.begins_with("BEST") and game.hud._menu_best.text.ends_with(game.hud.format_time(records[mission].elapsed)), "Reloaded Duty record appears on the grid")
@@ -158,6 +178,7 @@ func _section(mission: int) -> String:
 func _run_mission(mission: int, rough_brake := true, wait_frames := 0) -> Dictionary:
 	if not game.running:
 		_tap(game.hud._drive_button)
+		await _verify_siren()
 	for frame in range(wait_frames):
 		await physics_frame
 	_expect(game.running and not game.finished and game.duty.stage == 0, "Starting Duty runs the first objective")
@@ -165,7 +186,6 @@ func _run_mission(mission: int, rough_brake := true, wait_frames := 0) -> Dictio
 		_tap(game.hud._work_button)
 	_expect(game.duty.stage == 0 and not game.duty.pump_on, "Work at the starting grid does not advance Duty")
 	if mission == 0:
-		await _verify_siren()
 		await _verify_escort_wait()
 		await _verify_reverse()
 	elif mission == 1:
@@ -176,7 +196,11 @@ func _run_mission(mission: int, rough_brake := true, wait_frames := 0) -> Dictio
 		if not reached:
 			return {}
 		if needs_stop:
+			if mission == 2:
+				_expect(not game.audio._siren.playing and not game.siren_on, "The ambulance silences its siren at the pickup and clinic")
 			_tap(game.hud._work_button)
+			if mission == 2 and stage == 0:
+				_expect(game.duty._medical_loaded and game.audio._siren.playing, "Loading the patient restarts the ambulance siren")
 			if mission == 1:
 				await physics_frame
 				_expect(game.duty.pump_on and game.duty.locked and not game.siren_on, "Pump locks a parked fire engine and silences the siren")
@@ -222,7 +246,8 @@ func _verify_siren() -> void:
 	var view := game.camera_mode
 	game.hud.view_requested.emit()
 	_expect(game.camera_mode != view, "Duty supports switching camera")
-	_expect(game.siren_on, "Siren starts enabled for Duty")
+	var id: String = RacingGame.VEHICLE_IDS[game.vehicle_index]
+	_expect(game.siren_on and game.hud._siren_button.text.begins_with("SIREN ON") and game.audio._siren.stream == RaceAudio.SIRENS[id], "Duty starts with the selected vehicle's siren and indicator")
 	var gas := game.hud._accelerator.get_global_transform_with_canvas() * Vector2(54, 48)
 	var brake := game.hud._brake.get_global_transform_with_canvas() * Vector2(54, 48)
 	var siren := game.hud._siren_button.get_global_rect().get_center()
@@ -231,7 +256,7 @@ func _verify_siren() -> void:
 	_touch(2, siren, true)
 	_touch(2, siren, false)
 	await physics_frame
-	_expect(not game.siren_on and not game.audio._siren.playing, "Siren tap stops playback while both pedals are held")
+	_expect(not game.siren_on and not game.audio._siren.playing and game.hud._siren_button.text.begins_with("SIREN OFF"), "Siren tap stops playback while both pedals are held")
 	_expect(Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"), "Siren release preserves both pedal contacts")
 	_touch(1, brake, false)
 	_expect(Input.is_action_pressed("accelerate") and not Input.is_action_pressed("brake"), "Pedals release independently")
@@ -275,13 +300,13 @@ func _touch(finger: int, point: Vector2, pressed: bool) -> void:
 	root.push_input(event, true)
 
 
-func _verify_escort_wait() -> void:
-	var station := game.track.sample_transform(game.track.progress_at(game.duty.target_position))
+func _verify_escort_wait(junction := 0) -> void:
+	var station := game.track.sample_transform(DispatchDuty.PARADE_OFFSETS[junction])
 	station.origin.y += 0.75
 	game.car.reset_to(station)
 	for frame in range(20):
 		await physics_frame
-	_expect(game.duty.stage == 0 and game.duty.quality > 0.0, "Reaching a junction before the convoy adds delay and cannot clear it")
+	_expect(game.duty.stage == 0 and game.duty.quality > 0.0 and game.duty.detail.contains("Wait for the float"), "Reaching a junction before the convoy shows a warning and cannot clear it")
 	game.hud.restart_requested.emit()
 
 
@@ -345,6 +370,33 @@ func _verify_bad_pump_aim() -> void:
 	game.hud.restart_requested.emit()
 	await physics_frame
 	_expect(not game.duty.pump_on and not game.audio._pump.playing and is_zero_approx(game.duty.quality), "Retry clears the active pump and its accumulated waste")
+
+
+func _verify_medical_errors() -> void:
+	var clinic := game.track.sample_transform(DispatchDuty.MEDIC_OFFSETS.back())
+	clinic.origin.y += 0.75
+	game.car.reset_to(clinic)
+	await physics_frame
+	_tap(game.hud._work_button)
+	_expect(game.duty.stage == 0 and not game.finished, "Early arrival at the clinic cannot deliver an absent patient")
+	var pickup := game.track.sample_transform(DispatchDuty.MEDIC_OFFSETS.front())
+	pickup.origin.y += 0.75
+	pickup.basis = pickup.basis.rotated(Vector3.UP, PI / 2.0)
+	game.car.reset_to(pickup)
+	await physics_frame
+	_tap(game.hud._work_button)
+	_expect(game.duty._medical_loaded and game.duty.stage == 1, "A stopped patient pickup enables transport")
+	Input.action_press("accelerate")
+	for frame in range(180):
+		await physics_frame
+		if game.duty.quality > 0.0:
+			break
+	Input.action_release("accelerate")
+	for frame in range(15):
+		await physics_frame
+	_expect(game.duty.quality == 1.0, "One collision with the circuit barrier counts as one rough event")
+	game.hud.restart_requested.emit()
+	_expect(not game.duty._medical_loaded and game.duty._world._patient.visible and game.audio._siren.playing, "Retry after a loaded collision restores patient and siren")
 
 
 func _drive_stage(stage: int, needs_stop: bool, rough_brake: bool) -> bool:
