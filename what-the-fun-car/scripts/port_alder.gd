@@ -148,6 +148,11 @@ var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
 var _crash_chip_mesh: BoxMesh
 var _crash_bursts: Array[CPUParticles3D] = []
 var _next_crash_burst := 0
+var crash_effect_intensity := 1.0:
+	set(value):
+		crash_effect_intensity = value
+		if is_zero_approx(value):
+			_clear_crash_debris()
 
 
 func _ready() -> void:
@@ -656,10 +661,7 @@ func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
 
 func reset_road_props() -> void:
 	super.reset_road_props()
-	for burst in _crash_bursts:
-		burst.emitting = false
-		burst.hide()
-	_next_crash_burst = 0
+	_clear_crash_debris()
 	for index in range(road_props.size()):
 		var body: RoadProp = road_props[index]
 		if body.broken:
@@ -674,6 +676,8 @@ func reset_road_props() -> void:
 
 
 func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: float) -> void:
+	if is_zero_approx(crash_effect_intensity):
+		return
 	if _crash_chip_mesh == null:
 		var finish := StandardMaterial3D.new()
 		finish.vertex_color_use_as_albedo = true
@@ -686,7 +690,6 @@ func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: f
 		chips.name = "CrashChips%d" % _next_crash_burst
 		chips.emitting = false
 		chips.one_shot = true
-		chips.amount = 5
 		chips.explosiveness = 0.95
 		chips.lifetime = 0.67
 		chips.spread = 54.0
@@ -705,10 +708,18 @@ func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: f
 	burst.global_position = point
 	burst.direction = (Vector3.UP - direction * 0.8).normalized()
 	burst.color = tint
+	burst.amount = ceili(5.0 * crash_effect_intensity)
 	burst.scale_amount_min = size * 0.6
 	burst.scale_amount_max = size
 	burst.show()
 	burst.restart()
+
+
+func _clear_crash_debris() -> void:
+	for burst in _crash_bursts:
+		burst.emitting = false
+		burst.hide()
+	_next_crash_burst = 0
 
 
 func _build_wreckage() -> Dictionary:

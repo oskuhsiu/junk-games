@@ -257,6 +257,7 @@ func _build_course() -> void:
 	add_child(track)
 	if free_drive:
 		var area := track as PortAlder
+		area.crash_effect_intensity = _effect_intensity
 		hud.setup_open_area(area.destination_lines(), area.destination_shore(), area.destination_bounds())
 	else:
 		hud.setup_course(track.curve)
@@ -1132,6 +1133,8 @@ func _apply_driving_preferences() -> void:
 	_fov_offset = float(values[&"field_of_view"])
 	_effect_intensity = values[&"effect_intensity"] / 100.0
 	car.set_effect_intensity(_effect_intensity)
+	if track is PortAlder:
+		track.crash_effect_intensity = _effect_intensity
 	audio.set_volume(values[&"audio_volume"] / 100.0)
 	hud.set_preferences(_driving_preferences)
 
