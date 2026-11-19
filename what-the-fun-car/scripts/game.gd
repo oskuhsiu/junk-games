@@ -107,6 +107,8 @@ var _race_course := 0
 var _race_event := 0
 var _view_chosen := false
 var _motion_scale := 1.0
+var _fov_offset := 0.0
+var _effect_intensity := 1.0
 var _driving_preferences := DrivingPreferences.new()
 var _record := ConfigFile.new()
 var _paused_velocity := Vector3.ZERO
@@ -143,7 +145,6 @@ func _ready() -> void:
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
 	hud.exterior_requested.connect(_cycle_exterior)
-	hud.motion_requested.connect(_toggle_motion)
 	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences))
 	hud.preferences_applied.connect(_save_driving_preferences)
 	hud.course_requested.connect(_cycle_course)
@@ -172,10 +173,6 @@ func _ready() -> void:
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		push_error("Could not read race records: %s" % error_string(error))
 	_driving_preferences.load_from(_record)
-	_apply_driving_preferences()
-	var reduced_motion := bool(_record.get_value("camera", "reduced_motion", false))
-	_motion_scale = 0.0 if reduced_motion else 1.0
-	hud.set_motion_reduced(reduced_motion)
 	siren_volume = clampf(float(_record.get_value("audio", "siren_volume", siren_volume)), 0.0, 1.0)
 	siren_muted = bool(_record.get_value("audio", "siren_muted", false))
 	audio.set_siren_mix(siren_volume, siren_muted)
@@ -185,6 +182,7 @@ func _ready() -> void:
 			_paint_indices[index] = saved_paint
 	_build_course()
 	_build_car()
+	_apply_driving_preferences()
 	_enter_grid()
 	controls.sample(0.0)
 	hud.set_opposite_bottom(controls.opposite_bottom)
@@ -276,6 +274,7 @@ func _build_car() -> void:
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
 	car.set_exterior(fitted)
 	add_child(car)
+	car.set_effect_intensity(_effect_intensity)
 	car.collision_event.connect(_on_collision)
 	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
@@ -436,8 +435,7 @@ func _prepare_attempt() -> void:
 	_last_progress = 0.0 if free_drive else track.progress_at(_last_position)
 	_last_speed = 0.0
 	_acceleration = 0.0
-	_impact_offset = Vector3.ZERO
-	_impact_strength = 0.0
+	_stop_driving_feedback()
 	_camera_initialized = false
 	if gates != null:
 		gates.get_parent().remove_child(gates)
@@ -834,16 +832,27 @@ func _process(delta: float) -> void:
 	hud.set_opposite_bottom(controls.opposite_bottom)
 	hud.update_steering_preview(controls)
 	_phase += delta
-	_update_camera(delta)
+	var roughness := _road_roughness()
+	_update_camera(delta, roughness)
 	audio.update_vehicle_effects(car, running, delta)
-	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta)
+	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta, true, roughness)
 	if running:
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 		if free_drive:
 			hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 
 
-func _update_camera(delta: float) -> void:
+func _road_roughness() -> float:
+	if not running or free_drive or not car.grounded:
+		return 0.0
+	var center := track.curve.sample_baked(_last_progress, true)
+	var lateral := Vector2(car.position.x - center.x, car.position.z - center.z).length()
+	var shoulder := track.road_width * 0.5
+	var overlap := smoothstep(shoulder - 0.9, shoulder, lateral) * (1.0 - smoothstep(shoulder + 0.6, shoulder + 1.8, lateral))
+	return overlap * smoothstep(15.0, 95.0, car.speed_kph)
+
+
+func _update_camera(delta: float, roughness: float = 0.0) -> void:
 	var forward := -car.global_basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
@@ -881,15 +890,13 @@ func _update_camera(delta: float) -> void:
 			chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
 		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
 		look_target = car.global_position + forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
-	var roughness := 0.0
-	if running and not free_drive and car.global_position.distance_to(track.curve.sample_baked(_last_progress, true)) > 6.6:
-		roughness = speed_ratio * 0.030
 	var side_motion := right * (sin(_phase * 27.0) * 0.025 + clampf(car.slip_angle, -0.65, 0.65) * 0.30) * car.drift_strength
-	var road_motion := Vector3.UP * sin(_phase * 65.0) * roughness
+	var road_motion := Vector3.UP * sin(_phase * 65.0) * roughness * 0.040
 	var acceleration_motion := -forward * clampf(_acceleration * 0.016, -0.20, 0.15)
 	_impact_offset = _impact_offset.lerp(Vector3.ZERO, 1.0 - exp(-12.0 * delta))
 	_impact_strength = move_toward(_impact_strength, 0.0, delta * 3.5)
 	var impact_motion := _impact_offset + Vector3.UP * sin(_phase * 43.0) * _impact_strength * 0.024
+	hud.set_impact_feedback(_impact_strength * _effect_intensity, clampf(-_impact_offset.dot(right) / 0.10, -1.0, 1.0))
 	target_position += (side_motion + road_motion + acceleration_motion + impact_motion) * _motion_scale
 	if not _camera_initialized or camera_mode == 0:
 		camera.global_position = target_position
@@ -904,7 +911,7 @@ func _update_camera(delta: float) -> void:
 			camera.global_position = obstruction.position + obstruction.normal * 0.3
 	camera.look_at(look_target, Vector3.UP)
 	camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
-	var target_fov := (72.0 if camera_mode == 0 else 63.0) + speed_ratio * 10.0 * _motion_scale
+	var target_fov := (72.0 if camera_mode == 0 else 63.0) + _fov_offset + speed_ratio * 10.0 * _motion_scale
 	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-5.0 * delta)) if _camera_initialized else target_fov
 	_camera_initialized = true
 	car.visible = camera_mode != 0
@@ -962,6 +969,7 @@ func toggle_pause() -> void:
 	_sync_responder()
 	car.freeze = true
 	car.set_physics_process(false)
+	_stop_driving_feedback()
 	hud.set_driving_enabled(false)
 	hud.show_overlay("pause")
 	car.set_controls(0.0, 0.0, 0.0)
@@ -992,22 +1000,28 @@ func _calibrate() -> void:
 
 
 func _toggle_motion() -> void:
-	_motion_scale = 1.0 - _motion_scale
-	var reduced := is_zero_approx(_motion_scale)
-	hud.set_motion_reduced(reduced)
-	_record.set_value("camera", "reduced_motion", reduced)
-	_save_record()
+	_driving_preferences.adjust(&"camera_motion", 1 if is_zero_approx(_motion_scale) else -1)
+	_commit_driving_preferences()
 
 
 func _apply_driving_preferences() -> void:
 	var values := _driving_preferences.values
 	controls.steering_sensitivity = values[&"steering_sensitivity"] / 100.0
 	controls.steering_deadzone = deg_to_rad(values[&"steering_deadzone"])
+	_motion_scale = values[&"camera_motion"] / 100.0
+	_fov_offset = float(values[&"field_of_view"])
+	_effect_intensity = values[&"effect_intensity"] / 100.0
+	car.set_effect_intensity(_effect_intensity)
+	audio.set_volume(values[&"audio_volume"] / 100.0)
 	hud.set_preferences(_driving_preferences)
 
 
 func _save_driving_preferences(preferences: DrivingPreferences) -> void:
 	_driving_preferences.values.assign(preferences.values)
+	_commit_driving_preferences()
+
+
+func _commit_driving_preferences() -> void:
 	_apply_driving_preferences()
 	_driving_preferences.store_in(_record)
 	_save_record()
@@ -1040,6 +1054,14 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 	audio.play_impact(impact)
 	if duty != null and absf(direction.y) < 0.6:
 		duty.register_impact(impact)
+
+
+func _stop_driving_feedback() -> void:
+	_impact_offset = Vector3.ZERO
+	_impact_strength = 0.0
+	hud.set_impact_feedback(0.0, 0.0)
+	car.stop_slip_feedback()
+	audio.stop_driving_feedback()
 
 
 func _complete_lap() -> void:
@@ -1088,6 +1110,7 @@ func _show_result(new_record: bool) -> void:
 	car.freeze = true
 	car.set_controls(0.0, 0.0, 0.0)
 	car.set_physics_process(false)
+	_stop_driving_feedback()
 	hud.set_driving_enabled(false)
 	_sync_responder()
 	hud.show_overlay("result")
