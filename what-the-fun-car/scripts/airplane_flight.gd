@@ -100,7 +100,7 @@ func _pilot_input(delta: float) -> Vector2:
 	if not controls.device_active:
 		if OS.has_feature("mobile"):
 			return Vector2.ZERO
-		return Vector2(controls.steering, controls.throttle - controls.brake)
+		return Vector2(controls.steering, clampf(controls.throttle - controls.brake, -1.0, 1.0))
 	var down := gravity.normalized()
 	if not _has_neutral:
 		_tabletop = down.z <= TABLETOP_Z

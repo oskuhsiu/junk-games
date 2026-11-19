@@ -168,7 +168,6 @@ func _ready() -> void:
 	hud.event_previous_requested.connect(_cycle_event.bind(-1))
 	hud.siren_requested.connect(_toggle_siren)
 	hud.work_requested.connect(_operate)
-	hud.gear_requested.connect(_shift_gear)
 	hud.siren_volume_requested.connect(_cycle_siren_volume)
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
 	hud.selection_requested.connect(_enter_grid)
@@ -202,7 +201,8 @@ func _ready() -> void:
 
 func _register_actions() -> void:
 	var bindings := {
-		"accelerate": [KEY_W, KEY_UP], "brake": [KEY_S, KEY_DOWN, KEY_SPACE],
+		"accelerate": [KEY_W, KEY_UP], "accelerate_fast": [KEY_2], "accelerate_max": [KEY_3],
+		"reverse": [KEY_S, KEY_DOWN], "brake": [KEY_SPACE],
 		"steer_left": [KEY_A, KEY_LEFT], "steer_right": [KEY_D, KEY_RIGHT],
 		"roll_left": [KEY_Q], "roll_right": [KEY_E]
 	}
@@ -459,9 +459,7 @@ func _prepare_attempt() -> void:
 	finished = false
 	_started = false
 	car.freeze = true
-	car.reverse_gear = false
 	car.free_drive_impacts = free_drive
-	hud.set_gear(car.reverse_gear)
 	siren_on = false
 	car.set_physics_process(false)
 	var spawn := track.get_spawn_transform()
@@ -701,11 +699,11 @@ func _physics_process(delta: float) -> void:
 	if not running:
 		return
 	if duty != null:
-		duty.throttle_input = controls.throttle
+		duty.throttle_input = maxf(controls.throttle, 0.0)
 	if _wreck_elapsed >= 0.0 or (duty != null and duty.locked):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
-		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake)
+		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake, controls.drive_tier)
 	if free_drive:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
@@ -839,17 +837,6 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 	if previous_stage != duty.stage:
 		audio.play_cue("stamp")
 	_update_duty_hud()
-
-
-func _shift_gear() -> void:
-	if not running:
-		return
-	var parked_for_work := duty != null and duty.locked
-	if parked_for_work or car.speed_kph > 1.0:
-		hud.show_message("FINISH WORK TO SHIFT" if parked_for_work else "STOP TO SHIFT", 1.4)
-		return
-	car.reverse_gear = not car.reverse_gear
-	hud.set_gear(car.reverse_gear)
 
 
 func _toggle_siren() -> void:
@@ -1323,5 +1310,3 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_toggle_siren()
 		KEY_F:
 			_operate()
-		KEY_G:
-			_shift_gear()

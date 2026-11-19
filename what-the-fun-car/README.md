@@ -22,9 +22,9 @@ Press **Alder Vale Railway** in the Garage to board diesel No. 27 and its observ
 
 The button works the next facing turnout along the current direction of travel. Once either end of the train enters a turnout, the board advances to the next available choice. A trailing turnout aligns with the arriving wheels. At the two diamond crossings, both sets of rails continue straight through.
 
-Tilt the iPad sideways to look out either side. Raise or lower its aim to look up or down. Turning the tablet horizontally also pans the view through its gyroscope. **Pause → Centre View** sets the current grip as neutral. Tap the view button to move inside the cab. Stop, select **Gear R**, and the interior view moves to the rear observation window. **Horn** sounds a three-note chord. **Pause → Garage** returns to your car selection.
+Tilt the iPad sideways to look out either side. Raise or lower its aim to look up or down. Turning the tablet horizontally also pans the view through its gyroscope. **Pause → Centre View** sets the current grip as neutral. Tap the view button to move inside the cab. Slide the GO pedal down and hold. Once the train reverses, the interior view moves to the rear observation window. **Horn** sounds a three-note chord. **Pause → Garage** returns to your car selection.
 
-On desktop, use **W / S** for the pedals, **F** for points, **G** for direction, **C** for the camera and **H** for the horn. Hold **A / D** to look sideways and **I / K** to look up or down. **T** centres the view.
+On desktop, **W** drives forward, **2** and **3** select the faster speeds, **S** reverses, and **Space** brakes. Use **F** for points, **C** for the camera and **H** for the horn. Hold **A / D** to look sideways and **I / K** to look up or down. **T** centres the view.
 
 ### Road driving
 
@@ -67,8 +67,10 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Action | iPad | Desktop |
 | --- | --- | --- |
 | Steer | Rotate the tablet | A/D or left/right arrows |
-| Accelerate | Right GO pedal | W / Up |
-| Brake | Left BRAKE pedal | S / Down / Space |
+| Drive at normal speed | Hold the right GO pedal | W / Up |
+| Drive faster or at full speed | Slide up a little for FAST, farther for MAX | Hold 2 or 3 |
+| Reverse | Slide down on GO and hold | S / Down |
+| Brake | Left BRAKE pedal | Space |
 | Change camera | Top camera button | C |
 | Pause / resume | Pause / Resume | P / Esc |
 | Restart | Pause → Restart | R |
@@ -76,14 +78,13 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
 | Toggle emergency siren | Siren | H |
 | Operate equipment, hand off cargo or use a Tailwind ticket | Context button above GO | F |
-| Change forward / reverse in any car or event | Gear, while stopped | G, while stopped |
 | Siren level / mute | Pause → Siren Volume / Mute Siren | Same pause controls |
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
 Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, effect intensity and game volume. **Apply** saves the choices for the next launch. **Defaults** restores the standard values in the preview.
 
-Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. At speed, turn and tap the brake or lift off the accelerator to slide. Counter-steer and return the wheel toward center to recover. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
+Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. To drift on the road, build up speed, steer into the turn, then tap and release the brake while holding the accelerator. Counter-steer as the rear steps out and return the wheel toward centre as the tires regain grip. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
 
 ## Gravity alignment
 
@@ -91,7 +92,7 @@ Start in landscape with the Home button on the right. Rotate either way. At 90°
 
 On the road and railway, the scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 
-When driving a car or train, come to a stop, tap **Gear D** to select **R**, then press **GO** to back up. Brake before shifting back to **D**. Starting or retrying puts the car in Drive.
+On road and rail, hold the GO pedal and slide down to back up. The vehicle slows before changing direction. Slide back to the starting position to drive forward, or lift your finger to coast.
 
 iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. The Home-right sensor reading and rendered horizon have been cross-checked on the physical Pp iPad. See [verification](docs/verification.md).
 

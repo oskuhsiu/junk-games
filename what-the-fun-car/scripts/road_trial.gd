@@ -189,7 +189,7 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 			if car.position.distance_to(_markers[0].position) < 25.0:
 				measurements.peak_compression_m = maxf(measurements.peak_compression_m, car.suspension_compression)
 				measurements.peak_rebound_m = maxf(measurements.peak_rebound_m, -car.suspension_compression)
-			if stage == 1 and absf(local.z) < 8.0 and controls.throttle < 0.1:
+			if stage == 1 and absf(local.z) < 8.0 and absf(controls.throttle) < 0.1:
 				_lifted = true
 		"family_sedan":
 			if stage > 0:
