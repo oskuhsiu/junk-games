@@ -22,7 +22,7 @@ static func drive(game: RacingGame, collect_stamps: bool, pace: float = 1.0) -> 
 	var target_speed := CircuitOpponent.corner_speed(track, offset) * pace
 	var throttle := clampf((target_speed - speed) * 0.6, 0.0, 1.0)
 	var brake := clampf((speed - target_speed) * 0.25, 0.0, 0.7)
-	Input.action_press("accelerate", throttle)
+	Input.action_press("accelerate_max", throttle)
 	Input.action_press("brake", brake)
 	Input.action_press("steer_right", maxf(steering, 0.0))
 	Input.action_press("steer_left", maxf(-steering, 0.0))
@@ -30,6 +30,7 @@ static func drive(game: RacingGame, collect_stamps: bool, pace: float = 1.0) -> 
 
 static func release() -> void:
 	Input.action_release("accelerate")
+	Input.action_release("accelerate_max")
 	Input.action_release("brake")
 	Input.action_release("steer_left")
 	Input.action_release("steer_right")
