@@ -1,6 +1,7 @@
 class_name RacingGame
 extends Node3D
 
+const RoadTrial = preload("res://scripts/road_trial.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
@@ -24,6 +25,7 @@ const VEHICLE_IDS := [
 const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
+const ROAD_TRIAL := 3
 const CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -42,6 +44,7 @@ var controls := MotionControls.new()
 var hud: DrivingHud
 var audio: RaceAudio
 var gates: Gates
+var trial: RoadTrial
 var duty: Duty
 var course_index := 0
 var vehicle_index := 0
@@ -196,6 +199,7 @@ func _build_course() -> void:
 		track.queue_free()
 		gates = null
 		duty = null
+		trial = null
 	track = PortAlder.new() if free_drive else RacingTrack.new()
 	track.course_index = course_index
 	track.name = "PortAlder" if free_drive else "Circuit"
@@ -239,7 +243,7 @@ func _build_car() -> void:
 
 
 func _cycle_course(direction: int = 1) -> void:
-	if _started or free_drive or event_index == DISPATCH:
+	if _started or free_drive or event_index >= DISPATCH:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
 	_race_course = course_index
@@ -267,9 +271,19 @@ func _cycle_vehicle(direction: int = 1) -> void:
 func _cycle_event(direction: int = 1) -> void:
 	if _started or free_drive:
 		return
-	var available := EVENT_NAMES.size() if course_index == 0 and CALLS.has(VEHICLE_IDS[vehicle_index]) else EVENT_IDS.size()
-	event_index = posmod(event_index + direction, available)
-	if event_index != DISPATCH:
+	var id: String = VEHICLE_IDS[vehicle_index]
+	var available := [0, 1]
+	if RoadTrial.ROUTES.has(id):
+		available.append(ROAD_TRIAL)
+	elif course_index == 0 and CALLS.has(id):
+		available.append(DISPATCH)
+	event_index = available[posmod(available.find(event_index) + direction, available.size())]
+	if event_index == ROAD_TRIAL:
+		var route_course := int(RoadTrial.ROUTES[id][1])
+		if course_index != route_course:
+			course_index = route_course
+			_build_course()
+	elif event_index != DISPATCH:
 		_race_event = event_index
 		if course_index != _race_course:
 			course_index = _race_course
@@ -320,6 +334,10 @@ func _prepare_attempt() -> void:
 		duty.get_parent().remove_child(duty)
 		duty.queue_free()
 		duty = null
+	if trial != null:
+		trial.get_parent().remove_child(trial)
+		trial.queue_free()
+		trial = null
 	if not free_drive and event_index == 1:
 		gates = Gates.new()
 		track.add_child(gates)
@@ -330,6 +348,13 @@ func _prepare_attempt() -> void:
 		duty.setup(VEHICLE_IDS[vehicle_index], track)
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 		_update_duty_hud()
+	elif not free_drive and event_index == ROAD_TRIAL:
+		trial = RoadTrial.new()
+		track.add_child(trial)
+		trial.setup(VEHICLE_IDS[vehicle_index], track, car)
+		car.reset_to(trial.spawn)
+		_last_position = car.position
+		_last_progress = track.progress_at(car.position)
 	elif not free_drive:
 		_update_race_hud()
 	_sync_responder()
@@ -342,6 +367,12 @@ func _enter_grid() -> void:
 		hud.set_selection("Port Alder", VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
 		hud.set_free_drive_selection(car.is_aircraft)
 		hud.set_free_drive_progress(TownLayout.district(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
+	elif trial != null:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], trial.title, 0.0, 0.0)
+		var last: String = _record.get_value(trial.record_section, "summary", "—")
+		hud.set_duty_selection("", trial.title, trial.brief, "LAST   " + last, true)
+		_update_trial_hud()
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
 		var event_title: String = CALLS[VEHICLE_IDS[vehicle_index]][1] if duty != null else EVENT_NAMES[event_index]
@@ -353,7 +384,7 @@ func _enter_grid() -> void:
 		else:
 			_update_race_hud()
 	if not _view_chosen:
-		camera_mode = 1 if free_drive or duty != null else 0
+		camera_mode = 1 if free_drive or duty != null or trial != null else 0
 	_sync_responder()
 	hud.set_driving_enabled(false)
 	hud.show_overlay("start")
@@ -374,7 +405,7 @@ func leave_free_drive() -> void:
 	if not free_drive:
 		return
 	free_drive = false
-	if event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index]):
+	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index == ROAD_TRIAL:
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -487,6 +518,22 @@ func _physics_process(delta: float) -> void:
 		var was_locked := duty.locked
 		duty.advance(delta, car, controls.brake)
 		_after_duty_action(previous_siren, previous_stage, was_locked)
+	elif trial != null:
+		var previous_stage := trial.stage
+		trial.advance(car, controls)
+		if trial.completed or not trial.failure.is_empty():
+			if trial.completed:
+				_record.set_value(trial.record_section, "summary", trial.summary)
+				_record.set_value(trial.record_section, "measurements", trial.measurements)
+				_record.set_value(trial.record_section, "elapsed_seconds", lap_time)
+				_save_record()
+			hud.set_duty_result(trial.title, lap_time, trial.work_label, trial.summary, "", false)
+			hud.set_trial_result(trial.failure)
+			_show_result(false)
+		else:
+			if previous_stage != trial.stage:
+				audio.play_cue("stamp")
+			_update_trial_hud()
 	elif not free_drive and not car.reverse_gear:
 		_advance_race(delta, progress)
 	if not running:
@@ -550,6 +597,10 @@ func _update_race_hud() -> void:
 		var point := gates.centres[_next_stamp]
 		next_stamp = Vector2(point.x, point.z)
 	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp)
+
+
+func _update_trial_hud() -> void:
+	hud.set_duty_progress(trial.objective, trial.detail, trial.work_label, trial.summary, "", trial.target_position)
 
 
 func _update_duty_hud() -> void:
