@@ -28,10 +28,10 @@ signal vehicle_previous_requested
 signal event_previous_requested
 signal siren_requested
 signal work_requested
-signal gear_requested
 signal siren_volume_requested
 signal siren_mute_requested
 
+const DrivePedalGesture := preload("res://scripts/drive_pedal_gesture.gd")
 const Ticket := preload("res://scripts/postcard_ticket.gd")
 const BirdVisual := preload("res://assets/birds/bird_visual.gd")
 const INK := Color("152d35")
@@ -164,7 +164,6 @@ var _result_title: Label
 var _pause_title: Label
 var _siren_button: Button
 var _work_button: Button
-var _gear_button: Button
 var _siren_volume_button: Button
 var _siren_mute_button: Button
 var _responder_available := false
@@ -232,6 +231,8 @@ var _result_splits: Array[Label]
 var _result_stamps: Label
 var _stamp_marks: Array[Label]
 var _accelerator: TouchScreenButton
+var _gesture := DrivePedalGesture.new()
+var _accelerator_caption: Label
 var _brake: TouchScreenButton
 var _driving_enabled := false
 var _overlay_kind := "start"
@@ -371,13 +372,10 @@ func _build_controls() -> void:
 	pause.focus_mode = Control.FOCUS_NONE
 	_siren_button = _button(self, "", Rect2(25, 0, 174, 57), INK, CREAM, 23, siren_requested.emit)
 	_work_button = _button(self, "", Rect2(0, 0, 220, 57), CORAL, CREAM, 23, work_requested.emit)
-	_gear_button = _button(self, "", Rect2(0, 0, 135, 57), TEAL, INK, 23, gear_requested.emit)
-	set_gear(false)
 	_siren_button.focus_mode = Control.FOCUS_NONE
-	_gear_button.focus_mode = Control.FOCUS_NONE
 	_work_button.focus_mode = Control.FOCUS_NONE
-	_brake = _pedal("brake", false)
-	_accelerator = _pedal("accelerate", true)
+	_brake = _pedal(false)
+	_accelerator = _pedal(true)
 	add_child(_brake)
 	add_child(_accelerator)
 
@@ -411,11 +409,11 @@ func _build_overlay() -> void:
 	_ticket.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(_ticket)
 	var handheld := OS.has_feature("mobile")
-	var controls := "TILT TO STEER     LEFT BRAKE · RIGHT GO" if handheld else "A / D  STEER     W / S  PEDALS"
+	var controls := "TILT TO STEER   ·   SLIDE GO UP FOR SPEED, DOWN TO REVERSE" if handheld else "A/D  STEER    W/2/3  DRIVE    S  REVERSE    SPACE  BRAKE"
 	_grid_controls = _label(_overlay, controls, Rect2(), 18, CREAM)
 	_grid_controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_grid_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_grid_controls.offset_left = -424
+	_grid_controls.offset_left = -560
 	_grid_controls.offset_right = -28
 	_grid_controls.offset_top = -52
 	_grid_controls.offset_bottom = -20
@@ -759,12 +757,12 @@ func _button(parent: Control, caption: String, rect: Rect2, background: Color, f
 	parent.add_child(button)
 	return button
 
-func _pedal(action: String, accelerator: bool) -> TouchScreenButton:
+func _pedal(accelerator: bool) -> TouchScreenButton:
 	var pedal := TouchScreenButton.new()
 	pedal.name = "Accelerator" if accelerator else "Brake"
-	pedal.action = action
 	pedal.texture_normal = _pedal_texture(accelerator, false)
-	pedal.texture_pressed = _pedal_texture(accelerator, true)
+	if not accelerator:
+		pedal.texture_pressed = _pedal_texture(false, true)
 	var hit_area := RectangleShape2D.new()
 	hit_area.size = PEDAL_HIT_SIZE
 	pedal.shape = hit_area
@@ -772,6 +770,8 @@ func _pedal(action: String, accelerator: bool) -> TouchScreenButton:
 	pedal.visibility_mode = TouchScreenButton.VISIBILITY_ALWAYS
 	var label := _label(pedal, "GO" if accelerator else "BRAKE", Rect2(0, 52, 108, 32), 24, CREAM, true)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if accelerator:
+		_accelerator_caption = label
 	var bounds := ReferenceRect.new()
 	bounds.name = "HitRegion"
 	bounds.position = (PEDAL_TEXTURE_SIZE - PEDAL_HIT_SIZE) * 0.5
@@ -791,7 +791,7 @@ func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
 		fill = fill.lightened(0.28)
 	var icon := '<path d="M47 47V29M61 47V29" stroke="#faedce" stroke-width="4" stroke-linecap="round"/>'
 	if accelerator:
-		icon = '<path d="m43 38 11-10 11 10M43 49l11-10 11 10" fill="none" stroke="#faedce" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'
+		icon = '<path d="m43 38 11-10 11 10M43 49l11-10 11 10M48 82l6 5 6-5" fill="none" stroke="#faedce" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="108" height="96" viewBox="0 0 108 96"><rect x="2" y="2" width="104" height="92" rx="11" fill="#%s" stroke="#faedce" stroke-opacity="0.85" stroke-width="2"/>%s</svg>' % [fill.to_html(false), icon]
 	var image := Image.new()
 	var result := image.load_svg_from_string(svg)
@@ -826,7 +826,6 @@ func _layout_pedals() -> void:
 		pedal.self_modulate.a = prefs[&"pedal_opacity"] / 100.0
 	var utility_y := centre.y - maxf(174.0, PEDAL_HIT_SIZE.y * scale_factor / 2.0 + 66.0)
 	_siren_button.position = Vector2(25, utility_y)
-	_gear_button.position = _siren_button.position + Vector2(184, 0) if _responder_available else Vector2(36.5, _siren_button.position.y)
 	_work_button.position = Vector2(size.x - _work_button.size.x - 25, utility_y)
 
 func set_opposite_bottom(opposite: bool) -> void:
@@ -1024,14 +1023,9 @@ func set_responder_controls(available: bool, siren_on: bool, volume: float, mute
 	_siren_mute_button.text = "UNMUTE SIREN" if muted else "MUTE SIREN"
 	_sync_responder_buttons()
 
-func set_gear(reverse: bool) -> void:
-	var shortcut := "" if OS.has_feature("mobile") else "  /  G"
-	_gear_button.text = ("GEAR R" if reverse else "GEAR D") + shortcut
-
 func _sync_responder_buttons() -> void:
 	var on_road := _overlay_kind == "hidden"
 	_siren_button.visible = on_road and _responder_available
-	_gear_button.visible = on_road and _driving_enabled
 	_work_button.visible = on_road and (_duty or _item_race) and not _work_button.text.is_empty()
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available
@@ -1225,16 +1219,28 @@ func set_driving_enabled(enabled: bool) -> void:
 func _sync_pedals() -> void:
 	var enabled := _driving_enabled and _overlay_kind == "hidden"
 	var preview := _overlay_kind == "preferences" and _preference_groups[&"Controls"].visible
+	if not enabled:
+		_gesture.clear()
+		_update_accelerator_caption()
+	var brake_action := "brake" if enabled else ""
+	if _brake.action != brake_action:
+		_brake.hide()
+		_brake.action = brake_action
 	for pedal: TouchScreenButton in [_brake, _accelerator]:
-		var action := ("accelerate" if pedal == _accelerator else "brake") if enabled else ""
-		if pedal.action != action:
-			pedal.hide()
-			pedal.action = action
 		pedal.get_node("HitRegion").visible = preview
 		pedal.visible = enabled or preview
-		pedal.process_mode = Node.PROCESS_MODE_INHERIT if enabled or preview else Node.PROCESS_MODE_DISABLED
+	_brake.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+	_accelerator.process_mode = Node.PROCESS_MODE_DISABLED
 
 func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	if _driving_enabled and _overlay_kind == "hidden":
+		var hit := Rect2((PEDAL_TEXTURE_SIZE - PEDAL_HIT_SIZE) * 0.5, PEDAL_HIT_SIZE)
+		if _gesture.handle(event, _accelerator.get_global_transform_with_canvas(), hit, PEDAL_TEXTURE_SIZE.y):
+			_update_accelerator_caption()
+			get_viewport().set_input_as_handled()
+			return
 	if event is not InputEventScreenTouch or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if not event.pressed:
@@ -1257,6 +1263,22 @@ func _input(event: InputEvent) -> void:
 				button.grab_focus()
 			get_viewport().set_input_as_handled()
 			return
+
+func _update_accelerator_caption() -> void:
+	_accelerator_caption.text = _gesture.caption()
+	_accelerator_caption.modulate = Color.WHITE if _gesture.action.is_empty() else GOLD
+
+func _notification(what: int) -> void:
+	if is_node_ready() and (what == NOTIFICATION_APPLICATION_FOCUS_OUT or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree())):
+		_gesture.clear()
+		_update_accelerator_caption()
+		if _brake.is_pressed():
+			_brake.hide()
+			_sync_pedals()
+		_touch_contacts.clear()
+
+func _exit_tree() -> void:
+	_gesture.clear()
 
 func _process(delta: float) -> void:
 	if _message_remaining > 0.0:

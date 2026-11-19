@@ -6,6 +6,7 @@ const GRAVITY_ANGLE_PRECISION := 0.0000001
 
 var steering: float = 0.0
 var throttle: float = 0.0
+var drive_tier := 1
 var brake: float = 0.0
 var visual_roll: float = 0.0
 var opposite_bottom := false
@@ -27,7 +28,20 @@ func sample(delta: float) -> Vector3:
 	elif not OS.has_feature("mobile"):
 		_set_device_angle(-visual_roll + Input.get_axis("roll_left", "roll_right") * delta * 1.2)
 		steering = Input.get_axis("steer_left", "steer_right")
-	throttle = Input.get_action_strength("accelerate")
+	var reverse := Input.get_action_strength("reverse")
+	var maximum := Input.get_action_strength("accelerate_max")
+	var fast := Input.get_action_strength("accelerate_fast")
+	drive_tier = 1
+	if reverse > 0.0:
+		throttle = -reverse
+	elif maximum > 0.0:
+		throttle = maximum
+		drive_tier = 3
+	elif fast > 0.0:
+		throttle = fast
+		drive_tier = 2
+	else:
+		throttle = Input.get_action_strength("accelerate")
 	brake = Input.get_action_strength("brake")
 	return gravity
 
