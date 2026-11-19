@@ -453,6 +453,8 @@ func _tailwind_changed(racer: ArcadeCar) -> void:
 
 
 func _prepare_attempt() -> void:
+	hud.set_driving_enabled(false)
+	controls.sample(0.0)
 	audio.reset_vehicle_effects()
 	_clear_tailwind()
 	running = false
