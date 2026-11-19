@@ -291,47 +291,29 @@ func _verify_game() -> void:
 	_check(game.railway != null, "The normal Garage boards the passenger railway")
 	var rail: Node = game.railway
 	var spawn: Transform3D = rail.network.pose_at()
-	_check(not rail.paused and not rail.reverse and is_zero_approx(rail.speed_mps), "The train begins stopped in forward gear")
-	var accelerator: Button = rail.hud.get_node("RailDeck/Accelerator")
-	var points: Button = rail.hud.get_node("RailDeck/Points")
-	for opposite: bool in [true, false]:
-		var pedal_position := accelerator.get_global_transform_with_canvas() * (accelerator.size * 0.5)
-		_touch(2, pedal_position, true)
-		rail.hud.set_opposite_bottom(opposite)
-		var switch_position := points.get_global_transform_with_canvas() * (points.size * 0.5)
-		var previous_branch: int = rail.network.upcoming(false).branch
-		_touch(5, switch_position, true)
-		var new_branch: int = rail.network.upcoming(false).branch
-		_check(previous_branch != new_branch and Input.is_action_pressed("accelerate"), "The second finger throws the facing points while the first keeps the throttle through an edge flip", {"opposite_bottom": opposite})
-		_touch(5, switch_position, false)
-		_check(rail.network.upcoming(false).branch == new_branch and Input.is_action_pressed("accelerate"), "Lifting the switch finger neither throws twice nor releases the throttle", {"opposite_bottom": opposite})
-		_touch(2, pedal_position, false)
-		_check(not Input.is_action_pressed("accelerate"), "The accelerator releases at the original finger position after an edge flip", {"opposite_bottom": opposite})
-	Input.action_press("accelerate")
-	await _frames(180)
-	Input.action_release("accelerate")
-	_check(rail.speed_mps > 3.0 and rail.network.pose_at().origin.distance_to(spawn.origin) > 4.0, "The real accelerate input moves the train along the rails", {"speed_mps": rail.speed_mps})
-	rail.hud.gear_requested.emit()
-	_check(not rail.reverse, "A moving train must brake before reversing")
-	Input.action_press("brake")
-	await _frames(180)
-	Input.action_release("brake")
-	_check(rail.speed_mps < 0.1, "The brake brings a moving train to rest", {"speed_mps": rail.speed_mps})
-	rail.hud.gear_requested.emit()
-	_check(rail.reverse, "The stopped train selects reverse")
-	var before_reverse: Transform3D = rail.network.pose_at()
-	Input.action_press("accelerate")
-	await _frames(120)
-	Input.action_release("accelerate")
-	var reverse_pose: Transform3D = rail.network.pose_at()
-	_check((reverse_pose.origin - before_reverse.origin).dot(before_reverse.basis.z) > 2.0, "Reverse moves physically backward along the track")
+	_check(not rail.paused and not rail.reverse and is_zero_approx(rail.speed_mps), "The train begins stopped and faces forward")
+	await _verify_train_pedals(rail, spawn)
 	var preserved_speed: float = rail.speed_mps
 	rail.hud.pause_requested.emit()
 	var paused_pose: Transform3D = rail.network.pose_at()
+	_check(not Input.is_action_pressed("reverse"), "Pausing clears the captured accelerator")
+	_touch(2, Vector2.ZERO, false)
 	await _frames(60)
 	_check(rail.paused and rail.network.pose_at().origin.distance_to(paused_pose.origin) < 0.0001, "Pause freezes route progress")
 	rail.hud.pause_requested.emit()
-	_check(not rail.paused and is_equal_approx(rail.speed_mps, preserved_speed), "Resume preserves direction and momentum")
+	_check(not rail.paused and rail.reverse and is_equal_approx(rail.speed_mps, preserved_speed), "Resume preserves direction and momentum")
+	var accelerator: Button = rail.hud.get_node("RailDeck/Accelerator")
+	var brake: Button = rail.hud.get_node("RailDeck/Brake")
+	var accel_position := accelerator.get_global_transform_with_canvas() * (accelerator.size * 0.5)
+	var brake_position := brake.get_global_transform_with_canvas() * (brake.size * 0.5)
+	_touch(4, brake_position, true)
+	_touch(2, accel_position, true)
+	await _frames(180)
+	_check(rail.speed_mps < 0.1 and rail.reverse, "The brake brings a moving train to rest and overrides a forward request", {"speed_mps": rail.speed_mps})
+	_touch(4, brake_position, false)
+	await _frames(60)
+	_check(not rail.reverse and rail.speed_mps > 1.0 and rail.hud.get_node("RailDeck/View").text == "CAB VIEW", "Releasing the brake lets the held accelerator move forward and restore the front cab", {"speed_mps": rail.speed_mps})
+	_touch(2, accel_position, false)
 	var cab_before: bool = rail.cab_view
 	rail.hud.view_requested.emit()
 	_check(rail.cab_view != cab_before, "View action changes between cab and exterior")
@@ -349,8 +331,7 @@ func _verify_game() -> void:
 	rail.set_process(false)
 	rail.controls.visual_roll = 0.0
 	for reverse_view in [false, true]:
-		if rail.reverse != reverse_view:
-			rail.hud.gear_requested.emit()
+		rail.reverse = reverse_view
 		for cab_view in [false, true]:
 			if rail.cab_view != cab_view:
 				rail.hud.view_requested.emit()
@@ -385,11 +366,77 @@ func _verify_game() -> void:
 		DirAccess.remove_absolute(record_path)
 
 
+func _verify_train_pedals(rail: Node, spawn: Transform3D) -> void:
+	var accelerator: Button = rail.hud.get_node("RailDeck/Accelerator")
+	var points: Button = rail.hud.get_node("RailDeck/Points")
+	_check(not rail.hud.has_node("RailDeck/Gear"), "The railway uses the accelerator for both directions")
+	for opposite: bool in [true, false]:
+		var pedal_transform := accelerator.get_global_transform_with_canvas()
+		var pedal_center := accelerator.size * 0.5
+		var pedal_position := pedal_transform * pedal_center
+		_touch(2, pedal_position, true)
+		rail.hud.set_opposite_bottom(opposite)
+		var switch_position := points.get_global_transform_with_canvas() * (points.size * 0.5)
+		var previous_branch: int = rail.network.upcoming(false).branch
+		_touch(5, switch_position, true)
+		var new_branch: int = rail.network.upcoming(false).branch
+		_check(previous_branch != new_branch and Input.is_action_pressed("accelerate"), "The second finger throws the facing points while the first keeps the throttle through an edge flip", {"opposite_bottom": opposite})
+		_touch(5, switch_position, false)
+		_check(rail.network.upcoming(false).branch == new_branch and Input.is_action_pressed("accelerate"), "Lifting the switch finger neither throws twice nor releases the throttle", {"opposite_bottom": opposite})
+		var fast_position := pedal_transform * (pedal_center + Vector2.UP * accelerator.size.y * 0.4)
+		_drag(2, fast_position)
+		_check(Input.is_action_pressed("accelerate_fast") and accelerator.text == "FAST", "The held gesture keeps its upright direction through a HUD edge flip", {"opposite_bottom": opposite})
+		_touch(2, pedal_position, false)
+		_check(not Input.is_action_pressed("accelerate") and not Input.is_action_pressed("accelerate_fast") and accelerator.text == "GO", "The accelerator releases at the original finger position after an edge flip", {"opposite_bottom": opposite})
+	var pedal_transform := accelerator.get_global_transform_with_canvas()
+	var pedal_center := accelerator.size * 0.5
+	var pedal_position := pedal_transform * pedal_center
+	_touch(2, pedal_position, true)
+	await _frames(180)
+	_check(rail.speed_mps > 3.0 and rail.network.pose_at().origin.distance_to(spawn.origin) > 4.0, "Holding the accelerator moves the train along the rails", {"speed_mps": rail.speed_mps})
+	await _frames(800)
+	_check(is_equal_approx(rail.speed_mps, 21.0), "Holding GO reaches normal line speed", {"speed_kph": rail.speed_mps * 3.6})
+	_drag(2, pedal_transform * (pedal_center + Vector2.UP * accelerator.size.y * 0.4))
+	await _frames(420)
+	_check(is_equal_approx(rail.speed_mps, 28.0) and accelerator.text == "FAST", "Dragging up reaches the fast line speed", {"speed_kph": rail.speed_mps * 3.6})
+	_drag(2, pedal_transform * (pedal_center + Vector2.UP * accelerator.size.y * 0.8))
+	await _frames(420)
+	_check(is_equal_approx(rail.speed_mps, 35.0) and accelerator.text == "MAX", "Dragging farther up reaches the maximum line speed", {"speed_kph": rail.speed_mps * 3.6})
+	rail.hud.view_requested.emit()
+	_check(rail.cab_view and rail.hud.get_node("RailDeck/View").text == "CAB VIEW", "Forward cab view is active before reversing")
+	_drag(2, pedal_transform * (pedal_center + Vector2.DOWN * accelerator.size.y * 0.4))
+	await _frames(30)
+	_check(not rail.reverse and rail.speed_mps < 34.0 and rail.speed_mps > 30.0 and accelerator.text == "REVERSE", "A down drag slows the moving train while it still travels forward", {"speed_kph": rail.speed_mps * 3.6})
+	for frame in range(480):
+		if rail.reverse:
+			break
+		await _frames(1)
+	_check(rail.reverse and is_zero_approx(rail.speed_mps), "The held down drag changes direction at rest", {"speed_mps": rail.speed_mps})
+	var coach_view: Transform3D = rail.stock.coach.global_transform
+	var camera_to_observation: float = rail.camera.position.distance_to(coach_view * rail.stock.OBSERVATION_EYE)
+	var camera_alignment: float = (-rail.camera.global_basis.z).dot(coach_view.basis.z)
+	_check(rail.cab_view and rail.hud.get_node("RailDeck/View").text == "OBSERVATION" and camera_to_observation < 0.001 and camera_alignment > 0.99, "Reversing in the cab presents the rear observation view", {"eye_error_m": camera_to_observation, "alignment": camera_alignment})
+	var before_reverse: Transform3D = rail.network.pose_at()
+	await _frames(120)
+	var reverse_pose: Transform3D = rail.network.pose_at()
+	var reverse_distance := (reverse_pose.origin - before_reverse.origin).dot(before_reverse.basis.z)
+	_check(reverse_distance > 2.0, "Reverse moves physically backward along the track", {"backward_m": reverse_distance})
+	await _frames(380)
+	_check(is_equal_approx(rail.speed_mps, 12.0), "Holding the down drag reaches reverse line speed", {"speed_kph": rail.speed_mps * 3.6})
+
+
 func _touch(finger: int, at: Vector2, pressed: bool) -> void:
 	var event := InputEventScreenTouch.new()
 	event.index = finger
 	event.position = at
 	event.pressed = pressed
+	root.push_input(event, true)
+
+
+func _drag(finger: int, at: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = finger
+	event.position = at
 	root.push_input(event, true)
 
 

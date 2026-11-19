@@ -7,8 +7,9 @@ const Landscape = preload("res://scripts/alder_rail_landscape.gd")
 const Stock = preload("res://scripts/alder_rail_stock.gd")
 const Look = preload("res://scripts/alder_rail_look.gd")
 const RailHud = preload("res://scripts/alder_rail_hud.gd")
-const LINE_SPEED := 21.0
-const REVERSE_SPEED := 8.0
+const LINE_SPEEDS := [21.0, 28.0, 35.0]
+const REVERSE_SPEED := 12.0
+const BRAKING := 4.5
 
 var controls: MotionControls
 var network := Network.new()
@@ -44,7 +45,6 @@ func _ready() -> void:
 	layer.add_child(hud)
 	hud.setup(network)
 	hud.points_requested.connect(_throw_points)
-	hud.gear_requested.connect(_shift)
 	hud.horn_requested.connect(_horn)
 	hud.view_requested.connect(_change_view)
 	hud.pause_requested.connect(_pause)
@@ -59,16 +59,29 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		return
 	var previous := speed_mps
-	var limit := REVERSE_SPEED if reverse else LINE_SPEED
+	var previous_reverse := reverse
 	if controls.brake > 0.0:
-		speed_mps = move_toward(speed_mps, 0.0, controls.brake * 4.5 * delta)
-	elif controls.throttle > 0.0:
-		speed_mps = move_toward(speed_mps, limit, controls.throttle * (2.0 - 0.9 * speed_mps / limit) * delta)
+		speed_mps = move_toward(speed_mps, 0.0, controls.brake * BRAKING * delta)
+	elif not is_zero_approx(controls.throttle):
+		var requested_reverse := controls.throttle < 0.0
+		var strength := absf(controls.throttle)
+		if speed_mps > 0.0 and reverse != requested_reverse:
+			speed_mps = move_toward(speed_mps, 0.0, strength * BRAKING * delta)
+			if speed_mps == 0.0:
+				reverse = requested_reverse
+		else:
+			reverse = requested_reverse
+			var limit: float = REVERSE_SPEED if reverse else LINE_SPEEDS[controls.drive_tier - 1]
+			var acceleration := 2.0 if reverse else 2.0 + 0.6 * (controls.drive_tier - 1)
+			var rate := acceleration * (1.0 - 0.45 * minf(speed_mps / limit, 1.0))
+			speed_mps = move_toward(speed_mps, limit, strength * rate * delta)
 	else:
 		speed_mps = move_toward(speed_mps, 0.0, (0.09 + 0.0045 * speed_mps) * delta)
 	var distance := (speed_mps + previous) * 0.5 * delta
 	if distance > 0.0:
-		network.move_train(-distance if reverse else distance)
+		var travel_reverse := previous_reverse if previous > 0.0 else reverse
+		network.move_train(-distance if travel_reverse else distance)
+	if distance > 0.0 or reverse != previous_reverse:
 		_sync_train()
 
 
@@ -122,17 +135,6 @@ func _throw_points() -> void:
 	_sync_train()
 
 
-func _shift() -> void:
-	if paused:
-		return
-	if speed_mps * 3.6 > RailHud.SHIFT_MAX_KPH:
-		hud.toast("STOP TO CHANGE DIRECTION")
-		return
-	speed_mps = 0.0
-	reverse = not reverse
-	_sync_train()
-
-
 func _horn() -> void:
 	if not paused:
 		stock.ring_horn()
@@ -158,6 +160,7 @@ func _restart() -> void:
 	paused = false
 	landscape.set_active(true)
 	hud.set_paused(false)
+	controls.sample(0.0)
 	look.center()
 	_sync_train()
 
@@ -173,7 +176,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_F: _throw_points()
-		KEY_G: _shift()
 		KEY_H: _horn()
 		KEY_C: _change_view()
 		KEY_ESCAPE, KEY_P: _pause()

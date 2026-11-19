@@ -2,7 +2,6 @@ class_name AlderRailHud
 extends Control
 
 signal points_requested
-signal gear_requested
 signal horn_requested
 signal view_requested
 signal pause_requested
@@ -15,9 +14,9 @@ const CREAM := Color("faedce")
 const CORAL := Color("c74224")
 const TEAL := Color("a6d7c4")
 const GOLD := Color("ffd38a")
-const SHIFT_MAX_KPH := 0.25
 const DISPLAY := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY := preload("res://assets/type/Barlow-SemiBold.ttf")
+const DrivePedalGesture = preload("res://scripts/drive_pedal_gesture.gd")
 
 class RailMap extends Control:
 	var network: RefCounted
@@ -105,7 +104,6 @@ var _destination: Label
 var _current_line: Label
 var _speed: Label
 var _points: Button
-var _gear: Button
 var _view: Button
 var _pause: Button
 var _horn: Button
@@ -117,8 +115,8 @@ var _resume: Button
 var _message: Label
 var _pause_message: Label
 var _actions: Dictionary[Button, Signal] = {}
-var _pedals: Dictionary[Button, String] = {}
-var _touches: Dictionary[int, String] = {}
+var _drive_pedal := DrivePedalGesture.new()
+var _touches: Dictionary[int, bool] = {}
 var _paused := false
 var _opposite_bottom := false
 var _message_remaining := 0.0
@@ -151,10 +149,12 @@ func _ready() -> void:
 	_view = _button(_deck, "View", "CAB VIEW", Vector2(128, 48), CREAM, INK, 21, view_requested)
 	_pause = _button(_deck, "Pause", "PAUSE", Vector2(97, 48), CREAM, INK, 22, pause_requested)
 	_points = _button(_deck, "Points", "POINTS  ⇄", Vector2(220, 65), GOLD, INK, 33, points_requested)
-	_gear = _button(_deck, "Gear", "GEAR  D", Vector2(128, 52), TEAL, INK, 25, gear_requested)
 	_horn = _button(_deck, "Horn", "HORN", Vector2(128, 52), CREAM, INK, 25, horn_requested)
-	_accelerator = _pedal("Accelerator", "GO", "accelerate", CORAL)
-	_brake = _pedal("Brake", "BRAKE", "brake", INK)
+	_accelerator = _pedal("Accelerator", "GO", CORAL)
+	_accelerator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brake = _pedal("Brake", "BRAKE", INK)
+	_brake.button_down.connect(func() -> void: Input.action_press("brake"))
+	_brake.button_up.connect(func() -> void: Input.action_release("brake"))
 	var speed_board := Panel.new()
 	speed_board.name = "SpeedBoard"
 	speed_board.size = Vector2(170, 78)
@@ -248,7 +248,7 @@ func _button(parent: Control, node_name: String, text: String, dimensions: Vecto
 	parent.add_child(button)
 	return button
 
-func _pedal(node_name: String, text: String, action: String, background: Color) -> Button:
+func _pedal(node_name: String, text: String, background: Color) -> Button:
 	var button := Button.new()
 	button.name = node_name
 	button.text = text
@@ -262,9 +262,6 @@ func _pedal(node_name: String, text: String, action: String, background: Color) 
 	button.add_theme_stylebox_override("normal", _style(Color(background, 0.83), CREAM))
 	button.add_theme_stylebox_override("hover", _style(background, CREAM))
 	button.add_theme_stylebox_override("pressed", _style(background.lightened(0.1), GOLD))
-	button.button_down.connect(func() -> void: Input.action_press(action))
-	button.button_up.connect(func() -> void: Input.action_release(action))
-	_pedals[button] = action
 	_deck.add_child(button)
 	return button
 
@@ -285,7 +282,6 @@ func _layout() -> void:
 	_accelerator.position = Vector2(view.x - 162, pedal_y)
 	_points.position = Vector2(view.x - 244, pedal_y - 85)
 	_horn.position = Vector2(34, pedal_y - 72)
-	_gear.position = Vector2(view.x - 162, pedal_y + 135)
 	_deck.get_node("SpeedBoard").position = Vector2(view.x * 0.5 - 85, view.y - 101)
 	_message.position = Vector2(view.x * 0.5 - 325, 190)
 	_pause_layer.size = size
@@ -299,9 +295,7 @@ func setup(network: RefCounted) -> void:
 
 func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Dictionary, train_pose: Transform3D, cab_view: bool) -> void:
 	_speed.text = str(roundi(absf(speed_kph)))
-	_gear.text = "GEAR  R" if reverse else "GEAR  D"
 	_view.text = ("OBSERVATION" if reverse else "CAB VIEW") if cab_view else "CHASE VIEW"
-	_gear.disabled = absf(speed_kph) > SHIFT_MAX_KPH
 	_current_line.text = "ON  " + _network.EDGE_NAMES[current_edge].to_upper()
 	var point_id: int = upcoming.id
 	_point_name.text = "%s  ·  %d m" % [_network.POINT_NAMES[point_id].to_upper(), roundi(upcoming.distance)]
@@ -318,10 +312,7 @@ func set_paused(paused: bool) -> void:
 	_paused = paused
 	if _deck == null:
 		return
-	_touches.clear()
-	for pedal: Button in _pedals:
-		Input.action_release(_pedals[pedal])
-		pedal.set_pressed_no_signal(false)
+	_clear_inputs()
 	_deck.visible = not paused
 	_pause_layer.visible = paused
 	_message.hide()
@@ -347,35 +338,34 @@ func toast(text: String) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if not _paused and _drive_pedal.handle(event, _accelerator.get_global_transform_with_canvas(), Rect2(Vector2.ZERO, _accelerator.size), _accelerator.size.y):
+		_accelerator.text = _drive_pedal.caption()
+		_accelerator.set_pressed_no_signal(not _drive_pedal.action.is_empty())
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION:
-		if not event.pressed:
+		if event.canceled or not event.pressed:
 			if not _touches.has(event.index):
 				return
-			var action: String = _touches[event.index]
+			var braking: bool = _touches[event.index]
 			_touches.erase(event.index)
-			if not action.is_empty() and not _touches.values().has(action):
-				Input.action_release(action)
-				for pedal: Button in _pedals:
-					if _pedals[pedal] == action:
-						pedal.set_pressed_no_signal(false)
+			if braking and not _touches.values().has(true):
+				Input.action_release("brake")
+				_brake.set_pressed_no_signal(false)
 			get_viewport().set_input_as_handled()
 			return
 		for button: Button in _actions:
 			if not _contains_touch(button, event.position):
 				continue
-			_touches[event.index] = ""
+			_touches[event.index] = false
 			get_viewport().set_input_as_handled()
 			_actions[button].emit()
 			return
-		for pedal: Button in _pedals:
-			if not _contains_touch(pedal, event.position):
-				continue
-			var action: String = _pedals[pedal]
-			_touches[event.index] = action
-			Input.action_press(action)
-			pedal.set_pressed_no_signal(true)
+		if _contains_touch(_brake, event.position):
+			_touches[event.index] = true
+			Input.action_press("brake")
+			_brake.set_pressed_no_signal(true)
 			get_viewport().set_input_as_handled()
-			return
 	if event is InputEventScreenDrag and _touches.has(event.index):
 		get_viewport().set_input_as_handled()
 
@@ -386,15 +376,19 @@ func _contains_touch(button: Button, point: Vector2) -> bool:
 	return Rect2(Vector2.ZERO, button.size).has_point(local)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_touches.clear()
-		for pedal: Button in _pedals:
-			Input.action_release(_pedals[pedal])
-			pedal.set_pressed_no_signal(false)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		_clear_inputs()
 
 func _exit_tree() -> void:
-	for action: String in _pedals.values():
-		Input.action_release(action)
+	_clear_inputs()
+
+func _clear_inputs() -> void:
+	_drive_pedal.clear()
+	_accelerator.text = _drive_pedal.caption()
+	_accelerator.set_pressed_no_signal(false)
+	_touches.clear()
+	Input.action_release("brake")
+	_brake.set_pressed_no_signal(false)
 
 func _process(delta: float) -> void:
 	if _message_remaining > 0.0:
