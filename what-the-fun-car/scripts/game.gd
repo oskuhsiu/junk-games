@@ -3,6 +3,7 @@ extends Node3D
 
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
+const FleetDuty = preload("res://scripts/fleet_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
@@ -471,10 +472,12 @@ func _record_section() -> String:
 func _physics_process(delta: float) -> void:
 	if not running:
 		return
+	if duty != null:
+		duty.throttle_input = controls.throttle
 	if duty != null and duty.locked:
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
-		car.set_controls(controls.steering, controls.throttle, controls.brake)
+		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake)
 	if free_drive:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
@@ -588,16 +591,16 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 func _shift_gear() -> void:
 	if not running:
 		return
-	var pump_locked := duty != null and duty.locked
-	if pump_locked or car.speed_kph > 1.0:
-		hud.show_message("STOW THE PUMP TO SHIFT" if pump_locked else "STOP TO SHIFT", 1.4)
+	var parked_for_work := duty != null and duty.locked
+	if parked_for_work or car.speed_kph > 1.0:
+		hud.show_message("FINISH WORK TO SHIFT" if parked_for_work else "STOP TO SHIFT", 1.4)
 		return
 	car.reverse_gear = not car.reverse_gear
 	hud.set_gear(car.reverse_gear)
 
 
 func _toggle_siren() -> void:
-	if running and CALLS.has(VEHICLE_IDS[vehicle_index]):
+	if running and RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]):
 		siren_on = not siren_on
 		_sync_responder()
 
@@ -606,7 +609,7 @@ func _sync_responder() -> void:
 	var active := running and siren_on
 	car.set_beacons(active)
 	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, running and duty != null and duty.pump_on)
-	hud.set_responder_controls(CALLS.has(VEHICLE_IDS[vehicle_index]), siren_on, siren_volume, siren_muted)
+	hud.set_responder_controls(RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]), siren_on, siren_volume, siren_muted)
 
 
 func _cycle_siren_volume() -> void:
@@ -633,11 +636,7 @@ func _duty_best_summary() -> String:
 		return "BEST   —"
 	var quality := int(_record.get_value(section, "quality"))
 	var clock := hud.format_time(float(_record.get_value(section, "elapsed_seconds")))
-	var metric := ""
-	match VEHICLE_IDS[vehicle_index]:
-		"patrol_car": metric = "%.1f s delay" % (quality * 0.1)
-		"fire_engine": metric = "%.1f s off target" % (quality * 0.1)
-		"ambulance": metric = "%d rough event%s" % [quality, "" if quality == 1 else "s"]
+	var metric := duty.describe_quality(quality / duty.quality_scale())
 	return "BEST   %s   /   %s" % [metric, clock]
 
 
@@ -740,6 +739,8 @@ func start_run() -> void:
 		siren_on = duty.wants_siren
 	if duty != null:
 		duty.process_mode = Node.PROCESS_MODE_INHERIT
+		if duty is FleetDuty:
+			duty.pause_tool(false)
 	_started = true
 	running = true
 	car.set_physics_process(true)
@@ -765,6 +766,8 @@ func toggle_pause() -> void:
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
 	if duty != null:
+		if duty is FleetDuty:
+			duty.pause_tool(true)
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 	_sync_responder()
 	car.freeze = true
@@ -855,7 +858,7 @@ func _complete_lap() -> void:
 
 func _complete_duty() -> void:
 	var section := _record_section()
-	var quality := roundi(duty.quality * (1.0 if VEHICLE_IDS[vehicle_index] == "ambulance" else 10.0))
+	var quality := roundi(duty.quality * duty.quality_scale())
 	var best_quality := int(_record.get_value(section, "quality", -1))
 	var new_record := best_quality < 0 or quality < best_quality or (quality == best_quality and lap_time < float(_record.get_value(section, "elapsed_seconds")))
 	if new_record:
@@ -863,6 +866,8 @@ func _complete_duty() -> void:
 		_record.set_value(section, "elapsed_seconds", lap_time)
 		_save_record()
 	duty.process_mode = Node.PROCESS_MODE_DISABLED
+	if duty is FleetDuty:
+		duty.stop_tool()
 	var best := _duty_best_summary()
 	hud.set_duty_result(CALLS[VEHICLE_IDS[vehicle_index]][1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record)
 	_show_result(new_record)

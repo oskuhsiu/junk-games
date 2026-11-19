@@ -28,27 +28,20 @@ var objective := ""
 var detail := ""
 var action_label := ""
 var target_position := Vector3.ZERO
+var park_lock := false
+var drive_factor := 1.0
+var throttle_input := 0.0
 var locked: bool:
 	get:
-		return pump_on
+		return pump_on or park_lock
 
 var work_label: String:
 	get:
-		match _vehicle_id:
-			"patrol_car":
-				return "%d / 3 junctions" % work_done
-			"fire_engine":
-				return "%d / 2 fires" % work_done
-		return ["Awaiting patient", "0 / 2 guides", "1 / 2 guides", "2 / 2 guides", "1 patient delivered"][work_done]
+		return describe_work()
 
 var quality_label: String:
 	get:
-		match _vehicle_id:
-			"patrol_car":
-				return "%.1f s convoy delay" % quality
-			"fire_engine":
-				return "%.1f s off-target spray" % quality
-		return "%d rough event%s" % [int(quality), "" if int(quality) == 1 else "s"]
+		return describe_quality(quality)
 
 var _vehicle_id: String
 var _track: RacingTrack
@@ -58,6 +51,28 @@ var _convoy_distance := -CONVOY_HEADWAY
 var _fire_remaining := 1.0
 var _medical_loaded := false
 var _hard_brake_held := false
+
+
+func describe_work() -> String:
+	match _vehicle_id:
+		"patrol_car":
+			return "%d / 3 junctions" % work_done
+		"fire_engine":
+			return "%d / 2 fires" % work_done
+	return ["Awaiting patient", "0 / 2 guides", "1 / 2 guides", "2 / 2 guides", "1 patient delivered"][work_done]
+
+
+func quality_scale() -> float:
+	return 1.0 if _vehicle_id == "ambulance" else 10.0
+
+
+func describe_quality(value: float) -> String:
+	match _vehicle_id:
+		"patrol_car":
+			return "%.1f s convoy delay" % value
+		"fire_engine":
+			return "%.1f s off-target spray" % value
+	return "%d rough event%s" % [int(value), "" if int(value) == 1 else "s"]
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
