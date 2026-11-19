@@ -242,6 +242,7 @@ func _build_car() -> void:
 	car = ArcadeCar.new()
 	car.name = "PlayerCar"
 	car.vehicle_index = vehicle_index
+	audio.set_road_vehicle(VEHICLE_IDS[vehicle_index])
 	var fitted := bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false))
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
 	car.set_exterior(fitted)
@@ -290,6 +291,7 @@ func _cycle_event(direction: int = 1) -> void:
 
 
 func _prepare_attempt() -> void:
+	audio.reset_vehicle_effects()
 	running = false
 	finished = false
 	_started = false
@@ -661,6 +663,7 @@ func _process(delta: float) -> void:
 	hud.set_opposite_bottom(controls.opposite_bottom)
 	_phase += delta
 	_update_camera(delta)
+	audio.update_vehicle_effects(car, running, delta)
 	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta)
 	if running:
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
