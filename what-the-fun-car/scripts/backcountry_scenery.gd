@@ -25,18 +25,14 @@ func build_destination(track: Node3D) -> void:
 	_plant_country(material)
 
 
-func _landmark(label: String, point: Vector2) -> StaticBody3D:
-	var body := StaticBody3D.new()
-	body.name = label
+func _country_building(label: String, kind: String, point: Vector2, size: Vector3, paint: Color) -> StaticBody3D:
 	_pose = Transform3D(Basis.IDENTITY, Vector3(point.x, _track.ground_height(point), point.y))
-	body.transform = _pose
-	_track.add_child(body)
-	return body
+	return _building(label, kind, size, paint)
 
 
 func _ranger_lodge(point: Vector2) -> void:
-	var body := _landmark("RangerLodge", point)
 	var size := Vector3(12, 4.6, 9)
+	var body := _country_building("RangerLodge", "lodge", point, size, TIMBER)
 	_box_collision(body, size + Vector3.UP, Vector3.UP * (size.y - 1.0) * 0.5)
 	_section(0, TIMBER, Vector3.UP * 1.85, Vector3(12, 5.5, 9))
 	for layer in range(6):
@@ -50,7 +46,7 @@ func _ranger_lodge(point: Vector2) -> void:
 
 
 func _fire_lookout(point: Vector2) -> void:
-	var body := _landmark("SummitLookout", point)
+	var body := _country_building("SummitLookout", "lookout", point, Vector3(7.4, 18.5, 7.4), TIMBER)
 	for x: float in [-2.8, 2.8]:
 		for z: float in [-2.8, 2.8]:
 			var foot := Vector3(x, -2, z)
@@ -70,7 +66,7 @@ func _fire_lookout(point: Vector2) -> void:
 
 
 func _scale_house(point: Vector2) -> void:
-	var body := _landmark("QuarryScaleHouse", point)
+	var body := _country_building("QuarryScaleHouse", "scale_house", point, Vector3(12, 5.2, 9), Color("cda279"))
 	_box_collision(body, Vector3(12, 6.2, 9), Vector3(0, 2.1, 0))
 	_section(0, Color("cda279"), Vector3(0, 2.1, 0), Vector3(12, 6.2, 9))
 	_section(0, STEEL, Vector3(0, 5.29, 0), Vector3(12.8, 0.42, 9.8))
@@ -84,7 +80,7 @@ func _scale_house(point: Vector2) -> void:
 
 
 func _headframe(point: Vector2) -> void:
-	var body := _landmark("CopperHeadframe", point)
+	var body := _country_building("CopperHeadframe", "headframe", point, Vector3(10, 30, 11), RUST)
 	for x: float in [-4.4, 4.4]:
 		for z: float in [-5.2, 5.2]:
 			var foot := Vector3(x, -2.0, z)
@@ -112,7 +108,7 @@ func _headframe(point: Vector2) -> void:
 
 
 func _ore_bins(point: Vector2) -> void:
-	var body := _landmark("OreHoppers", point)
+	var body := _country_building("OreHoppers", "ore_hoppers", point, Vector3(21.7, 14, 7.1), RUST)
 	for x: float in [-7.3, 0, 7.3]:
 		for dx: float in [-2.45, 2.45]:
 			for z: float in [-2.45, 2.45]:
@@ -126,7 +122,12 @@ func _ore_bins(point: Vector2) -> void:
 
 
 func _route_board(point: Vector2, caption: String, paint_color: Color) -> void:
-	var body := _landmark("RouteMarker", point)
+	_drawing_building = null
+	_pose = Transform3D(Basis.IDENTITY, Vector3(point.x, _track.ground_height(point), point.y))
+	var body := StaticBody3D.new()
+	body.name = "RouteMarker"
+	body.transform = _pose
+	_track.add_child(body)
 	for x: float in [-2.4, 2.4]:
 		_section(0, TIMBER, Vector3(x, 1.7, 0), Vector3(0.21, 4.6, 0.21))
 		_box_collision(body, Vector3(0.21, 4.6, 0.21), Vector3(x, 1.7, 0))

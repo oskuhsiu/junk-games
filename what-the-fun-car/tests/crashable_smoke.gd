@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Town = preload("res://scripts/port_alder.gd")
-const Scenery = preload("res://scripts/port_alder_scenery.gd")
+const Building = preload("res://scripts/breakable_building.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
 const PROPS := {
 	"cone": [Vector2(-5.2, -11), 4400.0],
@@ -183,10 +183,10 @@ func _sedan() -> bool:
 	var healthy := await _acceleration_sample()
 	_check(game.audio._engine.playing, "Healthy sedan engine runs under throttle")
 	var original_scale := game.car._damage_body.scale
-	var house := _house(FARM) as Scenery.CrashableFarmhouse
+	var house := _house(FARM) as Building
 	await _drive_into(house, FARM_HEADING, 18.0, 94.0)
 	var first_damage := game.car.damage
-	_check(hits.size() == 1 and absf(incoming - 18.0) < 0.45 and contact_normal.x < -0.99 and hits[0] < 65000 and not house.broken, "Sedan hits the intact farmhouse head-on at 18 m/s")
+	_check(hits.size() == 1 and absf(incoming - 18.0) < 0.45 and contact_normal.x < -0.99 and hits[0] < 65000 and house.damage_stage == 1, "Sedan cracks the farmhouse head-on at 18 m/s")
 	_check(first_damage > 0.0 and first_damage < 1.0 and game.car._damage_body.scale.z < original_scale.z and game.car._engine_smoke.emitting and game.hud._best.text.begins_with("DAMAGE"), "Sedan takes driveable damage on a fixed building")
 	Input.action_press("accelerate")
 	await _frames(135)
@@ -195,7 +195,7 @@ func _sedan() -> bool:
 	game.hud.start_requested.emit()
 	await _frames(90)
 	Input.action_release("accelerate")
-	_check(hits.size() < 8 and hits.filter(func(s: float) -> bool: return s >= 5.0 * game.car.mass).size() == 1 and is_equal_approx(game.car.damage, first_damage) and not house.broken, "Uninterrupted wall pressure through pause counts once")
+	_check(hits.size() < 8 and hits.filter(func(s: float) -> bool: return s >= 5.0 * game.car.mass).size() == 1 and is_equal_approx(game.car.damage, first_damage) and house.damage_stage < 3, "Uninterrupted wall pressure through pause counts once")
 	_check(game.car.global_position.x < -283.5, "Intact farmhouse blocks passage")
 	var damaged := await _acceleration_sample()
 	print("Sedan damage %.1f%%: first-second acceleration %.2f to %.2f m/s" % [first_damage * 100.0, healthy, damaged])
@@ -241,13 +241,13 @@ func _mixer() -> bool:
 	_check(await _acceleration_sample() > 2.0 and game.car.damage == 0.0, "Mixer drives after breaking a light object")
 	await _wreckage_after_drive("crate", 14.0)
 	await _restart()
-	var house := _house(FARM) as Scenery.CrashableFarmhouse
+	var house := _house(FARM) as Building
 	var neighbor := _house(NEIGHBOR)
 	await _drive_into(house, FARM_HEADING, 6.0, 22.0)
-	_check(hits.size() > 0 and hits[0] < 65000 and not house.broken, "Mixer nudges the farmhouse below threshold")
+	_check(hits.size() > 0 and hits[0] < 65000 and house.damage_stage < 3, "Mixer nudges the farmhouse below threshold")
 	for method in ["restart", "edge", "garage"]:
 		await _drive_into(house, FARM_HEADING, 18.0, 104.0)
-		_check(hits.size() > 0 and absf(incoming - 18.0) < 0.45 and contact_normal.x < -0.99 and hits[0] >= 65000 and house.broken, "Mixer collapses the same farmhouse head-on at 18 m/s")
+		_check(hits.size() > 0 and absf(incoming - 18.0) < 0.45 and contact_normal.x < -0.99 and hits[0] >= 65000 and house.damage_stage == 3, "Mixer collapses the same farmhouse head-on at 18 m/s")
 		target = neighbor
 		hits.clear()
 		Input.action_press("accelerate")
@@ -259,7 +259,7 @@ func _mixer() -> bool:
 		await _frames(10)
 		game.hud.start_requested.emit()
 		await _frames(5)
-		_check(house.broken and house.rubble_visual.visible and not house.intact_visual.visible and house.intact_collision.disabled, "Pause keeps farmhouse rubble")
+		_check(house.damage_stage == 3 and house.damage_art.is_visible_in_tree() and not house._ruin_hulls.is_empty() and house.get_child(0).disabled, "Pause keeps farmhouse rubble")
 		match method:
 			"restart":
 				await _restart()
@@ -273,11 +273,11 @@ func _mixer() -> bool:
 				game.hud.free_drive_requested.emit()
 				await _frames(40)
 				_watch_car()
-				house = _house(FARM) as Scenery.CrashableFarmhouse
+				house = _house(FARM) as Building
 				neighbor = _house(NEIGHBOR)
-		_check(game.car.global_position.distance_to(Layout.SPAWN) < 3.0 and not house.broken and game.car.damage == 0.0, "%s restores the house and car at spawn" % method)
+		_check(game.car.global_position.distance_to(Layout.SPAWN) < 3.0 and house.damage_stage == 0 and game.car.damage == 0.0, "%s restores the house and car at spawn" % method)
 		await _drive_into(house, FARM_HEADING, 3.0, 12.0)
-		_check(hits.size() > 0 and not house.broken and game.car.global_position.x < -283.5, "%s restores solid farmhouse walls" % method)
+		_check(hits.size() > 0 and house.damage_stage < 3 and game.car.global_position.x < -283.5, "%s restores solid farmhouse walls" % method)
 	return true
 
 
