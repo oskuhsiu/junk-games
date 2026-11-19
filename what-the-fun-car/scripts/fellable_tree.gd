@@ -67,6 +67,7 @@ var art_poses: Array[Transform3D] = []
 var _standing: Transform3D
 var _fall_axis: Vector3
 var _fall_angle: float
+var _root_depth: float
 var _trunk_height: float
 var _radius: float
 var _fall: Tween
@@ -103,11 +104,20 @@ func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> 
 	_fall_axis = Vector3.UP.cross(push)
 	var foot := Vector2(position.x, position.z)
 	var run := Vector2(push.x, push.z)
-	var slope := -INF
-	for sample_index in range(1, 5):
-		var distance := _trunk_height * sample_index / 4.0
-		slope = maxf(slope, (track.ground_height(foot + run * distance) - position.y) / distance)
-	_fall_angle = PI * 0.5 - atan(slope)
+	var surface_offset: float = track.ISLAND_SURFACE_Y if species == &"orchard" else 0.0
+	_root_depth = _radius - surface_offset + 0.04
+	var tip_radius := _radius if species == &"orchard" else _radius * 0.80
+	_fall_angle = PI * 0.5
+	for iteration in 3:
+		var reach := _trunk_height * sin(_fall_angle)
+		var grade := -INF
+		for sample_index in range(1, 5):
+			var fraction := sample_index / 4.0
+			var distance := reach * fraction
+			var clearance := tip_radius if sample_index == 4 else -_radius * (1.0 - fraction)
+			var surface: float = track.ground_height(foot + run * distance) + surface_offset
+			grade = maxf(grade, (surface + clearance - (position.y - _root_depth)) / distance)
+		_fall_angle = PI * 0.5 - atan(grade)
 	stage = Stage.FALLING
 	track.road_objects_reset.connect(reset, CONNECT_ONE_SHOT)
 	var tint := Color("678764") if species == &"saguaro" else Color("936846")
@@ -118,7 +128,7 @@ func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> 
 
 
 func _tip(fraction: float) -> void:
-	transform = Transform3D(Basis(_fall_axis, _fall_angle * fraction), _standing.origin + Vector3.UP * (_radius * fraction))
+	transform = Transform3D(Basis(_fall_axis, _fall_angle * fraction), _standing.origin + Vector3.DOWN * (_root_depth * fraction))
 	_sync_art()
 
 
