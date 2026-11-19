@@ -16,11 +16,21 @@ const VEHICLE_NAMES := [
 	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
 	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
 	"Biplane", "Twin Turboprop", "Jet Airliner",
+	"Passenger Van", "Family SUV", "City Hatch", "Family Sedan",
+	"Flatbed Tow", "Mail Van", "Baggage Tug", "Refuse Truck",
+	"Street Sweeper", "Snowplow", "Bucket Truck", "Mobile Crane",
+	"Concrete Mixer", "Excavator", "Forklift", "Farm Tractor",
+	"Broadcast Truck",
 ]
 const VEHICLE_IDS := [
 	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
 	"box_truck", "road_roller", "city_bus", "parade_tank", "alder_locomotive", "airfield_plane",
 	"biplane", "twin_turboprop", "jet_airliner",
+	"passenger_van", "family_suv", "city_hatch", "family_sedan",
+	"flatbed_tow", "mail_van", "baggage_tug", "refuse_truck",
+	"street_sweeper", "snowplow", "bucket_truck", "mobile_crane",
+	"concrete_mixer", "excavator", "forklift", "farm_tractor",
+	"broadcast_truck",
 ]
 const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
@@ -77,7 +87,8 @@ var _impact_offset := Vector3.ZERO
 var _impact_strength := 0.0
 var _phase := 0.0
 var _camera_initialized := false
-var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3]
+var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
+	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3]
 var _race_course := 0
 var _race_event := 0
 var _view_chosen := false

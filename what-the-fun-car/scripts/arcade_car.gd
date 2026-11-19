@@ -6,6 +6,7 @@ signal collision_event(impact: float, direction: Vector3)
 const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
 const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
 const FLEET_BODYWORK = preload("res://assets/cars/fleet_bodywork.gd")
+const VEHICLE_BODYWORK = preload("res://assets/cars/vehicle_bodywork.gd")
 const RAIL_STOCK = preload("res://scripts/alder_rail_stock.gd")
 const AIRPLANE = preload("res://scripts/airplane_visual.gd")
 const EXTERIOR = preload("res://assets/cars/exterior.gd")
@@ -13,6 +14,11 @@ const DEFAULT_PAINT: Array[Color] = [
 	Color("ffbf40"), Color("34bfb4"), Color("25b5ac"), Color("f8bb39"), Color("e45035"),
 	Color("ce6644"), Color("eeb53e"), Color("43a89e"), Color("597b78"), RAIL_STOCK.PETROL, AIRPLANE.PAINT,
 	Color("e45035"), Color("25b5ac"), Color("fff0cd"),
+	Color("fff0cd"), Color("25b5ac"), Color("f8bb39"), Color("e45035"),
+	Color("f8bb39"), Color("fff0cd"), Color("f8bb39"), Color("25b5ac"),
+	Color("25b5ac"), Color("e45035"), Color("fff0cd"), Color("f8bb39"),
+	Color("e45035"), Color("f8bb39"), Color("f8bb39"), Color("25b5ac"),
+	Color("fff0cd"),
 ]
 const AIRCRAFT_KINDS := {
 	10: AIRPLANE.Kind.SINGLE, 11: AIRPLANE.Kind.BIPLANE,
@@ -32,6 +38,9 @@ var cockpit_eye := Vector3(0.0, 0.85, -0.45)
 var chase_scale := 1.0
 var reverse_gear: bool = false
 var speed_kph: float = 0.0
+var suspension_compression := 0.0
+var _suspension_velocity := 0.0
+var _previous_vertical_speed := 0.0
 var drift_strength: float = 0.0
 var slip_angle: float = 0.0
 var engine_load: float = 0.0
@@ -68,6 +77,7 @@ var _steering_gain: float = 0.16
 var _parking_steering_gain: float = 0.29
 var _maximum_yaw: float = 1.05
 var _drift_yaw: float = 1.35
+var _speed_limit := INF
 var _wheel_radius: float = 0.375
 var _body_lean: float = 0.12
 var _skid_marks: MultiMesh
@@ -224,6 +234,23 @@ func _ready() -> void:
 			_wheel_radius = RAIL_STOCK.WHEEL_RADIUS * RAIL_SCALE
 			cockpit_eye = RAIL_STOCK.CAB_EYE * RAIL_SCALE - Vector3.UP * 0.675
 			chase_scale = 1.65
+	if vehicle_index >= VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
+		var spec: Dictionary = VEHICLE_BODYWORK.CHASSIS[vehicle_index]
+		size = spec.size
+		mass = spec.mass
+		_drive_acceleration = spec.acceleration
+		_brake_deceleration = spec.braking
+		_parking_steering_gain = spec.parking_steer
+		_steering_gain = spec.road_steer
+		_maximum_yaw = spec.yaw
+		_drift_yaw = spec.yaw * 1.12
+		_steering_response = maxf(6.0, size.z * 1.7)
+		_wheel_radius = spec.radius
+		_body_lean = spec.lean
+		_road_grip = 11.5 if vehicle_index == VEHICLE_BODYWORK.Kind.FAMILY_SEDAN else 9.0
+		_speed_limit = spec.get("speed_limit", INF)
+		chase_scale = clampf(size.z / 4.35, 0.96, 1.52)
+		cockpit_eye = Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92)
 	if not _paint_selected:
 		_paint_color = DEFAULT_PAINT[vehicle_index]
 	var main_wheel := Vector3(0.91, -1.0, -0.72)
@@ -265,6 +292,10 @@ func _ready() -> void:
 		_rail_stock.locomotive_paint.albedo_color = _paint_color
 		model = _rail_stock
 		model.scale = Vector3.ONE * RAIL_SCALE
+	elif vehicle_index >= VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
+		_fleet_bodywork = VEHICLE_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
+		model = _fleet_bodywork.model
+		_brake_material = _fleet_bodywork.brake
 	elif vehicle_index >= 5:
 		_fleet_bodywork = FLEET_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
 		model = _fleet_bodywork.model
@@ -282,7 +313,7 @@ func _ready() -> void:
 	model.name = "Model"
 	if _airplane == null:
 		model.position.y = -0.675
-	if vehicle_index <= 8:
+	if _rail_stock == null and _airplane == null:
 		model.rotation.y = PI
 		_body = model.get_node("body") as MeshInstance3D
 		for wheel_name: String in BODYWORK.WHEEL_NAMES:
@@ -427,12 +458,25 @@ func set_paint(color: Color) -> void:
 		(_body.material_override as StandardMaterial3D).albedo_color = color
 
 
+func set_work_pose(deployment: float, swing: float = 0.0, cycle: float = 0.0) -> void:
+	if _fleet_bodywork != null:
+		_fleet_bodywork.set_work_pose(clampf(deployment, 0.0, 1.0), swing, cycle)
+
+
+func work_tip_world() -> Vector3:
+	if _fleet_bodywork != null and _fleet_bodywork.work_tip != null:
+		return _fleet_bodywork.work_tip.global_position
+	return global_position
+
+
 func set_beacons(active: bool) -> void:
 	if _emergency_bodywork != null:
 		_emergency_bodywork.set_beacons(active)
 
 
 func reset_to(spawn: Transform3D) -> void:
+	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
+	set_work_pose(0.0)
 	_reset_transform = spawn
 	_pending_reset = true
 	if is_inside_tree():
@@ -453,6 +497,9 @@ func reset_to(spawn: Transform3D) -> void:
 	slip_angle = 0.0
 	engine_load = 0.0
 	grounded = false
+	suspension_compression = 0.0
+	_suspension_velocity = 0.0
+	_previous_vertical_speed = 0.0
 	_last_skid_points.clear()
 	if _skid_marks != null:
 		_skid_marks.visible_instance_count = 0
@@ -512,7 +559,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss)
 		var lateral_acceleration := clampf(-lateral_speed * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
-		var drive_acceleration := _drive_acceleration
+		var drive_acceleration := _drive_acceleration * clampf(_speed_limit - speed, 0.0, 1.0)
 		if reverse_gear:
 			drive_acceleration = -clampf((forward_speed + 3.45) * 3.0, 0.0, 3.6)
 		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
@@ -539,9 +586,12 @@ func _physics_process(delta: float) -> void:
 	var forward_speed := linear_velocity.dot(-global_basis.z)
 	var wheel_lock := lerpf(deg_to_rad(39.0), 0.5, _road_steering_blend(speed_kph / 3.6))
 	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / _wheel_radius, TAU)
-	var steer_wheels := vehicle_index != 6 and vehicle_index != 8
+	var steer_wheels := vehicle_index not in [6, 8, VEHICLE_BODYWORK.Kind.EXCAVATOR]
 	for index: int in _wheels.size():
-		_wheels[index].rotation = Vector3(_wheel_spin, -_steering * wheel_lock if steer_wheels and index < 2 else 0.0, 0.0)
+		var yaw := -_steering * wheel_lock if steer_wheels and index < 2 else 0.0
+		if vehicle_index == VEHICLE_BODYWORK.Kind.FORKLIFT:
+			yaw = _steering * wheel_lock if index >= 2 else 0.0
+		_wheels[index].rotation = Vector3(_wheel_spin, yaw, 0.0)
 	if _fleet_bodywork != null:
 		_fleet_bodywork.update_motion(forward_speed * delta)
 	if _rail_stock != null:
@@ -550,6 +600,14 @@ func _physics_process(delta: float) -> void:
 		var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
 		_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
 		_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
+	if vehicle_index == VEHICLE_BODYWORK.Kind.FAMILY_SUV:
+		var vertical_change := linear_velocity.y - _previous_vertical_speed
+		_previous_vertical_speed = linear_velocity.y
+		if grounded:
+			_suspension_velocity += clampf(vertical_change, -4.0, 4.0) * 0.68
+		_suspension_velocity -= (suspension_compression * 75.0 + _suspension_velocity * 6.5) * delta
+		suspension_compression = clampf(suspension_compression + _suspension_velocity * delta, -0.14, 0.21)
+		_body.position.y = -suspension_compression
 	advance_flight_visual(delta)
 	if _brake_material != null:
 		_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
