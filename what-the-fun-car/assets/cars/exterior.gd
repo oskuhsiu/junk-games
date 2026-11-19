@@ -91,4 +91,23 @@ static func build(vehicle: int) -> Node3D:
 				pod.rings = 6
 				PARTS.part(kit, pod_center, pod, PARTS.material(CREAM)).rotation.x = PI * 0.5
 				PARTS.cylinder(kit, pod_center, 0.225, 0.105, ORANGE, 12).rotation.x = PI * 0.5
+		_:
+			var specs := preload("res://assets/cars/vehicle_bodywork.gd")
+			var chassis: Dictionary = specs.CHASSIS[vehicle]
+			var size: Vector3 = chassis.size
+			if vehicle <= specs.Kind.FAMILY_SEDAN:
+				kit.position = Vector3(0, size.y + 0.028, -size.z * 0.06)
+				for side: float in [-1.0, 1.0]:
+					for end: float in [-1.0, 1.0]:
+						PARTS.block(kit, Vector3(side * size.x * 0.31, 0.035, end * 0.28), Vector3(0.076, 0.12, 0.11), DARK)
+					PARTS.block(kit, Vector3(0, 0.11, side * 0.28), Vector3(size.x * 0.70, 0.065, 0.08), STEEL)
+				PARTS.block(kit, Vector3(0, 0.22, 0), Vector3(size.x * 0.48, 0.16, 0.82), CREAM)
+				PARTS.block(kit, Vector3(0, 0.32, 0), Vector3(size.x * 0.49, 0.065, 0.83), ORANGE)
+			else:
+				kit.position = Vector3(size.x * 0.32, 0.81, -size.z * 0.477)
+				for side: float in [-1.0, 1.0]:
+					PARTS.block(kit, Vector3(side * 0.11, 0.27, 0), Vector3(0.05, 0.55, 0.06), STEEL)
+				PARTS.block(kit, Vector3(0, 0.56, 0), Vector3(0.48, 0.25, 0.11), ORANGE)
+				for stripe: int in 3:
+					PARTS.block(kit, Vector3(-0.15 + stripe * 0.14, 0.56, -0.063), Vector3(0.062, 0.25, 0.02), CREAM).rotation.z = -0.24
 	return kit

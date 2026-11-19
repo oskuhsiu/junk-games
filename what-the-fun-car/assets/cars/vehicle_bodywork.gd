@@ -199,9 +199,20 @@ func _passenger(size: Vector3, radius: float) -> void:
 	var front_glass := half * (0.74 if kind == Kind.PASSENGER_VAN else 0.49)
 	var roof_front := front_glass - (0.37 if kind == Kind.PASSENGER_VAN else 0.54)
 	var top := size.y - 0.04
-	_shell(accent, [Vector4(-half, width * 0.88, sill + 0.06, belt * 0.97),
-		Vector4(-half + 0.22, width, sill, belt), Vector4(half * 0.70, width, sill, belt),
-		Vector4(half, width * 0.91, sill + 0.055, belt * 0.86)], 0.09)
+	var axles: Array[float] = [CHASSIS[kind].rear_axle, CHASSIS[kind].front_axle]
+	var sections: Array[Vector4] = [Vector4(-half, width * 0.88, sill + 0.055, belt * 0.94)]
+	var arch := radius + 0.062
+	var arch_edge := sqrt(arch * arch - pow(maxf(sill - radius, 0), 2))
+	for axle in axles:
+		for point in 11:
+			var offset := lerpf(-arch_edge, arch_edge, point / 10.0)
+			var lower := maxf(sill, radius + sqrt(maxf(0, arch * arch - offset * offset)))
+			sections.append(Vector4(axle + offset, width, lower, belt))
+	sections.append(Vector4(half * 0.90, width * 0.97, sill, belt * 0.94))
+	sections.append(Vector4(half, width * 0.89, sill + 0.055, belt * 0.86))
+	_shell(accent, sections, 0.035)
+	_box(Vector3(0, (belt + sill) * 0.5, 0), Vector3(width * 1.40, belt - sill, half * 1.82), _trim)
+
 	_shell(_glass, [Vector4(rear_glass, width * 0.94, belt - 0.05, belt + 0.05),
 		Vector4(roof_rear, width * 0.85, belt - 0.04, top),
 		Vector4(roof_front, width * 0.85, belt - 0.04, top),
@@ -217,7 +228,20 @@ func _passenger(size: Vector3, radius: float) -> void:
 			var z := lerpf(roof_rear, roof_front, fraction)
 			PARTS.rail(body, Vector3(side * width * 0.93, belt, z), Vector3(side * width * 0.86, top, z), 0.068, _trim)
 			_box(Vector3(side * width, belt - 0.088, z + 0.13), Vector3(0.044, 0.041, 0.16), _steel)
-		_box(Vector3(side * width, sill + 0.077, 0), Vector3(0.046, 0.081, half * 1.63), _trim)
+		var central_sill := axles[1] - axles[0] - arch * 2.0
+		_box(Vector3(side * width, sill + 0.051, (axles[1] + axles[0]) * 0.5), Vector3(0.052, 0.070, central_sill), _trim)
+		for axle in axles:
+			var previous := Vector3(side * width, sill + 0.035, axle - arch_edge)
+			for point in range(1, 11):
+				var offset := lerpf(-arch_edge, arch_edge, point / 10.0)
+				var height := maxf(sill, radius + sqrt(maxf(0.0, arch * arch - offset * offset)))
+				var next := Vector3(side * width, height + 0.035, axle + offset)
+				PARTS.rail(body, previous, next, 0.047, _trim)
+				previous = next
+		var door_gap := lerpf(roof_rear, roof_front, 0.29 if kind != Kind.CITY_HATCH else 0.39)
+		PARTS.rail(body, Vector3(side * width, sill + 0.11, door_gap), Vector3(side * width, belt - 0.07, door_gap + 0.02), 0.017, _trim)
+		var sail := 0.27 if kind == Kind.PASSENGER_VAN else 0.11
+		PARTS.rail(body, Vector3(side * width * 0.90, belt + 0.06, rear_glass + sail), Vector3(side * width * 0.855, top, roof_rear + sail), 0.081, accent)
 		_box(Vector3(side * (width + 0.043), belt + 0.102, front_glass - 0.14), Vector3(0.14, 0.11, 0.22), accent)
 		if kind == Kind.PASSENGER_VAN:
 			_box(Vector3(side * width, belt - 0.15, -half * 0.48), Vector3(0.045, 0.035, half * 0.76), _steel)
@@ -225,24 +249,53 @@ func _passenger(size: Vector3, radius: float) -> void:
 			PARTS.rail(body, Vector3(side * width * 0.66, top + 0.057, roof_front), Vector3(side * width * 0.66, top + 0.057, roof_rear), 0.066, _trim)
 	_lights(size.x, half, -half, belt * 0.73)
 	_box(Vector3(0, belt * 0.69, half + 0.008), Vector3(width * 0.88, belt * 0.20, 0.045), _trim)
+	for row in 3:
+		_box(Vector3(0, belt * 0.62 + row * 0.044, half + 0.035), Vector3(width * 0.79, 0.017, 0.016), _steel)
+	var wiper_base := Vector3(-width * 0.61, belt + 0.080, front_glass - 0.011)
+	PARTS.rail(body, wiper_base, wiper_base + Vector3(width * 0.75, 0.056, -0.04), 0.027, _trim)
 	_box(Vector3(0, belt * 0.55, -half - 0.014), Vector3(0.47, 0.14, 0.032), _cream)
 
 
 func _cab(parent: Node3D, base: Vector3, size: Vector3) -> void:
 	var cab := _joint(parent, "Cab", base)
 	_piece(cab, Vector3.UP * size.y * 0.21, Vector3(size.x, size.y * 0.42, size.z), accent)
-	_piece(cab, Vector3(0, size.y * 0.68, -0.04), Vector3(size.x * 0.91, size.y * 0.51, size.z * 0.87), _glass)
-	_piece(cab, Vector3(0, size.y * 0.965, -0.05), Vector3(size.x * 0.97, size.y * 0.07, size.z * 0.98), accent)
+	var belt := size.y * 0.42
+	var roof := size.y * 0.95
+	var base_x := size.x * 0.47
+	var roof_x := size.x * 0.44
+	var front := size.z * 0.49
+	var rear := -size.z * 0.46
+	var roof_front := front - size.z * 0.14
+	var roof_rear := rear + size.z * 0.037
+	var bottom_right := Vector3(base_x, belt, front)
+	var upper_right := Vector3(roof_x, roof, roof_front)
+	PARTS.panel(cab, bottom_right * Vector3(-1, 1, 1), bottom_right, upper_right, upper_right * Vector3(-1, 1, 1), Vector3.BACK, _glass)
+	PARTS.panel(cab, Vector3(-base_x, belt, rear), Vector3(base_x, belt, rear), Vector3(roof_x, roof, roof_rear), Vector3(-roof_x, roof, roof_rear), Vector3.FORWARD, _glass)
+	_piece(cab, Vector3(0, roof, (roof_rear + roof_front) * 0.5), Vector3(size.x * 0.92, size.y * 0.07, roof_front - roof_rear + 0.11), accent)
 	for side: float in [-1.0, 1.0]:
-		for end: float in [-1.0, 1.0]:
-			PARTS.rail(cab, Vector3(side * size.x * 0.46, size.y * 0.42, end * size.z * 0.45 - 0.04), Vector3(side * size.x * 0.46, size.y * 0.96, end * size.z * 0.45 - 0.04), 0.066, accent)
-		_piece(cab, Vector3(side * size.x * 0.47, size.y * 0.68, -size.z * 0.14), Vector3(0.04, size.y * 0.51, 0.057), _trim)
-		_piece(cab, Vector3(side * size.x * 0.53, size.y * 0.53, size.z * 0.30), Vector3(0.13, 0.13, 0.13), _trim)
+		var a := Vector3(side * base_x, belt, front)
+		var b := Vector3(side * base_x, belt, rear)
+		var c := Vector3(side * roof_x, roof, roof_rear)
+		var d := Vector3(side * roof_x, roof, roof_front)
+		PARTS.panel(cab, a, b, c, d, Vector3.RIGHT * side, _glass)
+		PARTS.rail(cab, a, d, 0.066, accent)
+		PARTS.rail(cab, b, c, 0.066, accent)
+		PARTS.rail(cab, a.lerp(b, 0.70), d.lerp(c, 0.70), 0.042, _trim)
+		PARTS.rail(cab, a * Vector3(0.63, 1, 1) + Vector3.UP * 0.025, a * Vector3(0.11, 1, 1) + Vector3(0, 0.080, -0.007), 0.027, _trim)
+		_piece(cab, Vector3(side * size.x * 0.50, belt * 0.80, rear * 0.36), Vector3(0.045, 0.046, 0.16), _steel)
+		_piece(cab, Vector3(side * size.x * 0.49, -0.025, 0), Vector3(0.105, 0.084, size.z * 0.66), _steel)
+		PARTS.rail(cab, a + Vector3.UP * 0.09, a + Vector3(side * 0.11, 0.15, 0), 0.037, _steel)
+		_piece(cab, a + Vector3(side * 0.13, 0.23, 0), Vector3(0.087, 0.19, 0.12), _trim)
+	_piece(cab, Vector3(0, belt * 0.45, size.z * 0.50), Vector3(size.x * 0.44, 0.19, 0.046), _trim)
+	for slat in 3:
+		_piece(cab, Vector3(0, belt * 0.45 - 0.055 + 0.052 * slat, size.z * 0.50 + 0.03), Vector3(size.x * 0.39, 0.015, 0.012), _steel)
 
 
 func _lights(width: float, front: float, rear: float, height: float = 0.76) -> void:
 	for side: float in [-1.0, 1.0]:
-		_box(Vector3(side * width * 0.34, height, front), Vector3(width * 0.17, 0.13, 0.075), _headlight)
+		_box(Vector3(side * width * 0.34, height, front), Vector3(width * 0.19, 0.16, 0.083), _trim)
+		_box(Vector3(side * width * 0.34, height + 0.008, front + 0.039), Vector3(width * 0.16, 0.108, 0.035), _headlight)
+		_box(Vector3(side * width * 0.42, height + 0.012, front + 0.039), Vector3(0.048, 0.095, 0.035), _amber)
 		_box(Vector3(side * width * 0.34, height, rear), Vector3(width * 0.15, 0.13, 0.075), brake)
 	_box(Vector3(0, height - 0.18, front), Vector3(width * 0.79, 0.10, 0.09), _trim)
 	_box(Vector3(0, height - 0.18, rear), Vector3(width * 0.78, 0.11, 0.09), _trim)
@@ -323,7 +376,7 @@ func _tug() -> void:
 func _refuse() -> void:
 	_shell(accent, [Vector4(-2.77, 1.0, 0.86, 1.82), Vector4(-2.22, 1.12, 0.83, 2.60), Vector4(-1.85, 1.13, 0.83, 2.75), Vector4(1.05, 1.12, 0.83, 2.60)], 0.13)
 	for side: float in [-1.0, 1.0]:
-		for z: float in [-1.7,-0.75,0.2,0.95]:
+		for z: float in [-1.7, -0.75, 0.2, 0.95]:
 			PARTS.rail(body, Vector3(side * 1.128, 1.06, z - 0.2), Vector3(side * 1.128, 2.53, z + 0.05), 0.08, _cream)
 	_box(Vector3(0, 1.30, -2.78), Vector3(1.80, 0.70, 0.10), _trim)
 	joint = _joint(body, "BinLift", Vector3(0, 1.25, -2.77))
@@ -333,7 +386,7 @@ func _refuse() -> void:
 
 func _sweeper() -> void:
 	_shell(accent, [Vector4(-1.60, 0.64, 0.52, 1.49), Vector4(-1.35, 0.72, 0.55, 1.65), Vector4(0.25, 0.71, 0.55, 1.61)], 0.08)
-	for z: float in [-1.19,-0.91,-0.63,-0.35]:
+	for z: float in [-1.19, -0.91, -0.63, -0.35]:
 		_box(Vector3(-0.727, 1.28, z), Vector3(0.035, 0.30, 0.06), _steel)
 	joint = _joint(body, "BrushArm", Vector3(-0.87, 0.39, 0.69))
 	PARTS.rail(joint, Vector3(0.37, 0.23, -0.23), Vector3.ZERO, 0.071, _steel)
@@ -368,24 +421,27 @@ func _bucket() -> void:
 	_piece(linkage, Vector3(0, 0.26, -1.1), Vector3(0.24, 0.22, 2.27), _cream)
 	tool = _joint(linkage, "WorkBasket", Vector3(0, 0.27, -2.20))
 	_piece(tool, Vector3(0, 0.28, 0), Vector3(1.05, 0.58, 0.76), _cream)
-	for side: float in [-1.0,1.0]:
+	for side: float in [-1.0, 1.0]:
 		PARTS.rail(tool, Vector3(side * 0.47, 0.55, -0.31), Vector3(side * 0.47, 0.86, -0.31), 0.044, _steel)
-	PARTS.rail(tool,Vector3(-0.47, 0.86, -0.31),Vector3(0.47, 0.86, -0.31),0.044,_steel)
+	PARTS.rail(tool, Vector3(-0.47, 0.86, -0.31), Vector3(0.47, 0.86, -0.31), 0.044, _steel)
 	work_tip = _joint(tool, "BucketFloor", Vector3.ZERO)
 	set_work_pose(0)
 
 
 func _crane() -> void:
 	_box(Vector3(0, 1.00, -0.54), Vector3(2.20, 0.53, 4.01), accent)
-	for side: float in [-1.0,1.0]:
-		for z: float in [-2.0,0.72]:
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-2.0, 0.72]:
 			var support := _joint(body, "Outrigger", Vector3(side * 0.98, 0.83, z))
 			_piece(support, Vector3.ZERO, Vector3(0.32, 0.34, 0.32), _steel)
 			_spool(support, Vector3.DOWN * 0.21, 0.20, 0.20, 0.11, _trim)
 			supports.append(support)
 	joint = _joint(body, "SlewRing", Vector3(0, 1.45, -0.30))
 	_spool(joint, Vector3.ZERO, 0.61, 0.58, 0.29, _trim)
-	linkage = _joint(joint, "Jib", Vector3(0, 0.31, 0))
+	_piece(joint, Vector3(0, 0.26, -0.67), Vector3(1.61, 0.55, 0.93), accent)
+	for stripe: int in 4:
+		_piece(joint, Vector3(-0.57 + stripe * 0.36, 0.26, -1.14), Vector3(0.135, 0.42, 0.035), _trim).rotation.z = -0.34
+	linkage = _joint(joint, "Jib", Vector3(0, 0.70, 0))
 	_piece(linkage, Vector3(0, 0, 1.15), Vector3(0.40, 0.36, 2.36), _amber)
 	tool = _joint(linkage, "Extension", Vector3(0, 0, 1.42))
 	_piece(tool, Vector3(0, 0, 0.56), Vector3(0.25, 0.23, 1.16), _steel)
@@ -409,18 +465,28 @@ func _mixer() -> void:
 		_piece(tool, Vector3(sin(angle) * 0.979, 0.12, cos(angle) * 0.979), Vector3(0.19, 0.27, 0.023), _amber).rotation.y = angle
 	linkage = _joint(body, "Chute", Vector3(0, 1.35, -1.78))
 	_piece(linkage, Vector3(0, -0.15, -0.43), Vector3(0.53, 0.09, 1.02), _steel).rotation.x = -0.33
-	for side: float in [-1.0,1.0]:
+	for side: float in [-1.0, 1.0]:
 		_piece(linkage, Vector3(side * 0.23, -0.075, -0.43), Vector3(0.054, 0.18, 1.02), _steel).rotation.x = -0.33
 	work_tip = _joint(linkage, "ChuteLip", Vector3(0, -0.32, -0.92))
 
 
 func _excavator() -> void:
-	for side: float in [-1.0,1.0]:
-		var belt := _box(Vector3(side * 0.87, 0.44, 0), Vector3(0.43, 0.62, 2.69), _trim)
+	for side: float in [-1.0, 1.0]:
+		var belt := _box(Vector3(side * 0.84, 0.43, 0), Vector3(0.42, 0.58, 2.20), _trim)
+		for end: float in [-1.0, 1.0]:
+			_axial_cylinder(belt, Vector3(0, 0, end * 1.10), 0.29, 0.42, _trim, 20)
+			_axial_cylinder(belt, Vector3(side * 0.228, 0, end * 1.10), 0.21, 0.035, _steel, 16)
+			_axial_cylinder(belt, Vector3(side * 0.251, 0, end * 1.10), 0.13, 0.028, _trim, 12)
 		for n in 12:
-			_piece(belt, Vector3(side * 0.22, -0.23, -1.24 + n * 0.223), Vector3(0.035, 0.13, 0.11), _steel)
-		for z: float in [-0.54,0.0,0.54]:
-			_axial_cylinder(belt, Vector3(side * 0.23, -0.01, z), 0.23, 0.055, _steel, 12)
+			var z := -1.12 + n * 0.204
+			for end: float in [-1.0, 1.0]:
+				_piece(belt, Vector3(0, end * 0.29, z), Vector3(0.49, 0.055, 0.12), _trim)
+		for z: float in [-0.54, 0.0, 0.54]:
+			var roller := _joint(belt, "TrackRoller", Vector3(side * 0.237, -0.01, z))
+			_axial_cylinder(roller, Vector3.ZERO, 0.23, 0.055, _steel, 16)
+			_axial_cylinder(roller, Vector3(side * 0.039, 0, 0), 0.077, 0.039, _trim, 8)
+			_piece(roller, Vector3(side * 0.038, 0.105, 0), Vector3(0.014, 0.10, 0.045), _trim)
+			extra_wheels.append(roller)
 	joint = _joint(body, "UpperCarriage", Vector3(0, 0.91, 0))
 	_piece(joint, Vector3(0, 0.26, -0.09), Vector3(1.85, 0.54, 2.14), accent)
 	_cab(joint, Vector3(0.48, 0.54, 0.02), Vector3(0.83, 1.12, 1.11))
@@ -431,7 +497,7 @@ func _excavator() -> void:
 	tool = _joint(linkage, "Dipper", Vector3(0, 1.28, 1.24))
 	PARTS.rail(tool, Vector3.ZERO, Vector3(0, -1.25, 0.26), 0.21, _amber)
 	_piece(tool, Vector3(0, -1.33, 0.28), Vector3(0.60, 0.28, 0.56), _steel)
-	for side: float in [-1.0,1.0]:
+	for side: float in [-1.0, 1.0]:
 		_piece(tool, Vector3(side * 0.28, -1.21, 0.28), Vector3(0.068, 0.28, 0.56), _steel)
 	work_tip = _joint(tool, "BucketTeeth", Vector3(0, -1.47, 0.56))
 
@@ -440,30 +506,30 @@ func _forklift() -> void:
 	_shell(accent, [Vector4(-1.58, 0.62, 0.43, 0.98), Vector4(-1.26, 0.70, 0.45, 1.13), Vector4(-0.56, 0.70, 0.46, 0.92), Vector4(0.71, 0.68, 0.43, 0.70)], 0.08)
 	_box(Vector3(0, 0.84, -0.36), Vector3(0.59, 0.12, 0.53), _trim)
 	_box(Vector3(0, 1.06, -0.57), Vector3(0.59, 0.47, 0.093), _trim)
-	for side: float in [-1.0,1.0]:
-		for z: float in [-0.74,0.27]:
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-0.74, 0.27]:
 			PARTS.rail(body, Vector3(side * 0.63, 0.64, z), Vector3(side * 0.61, 1.91, z), 0.07, _trim)
 		_box(Vector3(side * 0.40, 1.02, 0.76), Vector3(0.10, 1.96, 0.14), _steel)
 	_box(Vector3(0, 1.96, -0.24), Vector3(1.36, 0.091, 1.23), accent)
 	joint = _joint(body, "ForkCarriage", Vector3(0, 0.15, 0.83))
-	_piece(joint,Vector3.UP * 0.23,Vector3(1.07, 0.48, 0.11),_trim)
-	for side: float in [-1.0,1.0]:
-		_piece(joint,Vector3(side * 0.36, 0, 0.40),Vector3(0.13, 0.074, 0.87),_steel)
+	_piece(joint,Vector3.UP * 0.23, Vector3(1.07, 0.48, 0.11), _trim)
+	for side: float in [-1.0, 1.0]:
+		_piece(joint, Vector3(side * 0.36, 0, 0.40), Vector3(0.13, 0.074, 0.87), _steel)
 	work_tip = _joint(joint, "ForkTips", Vector3(0, 0.02, 0.82))
 
 
 func _tractor() -> void:
 	_cab(body, Vector3(0, 0.87, -0.42), Vector3(1.23, 1.31, 1.14))
-	_shell(accent, [Vector4(-0.04, 0.51, 0.62, 1.38), Vector4(1.33, 0.51, 0.64, 1.34),Vector4(1.89, 0.46, 0.65, 1.17)],0.05)
-	_box(Vector3(0, 0.97, 1.90),Vector3(0.62, 0.28, 0.04),_trim)
-	_spool(body, Vector3(0.4,1.61,0.55), 0.063, 0.063, 0.62, _trim)
-	joint = _joint(body, "SeedDrill",Vector3(0, 0.59, -0.92))
-	PARTS.rail(joint, Vector3.ZERO, Vector3(0,0.22,-0.65),0.12,_steel)
-	_piece(joint,Vector3(0,0.31,-0.75),Vector3(1.96,0.37,0.49),accent)
-	_piece(joint,Vector3(0,0.52,-0.75),Vector3(2.01,0.07,0.53),_cream)
+	_shell(accent, [Vector4(-0.04, 0.51, 0.62, 1.38), Vector4(1.33, 0.51, 0.64, 1.34),Vector4(1.89, 0.46, 0.65, 1.17)], 0.05)
+	_box(Vector3(0, 0.97, 1.90), Vector3(0.62, 0.28, 0.04), _trim)
+	_spool(body, Vector3(0.4, 1.61, 0.55), 0.063, 0.063, 0.62, _trim)
+	joint = _joint(body, "SeedDrill", Vector3(0, 0.59, -0.92))
+	PARTS.rail(joint, Vector3.ZERO, Vector3(0, 0.22, -0.65), 0.12, _steel)
+	_piece(joint, Vector3(0, 0.31, -0.75), Vector3(1.96, 0.37, 0.49),accent)
+	_piece(joint, Vector3(0, 0.52, -0.75), Vector3(2.01, 0.07, 0.53), _cream)
 	for n in 7:
 		var x := (n - 3) * 0.27
-		PARTS.rail(joint, Vector3(x,0.18,-0.72), Vector3(x,-0.19,-0.9),0.056,_trim)
+		PARTS.rail(joint, Vector3(x, 0.18, -0.72), Vector3(x, -0.19, -0.9), 0.056, _trim)
 	work_tip = _joint(joint, "SeedFurrow", Vector3(0, -0.21, -0.91))
 
 
@@ -491,7 +557,8 @@ func set_work_pose(deployment: float, swing: float = 0.0, cycle: float = 0.0) ->
 			tool.rotation.x = -joint.rotation.x - linkage.rotation.x
 		Kind.MOBILE_CRANE:
 			joint.rotation.y = swing
-			linkage.rotation.x = -0.12 - deployment * 0.55
+			linkage.position.y = 0.70 - deployment * 0.39
+			linkage.rotation.x = -0.18 - deployment * 0.49
 			tool.position.z = 1.42 + deployment * 0.92
 			work_tip.get_parent_node_3d().rotation.x = -linkage.rotation.x
 			for support: Node3D in supports:

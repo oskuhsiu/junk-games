@@ -77,6 +77,7 @@ var _steering_gain: float = 0.16
 var _parking_steering_gain: float = 0.29
 var _maximum_yaw: float = 1.05
 var _drift_yaw: float = 1.35
+var _grip_axle_z := 0.0
 var _speed_limit := INF
 var _wheel_radius: float = 0.375
 var _body_lean: float = 0.12
@@ -248,6 +249,10 @@ func _ready() -> void:
 		_wheel_radius = spec.radius
 		_body_lean = spec.lean
 		_road_grip = 11.5 if vehicle_index == VEHICLE_BODYWORK.Kind.FAMILY_SEDAN else 9.0
+		if vehicle_index == VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
+			_grip_axle_z = -float(spec.rear_axle)
+		elif vehicle_index == VEHICLE_BODYWORK.Kind.FORKLIFT:
+			_grip_axle_z = -float(spec.front_axle)
 		_speed_limit = spec.get("speed_limit", INF)
 		chase_scale = clampf(size.z / 4.35, 0.96, 1.52)
 		cockpit_eye = Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92)
@@ -557,7 +562,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if speed < 5.0:
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, 3.0 * delta)
 		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss)
-		var lateral_acceleration := clampf(-lateral_speed * grip, -22.0, 22.0)
+		var axle_slip := lateral_speed + state.angular_velocity.y * _grip_axle_z * (1.0 - _road_steering_blend(speed))
+		var lateral_acceleration := clampf(-axle_slip * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)
 		var drive_acceleration := _drive_acceleration * clampf(_speed_limit - speed, 0.0, 1.0)
 		if reverse_gear:
