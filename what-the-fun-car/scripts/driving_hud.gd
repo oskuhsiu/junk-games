@@ -823,7 +823,7 @@ func set_free_drive_progress(district: String, distance_m: float, forward: Vecto
 	_time.text = "%.2f KM" % (distance_m / 1000.0)
 	_map.heading = Vector2(forward.x, forward.z).normalized()
 
-func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String) -> void:
+func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false) -> void:
 	_duty = true
 	_map.duty_marker = true
 	_course.disabled = true
@@ -832,10 +832,10 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 		arrow.hide()
 	if _course.has_focus():
 		_vehicle.grab_focus()
-	_start_brand.text = "COAST DISPATCH"
-	_start_line_one.text = "FIRST"
-	_start_line_two.text = "RESPONSE"
-	_drive_button.text = "TAKE CALL  ››"
+	_start_brand.text = "ROAD TRIAL" if trial else "COAST DISPATCH"
+	_start_line_one.text = "ROAD" if trial else "FIRST"
+	_start_line_two.text = "TRIAL" if trial else "RESPONSE"
+	_drive_button.text = "TEST DRIVE  ››" if trial else "TAKE CALL  ››"
 	_drive_button.add_theme_font_size_override("font_size", 31)
 	_event_detail.text = brief
 	_menu_best.text = best_summary
@@ -868,6 +868,10 @@ func set_duty_result(title: String, elapsed: float, work_label: String, quality_
 	_result_stamps.text = ""
 	for mark: Label in _stamp_marks:
 		mark.hide()
+
+func set_trial_result(failure: String) -> void:
+	_result_title.text = "PASSED" if failure.is_empty() else "TRY AGAIN"
+	_result_best.text = failure
 
 func set_responder_controls(available: bool, siren_on: bool, volume: float, muted: bool) -> void:
 	if _responder_available != available:
