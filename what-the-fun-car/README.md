@@ -161,6 +161,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.g
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/free_drive_maps_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/crashable_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/driving_audio_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/scenery_destruction_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd

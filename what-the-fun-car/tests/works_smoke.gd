@@ -109,6 +109,8 @@ func _run() -> void:
 			_check(game.hud._menu_best.text.contains(game.duty.describe_quality(quality)) and game._record.has_section_key("paint", id), id + " garage restores personal paint and best quality after restart")
 		game.queue_free()
 		await process_frame
+	OS.delay_msec(150)
+	await process_frame
 	DirAccess.remove_absolute(save_path)
 	quit(1 if failed else 0)
 
