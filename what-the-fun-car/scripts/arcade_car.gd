@@ -49,6 +49,7 @@ var slip_angle: float = 0.0
 var engine_load: float = 0.0
 var grounded: bool = false
 var damage := 0.0
+var wreck_corner_direction := Vector3.ZERO
 
 var _steering: float = 0.0
 var _throttle: float = 0.0
@@ -510,7 +511,8 @@ func apply_crash_damage(strength: float, target: PhysicsBody3D, normal: Vector3)
 		_damage_body.scale = _undamaged_scale
 		var contact := model.to_local(_impact_contact) if _impact_contact.is_finite() else Vector3.ZERO
 		_wreck_bodywork = WRECK_BODYWORK.new()
-		_wreck_bodywork.fold(model, _damage_body, _wheels, hit_side, contact)
+		var corner := _wreck_bodywork.fold(model, _damage_body, _wheels, hit_side, contact)
+		wreck_corner_direction = model.global_basis.orthonormalized() * corner
 		stop_slip_feedback()
 	else:
 		var crush := Vector3(0.22 * absf(hit_side.x), 0.18, 0.25 * absf(hit_side.z))
@@ -518,7 +520,6 @@ func apply_crash_damage(strength: float, target: PhysicsBody3D, normal: Vector3)
 	if _engine_smoke == null:
 		_engine_smoke = _smoke[0].duplicate(0) as CPUParticles3D
 		_engine_smoke.name = "EngineSmoke"
-		_engine_smoke.position = Vector3(0.18, cockpit_eye.y, cockpit_eye.z - 0.7)
 		_engine_smoke.spread = 16.0
 		_engine_smoke.initial_velocity_min = 1.6
 		_engine_smoke.initial_velocity_max = 2.4
@@ -526,6 +527,10 @@ func apply_crash_damage(strength: float, target: PhysicsBody3D, normal: Vector3)
 		_engine_smoke.lifetime = 1.45
 		_engine_smoke.color_ramp = Gradient.new()
 		add_child(_engine_smoke)
+	var engine := Vector3(0.18, cockpit_eye.y, cockpit_eye.z - 0.7)
+	if _wreck_bodywork != null:
+		engine = model.transform * _wreck_bodywork.folded_point(model.transform.affine_inverse() * engine)
+	_engine_smoke.position = engine
 	_update_engine_smoke()
 
 
@@ -545,6 +550,7 @@ func reset_to(spawn: Transform3D) -> void:
 		if _wreck_bodywork != null:
 			_wreck_bodywork.restore()
 			_wreck_bodywork = null
+			wreck_corner_direction = Vector3.ZERO
 		_damage_body.scale = _undamaged_scale
 		_engine_smoke.restart()
 		_engine_smoke.emitting = false

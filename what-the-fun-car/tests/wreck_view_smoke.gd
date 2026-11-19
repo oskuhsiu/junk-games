@@ -113,6 +113,8 @@ func _wreck_from_view(view: int, effects: int) -> void:
 	var side := absf(exterior.dot(forward.cross(Vector3.UP)))
 	var depth := absf(exterior.dot(forward))
 	_check(game.camera.is_position_in_frustum(focus) and clear and side > 0.25 and depth > 0.25 and absf(hold.basis.x.y) < 0.02, "%s keeps the wreck in a level three-quarter view with a clear sightline" % view_name)
+	var right := forward.cross(Vector3.UP)
+	_check(exterior.dot(right) * game.car.wreck_corner_direction.dot(right) > 0.0, "%s shows the crushed corner facing the camera" % view_name)
 	_check(start.origin.distance_to(middle.origin) > 0.12 and middle.origin.distance_to(hold.origin) > 0.12 and hold.origin.distance_to(focus) > 5.0, "%s camera moves through intermediate poses to a pulled-back view" % view_name)
 	var drift := rest.origin.distance_to(crash_position)
 	_check(drift < 3.0 and game.car.speed_kph < 0.4 and game.car.linear_velocity.length() < 0.12, "%s car settles %.2f m from the impact" % [view_name, drift])

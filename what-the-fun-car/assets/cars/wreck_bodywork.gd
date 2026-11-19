@@ -11,7 +11,7 @@ var _inward: Vector3
 var _ridge: Vector3
 
 
-func fold(model: Node3D, shell: Node3D, wheels: Array[Node3D], hit_side: Vector3, contact: Vector3) -> void:
+func fold(model: Node3D, shell: Node3D, wheels: Array[Node3D], hit_side: Vector3, contact: Vector3) -> Vector3:
 	var parts := shell.find_children("*", "VisualInstance3D", true, false)
 	if shell is MeshInstance3D and shell.mesh != null:
 		parts.append(shell)
@@ -51,11 +51,16 @@ func fold(model: Node3D, shell: Node3D, wheels: Array[Node3D], hit_side: Vector3
 				bent = wheel
 		for wheel in wheels:
 			_poses[wheel] = wheel.transform
-			var hub := _fold_at(wheel.position) * wheel.position
+			var hub := folded_point(wheel.position)
 			wheel.position = Vector3(hub.x, wheel.position.y, hub.z)
 		var radius := bent.position.y
 		bent.position += Vector3(signf(side.x) * 0.48, -0.12, -signf(side.z) * 0.92) * radius
 		bent.basis = Basis(Vector3.UP, signf(side.x * side.z) * 0.48) * Basis(Vector3.BACK, signf(side.x) * 0.94) * bent.basis
+	return side.normalized()
+
+
+func folded_point(point: Vector3) -> Vector3:
+	return _fold_at(point) * point
 
 
 func _fold_at(point: Vector3) -> Transform3D:

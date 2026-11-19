@@ -982,9 +982,10 @@ func _choose_wreck_offset(subject: Vector3) -> Vector3:
 	if outward.is_zero_approx():
 		outward = car.global_basis.z.slide(Vector3.UP).normalized()
 	var side := Vector3.UP.cross(outward)
-	if side.dot(_wreck_entry_pose.origin - subject) < 0.0:
+	var struck_flank := side.dot(car.wreck_corner_direction)
+	if struck_flank < -0.001 or (absf(struck_flank) <= 0.001 and side.dot(_wreck_entry_pose.origin - subject) < 0.0):
 		side = -side
-	var sides := [side - outward * 0.48, -side - outward * 0.48, side + outward * 0.55, -side + outward * 0.55, outward]
+	var sides := [side - outward * 0.48, side + outward * 0.55, -side - outward * 0.48, -side + outward * 0.55, outward]
 	var best_offset := Vector3.ZERO
 	var best_clearance := -1.0
 	for heading: Vector3 in sides:
