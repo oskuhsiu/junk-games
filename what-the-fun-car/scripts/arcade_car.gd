@@ -239,6 +239,7 @@ func _ready() -> void:
 	if vehicle_index >= VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
 		var spec: Dictionary = VEHICLE_BODYWORK.CHASSIS[vehicle_index]
 		size = spec.size
+		collision_center_z = spec.get("center_z", 0.0)
 		mass = spec.mass
 		_drive_acceleration = spec.acceleration
 		_brake_deceleration = spec.braking

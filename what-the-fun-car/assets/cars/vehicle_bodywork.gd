@@ -87,7 +87,7 @@ const CHASSIS := {
 		"yaw": 0.81, "lean": 0.19,
 	},
 	Kind.EXCAVATOR: {
-		"size": Vector3(2.26, 2.75, 3.94), "radius": 0.39, "front_axle": 0.95, "rear_axle": -0.95,
+		"size": Vector3(2.26, 2.79, 3.46), "center_z": -0.25, "radius": 0.39, "front_axle": 0.95, "rear_axle": -0.95,
 		"mass": 4230, "acceleration": 4.1, "braking": 15.5, "parking_steer": 0.43, "road_steer": 0.2,
 		"yaw": 1.31, "lean": 0.038, "speed_limit": 6,
 	},
@@ -102,7 +102,7 @@ const CHASSIS := {
 		"yaw": 0.89, "lean": 0.128, "speed_limit": 13.5,
 	},
 	Kind.BROADCAST_TRUCK: {
-		"size": Vector3(2.3, 3.13, 5.46), "radius": 0.45, "front_axle": 1.69, "rear_axle": -1.69,
+		"size": Vector3(2.3, 3.38, 5.46), "radius": 0.45, "front_axle": 1.69, "rear_axle": -1.69,
 		"mass": 3670, "acceleration": 7, "braking": 16.8, "parking_steer": 0.195, "road_steer": 0.1,
 		"yaw": 0.8, "lean": 0.15,
 	},
@@ -211,7 +211,7 @@ func _passenger(size: Vector3, radius: float) -> void:
 	sections.append(Vector4(half * 0.90, width * 0.97, sill, belt * 0.94))
 	sections.append(Vector4(half, width * 0.89, sill + 0.055, belt * 0.86))
 	_shell(accent, sections, 0.035)
-	_box(Vector3(0, (belt + sill) * 0.5, 0), Vector3(width * 1.40, belt - sill, half * 1.82), _trim)
+	_box(Vector3(0, (belt - 0.16 + sill) * 0.5, 0), Vector3(width * 1.40, belt - 0.16 - sill, half * 1.82), _trim)
 
 	_shell(_glass, [Vector4(rear_glass, width * 0.94, belt - 0.05, belt + 0.05),
 		Vector4(roof_rear, width * 0.85, belt - 0.04, top),
