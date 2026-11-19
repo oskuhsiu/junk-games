@@ -29,6 +29,7 @@ const RAIL_SCALE := 0.72
 const PLANE_LIFT := Vector3(0.0, 0.425, 0.0)
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
+const CRUSH_SPEED_RANGE := 20.0
 
 var vehicle_index: int = 0
 var is_aircraft: bool:
@@ -46,6 +47,7 @@ var drift_strength: float = 0.0
 var slip_angle: float = 0.0
 var engine_load: float = 0.0
 var grounded: bool = false
+var damage := 0.0
 
 var _steering: float = 0.0
 var _throttle: float = 0.0
@@ -61,6 +63,9 @@ var _reset_transform: Transform3D = Transform3D.IDENTITY
 var _body: MeshInstance3D
 var _wheels: Array[Node3D] = []
 var _smoke: Array[CPUParticles3D] = []
+var _engine_smoke: CPUParticles3D
+var _damage_body: Node3D
+var _undamaged_scale := Vector3.ONE
 var _brake_material: StandardMaterial3D
 var _paint_color: Color
 var _paint_selected: bool = false
@@ -330,6 +335,8 @@ func _ready() -> void:
 		_body = model.get_node("body") as MeshInstance3D
 		for wheel_name: String in BODYWORK.WHEEL_NAMES:
 			_wheels.append(model.get_node(wheel_name) as Node3D)
+	_damage_body = _body if _body != null else model
+	_undamaged_scale = _damage_body.scale
 	add_child(model)
 	if is_aircraft:
 		_build_aircraft_hulls()
@@ -486,8 +493,48 @@ func set_beacons(active: bool) -> void:
 		_emergency_bodywork.set_beacons(active)
 
 
+func apply_crash_damage(strength: float, target: PhysicsBody3D, normal: Vector3) -> void:
+	var absorbed_speed := strength / mass
+	if target is RigidBody3D and not target.freeze:
+		absorbed_speed *= target.mass / (target.mass + mass)
+	var safe_speed := 4.0 + mass * 0.0009
+	var added := clampf((absorbed_speed - safe_speed) / CRUSH_SPEED_RANGE, 0.0, 1.0 - damage)
+	if added == 0.0:
+		return
+	damage = minf(1.0, damage + added)
+	var direction := (_damage_body.global_basis.orthonormalized().inverse() * normal).abs()
+	var crush := Vector3(0.22 * direction.x, 0.18, 0.25 * direction.z)
+	_damage_body.scale -= _undamaged_scale * crush * added
+	if _engine_smoke == null:
+		_engine_smoke = _smoke[0].duplicate(0) as CPUParticles3D
+		_engine_smoke.name = "EngineSmoke"
+		_engine_smoke.position = Vector3(0.18, cockpit_eye.y, cockpit_eye.z - 0.7)
+		_engine_smoke.spread = 16.0
+		_engine_smoke.initial_velocity_min = 1.6
+		_engine_smoke.initial_velocity_max = 2.4
+		_engine_smoke.gravity = Vector3.UP * 0.9
+		_engine_smoke.lifetime = 1.45
+		_engine_smoke.color_ramp = Gradient.new()
+		add_child(_engine_smoke)
+	_update_engine_smoke()
+
+
+func _update_engine_smoke() -> void:
+	_engine_smoke.emitting = damage > 0.0 and _effect_intensity > 0.0
+	var soot := Color("aaa69b").lerp(Color("383732"), damage)
+	_engine_smoke.color_ramp.set_color(0, Color(soot, (0.44 + 0.42 * damage) * _effect_intensity))
+	_engine_smoke.color_ramp.set_color(1, Color(soot, 0.0))
+	_engine_smoke.scale_amount_min = 0.44 + damage * 0.42
+	_engine_smoke.scale_amount_max = 0.69 + damage * 0.65
+
+
 func reset_to(spawn: Transform3D) -> void:
 	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
+	if damage > 0.0:
+		damage = 0.0
+		_damage_body.scale = _undamaged_scale
+		_engine_smoke.restart()
+		_engine_smoke.emitting = false
 	set_work_pose(0.0)
 	_reset_transform = spawn
 	_pending_reset = true
@@ -520,6 +567,8 @@ func reset_to(spawn: Transform3D) -> void:
 
 func set_effect_intensity(intensity: float) -> void:
 	_effect_intensity = intensity
+	if _engine_smoke != null:
+		_update_engine_smoke()
 	for smoke: CPUParticles3D in _smoke:
 		smoke.color_ramp.set_color(0, Color(0.66, 0.72, 0.8, 0.4 * intensity))
 	$SkidMarks.visible = intensity > 0.0
@@ -582,6 +631,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	speed_kph = speed * 3.6
 	slip_angle = atan2(lateral_speed, maxf(absf(forward_speed), 0.1)) if speed > 0.5 else 0.0
 	var counter_steering := _steering * lateral_speed > 0.5
+	var drive_power := 0.0 if damage >= 1.0 else 1.0 - damage * 0.72
 	if grounded:
 		var lifting := _previous_throttle > 0.35 and _throttle < 0.1
 		if speed > 8.0 and absf(_steering) > 0.18 and (_brake > 0.08 or lifting):
@@ -598,7 +648,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var drive_acceleration := _drive_acceleration * forward_drive_scale * clampf(_speed_limit - speed, 0.0, 1.0)
 		if reverse_gear:
 			drive_acceleration = -clampf((forward_speed + 3.45) * 3.0, 0.0, 3.6)
-		var drive := _throttle * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
+		var drive := _throttle * drive_power * (1.0 - clampf(_brake * 3.0, 0.0, 1.0)) * drive_acceleration
 		state.apply_central_force(forward * drive * mass)
 		if speed > 0.01:
 			var resistance := 0.3 + speed * speed * 0.0063 + _brake * _brake_deceleration
@@ -611,7 +661,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_torque(Vector3.UP * (target_yaw - state.angular_velocity.y) * mass * _steering_response)
 	_previous_throttle = _throttle
 	drift_strength = clampf(absf(slip_angle) / 0.65, 0.0, 1.0) * clampf((speed - 4.0) / 8.0, 0.0, 1.0) if grounded else 0.0
-	engine_load = clampf(_throttle * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
+	engine_load = clampf(_throttle * drive_power * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
 
 
 func _road_steering_blend(speed_mps: float) -> float:
