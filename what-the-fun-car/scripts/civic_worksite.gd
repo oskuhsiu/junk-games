@@ -11,6 +11,8 @@ const RUST := Color("c5623b")
 const TAR := Color("51464b")
 const COMPACT := Color("343c42")
 const CARGO_COLORS := [Color("ef9957"), Color("64c5bc")]
+const CRATE_FOOTPRINTS := [Vector2(1.12, 1.12), Vector2(0.91, 1.56)]
+const OUTLINE_MARGIN := Vector2(0.38, 0.38)
 const FORM_LENGTHS := [2.3, 3.15]
 const LAMP_HEIGHTS := [3.25, 4.65]
 
@@ -100,6 +102,23 @@ func build_snow_lane(bay: Node3D) -> void:
 		Parts.block(shuttle, Vector3(side * 0.64, 0.78, -1.58), Vector3(0.30, 0.17, 0.06), IVORY)
 
 
+func evening_environment(daylight: Environment) -> Environment:
+	var evening := daylight.duplicate() as Environment
+	var sky_color := ProceduralSkyMaterial.new()
+	sky_color.sky_top_color = Color("18233f")
+	sky_color.sky_horizon_color = Color("bd8181")
+	sky_color.ground_horizon_color = sky_color.sky_horizon_color
+	sky_color.ground_bottom_color = Color("363c51")
+	sky_color.sun_angle_max = 0
+	evening.sky = Sky.new()
+	evening.sky.sky_material = sky_color
+	evening.ambient_light_color = Color("8ea5c8")
+	evening.ambient_light_energy = 0.30
+	evening.fog_light_color = Color("947d90")
+	evening.tonemap_exposure = 0.54
+	return evening
+
+
 func build_lamp(bay: Node3D, index: int) -> void:
 	bays.append(bay)
 	var height: float = LAMP_HEIGHTS[index]
@@ -138,23 +157,29 @@ func build_cargo(bay: Node3D, pivot_z: float, reach: float) -> void:
 		var crate := group(bay, pivot + Vector3.FORWARD.rotated(Vector3.UP, pickup_angle) * reach)
 		cargo.append(crate)
 		var tint: Color = CARGO_COLORS[index]
-		var footprint := Vector2(1.12, 1.12) if index == 0 else Vector2(0.91, 1.56)
+		var footprint: Vector2 = CRATE_FOOTPRINTS[index]
 		Parts.block(crate, Vector3(0, 0.46, 0), Vector3(footprint.x, 0.86, footprint.y), tint)
 		for side: float in [-1, 1]:
 			Parts.block(crate, Vector3(side * footprint.x * 0.31, 0.91, 0), Vector3(0.09, 0.045, footprint.y), INK)
 		Parts.block(crate, Vector3(0, 0.95, 0), Vector3(0.25, 0.14, 0.20), IVORY)
 		var pad := group(bay, pivot + Vector3.FORWARD.rotated(Vector3.UP, drop_angle) * reach)
 		pads.append(pad)
-		var span := footprint + Vector2(0.38, 0.38)
+		var span := footprint + OUTLINE_MARGIN
 		for side: float in [-1, 1]:
 			Parts.block(pad, Vector3(side * span.x * 0.5, 0.10, 0), Vector3(0.10, 0.08, span.y), tint)
 			Parts.block(pad, Vector3(0, 0.10, side * span.y * 0.5), Vector3(span.x, 0.08, 0.10), tint)
 		sign_text(pad, Vector3(0, 0.63, 1.0), "SQUARE" if index == 0 else "LONG", tint)
 
 
+func over_cargo_pad(index: int, tip: Vector3) -> bool:
+	var offset := pads[index].to_local(tip)
+	var half_size: Vector2 = (CRATE_FOOTPRINTS[index] + OUTLINE_MARGIN) * 0.5
+	return absf(offset.x) <= half_size.x and absf(offset.z) <= half_size.y
+
+
 func build_form(bay: Node3D, index: int) -> void:
 	bays.append(bay)
-	var form := group(bay, Vector3(0, 0, 3.65))
+	var form := group(bay, Vector3(0, 0, 2.60))
 	forms.append(form)
 	var length: float = FORM_LENGTHS[index]
 	for side: float in [-1, 1]:
