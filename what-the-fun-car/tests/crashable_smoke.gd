@@ -78,6 +78,9 @@ func _props() -> bool:
 				_check(prop.global_position.distance_to(start) > 0.65, "Subthreshold contact physically moves " + kind)
 			await _restart()
 			_check(not prop.broken and prop.wreck_mesh == null and prop.collider.shape == prop.intact_shape and prop.global_position.distance_to(start) < 0.12, "Restart restores " + kind)
+	for kind: String in PROPS:
+		await _wreckage_after_drive(kind, PROPS[kind][1] / game.car.mass + 2.0)
+	await _wreckage_after_drive("tire", PROPS["tire"][1] / game.car.mass + 0.5)
 	for kind in ["sign", "crate"]:
 		await _restart()
 		var prop := _prop(kind)
@@ -116,6 +119,59 @@ func _props() -> bool:
 	await _drive_into(_prop("crate"), _prop("crate").rotation.y, 8.0, 16.0)
 	_check(not _prop("crate").broken and hits.size() > 0 and absf(incoming - 8.0) < 0.4, "Same 8 m/s approach leaves crate intact")
 	return true
+
+
+func _wreckage_after_drive(kind: String, pace: float) -> void:
+	await _restart()
+	var prop := _prop(kind)
+	await _drive_into(prop, prop.rotation.y, pace, 10.0 + pace * pace * 0.093)
+	Input.action_press("accelerate")
+	await _frames(24)
+	Input.action_release("accelerate")
+	Input.action_press("brake")
+	await _frames(90)
+	Input.action_release("brake")
+	game.hud.gear_requested.emit()
+	Input.action_press("accelerate")
+	await _frames(160)
+	Input.action_release("accelerate")
+	await _frames(90)
+	_check(hits.size() > 0 and prop.broken and game.car.reverse_gear, "%s breaks under %.1f m/s approach and driver reverses away" % [kind, pace])
+	var pieces: Array[RigidBody3D] = [prop]
+	pieces.append_array(prop._debris)
+	_check(pieces.size() == prop.pieces.size(), "All %s wreck pieces still exist" % kind)
+	var space := game.get_world_3d().direct_space_state
+	for index in pieces.size():
+		var piece := pieces[index]
+		var meshes := piece.find_children("*", "MeshInstance3D", false, false)
+		var hulls := piece.find_children("*", "CollisionShape3D", false, false)
+		if meshes.is_empty() or hulls.is_empty():
+			_check(false, "%s wreck %d is missing its mesh or hull" % [kind, index])
+			continue
+		var art := meshes[0] as MeshInstance3D
+		var hull := hulls[0] as CollisionShape3D
+		var visual_center := art.to_global(art.get_aabb().get_center())
+		var geometry := hull.shape.get_debug_mesh()
+		var hull_center := hull.to_global(geometry.get_aabb().get_center())
+		var query := PhysicsPointQueryParameters3D.new()
+		query.position = hull_center
+		var active := false
+		for hit in space.intersect_point(query):
+			if hit.collider == piece:
+				active = true
+				break
+		var lowest := Vector3(0, INF, 0)
+		for vertex in geometry.get_faces():
+			var world := hull.to_global(vertex)
+			if world.y < lowest.y:
+				lowest = world
+		var support := PhysicsRayQueryParameters3D.create(lowest + Vector3.UP * 0.14, lowest + Vector3.DOWN * 0.26)
+		support.exclude = [piece.get_rid()]
+		support.hit_from_inside = true
+		var grounded := not space.intersect_ray(support).is_empty() and absf(piece.linear_velocity.y) < 1.5
+		var above_road := minf(visual_center.y, hull_center.y) > -0.12 and maxf(visual_center.y, hull_center.y) < 1.5
+		_check(grounded and above_road and active and art.is_visible_in_tree() and not hull.disabled,
+			"%s wreck %d after reversing: mesh y %.3f, hull y %.3f, ground support %s" % [kind, index, visual_center.y, hull_center.y, grounded])
 
 
 func _sedan() -> bool:
@@ -183,6 +239,8 @@ func _mixer() -> bool:
 	await _drive_into(crate, crate.rotation.y, 4.0, 12.0)
 	_check(hits.size() > 0 and absf(incoming - 4.0) < 0.4 and hits[0] >= 13200 and crate.broken, "Mixer breaks the same crate at 4 m/s")
 	_check(await _acceleration_sample() > 2.0 and game.car.damage == 0.0, "Mixer drives after breaking a light object")
+	await _wreckage_after_drive("crate", 14.0)
+	await _restart()
 	var house := _house(FARM) as Scenery.CrashableFarmhouse
 	var neighbor := _house(NEIGHBOR)
 	await _drive_into(house, FARM_HEADING, 6.0, 22.0)
