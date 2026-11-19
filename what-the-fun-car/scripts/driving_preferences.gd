@@ -7,6 +7,10 @@ const FIELDS := {
 	&"pedal_height": {"default": 58, "min": 52, "max": 68, "step": 2},
 	&"pedal_size": {"default": 100, "min": 75, "max": 125, "step": 5},
 	&"pedal_opacity": {"default": 75, "min": 35, "max": 100, "step": 5},
+	&"camera_motion": {"default": 100, "min": 0, "max": 100, "step": 100},
+	&"field_of_view": {"default": 0, "min": -15, "max": 20, "step": 5},
+	&"effect_intensity": {"default": 100, "min": 0, "max": 100, "step": 10},
+	&"audio_volume": {"default": 100, "min": 0, "max": 100, "step": 10},
 }
 
 var values: Dictionary[StringName, int]
@@ -26,6 +30,8 @@ func load_from(record: ConfigFile) -> void:
 		var field: Dictionary = FIELDS[key]
 		var saved: Variant = record.get_value("driving", key, field.default)
 		values[key] = clampi(saved, field.min, field.max) if saved is int else field.default
+	if not record.has_section_key("driving", "camera_motion") and record.get_value("camera", "reduced_motion", false) == true:
+		values[&"camera_motion"] = 0
 
 
 func store_in(record: ConfigFile) -> void:

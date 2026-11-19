@@ -8,7 +8,6 @@ signal view_requested
 signal calibrate_requested
 signal paint_requested
 signal exterior_requested
-signal motion_requested
 signal preferences_requested
 signal preferences_applied(preferences: DrivingPreferences)
 signal course_requested
@@ -42,12 +41,20 @@ const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
-const PREFERENCE_ROWS := {
-	&"steering_sensitivity": ["Steering sensitivity", "%d%%"],
-	&"steering_deadzone": ["Steering dead zone", "%d°"],
-	&"pedal_height": ["Pedal height", "%d%%"],
-	&"pedal_size": ["Pedal size", "%d%%"],
-	&"pedal_opacity": ["Pedal opacity", "%d%%"],
+const PREFERENCE_TABS := {
+	&"Controls": {
+		&"steering_sensitivity": ["Steering sensitivity", "%d%%"],
+		&"steering_deadzone": ["Steering dead zone", "%d°"],
+		&"pedal_height": ["Pedal height", "%d%%"],
+		&"pedal_size": ["Pedal size", "%d%%"],
+		&"pedal_opacity": ["Pedal opacity", "%d%%"],
+	},
+	&"Comfort": {
+		&"camera_motion": ["Camera motion", "%s"],
+		&"field_of_view": ["Field of view offset", "%+d°"],
+		&"effect_intensity": ["Visual effects", "%d%%"],
+		&"audio_volume": ["Audio volume", "%d%%"],
+	},
 }
 
 class CourseMap extends Control:
@@ -169,6 +176,7 @@ var _pause_message: Label
 var _grid_controls: Label
 var _message_remaining := 0.0
 var _map: CourseMap
+var _impact_edges: Array[TextureRect]
 var _telemetry: Control
 var _top_actions: HBoxContainer
 var _view_button: Button
@@ -191,7 +199,6 @@ var _art: Dictionary[String, Control]
 var _drive_button: Button
 var _free_drive_button: Button
 var _events_button: Button
-var _motion_button: Button
 var _resume_button: Button
 var _retry_button: Button
 var _course: Button
@@ -215,6 +222,8 @@ var _preferences := DrivingPreferences.new()
 var _draft_preferences := DrivingPreferences.new()
 var _preferences_return := "start"
 var _preference_values: Dictionary[StringName, Label]
+var _preference_groups: Dictionary[StringName, Control]
+var _preference_tabs: Dictionary[StringName, Button]
 var _preference_apply: Button
 var _steering_track: ColorRect
 var _steering_marker: ColorRect
@@ -223,6 +232,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_impact_feedback()
 	_build_telemetry()
 	_build_controls()
 	_build_flight_controls()
@@ -230,6 +240,32 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	show_overlay("start")
+
+func _build_impact_feedback() -> void:
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([CORAL, Color(CORAL, 0.0)])
+	for side in 2:
+		var edge := TextureRect.new()
+		var texture := GradientTexture2D.new()
+		texture.gradient = gradient
+		texture.fill_from = Vector2(float(side), 0.0)
+		texture.fill_to = Vector2(float(1 - side), 0.0)
+		edge.texture = texture
+		edge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(edge)
+		edge.anchor_left = 0.0 if side == 0 else 0.87
+		edge.anchor_right = 0.13 if side == 0 else 1.0
+		edge.anchor_bottom = 1.0
+		edge.hide()
+		_impact_edges.append(edge)
+
+func set_impact_feedback(strength: float, side: float) -> void:
+	for index in _impact_edges.size():
+		var edge := _impact_edges[index]
+		var bias := side * (-1.0 if index == 0 else 1.0)
+		edge.modulate.a = strength * (0.19 + bias * 0.13)
+		edge.visible = edge.modulate.a > 0.001
 
 func _build_telemetry() -> void:
 	_telemetry = Control.new()
@@ -449,8 +485,7 @@ func _build_overlay() -> void:
 	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested.emit)
 	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested.emit)
 	_button(paused, "CHANGE EVENT", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested.emit)
-	_motion_button = _button(paused, "CAMERA MOTION   /   FULL", Rect2(35, 669, 196, 43), INK, CREAM, 18, motion_requested.emit)
-	_button(paused, "SETTINGS", Rect2(241, 669, 196, 43), INK, CREAM, 22, preferences_requested.emit).name = "PauseSettings"
+	_button(paused, "SETTINGS", Rect2(35, 669, 402, 43), INK, CREAM, 22, preferences_requested.emit).name = "PauseSettings"
 	_pause_message = _label(paused, "", Rect2(36, 321, 401, 27), 20, INK, true)
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -479,42 +514,60 @@ func _build_overlay() -> void:
 func _build_preferences() -> void:
 	var page := Panel.new()
 	page.name = "DrivingSettings"
-	page.position = Vector2(0, 86)
-	page.size = Vector2(TICKET_SIZE.x, 578)
+	page.position = Vector2(0, 75)
+	page.size = Vector2(TICKET_SIZE.x, 600)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_theme_stylebox_override("panel", _style(CREAM))
 	_ticket.add_child(page)
 	_pages["preferences"] = page
 	_label(page, "DRIVING SETTINGS", Rect2(30, 18, 412, 63), 52, INK, true)
+	var tab_x := 35
+	for tab: StringName in PREFERENCE_TABS:
+		var button := _button(page, String(tab).to_upper(), Rect2(tab_x, 91, 196, 46), TEAL, INK, 24, _select_preferences_tab.bind(tab))
+		button.name = tab
+		button.toggle_mode = true
+		_preference_tabs[tab] = button
+		var group := Control.new()
+		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		page.add_child(group)
+		_preference_groups[tab] = group
+		var row_y := 190
+		var rows: Dictionary = PREFERENCE_TABS[tab]
+		for key: StringName in rows:
+			var caption: String = rows[key][0]
+			_label(group, caption, Rect2(35, row_y, 221, 49), 25, INK)
+			var decrease := _button(group, "−", Rect2(262, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, -1))
+			decrease.name = String(key) + "_decrease"
+			decrease.accessibility_name = "Decrease " + caption
+			_preference_values[key] = _label(group, "", Rect2(310, row_y, 79, 49), 23, INK)
+			_preference_values[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			var increase := _button(group, "+", Rect2(389, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, 1))
+			increase.name = String(key) + "_increase"
+			increase.accessibility_name = "Increase " + caption
+			row_y += 60
+		tab_x += 206
 	_steering_track = ColorRect.new()
 	_steering_track.color = TEAL
-	_steering_track.position = Vector2(35, 93)
+	_steering_track.position = Vector2(35, 156)
 	_steering_track.size = Vector2(402, 15)
 	_steering_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_child(_steering_track)
+	_preference_groups[&"Controls"].add_child(_steering_track)
 	_rule(_steering_track, 0, INK, 200, 2, 15)
 	_steering_marker = ColorRect.new()
 	_steering_marker.color = CORAL
 	_steering_marker.size = Vector2(10, 15)
 	_steering_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_steering_track.add_child(_steering_marker)
-	var row_y := 134
-	for key: StringName in PREFERENCE_ROWS:
-		var caption: String = PREFERENCE_ROWS[key][0]
-		_label(page, caption, Rect2(35, row_y, 238, 49), 25, INK)
-		var decrease := _button(page, "−", Rect2(262, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, -1))
-		decrease.name = String(key) + "_decrease"
-		decrease.accessibility_name = "Decrease " + caption
-		_preference_values[key] = _label(page, "", Rect2(310, row_y, 79, 49), 23, INK)
-		_preference_values[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var increase := _button(page, "+", Rect2(389, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, 1))
-		increase.name = String(key) + "_increase"
-		increase.accessibility_name = "Increase " + caption
-		row_y += 65
-	_button(page, "CANCEL", Rect2(35, 505, 125, 49), INK, CREAM, 24, close_preferences).name = "Cancel"
-	_button(page, "DEFAULTS", Rect2(171, 505, 127, 49), TEAL, INK, 24, _reset_preferences).name = "Defaults"
-	_preference_apply = _button(page, "APPLY", Rect2(310, 505, 127, 49), CORAL, CREAM, 27, _apply_preferences)
+	_button(page, "CANCEL", Rect2(35, 524, 125, 49), INK, CREAM, 24, close_preferences).name = "Cancel"
+	_button(page, "DEFAULTS", Rect2(171, 524, 127, 49), TEAL, INK, 24, _reset_preferences).name = "Defaults"
+	_preference_apply = _button(page, "APPLY", Rect2(310, 524, 127, 49), CORAL, CREAM, 27, _apply_preferences)
 	_preference_apply.name = "Apply"
+
+func _select_preferences_tab(selected: StringName) -> void:
+	for tab: StringName in _preference_tabs:
+		_preference_tabs[tab].set_pressed_no_signal(tab == selected)
+		_preference_groups[tab].visible = tab == selected
+	_sync_pedals()
 
 func set_preferences(preferences: DrivingPreferences) -> void:
 	_preferences = preferences
@@ -523,6 +576,7 @@ func set_preferences(preferences: DrivingPreferences) -> void:
 func open_preferences(preferences: DrivingPreferences) -> void:
 	_preferences_return = _overlay_kind
 	_draft_preferences.values.assign(preferences.values)
+	_select_preferences_tab(&"Controls")
 	show_overlay("preferences")
 	_refresh_preferences()
 
@@ -545,8 +599,12 @@ func _adjust_preference(key: StringName, direction: int) -> void:
 	_refresh_preferences()
 
 func _refresh_preferences() -> void:
-	for key: StringName in PREFERENCE_ROWS:
-		_preference_values[key].text = PREFERENCE_ROWS[key][1] % _draft_preferences.values[key]
+	for rows: Dictionary in PREFERENCE_TABS.values():
+		for key: StringName in rows:
+			var value: Variant = _draft_preferences.values[key]
+			if key == &"camera_motion":
+				value = "Reduced" if value == 0 else "Full"
+			_preference_values[key].text = rows[key][1] % value
 	_layout_pedals()
 
 func update_steering_preview(controls: MotionControls) -> void:
@@ -1006,9 +1064,6 @@ func set_finish(paint_name: String, fitted: bool) -> void:
 func set_view_label(caption: String) -> void:
 	_view_button.text = caption
 
-func set_motion_reduced(reduced: bool) -> void:
-	_motion_button.text = "CAMERA MOTION   /   REDUCED" if reduced else "CAMERA MOTION   /   FULL"
-
 func show_message(message: String, seconds: float = 2.0) -> void:
 	var target := _pause_message if _overlay_kind == "pause" else _message
 	target.text = message
@@ -1022,7 +1077,7 @@ func set_driving_enabled(enabled: bool) -> void:
 
 func _sync_pedals() -> void:
 	var enabled := _driving_enabled and _overlay_kind == "hidden"
-	var preview := _overlay_kind == "preferences"
+	var preview := _overlay_kind == "preferences" and _preference_groups[&"Controls"].visible
 	for pedal: TouchScreenButton in [_brake, _accelerator]:
 		var action := ("accelerate" if pedal == _accelerator else "brake") if enabled else ""
 		if pedal.action != action:

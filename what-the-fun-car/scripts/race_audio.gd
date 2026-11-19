@@ -3,6 +3,7 @@ extends Node
 
 const CUE_RATE := 22050
 const SIREN_GAIN := -8.0
+const SILENT_DB := -80.0
 const SIRENS := {
 	"patrol_car": preload("res://assets/audio/siren_patrol.wav"),
 	"fire_engine": preload("res://assets/audio/siren_fire.wav"),
@@ -22,6 +23,7 @@ const CUE_NOTES := {
 var _engine: AudioStreamPlayer
 var _skid: AudioStreamPlayer
 var _wind: AudioStreamPlayer
+var _curb: AudioStreamPlayer
 var _impact: AudioStreamPlayer
 var _siren: AudioStreamPlayer
 var _pump: AudioStreamPlayer
@@ -38,14 +40,21 @@ func _ready() -> void:
 	noise.loop_end = 22050
 	var samples := PackedByteArray()
 	samples.resize(44100)
+	var curb_samples := PackedByteArray()
+	curb_samples.resize(44100)
 	var random := RandomNumberGenerator.new()
 	random.seed = 36
 	var value: float = 0.0
 	for index in range(22050):
 		value = lerpf(value, random.randf_range(-1.0, 1.0), 0.18)
 		samples.encode_s16(index * 2, int(value * 15000.0))
+		var pulse := pow(0.5 + 0.5 * cos(TAU * 18.0 * index / noise.mix_rate), 3.0)
+		curb_samples.encode_s16(index * 2, int(value * pulse * 19000.0))
 	noise.data = samples
 	_wind = _loop(noise)
+	var curb_noise := noise.duplicate() as AudioStreamWAV
+	curb_noise.data = curb_samples
+	_curb = _loop(curb_noise)
 	_impact = AudioStreamPlayer.new()
 	_impact.stream = preload("res://assets/audio/impact.ogg")
 	_impact.max_polyphony = 4
@@ -69,41 +78,55 @@ func _ready() -> void:
 func _loop(stream: AudioStream) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
-	player.volume_db = -80.0
+	player.volume_db = SILENT_DB
 	add_child(player)
 	player.finished.connect(player.play)
 	return player
 
 
-func update_car(speed_kph: float, load: float, drift: float, active: bool, delta: float, motorized: bool = true) -> void:
-	if not _wind.playing:
-		if not active:
-			return
-		_wind.play()
-	elif not active and maxf(_engine.volume_db, _wind.volume_db) < -78.0:
-		_engine.stop()
-		_skid.stop()
-		_wind.stop()
+func update_car(speed_kph: float, load: float, drift: float, active: bool, delta: float, motorized: bool = true, roughness: float = 0.0) -> void:
+	if not active:
+		if _wind.playing:
+			_stop_loops()
 		return
-	if active and motorized and not _engine.playing:
-		_engine.play()
-		_skid.play()
 	var amount := 1.0 - exp(-10.0 * delta)
 	var speed := clampf(speed_kph / 145.0, 0.0, 1.0)
-	var engine_target := -80.0
-	var skid_target := -80.0
-	var wind_target := -80.0
-	if active:
-		if motorized:
-			engine_target = -24.0 + load * 9.0 + speed * 4.0
-		wind_target = -55.0 + speed * 35.0
-		if drift > 0.08 and speed_kph > 15.0:
-			skid_target = -30.0 + drift * 19.0
-	_engine.pitch_scale = lerpf(_engine.pitch_scale, 0.65 + speed * 1.8 + load * 0.15, amount)
-	_engine.volume_db = lerpf(_engine.volume_db, engine_target, amount)
-	_skid.pitch_scale = 0.9 + speed * 0.3
-	_skid.volume_db = lerpf(_skid.volume_db, skid_target, amount)
-	_wind.volume_db = lerpf(_wind.volume_db, wind_target, amount)
+	var engine_target := -24.0 + load * 9.0 + speed * 4.0 if motorized else SILENT_DB
+	var skid_target := -30.0 + drift * 19.0 if drift > 0.08 and speed_kph > 15.0 else SILENT_DB
+	var curb_target := lerpf(-46.0, -17.0, roughness) if roughness > 0.0 else SILENT_DB
+	_mix_loop(_engine, engine_target, 0.65 + speed * 1.8 + load * 0.15, amount)
+	_mix_loop(_skid, skid_target, 0.9 + speed * 0.3, amount)
+	_mix_loop(_wind, -55.0 + speed * 35.0, 1.0, amount)
+	_mix_loop(_curb, curb_target, 0.75 + speed * 0.8, amount)
+
+
+func _mix_loop(player: AudioStreamPlayer, target_db: float, pitch: float, amount: float) -> void:
+	player.pitch_scale = lerpf(player.pitch_scale, pitch, amount)
+	player.volume_db = lerpf(player.volume_db, target_db, amount)
+	if target_db > SILENT_DB and not player.playing:
+		player.play()
+	elif target_db == SILENT_DB and player.playing and player.volume_db < -78.0:
+		player.stop()
+
+
+func _stop_loops() -> void:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb]:
+		player.stop()
+		player.volume_db = SILENT_DB
+
+
+func stop_driving_feedback() -> void:
+	_stop_loops()
+	_impact.stop()
+	for cue: AudioStreamPlayer in _cues.values():
+		cue.stop()
+
+
+func set_volume(level: float) -> void:
+	var master := AudioServer.get_bus_index(&"Master")
+	AudioServer.set_bus_mute(master, level == 0.0)
+	if level > 0.0:
+		AudioServer.set_bus_volume_linear(master, level)
 
 
 func play_impact(strength: float) -> void:
@@ -165,7 +188,7 @@ func _render_cue(notes: Array) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _impact, _siren, _pump]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _impact, _siren, _pump]:
 		player.stop()
 		player.stream = null
 	for player: AudioStreamPlayer in _cues.values():

@@ -74,6 +74,7 @@ var _skid_marks: MultiMesh
 var _skid_cursor: int = 0
 var _last_skid_points: PackedVector3Array
 var _ground_height: float = 0.0
+var _effect_intensity := 1.0
 
 
 func _ready() -> void:
@@ -453,11 +454,25 @@ func reset_to(spawn: Transform3D) -> void:
 	slip_angle = 0.0
 	engine_load = 0.0
 	grounded = false
-	_last_skid_points.clear()
 	if _skid_marks != null:
 		_skid_marks.visible_instance_count = 0
 		_skid_cursor = 0
+	stop_slip_feedback()
+
+
+func set_effect_intensity(intensity: float) -> void:
+	_effect_intensity = intensity
 	for smoke: CPUParticles3D in _smoke:
+		smoke.color_ramp.set_color(0, Color(0.66, 0.72, 0.8, 0.4 * intensity))
+	$SkidMarks.visible = intensity > 0.0
+	if intensity == 0.0:
+		stop_slip_feedback()
+
+
+func stop_slip_feedback() -> void:
+	_last_skid_points.clear()
+	for smoke: CPUParticles3D in _smoke:
+		smoke.restart()
 		smoke.emitting = false
 
 
@@ -553,7 +568,7 @@ func _physics_process(delta: float) -> void:
 	advance_flight_visual(delta)
 	if _brake_material != null:
 		_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
-	var skidding := grounded and drift_strength > 0.2 and speed_kph > 25.0
+	var skidding := _effect_intensity > 0.0 and grounded and drift_strength > 0.2 and speed_kph > 25.0
 	for smoke: CPUParticles3D in _smoke:
 		smoke.emitting = skidding
 	if skidding:
