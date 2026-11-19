@@ -1,5 +1,7 @@
 extends RacingTrack
 
+signal road_objects_reset
+
 const Layout = preload("res://scripts/port_alder_layout.gd")
 const Scenery = preload("res://scripts/port_alder_scenery.gd")
 const Water = preload("res://scripts/course_water.gdshader")
@@ -9,6 +11,7 @@ const PAINT := Color("fff0ce")
 const GOLD := Color("e6b659")
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
+const BREAK_THRESHOLDS := {"cone": 4400.0, "sign": 6600.0, "tire": 8800.0, "crate": 13200.0, "drum": 16500.0}
 const PROP_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const CROSSINGS := [
 	Rect2(-8, -15.8, 16, 3.6), Rect2(-8, 12.2, 16, 3.6),
@@ -16,8 +19,47 @@ const CROSSINGS := [
 	Rect2(-8, 75.2, 16, 3.6), Rect2(-8, 97.2, 16, 3.6)
 ]
 
+class PropBatch extends MultiMeshInstance3D:
+	var intact: Array[RoadProp] = []
+
+	func withdraw(body: RoadProp) -> void:
+		var last: RoadProp = intact.pop_back()
+		multimesh.visible_instance_count = intact.size()
+		if last != body:
+			intact[body.render_slot] = last
+			last.render_slot = body.render_slot
+			last.sync_visual(last.global_transform, true)
+		body.render_slot = intact.size()
+
+	func restore(body: RoadProp) -> void:
+		body.render_slot = intact.size()
+		intact.append(body)
+		body.sync_visual(body.global_transform, true)
+		multimesh.visible_instance_count = intact.size()
+
+
+class WreckPiece:
+	var mesh: ArrayMesh
+	var shape: ConvexPolygonShape3D
+	var pose: Transform3D
+
+	func _init(art: ArrayMesh, hull: ConvexPolygonShape3D, offset: Vector3, yaw: float) -> void:
+		mesh = art
+		shape = hull
+		pose = Transform3D(Basis(Vector3.UP, yaw), offset)
+
+
 class RoadProp extends RigidBody3D:
-	var render_batch: MultiMeshInstance3D
+	var broken := false
+	var break_threshold: float
+	var pieces: Array[WreckPiece]
+	var collider: CollisionShape3D
+	var intact_mass: float
+	var intact_shape: Shape3D
+	var intact_shape_pose: Transform3D
+	var wreck_mesh: MeshInstance3D
+	var _debris: Array[RigidBody3D] = []
+	var render_batch: PropBatch
 	var render_slot: int
 	var render_from_world: Transform3D
 	var render_mesh_bounds: AABB
@@ -26,8 +68,8 @@ class RoadProp extends RigidBody3D:
 	func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		sync_visual(state.transform)
 
-	func sync_visual(world_pose: Transform3D) -> void:
-		if world_pose.is_equal_approx(_rendered_transform):
+	func sync_visual(world_pose: Transform3D, force := false) -> void:
+		if broken or (not force and world_pose.is_equal_approx(_rendered_transform)):
 			return
 		_rendered_transform = world_pose
 		var pose := render_from_world * world_pose
@@ -37,6 +79,57 @@ class RoadProp extends RigidBody3D:
 			render_batch.multimesh.custom_aabb = render_batch.multimesh.custom_aabb.merge(bounds)
 		var radius := Vector2(pose.origin.x, pose.origin.z).length() + 1.5
 		render_batch.visibility_range_end = maxf(render_batch.visibility_range_end, PROP_DRAW_DISTANCE + radius)
+
+	func apply_crash_impact(strength: float) -> void:
+		if not broken and strength >= break_threshold:
+			broken = true
+			_scatter.call_deferred()
+
+	func _scatter() -> void:
+		if not broken or wreck_mesh != null:
+			return
+		render_batch.withdraw(self)
+		var first := pieces[0]
+		wreck_mesh = MeshInstance3D.new()
+		wreck_mesh.name = "Wreckage"
+		wreck_mesh.mesh = first.mesh
+		wreck_mesh.transform = first.pose
+		add_child(wreck_mesh)
+		collider.shape = first.shape
+		collider.transform = first.pose
+		mass = intact_mass / pieces.size()
+		sleeping = false
+		for index in range(1, pieces.size()):
+			var piece := pieces[index]
+			var fragment := RigidBody3D.new()
+			fragment.mass = mass
+			fragment.physics_material_override = physics_material_override
+			fragment.transform = transform * piece.pose
+			fragment.linear_velocity = linear_velocity + global_basis * Vector3(piece.pose.origin.x * 2.7, 0.9, piece.pose.origin.z * 2.7)
+			fragment.angular_velocity = angular_velocity + Vector3(piece.pose.origin.z, 0.5, -piece.pose.origin.x) * 3.0
+			var art := MeshInstance3D.new()
+			art.mesh = piece.mesh
+			fragment.add_child(art)
+			var hull := CollisionShape3D.new()
+			hull.shape = piece.shape
+			fragment.add_child(hull)
+			get_parent().add_child(fragment)
+			_debris.append(fragment)
+
+	func restore() -> void:
+		broken = false
+		if wreck_mesh == null:
+			return
+		for fragment in _debris:
+			fragment.queue_free()
+		_debris.clear()
+		wreck_mesh.queue_free()
+		wreck_mesh = null
+		mass = intact_mass
+		collider.set_deferred("shape", intact_shape)
+		collider.set_deferred("transform", intact_shape_pose)
+		render_batch.restore(self)
+
 
 var for_flight := false
 var _streets: Array[Dictionary] = []
@@ -342,6 +435,7 @@ func _build_road_objects() -> void:
 	var objects: Array[Dictionary] = Layout.props()
 	var chunks: Dictionary = {}
 	var resources: Dictionary = {}
+	var wreckage := _build_wreckage()
 	var material := PhysicsMaterial.new()
 	material.friction = 0.65
 	material.bounce = 0.08
@@ -398,6 +492,9 @@ func _build_road_objects() -> void:
 		body.name = "%s%d" % [{"cone": "TrafficCone", "crate": "CargoCrate", "drum": "RoadDrum", "sign": "MarketSign", "tire": "SpareTire"}[kind], road_props.size() + 1]
 		body.set_meta("kind", kind)
 		body.mass = resource.mass
+		body.intact_mass = body.mass
+		body.break_threshold = BREAK_THRESHOLDS[kind]
+		body.pieces = wreckage[kind]
 		body.sleeping = true
 		body.continuous_cd = true
 		body.linear_damp = 0.2
@@ -407,6 +504,9 @@ func _build_road_objects() -> void:
 		var collider := CollisionShape3D.new()
 		collider.shape = resource.shape
 		collider.transform = Transform3D(resource.orientation, resource.center)
+		body.collider = collider
+		body.intact_shape = collider.shape
+		body.intact_shape_pose = collider.transform
 		body.add_child(collider)
 		add_child(body)
 		var index := road_props.size()
@@ -423,7 +523,7 @@ func _build_road_objects() -> void:
 		instances.transform_format = MultiMesh.TRANSFORM_3D
 		instances.mesh = _prop_meshes[chunk.kind]
 		instances.instance_count = chunk.indices.size()
-		var batch := MultiMeshInstance3D.new()
+		var batch := PropBatch.new()
 		batch.name = "RoadProps_" + key
 		batch.position = Vector3((chunk.cell.x + 0.5) * PROP_CHUNK_SIZE, 0, (chunk.cell.y + 0.5) * PROP_CHUNK_SIZE)
 		batch.multimesh = instances
@@ -432,6 +532,7 @@ func _build_road_objects() -> void:
 		var bounds := AABB()
 		for slot in range(chunk.indices.size()):
 			var body: RoadProp = road_props[chunk.indices[slot]]
+			batch.intact.append(body)
 			body.render_batch = batch
 			body.render_slot = slot
 			body.render_from_world = batch.global_transform.affine_inverse()
@@ -449,12 +550,54 @@ func reset_road_props() -> void:
 	super.reset_road_props()
 	for index in range(road_props.size()):
 		var body: RoadProp = road_props[index]
+		if body.broken:
+			body.restore()
 		body.sync_visual(global_transform * _prop_starts[index])
 	for batch: MultiMeshInstance3D in _prop_batch_starts:
 		var bounds := _prop_batch_starts[batch]
 		batch.multimesh.custom_aabb = bounds
 		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
 		batch.visibility_range_end = PROP_DRAW_DISTANCE + radius
+	road_objects_reset.emit()
+
+
+func _build_wreckage() -> Dictionary:
+	var layouts := {
+		"cone": [["flat_cone", Vector3.ZERO, 0.0]],
+		"sign": [
+			["sign_panel", Vector3(-0.14, -0.45, -0.53), -0.22],
+			["sign_panel", Vector3(0.17, -0.39, 0.62), 2.87]
+		],
+		"crate": [
+			["slat", Vector3(-0.14, -0.49, -0.18), -0.28],
+			["slat", Vector3(0.13, -0.34, 0.44), 0.52],
+			["slat", Vector3(-0.53, -0.38, 0.07), 1.69],
+			["slat", Vector3(0.53, -0.34, -0.30), 1.13],
+			["fruit", Vector3(-0.30, 0.0, 0.50), 0.0],
+			["fruit", Vector3(0.56, -0.03, 0.30), 0.0],
+			["fruit", Vector3(0.05, 0.12, -0.46), 0.0],
+			["fruit", Vector3(-0.46, -0.03, -0.36), 0.0]
+		],
+		"drum": [["dented_drum", Vector3(0, -0.54, 0), 0.0]],
+		"tire": [
+			["tire_arc", Vector3(0.38, -0.41, 0.05), 0.13],
+			["tire_arc", Vector3(-0.22, -0.38, -0.37), 2.22],
+			["tire_arc", Vector3(-0.20, -0.35, 0.43), -2.32]
+		]
+	}
+	var meshes: Dictionary[String, ArrayMesh] = {}
+	var hulls: Dictionary[String, ConvexPolygonShape3D] = {}
+	var wreckage := {}
+	for kind: String in layouts:
+		var pieces: Array[WreckPiece] = []
+		for entry: Array in layouts[kind]:
+			var part: String = entry[0]
+			if not meshes.has(part):
+				meshes[part] = _cargo_mesh(part)
+				hulls[part] = meshes[part].create_convex_shape()
+			pieces.append(WreckPiece.new(meshes[part], hulls[part], entry[1], entry[2]))
+		wreckage[kind] = pieces
+	return wreckage
 
 
 func _cargo_mesh(kind: String) -> ArrayMesh:
@@ -470,6 +613,42 @@ func _cargo_mesh(kind: String) -> ArrayMesh:
 	var dark := Color("334a49")
 	var orange := Color("dc623d")
 	match kind:
+		"slat":
+			_prop_part(builder, "box", Vector3(1.15, 0.075, 0.18), Vector3.ZERO, wood)
+			for end: float in [-0.48, 0.48]:
+				_prop_part(builder, "box", Vector3(0.10, 0.045, 0.18), Vector3(end, 0.055, 0), cream)
+		"fruit":
+			_prop_part(builder, "sphere", Vector3(0.37, 0.37, 0.37), Vector3.ZERO, orange)
+			_prop_part(builder, "box", Vector3(0.10, 0.026, 0.045), Vector3(0.02, 0.18, 0), Color("718f59"), Basis(Vector3.UP, 0.6))
+		"flat_cone":
+			_prop_part(builder, "box", Vector3(0.79, 0.075, 0.79), Vector3(0, 0.038, 0), Color("2c3438"))
+			_prop_part(builder, "cylinder", Vector3(0.71, 0.11, 0.66), Vector3(0.04, 0.12, 0), Color("ff7838"))
+			var crease := Basis(Vector3.BACK, -0.13)
+			_prop_part(builder, "cylinder", Vector3(0.49, 0.082, 0.43), Vector3(0.14, 0.18, 0), PAINT, crease)
+			_prop_part(builder, "cylinder", Vector3(0.32, 0.075, 0.24), Vector3(0.22, 0.21, 0), Color("ff7838"), crease)
+		"dented_drum":
+			_prop_part(builder, "cylinder", Vector3(0.91, 0.06, 0.91), Vector3(0, 0.03, 0), dark)
+			_prop_part(builder, "cylinder", Vector3(0.88, 0.14, 0.87), Vector3(0, 0.11, 0), orange)
+			var buckle := Basis(Vector3.BACK, -0.105)
+			_prop_part(builder, "cylinder", Vector3(0.84, 0.075, 0.88), Vector3(0.05, 0.17, 0), PAINT, buckle)
+			_prop_part(builder, "cylinder", Vector3(0.64, 0.10, 0.79), Vector3(-0.045, 0.22, 0.025), orange, buckle)
+			var lid := Basis(Vector3.BACK, 0.14)
+			_prop_part(builder, "cylinder", Vector3(0.86, 0.08, 0.85), Vector3(-0.11, 0.29, 0.025), orange, lid)
+			_prop_part(builder, "cylinder", Vector3(0.88, 0.045, 0.86), Vector3(-0.11, 0.33, 0.025), dark, lid)
+			_prop_part(builder, "cylinder", Vector3(0.79, 0.026, 0.78), Vector3(-0.11, 0.36, 0.025), cream, lid)
+			_prop_part(builder, "cylinder", Vector3(0.09, 0.035, 0.09), Vector3(0.08, 0.40, 0.12), dark, lid)
+		"tire_arc":
+			for index in range(8):
+				var angle := lerpf(-0.88, 0.88, index / 7.0)
+				var radial := Vector3(cos(angle), 0, sin(angle))
+				var arc := Basis(Vector3.UP, -angle)
+				var center := radial * 0.40 - Vector3.RIGHT * 0.35
+				_prop_part(builder, "box", Vector3(0.24, 0.17, 0.135), center, Color("273238"), arc)
+				_prop_part(builder, "box", Vector3(0.066, 0.19, 0.072), center + radial * 0.095, Color("344148"), arc)
+				if index == 2:
+					_prop_part(builder, "box", Vector3(0.05, 0.015, 0.10), center + Vector3.UP * 0.088, PAINT, arc)
+		"sign_panel":
+			_sign_face(builder, 1.0, Vector3.ZERO, Basis(Vector3.RIGHT, -PI * 0.5))
 		"cone":
 			_prop_part(builder, "box", Vector3(0.79, 0.09, 0.79), Vector3(0, 0.045, 0), Color("2c3438"))
 			var edges := [0.09, 0.43, 0.68, 0.97]
@@ -505,14 +684,7 @@ func _cargo_mesh(kind: String) -> ArrayMesh:
 			for side: float in [-1.0, 1.0]:
 				var tilt := Basis(Vector3.RIGHT, -side * 0.28)
 				var center := Vector3(0, -0.005, side * 0.17)
-				_prop_part(builder, "box", Vector3(0.95, 1.17, 0.075), center, PAINT, tilt)
-				_prop_part(builder, "box", Vector3(0.78, 0.91, 0.026), center + tilt * Vector3(0, 0.015, side * 0.055), Color("326b69"), tilt)
-				var face := tilt * Basis(Vector3.UP, PI if side < 0 else 0.0)
-				_prop_part(builder, "text", Vector3.ONE, center + tilt * Vector3(0, 0.28, side * 0.078), PAINT, face)
-				_prop_part(builder, "sphere", Vector3(0.29, 0.29, 0.055), center + tilt * Vector3(0, -0.005, side * 0.088), orange, tilt)
-				_prop_part(builder, "box", Vector3(0.12, 0.055, 0.014), center + tilt * Vector3(0.045, 0.155, side * 0.09), Color("a8cc8c"), face * Basis(Vector3.BACK, 0.42))
-				for row in range(2):
-					_prop_part(builder, "box", Vector3(0.43 - row * 0.13, 0.022, 0.012), center + tilt * Vector3(0, -0.23 - row * 0.09, side * 0.078), PAINT, tilt)
+				_sign_face(builder, side, center, tilt)
 			_prop_part(builder, "cylinder", Vector3(1.01, 0.075, 0.075), Vector3(0, 0.60, 0), dark, Basis(Vector3.FORWARD, PI * 0.5))
 		"tire":
 			var tire := TorusMesh.new()
@@ -533,6 +705,17 @@ func _cargo_mesh(kind: String) -> ArrayMesh:
 					_prop_part(builder, "box", Vector3(0.035, 0.14, 0.012), radius * 0.405 + Vector3(0, 0, side * 0.151), PAINT, Basis(Vector3.BACK, angle))
 	builder.index()
 	return builder.commit()
+
+
+func _sign_face(builder: SurfaceTool, side: float, center: Vector3, tilt: Basis) -> void:
+	_prop_part(builder, "box", Vector3(0.95, 1.17, 0.075), center, PAINT, tilt)
+	_prop_part(builder, "box", Vector3(0.78, 0.91, 0.026), center + tilt * Vector3(0, 0.015, side * 0.055), Color("326b69"), tilt)
+	var face := tilt * Basis(Vector3.UP, PI if side < 0 else 0.0)
+	_prop_part(builder, "text", Vector3.ONE, center + tilt * Vector3(0, 0.28, side * 0.078), PAINT, face)
+	_prop_part(builder, "sphere", Vector3(0.29, 0.29, 0.055), center + tilt * Vector3(0, -0.005, side * 0.088), Color("dc623d"), tilt)
+	_prop_part(builder, "box", Vector3(0.12, 0.055, 0.014), center + tilt * Vector3(0.045, 0.155, side * 0.09), Color("a8cc8c"), face * Basis(Vector3.BACK, 0.42))
+	for row in range(2):
+		_prop_part(builder, "box", Vector3(0.43 - row * 0.13, 0.022, 0.012), center + tilt * Vector3(0, -0.23 - row * 0.09, side * 0.078), PAINT, tilt)
 
 
 func _prop_part(builder: SurfaceTool, kind: String, size_value: Vector3, point: Vector3, color: Color, orientation := Basis.IDENTITY) -> void:
