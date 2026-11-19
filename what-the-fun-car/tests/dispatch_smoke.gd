@@ -5,6 +5,8 @@ const MISSIONS := ["patrol_car/parade_escort", "fire_engine/dock_fire", "ambulan
 const MISSION_STAGES := [3, 2, 4]
 const SEED_RECORDS := {0: {"quality": 0, "elapsed": 120.0}, 2: {"quality": 2, "elapsed": 15.0}}
 const RACE_SECTION := "breakwater_bay_v1/rally_pickup_v1/time_trial_1lap_v1"
+const STAMP_SECTION := "breakwater_bay_v1/rally_pickup_v1/stamp_run_1lap_v1"
+const OLD_DUTY_SECTION := "dispatch/breakwater_bay_v1/ambulance/smooth_transfer_v0"
 const RACE_SECONDS := 72.25
 const STAGE_FRAME_LIMIT := 3000
 
@@ -25,6 +27,9 @@ func _run() -> void:
 	timeout.start(300.0)
 	var seed := ConfigFile.new()
 	seed.set_value(RACE_SECTION, "best_lap_seconds", RACE_SECONDS)
+	seed.set_value(STAMP_SECTION, "best_lap_seconds", 83.5)
+	seed.set_value(OLD_DUTY_SECTION, "quality", 4)
+	seed.set_value(OLD_DUTY_SECTION, "elapsed_seconds", 44.5)
 	for mission: int in SEED_RECORDS:
 		var section := _section(mission)
 		seed.set_value(section, "quality", SEED_RECORDS[mission].quality)
@@ -38,7 +43,7 @@ func _run() -> void:
 	_expect(is_equal_approx(game.best_lap, RACE_SECONDS), "Original time trial record is present")
 
 	game.hud.vehicle_previous_requested.emit()
-	_expect(game.vehicle_index == RacingGame.VEHICLE_IDS.size() - 1 and game.event_index == 0, "Reverse vehicle selection wraps to the last civilian vehicle")
+	_expect(game.vehicle_index == RacingGame.VEHICLE_IDS.size() - 1, "Reverse vehicle selection wraps to the last vehicle")
 	for step in range(game.vehicle_index - RacingGame.VEHICLE_IDS.find("ambulance")):
 		game.hud.vehicle_previous_requested.emit()
 	_expect(game.vehicle_index == 4 and game.event_index == 2, "Selecting the ambulance defaults to Duty")
@@ -51,13 +56,13 @@ func _run() -> void:
 	game.hud.course_previous_requested.emit()
 	_expect(game.course_index == 0, "Reverse course selection returns to Breakwater Bay")
 	for step in range(RacingGame.VEHICLE_IDS.size() - game.vehicle_index):
-		game.hud.vehicle_requested.emit()
+		_tap(game.hud._vehicle, 0.9)
 	_expect(game.vehicle_index == 0 and game.event_index < 2, "Original cars cannot select Duty")
 	for attempt in range(3):
 		game.hud.event_previous_requested.emit()
 		_expect(game.event_index < 2, "Original cars must skip Duty in reverse event selection")
-	game.hud.vehicle_requested.emit()
-	game.hud.vehicle_requested.emit()
+	_tap(game.hud._vehicle, 0.9)
+	_tap(game.hud._vehicle, 0.9)
 
 	var records: Array[Dictionary] = []
 	for mission in range(MISSIONS.size()):
@@ -72,9 +77,32 @@ func _run() -> void:
 			_expect(record.quality == SEED_RECORDS[mission].quality and record.elapsed < SEED_RECORDS[mission].elapsed, "Equal parade quality beats the slower record")
 		elif mission == 2:
 			_expect(record.quality < SEED_RECORDS[mission].quality and record.elapsed > SEED_RECORDS[mission].elapsed, "Smoother transport beats the faster record")
+		if mission == 2:
+			_tap(game.hud._retry_button)
+			var smooth := await _run_mission(mission, false, 300)
+			if smooth.is_empty():
+				_end(1)
+				return
+			_expect(smooth.quality < record.quality and smooth.elapsed > record.elapsed and game.hud._result_best.text.begins_with("NEW BEST"), "A slower completed smooth transfer beats the quicker completed rough transfer")
+			_tap(game.hud._retry_button)
+			record = await _run_mission(mission, false)
+			if record.is_empty():
+				_end(1)
+				return
+			_expect(record.quality == smooth.quality and record.elapsed < smooth.elapsed and game.hud._result_best.text.begins_with("NEW BEST"), "With equal completed quality the quicker transfer wins")
+			_tap(game.hud._retry_button)
+			var slower := await _run_mission(mission, false, 300)
+			if slower.is_empty():
+				_end(1)
+				return
+			_expect(slower.quality == record.quality and slower.elapsed > record.elapsed and game.hud._result_best.text.begins_with("BEST") and game.hud._result_best.text.ends_with(game.hud.format_time(record.elapsed)), "A slower equal-quality retry shows the preserved best")
 		records.append(record)
-		game.hud.restart_requested.emit()
+		_tap(game.hud._retry_button)
 		_expect(game.running and not game.finished and game.duty.stage == 0 and is_zero_approx(game.duty.quality) and is_zero_approx(game.lap_time), "Retry must reset elapsed time, work and quality")
+		if mission == 1:
+			_expect(game.duty._world._flames[0].visible and game.duty._world._flames[1].visible and not game.audio._pump.playing, "Retry restores both fires and stops the pump")
+		elif mission == 2:
+			_expect(game.duty._world._patient.visible and not game.duty._world._handoff.visible and not game.duty._medical_loaded, "Retry returns the patient to the pickup point and clears the clinic")
 		game.hud.pause_requested.emit()
 		game.hud.selection_requested.emit()
 		_expect(not game.running and not game.finished and not game.siren_on and game.duty.stage == 0, "Returning to the garage must clear the attempt and stop the siren")
@@ -82,7 +110,7 @@ func _run() -> void:
 		_expect(game.event_index == 1 and game.duty == null and game.gates != null, "Dispatch vehicle can enter Stamp Run without a duty")
 		game.hud.event_previous_requested.emit()
 		_expect(game.event_index == 0 and game.duty == null and game.gates == null, "Dispatch vehicle can enter Time Trial without a duty")
-		game.hud.vehicle_requested.emit()
+		_tap(game.hud._vehicle, 0.9)
 		await process_frame
 
 	game.queue_free()
@@ -94,14 +122,17 @@ func _run() -> void:
 	var saved := ConfigFile.new()
 	_expect(saved.load(record_path) == OK, "Records reload")
 	_expect(is_equal_approx(saved.get_value(RACE_SECTION, "best_lap_seconds", 0.0), RACE_SECONDS), "Duty must preserve original race records")
+	_expect(saved.get_value(OLD_DUTY_SECTION, "quality") == 4 and saved.get_value(OLD_DUTY_SECTION, "elapsed_seconds") == 44.5, "Earlier duty rules keep their own record")
+	game.hud.event_requested.emit()
+	_expect(is_equal_approx(game.best_lap, 83.5), "Garage reloads the earlier Stamp Run result")
 	var duty_sections := 0
 	for section in saved.get_sections():
-		if section.begins_with("dispatch/"):
+		if section.begins_with("dispatch/") and section != OLD_DUTY_SECTION:
 			duty_sections += 1
 	_expect(duty_sections == MISSIONS.size(), "Each duty has one isolated record section")
-	game.hud.vehicle_requested.emit()
+	_tap(game.hud._vehicle, 0.9)
 	for mission in range(MISSIONS.size()):
-		game.hud.vehicle_requested.emit()
+		_tap(game.hud._vehicle, 0.9)
 		var section := _section(mission)
 		_expect(saved.get_value(section, "quality", -1) == records[mission].quality, "Saved quality must match " + section)
 		_expect(is_equal_approx(saved.get_value(section, "elapsed_seconds", 0.0), records[mission].elapsed), "Saved elapsed time must match " + section)
@@ -124,10 +155,14 @@ func _section(mission: int) -> String:
 	return "dispatch/breakwater_bay_v1/%s_v1" % MISSIONS[mission]
 
 
-func _run_mission(mission: int) -> Dictionary:
-	game.hud.start_requested.emit()
+func _run_mission(mission: int, rough_brake := true, wait_frames := 0) -> Dictionary:
+	if not game.running:
+		_tap(game.hud._drive_button)
+	for frame in range(wait_frames):
+		await physics_frame
 	_expect(game.running and not game.finished and game.duty.stage == 0, "Starting Duty runs the first objective")
-	game.hud.work_requested.emit()
+	if game.hud._work_button.is_visible_in_tree():
+		_tap(game.hud._work_button)
 	_expect(game.duty.stage == 0 and not game.duty.pump_on, "Work at the starting grid does not advance Duty")
 	if mission == 0:
 		await _verify_siren()
@@ -137,11 +172,11 @@ func _run_mission(mission: int) -> Dictionary:
 		await _verify_bad_pump_aim()
 	for stage in range(MISSION_STAGES[mission]):
 		var needs_stop := mission == 1 or (mission == 2 and (stage == 0 or stage == 3))
-		var reached := await _drive_stage(stage, needs_stop)
+		var reached := await _drive_stage(stage, needs_stop, rough_brake)
 		if not reached:
 			return {}
 		if needs_stop:
-			game.hud.work_requested.emit()
+			_tap(game.hud._work_button)
 			if mission == 1:
 				await physics_frame
 				_expect(game.duty.pump_on and game.duty.locked and not game.siren_on, "Pump locks a parked fire engine and silences the siren")
@@ -173,6 +208,7 @@ func _run_mission(mission: int) -> Dictionary:
 	_expect(game.hud._overlay_kind == "result" and game.hud._result_title.text == "DUTY LOG", "Duty log displays on the result overlay")
 	_expect(not game.siren_on and not game.duty.pump_on, "The result clears siren and pump")
 	_expect(game.completed_laps == 0 and game.splits.is_empty() and game.stamps == 0, "Duty does not complete or score a race lap")
+	_expect(game.hud._result_splits[0].text == game.duty.work_label and game.hud._result_splits[1].text == game.duty.quality_label and game.hud._result_time.text == game.hud.format_time(game.lap_time), "Duty log shows the work, quality and time of this attempt")
 	var elapsed := game.lap_time
 	await physics_frame
 	_expect(elapsed > 0.0 and is_equal_approx(game.lap_time, elapsed), "Result freezes the duty timer")
@@ -225,6 +261,12 @@ func _verify_siren() -> void:
 	_expect(game.running and game.siren_on, "Resuming restores the Duty and enabled siren")
 
 
+func _tap(button: Button, x := 0.5) -> void:
+	var point := button.get_global_transform_with_canvas() * (button.size * Vector2(x, 0.5))
+	_touch(2, point, true)
+	_touch(2, point, false)
+
+
 func _touch(finger: int, point: Vector2, pressed: bool) -> void:
 	var event := InputEventScreenTouch.new()
 	event.index = finger
@@ -271,26 +313,46 @@ func _verify_reverse() -> void:
 
 
 func _verify_bad_pump_aim() -> void:
+	var previous := FileAccess.get_file_as_bytes(record_path)
 	var bay := game.track.sample_transform(game.track.progress_at(game.duty.target_position))
 	bay.origin.y += 0.75
 	bay.basis = bay.basis.rotated(Vector3.UP, PI)
 	game.car.reset_to(bay)
 	await physics_frame
-	game.hud.work_requested.emit()
+	var gas := game.hud._accelerator.get_global_transform_with_canvas() * Vector2(54, 48)
+	var brake := game.hud._brake.get_global_transform_with_canvas() * Vector2(54, 48)
+	_touch(0, gas, true)
+	_touch(1, brake, true)
+	_tap(game.hud._work_button)
+	_expect(game.duty.pump_on and Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"), "Short work tap operates the pump between frames while both pedals stay down")
+	_touch(0, gas, false)
+	_expect(not Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"), "Releasing the accelerator preserves the brake")
+	_touch(1, brake, false)
+	_expect(not Input.is_action_pressed("brake") and game.hud._touch_contacts.is_empty(), "Releasing all three contacts clears their input")
 	for frame in range(25):
 		await physics_frame
 	_expect(game.duty.pump_on and game.duty.stage == 0 and game.duty.quality > 0.0, "Off-target spray adds waste without advancing the duty")
+	_expect(game.duty._fire_remaining == 1.0 and game.duty._world._flames[0].visible, "Incorrect aim leaves the fire intact")
+	_tap(game.hud._work_button)
+	_expect(not game.duty.locked and not game.car.freeze, "Stowing the pump releases the truck")
+	Input.action_press("accelerate")
+	var parked_at := game.car.global_position
+	for frame in range(100):
+		await physics_frame
+	Input.action_release("accelerate")
+	_expect(parked_at.distance_to(game.car.global_position) > 1.0, "Truck drives away after manually stowing the pump")
+	_expect(FileAccess.get_file_as_bytes(record_path) == previous, "Invalid fire operation leaves records unchanged")
 	game.hud.restart_requested.emit()
 	await physics_frame
 	_expect(not game.duty.pump_on and not game.audio._pump.playing and is_zero_approx(game.duty.quality), "Retry clears the active pump and its accumulated waste")
 
 
-func _drive_stage(stage: int, needs_stop: bool) -> bool:
+func _drive_stage(stage: int, needs_stop: bool, rough_brake: bool) -> bool:
 	var verified_brake := false
 	for frame in range(STAGE_FRAME_LIMIT):
 		if game.duty.stage > stage:
 			CircuitDriver.release()
-			if game.vehicle_index == 4 and stage == 1:
+			if rough_brake and game.vehicle_index == 4 and stage == 1:
 				_expect(verified_brake, "Ambulance reached enough speed to verify a rough brake")
 			return true
 		var remaining: Vector3 = (game.duty.target_position - game.car.global_position).slide(Vector3.UP)
@@ -298,7 +360,7 @@ func _drive_stage(stage: int, needs_stop: bool) -> bool:
 			CircuitDriver.release()
 			return true
 		_drive_toward_station(remaining, needs_stop)
-		if game.vehicle_index == 4 and stage == 1 and not verified_brake and game.car.speed_kph > 33.0:
+		if rough_brake and game.vehicle_index == 4 and stage == 1 and not verified_brake and game.car.speed_kph > 33.0:
 			var previous_quality: float = game.duty.quality
 			Input.action_release("accelerate")
 			Input.action_press("brake")
