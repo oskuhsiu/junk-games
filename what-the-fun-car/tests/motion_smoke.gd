@@ -128,6 +128,11 @@ func _check_race_input() -> void:
 	root.push_input(touch, true)
 	game._process(0.0)
 	_check(is_equal_approx(game.controls.throttle, 1.0), "Inverted accelerator should hit and drive throttle")
+	_key(KEY_Q, true)
+	game._process(deg_to_rad(70.0) / 1.2)
+	_key(KEY_Q, false)
+	game._process(0.0)
+	_check(is_zero_approx(game.hud.rotation) and is_equal_approx(game.controls.throttle, 1.0), "A held accelerator stays engaged when the HUD turns upright")
 	touch.pressed = false
 	root.push_input(touch, true)
 	game._process(0.0)

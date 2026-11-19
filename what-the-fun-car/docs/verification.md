@@ -1,3 +1,17 @@
+# Fleet, circuit opponents and Tailwind
+
+Godot 4.7 ran the integrated game at `ec41dd4` on 2026-11-19. The Garage offered 31 vehicles. Each of the 20 working vehicles completed its own assignment with physical steering and pedals. The duty checks also exercised unsuccessful operations, retry, pause and return to the Garage. The four civilian road trials passed 50 checks. The SUV crossed its crest at 50.70 km/h and the sedan braked to a stop in 12.07 m after crossing at 60.93 km/h.
+
+An independent check used an isolated save with eight earlier circuit results. Across two fresh game processes it passed 622 write-side and 206 read-side checks. These covered five score comparisons per duty, the shorter-time tiebreak, stored rule versions, switching away from running tools and sirens, and reading every prior circuit result. The per-vehicle register and source measurements are under `build/qa/fleet-1911/integration/`.
+
+All 31 vehicles completed Time Trial and Stamp Run on both circuits. Eight groups of laps started with empty race records. A fresh Godot process selected every combination through the Garage and verified all 124 saved results, including raw times, sector times, stamp penalties and best scores. The measurements are in `build/qa/fleet-1911/circuits-final/accepted/124-laps.json`.
+
+Both circuits supported pure and Tailwind races with computer opponents. On Breakwater Bay the fastest Club rival finished in 102.41 s and the fastest Expert rival in 76.85 s. The Tailwind force comparison measured 1.350 times the usual forward drive and an expiry at 120 physics ticks. A separate Red Mesa run combined an Expert field, two successful player ticket uses, touch pedals, tilt calibration, pause, retry and a record reload.
+
+The controls checks passed 70 observations, including simultaneous pedal holds through a screen-edge change and independent release at each finger's original position. The comfort checks passed 42 observations for acceleration, kerb rumble, recovering grip, opposite-direction impacts, audio gain and persistent settings. In-game audio capture identified all three emergency sirens and the fire pump. Physical thumb reach, camera comfort and speaker listening remain open for the handheld and fleet acceptance tickets.
+
+On the eighth-generation Pp iPad with iPadOS 26.7.3, an automated XCTest opened the signed Release build, enabled Items, selected one Club rival and started the race. The accelerator brought the pickup to 62 km/h. Pause and Change Event returned to the Garage. The passing test, eight screenshots and device receipts are in `build/qa/fleet-1911/device/`. On the iPad (A16) Simulator running iOS 26.5, native touches enabled Items and an Expert rival, started the race and opened the pause menu. The passing pause test and the Garage captures are under `build/qa/fleet-1911-native/`.
+
 # Civil aircraft and circuit records
 
 On 2026-11-19, Godot 4.7 exercised the original Airplane, Biplane, Twin Turboprop and Jet Airliner through the Garage. Each climbed, descended, turned both ways, hit the ground and returned to flight with the selected model, paint and body kit. Each also reached 50 km/h on the Alder Airfield runway, turned and braked to a stop. The chase and side captures show the biplane’s stacked wings, the turboprop’s two propellers and the jet’s swept wings and underwing engines. The logs, measurements and six-view contact sheet are in `build/civil-aircraft-qa/`.
