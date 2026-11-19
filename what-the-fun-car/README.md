@@ -195,4 +195,6 @@ The race smoke checks complete sessions, penalty scoring, ordered sector progres
 | `tools/` | iOS build and preview capture |
 | `third_party/` | Original license notices |
 
-The extension blueprint records 36 directions, including more vehicles and maps, AI, optional items, working-vehicle missions, rally/off-road, free driving, ghosts, replays, multiplayer, editors and mods. Near-term slices have work packages; distant design details remain open. Source code is MIT; included third-party material retains its own license. See [asset credits](ASSET_CREDITS.md).
+The extension blueprint records 36 directions, including more vehicles and maps, AI, optional items, working-vehicle missions, rally/off-road, free driving, ghosts, replays, multiplayer, editors and mods. The ticket tree shows each selected feature or experiment, its prerequisites and how to verify it. [Design catalogue](docs/ROADMAP.md) · [Ticket tree](docs/TICKETS.md)
+
+Source code is MIT. Included third-party material retains its own license. [Asset credits](ASSET_CREDITS.md)

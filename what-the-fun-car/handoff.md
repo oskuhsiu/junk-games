@@ -1,6 +1,6 @@
 # What the Fun Car handoff
 
-The playable Postcard Rally 0.2 edition is documented in the [current README](README.md) and [illustrated verification report](docs/postcard-rally.html). The 0.1 handoff below records the earlier planning and Simulator session.
+This handoff records the earlier 0.1 planning and Simulator session. Current ticket status, feature design and open prerequisites are in the ticket tree. [Ticket tree](docs/TICKETS.md) · [Game guide](README.md) · [Postcard Rally report](docs/postcard-rally.html)
 
 Updated 2026-11-18. The first-playable/Simulator work from the AFK phase is complete within its reported boundary. The latest user request is broad extension planning: record plausible ideas even when implementation is undecided, and allow distant details to remain unspecified. Physical iPad testing is still explicitly a later session. This planning round changes documentation and local aye records only.
 

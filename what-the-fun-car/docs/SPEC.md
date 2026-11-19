@@ -1,6 +1,6 @@
 # What the Fun Car — Product Specification
 
-Updated: 2026-11-18. This is the authoritative product specification. Aye records execution state; bounded work packages are in [PLAN](PLAN.md), and the broad extension design catalogue is in [ROADMAP](ROADMAP.md). Existing implementation is a prototype, not evidence that every requirement has passed.
+This specification defines the product and its acceptance criteria. The local aye tracker records each ticket’s status. [Ticket tree](TICKETS.md) · [Work packages](PLAN.md) · [Design catalogue](ROADMAP.md)
 
 ## Problem Statement
 
@@ -145,7 +145,7 @@ Stories 1–33 capture the confirmed baseline and core direction. Stories 34–6
 - The first expansion defines a complete finite session flow and stable identities for vehicles, map/route versions, modes and result-affecting rules. Records from different combinations must not overwrite each other.
 - Reuse existing game, input, vehicle, track, HUD, audio and local-storage boundaries for near-term slices. File ownership and any additional modules are decided by the selected implementation task.
 - Keep future branches independent unless they have a real prerequisite. Networking architecture, world streaming, replay representation and content-pack execution remain undecided until a bounded design or experiment selects them.
-- Detailed work packages may use ready-for-agent. Incomplete concept tickets carry an explicit missing-design blocker and no ready-for-agent label. The completed catalogue task records planning completion; its children retain their own implementation states.
+- The E01–E36 catalogue keeps stable direction IDs. Selected slices have their own scope, acceptance criteria and prerequisite tickets. Each experiment has an observable decision about proceeding. Further candidates stay in their direction until selected.
 
 ## Testing Decisions
 
@@ -184,6 +184,6 @@ Postcard Rally includes the Rally Pickup, Comet GT, Breakwater Bay and Red Mesa.
 
 The vehicle expansion has one implementation ticket per new vehicle. Each duty vehicle has a job, a success condition, an invalid attempt, handling cues and sound. The twenty duty vehicles, four civilian additions and three emergency sirens have a separate fleet acceptance milestone. [Fleet plan](FLEET.md)
 
-Current build and runtime results are maintained in [verification](verification.md), with task state and continuation details in [PLAN](PLAN.md) and the project handoff. Physical iPad testing was explicitly arranged for a later session. Missing hardware acceptance stays pending with its evidence requirements and next actions recorded.
+Current build and runtime results are maintained in [verification](verification.md), with task state and continuation details in [PLAN](PLAN.md) and the project handoff. The handheld and fleet tickets include the player’s observations on build 14. Waived hardware checks retain their original acceptance notes.
 
-The finite core sequence remains first-playable acceptance → vehicle/map/AI/item expansion with session and record identity → expanded integration validation. ROADMAP adds parallel branches for competition depth, new worlds and working-vehicle modes, creative tools, multiplayer and platform experiments. PLAN maps all 36 directions to tracked work or explicit design placeholders. Future possibilities and completed work have separate states.
+The finite core sequence remains first-playable acceptance → vehicle/map/AI/item expansion with session and record identity → expanded integration validation. ROADMAP adds parallel branches for competition depth, new worlds and working-vehicle modes, creative tools, multiplayer and platform experiments. The roadmap index links all 36 directions to their scoped work or accepted deliverables. The ticket tree identifies the dependencies and outstanding hardware work.
