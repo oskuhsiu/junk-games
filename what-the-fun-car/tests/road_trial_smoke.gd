@@ -66,11 +66,23 @@ func _run() -> void:
 		var expected_stage: int = {"passenger_van": 3, "family_suv": 0, "city_hatch": 2, "family_sedan": 0}[id]
 		_check(game.trial.stage == expected_stage and not game.trial.completed and game.completed_laps == 0 and not game._record.has_section(game.trial.record_section), id + " invalid attempt")
 		print("INVALID ", id, " stage=", game.trial.stage, " reason=", game.trial.failure, " detail=", game.trial.detail, " measurements=", game.trial.measurements)
+		if id == "city_hatch":
+			_check(game.trial.measurements.cone_contacts > 0, "contact with a gate cone")
+		if id == "family_sedan":
+			game.hud.restart_requested.emit()
+			await _drive(id, false, true)
+			_check(game.finished and not game.trial.completed and game.trial.stage == 2 and not game._record.has_section(game.trial.record_section), "braked outside box")
+			print("INVALID outside box ", game.trial.failure)
 		game.hud.restart_requested.emit()
 		_check(game.running and game.trial.stage == 0 and game.trial.failure.is_empty() and game.lap_time == 0, id + " retry")
 		await _drive(id, false)
 		_check(game.finished and game.trial.completed and game.completed_laps == 0 and game.splits.is_empty(), id + " trial pass")
 		print("DRIVE ", id, " stage=", game.trial.stage, " elapsed=", game.lap_time, " reason=", game.trial.failure, " measurements=", game.trial.measurements, " position=", game.car.position, " detail=", game.trial.detail)
+		if id == "family_suv":
+			var result := game.trial.measurements
+			_check(result.peak_compression_m > 0.01 and result.peak_rebound_m > 0.01 and result.exit_slip_deg < 18.0, "crest compression, rebound and exit slip")
+		elif id == "family_sedan":
+			_check(game.trial.measurements.get("braking_distance_m", 0.0) > 1.0, "physical braking distance")
 		records[id] = game.trial.summary
 		game.hud.selection_requested.emit()
 	game.queue_free()
@@ -89,7 +101,7 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
-func _drive(id: String, invalid: bool) -> void:
+func _drive(id: String, invalid: bool, stop_short := false) -> void:
 	var car := game.car
 	var stop_at := Vector3.ZERO
 	var turn_started := false
@@ -129,7 +141,7 @@ func _drive(id: String, invalid: bool) -> void:
 			"family_sedan":
 				pace = (8.0 if invalid else 17.0) if stage == 0 else 15.6
 				if stage == 2:
-					stop_at = marker.position
+					stop_at = marker.position + marker.basis.z * (8.0 if stop_short else 0.0)
 		if stop_at != Vector3.ZERO:
 			var remaining := (stop_at - car.position).dot(-marker.basis.z)
 			pace = minf(pace, sqrt(maxf(0.0, remaining - 0.1) * (19.0 if id == "family_sedan" else 7.0)))

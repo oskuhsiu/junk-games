@@ -42,6 +42,7 @@ var _crossed := false
 var _braking := false
 var _brake_distance := 0.0
 var _lifted := false
+var _turn_entry := Vector3.ZERO
 
 
 func setup(vehicle_id: String, track: RacingTrack, car: ArcadeCar) -> void:
@@ -105,8 +106,8 @@ func setup(vehicle_id: String, track: RacingTrack, car: ArcadeCar) -> void:
 			measurements.cone_contacts = 0
 			summary = "0 cone contacts"
 		"family_sedan":
-			_station(53, -2.8, 3.4, "Cross at 55–65 km/h")
-			_station(86, 2.6, 3.4, "Change into the right lane")
+			_station(53, -2.8, 2.35, "Cross at 55–65 km/h")
+			_station(86, 2.6, 2.35, "Change into the right lane")
 			_station(111, 2.6, 2.8, "Stop inside the brake box", 6.0)
 			for distance in range(8, 111, 6):
 				var stripe := Parts.block(self, Vector3.ZERO, Vector3(0.12, 0.03, 2.8), PAINT)
@@ -188,10 +189,13 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 			if car.position.distance_to(_markers[0].position) < 25.0:
 				measurements.peak_compression_m = maxf(measurements.peak_compression_m, car.suspension_compression)
 				measurements.peak_rebound_m = maxf(measurements.peak_rebound_m, -car.suspension_compression)
-			if stage > 0 and stage < 3 and controls.throttle < 0.1:
+			if stage == 1 and absf(local.z) < 8.0 and controls.throttle < 0.1:
 				_lifted = true
 		"family_sedan":
 			if stage > 0:
+				if stage == 1 and car.speed_kph < 1.0:
+					failure = "The car stopped before the brake box."
+					return
 				if controls.brake > 0.1:
 					_braking = true
 				elif controls.throttle > 0.15:
@@ -208,7 +212,11 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 		if _id == "city_hatch":
 			if not inside or car.reverse_gear:
 				failure = "Stay inside the box and turn in one forward arc."
-			elif aligned < -0.9:
+			elif _turn_entry == Vector3.ZERO:
+				_turn_entry = -car.basis.z
+			elif aligned < -0.98 and _turn_entry.dot(-car.basis.z) < cos(deg_to_rad(170.0)):
+				measurements.turn_angle_deg = rad_to_deg(_turn_entry.angle_to(-car.basis.z))
+				summary = "%.0f° turn · %d cone contacts" % [measurements.turn_angle_deg, measurements.cone_contacts]
 				_next()
 		elif car.speed_kph < 1.0:
 			if inside:
@@ -219,7 +227,9 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 					measurements.braking_distance_m = _brake_distance
 					summary = "%.1f km/h · %.1f m braking" % [measurements.entry_kph, _brake_distance]
 				else:
-					summary = "All wheels and tail inside"
+					measurements.tail_clearance_m = depth - bounds.end.y
+					measurements.side_clearance_m = width - maxf(absf(bounds.position.x), absf(bounds.end.x))
+					summary = "Tail %.1f m · sides %.1f m clear" % [measurements.tail_clearance_m, measurements.side_clearance_m]
 				_next()
 			elif _id == "family_sedan":
 				failure = "The car stopped outside the brake box."
@@ -230,9 +240,9 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 		return
 
 	if bounds.position.y <= 0.0 and bounds.end.y >= 0.0:
-		var strict_gate := stage == 2 and _id in ["city_hatch", "passenger_van"]
+		var strict_gate := _id == "passenger_van" or (_id == "city_hatch" and stage == 2)
 		if strict_gate and (bounds.position.x < -width or bounds.end.x > width):
-			failure = "The whole vehicle must clear the narrow gate."
+			failure = "Keep the whole van clear of the pillar." if stage < 2 else "The whole vehicle must clear the narrow gate."
 			return
 	if previous.z > 0 and local.z <= 0:
 		if absf(local.x) > width or aligned < 0.55 or car.reverse_gear:
