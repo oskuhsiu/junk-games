@@ -213,9 +213,7 @@ func park(point: Vector3) -> void:
 	var target_offset := track.progress_at(point)
 	var first := track.progress_at(game.car.global_position)
 	var reversing := target_offset < first - 2 and first < track.track_length - 10
-	if reversing != game.car.reverse_gear:
-		game.hud.gear_requested.emit()
-	check(game.car.reverse_gear == reversing, "Shift selected while stopped")
+	var pedal := "reverse" if reversing else "accelerate"
 	var direction := -1.0 if reversing else 1.0
 	var lane := track.sample_transform(target_offset).affine_inverse() * point
 	var last := game.car.global_position
@@ -232,6 +230,7 @@ func park(point: Vector3) -> void:
 		var remaining := (target_offset - offset) * direction
 		var speed := car.speed_kph / 3.6
 		if remaining <= 0.58 and speed < 0.24:
+			Input.action_release(pedal)
 			Driver.release()
 			await frames(3)
 			return
@@ -240,10 +239,11 @@ func park(point: Vector3) -> void:
 		var aim := (center.origin + center.basis.x * lane.x - position).slide(Vector3.UP)
 		var steering := clampf(2.0 * aim.dot(car.global_basis.x) * maxf(speed, 4.5) / maxf(aim.length_squared(), 1.0) / 0.60, -1, 1)
 		var wanted := clampf(remaining * 0.67, 0, 3.1 if reversing else 11.0)
-		Input.action_press("accelerate", clampf((wanted - speed) * 0.87, 0, 1))
+		Input.action_press(pedal, clampf((wanted - speed) * 0.87, 0, 1))
 		Input.action_press("brake", clampf((speed - wanted) * 0.70, 0.3 if remaining <= 0.58 else 0, 0.85))
 		Input.action_press("steer_right", maxf(steering, 0))
 		Input.action_press("steer_left", maxf(-steering, 0))
 		await physics_frame
+	Input.action_release(pedal)
 	Driver.release()
 	check(false, "Parking timed out at %s for %s" % [game.car.global_position, point])

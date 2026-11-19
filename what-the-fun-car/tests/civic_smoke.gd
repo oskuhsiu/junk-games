@@ -160,8 +160,7 @@ func _drive_line(bay: Node3D, x: float, stop_z: float, pace := 7.0) -> void:
 	var car := game.car
 	var start_z := bay.to_local(car.global_position).z
 	var reverse := start_z < stop_z
-	if reverse != car.reverse_gear:
-		game.hud.gear_requested.emit()
+	var pedal := "reverse" if reverse else "accelerate"
 	var direction := -1.0 if reverse else 1.0
 	for frame in 2600:
 		var pos := bay.to_local(car.global_position)
@@ -176,9 +175,10 @@ func _drive_line(bay: Node3D, x: float, stop_z: float, pace := 7.0) -> void:
 		var target := minf(pace, sqrt(maxf(0, remaining - 0.06) * 4.2))
 		Input.action_press("steer_right", maxf(steer, 0))
 		Input.action_press("steer_left", maxf(-steer, 0))
-		Input.action_press("accelerate", clampf((target - speed) * 0.66, 0, 1))
+		Input.action_press(pedal, clampf((target - speed) * 0.66, 0, 1))
 		Input.action_press("brake", clampf((speed - target) * 0.65, 0, 1))
 		await physics_frame
+	Input.action_release(pedal)
 	Driver.release()
 	Input.action_press("brake")
 	for frame in 8:

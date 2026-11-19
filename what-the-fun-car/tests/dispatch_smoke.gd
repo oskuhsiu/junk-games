@@ -205,8 +205,6 @@ func _run_mission(mission: int, rough_brake := true, wait_frames := 0) -> Dictio
 				await physics_frame
 				_expect(game.duty.pump_on and game.duty.locked and not game.siren_on, "Pump locks a parked fire engine and silences the siren")
 				_expect(game.audio._pump.playing and not game.audio._siren.playing, "Pump playback replaces the siren")
-				game.hud.gear_requested.emit()
-				_expect(not game.car.reverse_gear, "Gear changes are ignored while pumping")
 				if stage == 0:
 					game.hud.pause_requested.emit()
 					await physics_frame
@@ -215,6 +213,11 @@ func _run_mission(mission: int, rough_brake := true, wait_frames := 0) -> Dictio
 					await physics_frame
 					_expect(game.duty.locked and game.audio._pump.playing, "Resuming restores pump playback and the truck stays locked")
 				var parked_at := game.car.global_position
+				Input.action_press("reverse")
+				await physics_frame
+				await physics_frame
+				Input.action_release("reverse")
+				_expect(not game.car.reverse_gear, "Reverse input is ignored while pumping")
 				Input.action_press("accelerate")
 				for frame in range(15):
 					await physics_frame
@@ -312,29 +315,42 @@ func _verify_escort_wait(junction := 0) -> void:
 
 func _verify_reverse() -> void:
 	await physics_frame
-	game.hud.gear_requested.emit()
-	_expect(game.car.reverse_gear, "Duty shifts into reverse while stopped")
 	var spawn := game.car.global_position
 	var forward := -game.car.global_basis.z
-	Input.action_press("accelerate")
+	Input.action_press("reverse")
 	for frame in range(180):
 		await physics_frame
 		if game.car.speed_kph > 6.0 and (game.car.global_position - spawn).dot(forward) < -0.75:
 			break
-	_expect(game.car.speed_kph > 6.0 and (game.car.global_position - spawn).dot(forward) < -0.75, "The accelerator drives backward in reverse")
-	game.hud.gear_requested.emit()
-	_expect(game.car.reverse_gear, "Gear changes are ignored while moving")
+	_expect(game.car.reverse_gear and game.car.speed_kph > 6.0 and (game.car.global_position - spawn).dot(forward) < -0.75, "The reverse pedal drives backward")
+	Input.action_release("reverse")
+	Input.action_press("accelerate")
+	await physics_frame
+	await physics_frame
+	_expect(game.car.reverse_gear and game.car.linear_velocity.dot(forward) < 0.0, "The forward pedal cannot reverse the driving direction while moving")
 	Input.action_release("accelerate")
 	Input.action_press("brake")
 	for frame in range(45):
 		await physics_frame
 	Input.action_release("brake")
 	_expect(game.car.speed_kph < 1.0, "The brake stops reverse motion")
-	game.hud.gear_requested.emit()
-	_expect(not game.car.reverse_gear, "Duty shifts into drive after braking")
-	game.hud.gear_requested.emit()
+	var stopped := game.car.global_position
+	Input.action_press("accelerate")
+	for frame in range(35):
+		await physics_frame
+	Input.action_release("accelerate")
+	_expect(not game.car.reverse_gear and (game.car.global_position - stopped).dot(forward) > 0.3, "The forward pedal drives forward after braking")
+	Input.action_press("brake")
+	for frame in range(45):
+		await physics_frame
+	Input.action_release("brake")
+	Input.action_press("reverse")
+	await physics_frame
+	await physics_frame
+	Input.action_release("reverse")
+	_expect(game.car.reverse_gear, "The reverse pedal selects backward drive before Retry")
 	game.hud.restart_requested.emit()
-	_expect(not game.car.reverse_gear, "Retry restores forward gear")
+	_expect(not game.car.reverse_gear, "Retry restores forward drive")
 
 
 func _verify_bad_pump_aim() -> void:

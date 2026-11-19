@@ -175,19 +175,17 @@ func _stack() -> void:
 			await physics_frame
 		game.hud.work_requested.emit()
 		_check(job._placed and job.work_done == i, "Forks still inside pallet do not earn a delivery")
-		game.hud.gear_requested.emit()
-		Input.action_press("accelerate", 0.75)
+		Input.action_press("reverse", 0.75)
 		for frame in 240:
 			if job.work_done > i:
 				break
 			await physics_frame
-		Driver.release()
+		Input.action_release("reverse")
 		_check(job.work_done == i + 1, "Backing out of the rack counts the pallet")
 		if i == 0:
 			Input.action_press("brake")
 			await _frames(55)
 			Driver.release()
-			game.hud.gear_requested.emit()
 
 
 func _sow() -> void:
@@ -196,34 +194,33 @@ func _sow() -> void:
 		var x := (row - 1) * 4.0
 		var reverse_row := row == 1
 		if row > 0:
-			await _stopped_shift()
+			await _stop()
 		var start_z := -19.0 if reverse_row else 5.0
-		await _drive_to(plot.to_global(Vector3(x, 0, start_z)), 0.55)
+		await _drive_to(plot.to_global(Vector3(x, 0, start_z)), 0.55, reverse_row)
 		game.hud.work_requested.emit()
 		var target := plot.to_global(Vector3(x, 0, 6.0 if reverse_row else -19.0))
-		await _drive_to(target, 0.55)
+		await _drive_to(target, 0.55, reverse_row)
 		if not _check(job.work_done == (row + 1) * 6, "Rear drill traverses all six cells on furrow %d (sown %s)" % [row + 1,job._seeds.keys()]):
 			return
 		game.hud.work_requested.emit()
 		_check(not job._drill_down and not job._tool_player.playing, "Lifting the drill stops the metering beat")
 		if row == 0:
 			var before := job.work_done
-			await _stopped_shift()
+			await _stop()
 			game.hud.work_requested.emit()
-			await _drive_to(plot.to_global(Vector3(x,0,-10)), 0.55)
+			await _drive_to(plot.to_global(Vector3(x,0,-10)), 0.55, true)
 			game.hud.work_requested.emit()
-			await _stopped_shift()
+			await _stop()
 			await _drive_to(plot.to_global(Vector3(0,0,-35)), 0.55)
 			_check(job.work_done == before and job.quality >= 1 and not job._outside_seeds.is_empty(), "Resowing the row gives no credit and unsown headland marks persist")
 		elif row == 1:
-			await _drive_to(plot.to_global(Vector3(4.0,0,20)), 0.55)
+			await _drive_to(plot.to_global(Vector3(4.0,0,20)), 0.55, true)
 
 
-func _stopped_shift() -> void:
+func _stop() -> void:
 	Input.action_press("brake")
 	await _frames(15)
 	Driver.release()
-	game.hud.gear_requested.emit()
 
 
 func _transmit() -> void:
@@ -292,21 +289,24 @@ func _exhibit() -> void:
 			return
 
 
-func _drive_to(target: Vector3, tolerance: float) -> void:
+func _drive_to(target: Vector3, tolerance: float, reverse := false) -> void:
+	var pedal := "reverse" if reverse else "accelerate"
 	for frame in 1300:
 		var diff := (target - game.car.global_position).slide(Vector3.UP)
 		var distance := diff.length()
 		var speed := game.car.speed_kph / 3.6
 		if (distance < tolerance and speed < 0.32) or game.finished:
+			Input.action_release(pedal)
 			Driver.release()
 			return
 		var steering := clampf(2.5 * diff.dot(game.car.global_basis.x) / maxf(distance, 1.0), -1.0, 1.0)
 		var pace := clampf((distance - tolerance * 0.46) * 0.7, 0.0, 6.0)
 		Input.action_press("steer_right", maxf(steering, 0.0))
 		Input.action_press("steer_left", maxf(-steering, 0.0))
-		Input.action_press("accelerate", clampf((pace - speed) * 0.8, 0, 1))
+		Input.action_press(pedal, clampf((pace - speed) * 0.8, 0, 1))
 		Input.action_press("brake", clampf((speed - pace) * 0.74, 0, 0.83))
 		await physics_frame
+	Input.action_release(pedal)
 	Driver.release()
 	_check(false, "Could not park near %s; vehicle %s speed %.1f" % [target,game.car.global_position,game.car.speed_kph])
 

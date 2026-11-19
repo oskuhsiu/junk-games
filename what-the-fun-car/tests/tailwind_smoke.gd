@@ -200,7 +200,7 @@ func gate_reentry_and_force() -> void:
 	var racers: Array[ArcadeCar] = [game.car, controls[0], controls[1]]
 	for racer in racers:
 		racer.linear_velocity = forward * 4.0
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_max")
 	await physics_frame
 	controls[0].set_controls(0, 1, 0)
 	use_key()
@@ -214,7 +214,7 @@ func gate_reentry_and_force() -> void:
 		change.append(racers[index].linear_velocity.dot(forward) - initial[index])
 	var ratio := (change[0] - change[2]) / (change[1] - change[2])
 	check(absf(ratio - 1.35) < 0.035, "Measured forward drive vs matching powered and coasting cars is %.3fx" % ratio)
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_max")
 	for car in controls:
 		car.queue_free()
 

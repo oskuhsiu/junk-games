@@ -235,12 +235,11 @@ func _verify_building() -> void:
 	Input.action_release("accelerate")
 	_check(minimum_z > wall_z + 0.3 and minimum_z < wall_z + 4.0 and impact > 1.8, "Native building collision blocks the accelerating car", {"front_wall_z": wall_z, "closest_car_z": minimum_z, "impact_mps": impact})
 	await _brake()
-	game.hud.gear_requested.emit()
-	_check(game.car.reverse_gear, "Stopped car selects reverse against the building")
 	var before := game.car.global_position
-	Input.action_press("accelerate")
+	Input.action_press("reverse")
 	await _frames(120)
-	Input.action_release("accelerate")
+	Input.action_release("reverse")
+	_check(game.car.reverse_gear, "Reverse pedal selects backward drive against the building")
 	var escape := (game.car.global_position - before).dot(basis.z)
 	_check(escape > 3.0, "Reverse backs clear of the building", {"escape_m": escape})
 	await _brake()
@@ -329,18 +328,19 @@ func _verify_vehicle_selection() -> void:
 		scenario = "Free drive / " + RacingGame.VEHICLE_NAMES[vehicle]
 		_check(game.vehicle_index == vehicle and game.running and game.free_drive, "Selected vehicle is driving in town")
 		await _frames(45)
-		game.hud.gear_requested.emit()
-		_check(game.car.reverse_gear and game.hud._gear_button.is_visible_in_tree(), "Reverse control is available")
 		var initial := game.car.global_position
 		var backward := game.car.global_basis.z
-		Input.action_press("accelerate")
+		Input.action_press("reverse")
 		await _frames(100)
-		Input.action_release("accelerate")
+		Input.action_release("reverse")
 		var distance := (game.car.global_position - initial).dot(backward)
-		_check(distance > 2.0, "Selected vehicle reverses physically", {"vehicle": RacingGame.VEHICLE_IDS[vehicle], "distance_m": distance})
+		_check(game.car.reverse_gear and distance > 2.0, "Selected vehicle reverses physically", {"vehicle": RacingGame.VEHICLE_IDS[vehicle], "distance_m": distance})
 		await _brake()
-		game.hud.gear_requested.emit()
-		_check(not game.car.reverse_gear, "Stopped car changes back to forward")
+		var stopped := game.car.global_position
+		Input.action_press("accelerate")
+		await _frames(45)
+		Input.action_release("accelerate")
+		_check(not game.car.reverse_gear and (stopped - game.car.global_position).dot(backward) > 0.3, "Forward pedal drives the stopped vehicle forward")
 		if RacingGame.CALLS.has(RacingGame.VEHICLE_IDS[vehicle]):
 			game.hud.siren_requested.emit()
 			_check(game.siren_on and game.audio._siren.playing, "Responder siren operates during exploration")
@@ -360,8 +360,6 @@ func _place(point: Vector3, yaw: float, settle: int = 45) -> void:
 	Input.action_release("brake")
 	Input.action_release("steer_left")
 	Input.action_release("steer_right")
-	game.car.reverse_gear = false
-	game.hud.set_gear(false)
 	game.car.reset_to(Transform3D(Basis(Vector3.UP, yaw), point))
 	await _frames(settle)
 

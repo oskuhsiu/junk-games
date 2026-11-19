@@ -128,12 +128,12 @@ func _section(course: int, vehicle: int, event: int) -> String:
 func _verify_pause_and_restart() -> void:
 	game.hud.start_requested.emit()
 	assert(game.running)
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_max")
 	for frame in range(150):
 		await physics_frame
 	assert(game.car.speed_kph > 60.0, "Full game input did not accelerate car")
 	assert(game.completed_laps == 0 and not game.finished)
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_max")
 
 	game.hud.pause_requested.emit()
 	assert(not game.running and not game.finished)

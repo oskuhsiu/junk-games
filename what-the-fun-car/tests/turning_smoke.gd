@@ -66,7 +66,6 @@ func _run() -> void:
 
 
 func _measure_circle(reverse: bool, steering: float, target_speed: float) -> Dictionary:
-	car.reverse_gear = reverse
 	car.reset_to(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.75, 0.0)))
 	for frame in range(60):
 		await physics_frame
@@ -91,7 +90,7 @@ func _measure_circle(reverse: bool, steering: float, target_speed: float) -> Dic
 		integral = clampf(integral + error * delta * 0.30, 0.0, 1.0)
 		var throttle := clampf(error * 0.7 + integral, 0.0, 1.0)
 		var brake := clampf(-error * 0.4, 0.0, 1.0)
-		car.set_controls(steering, throttle, brake)
+		car.set_controls(steering, throttle * sign_of_drive, brake)
 		await physics_frame
 		var yaw := atan2(car.global_basis.z.x, car.global_basis.z.z)
 		var step := angle_difference(previous_yaw, yaw)
