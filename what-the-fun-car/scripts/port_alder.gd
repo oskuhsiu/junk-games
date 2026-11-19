@@ -205,7 +205,7 @@ func district_at(point: Vector2) -> String:
 
 func _orchard_height(point: Vector2) -> float:
 	var rise := smoothstep(65.0, 178.0, -point.x) * (1.0 - smoothstep(197.0, 275.0, -point.x))
-	var driveway := (1.0 - smoothstep(-236.0, -211.0, point.x)) * smoothstep(11.0, 25.0, point.y) * (1.0 - smoothstep(42.0, 66.0, point.y))
+	var driveway := (1.0 - smoothstep(-236.0, -211.0, point.x)) * smoothstep(11.0, 21.0, point.y) * (1.0 - smoothstep(46.0, 66.0, point.y))
 	return 15.0 * rise * (1.0 - smoothstep(32.0, 108.0, absf(point.y))) * (1.0 - driveway)
 
 
@@ -230,8 +230,10 @@ func _build_island() -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var ground_body := StaticBody3D.new()
+	ground_body.add_to_group(&"driving_terrain")
 	_terrain.add_flat_ground(shore, Gully.CUT_AREA, ground_body, ISLAND_SURFACE_Y)
 	_terrain.project(shore, ISLAND_SURFACE_Y, vertices, normals, ground_body)
+	_terrain.add_driving_surface(shore, ground_body, ISLAND_SURFACE_Y)
 	var ground := _mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND))
 	ground.add_child(ground_body)
 	var grass_polygons := Geometry2D.offset_polygon(shore, -18.0, Geometry2D.JOIN_ROUND)

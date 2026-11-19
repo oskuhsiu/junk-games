@@ -3,6 +3,7 @@ extends RefCounted
 const STEP := 4
 const CHUNK := 32
 const FLOOR_Y := -5.24
+const BACKING_DEPTH := 0.08
 
 var _solid_owner: int
 var _cutout: Rect2
@@ -65,6 +66,37 @@ func add_flat_ground(shore: PackedVector2Array, depression: Rect2, body: StaticB
 		solid.rotation.x = PI * 0.5
 		solid.position.y = (top + FLOOR_Y) * 0.5
 		body.add_child(solid)
+
+
+func add_driving_surface(shore: PackedVector2Array, body: StaticBody3D, top: float) -> void:
+	var area := _bounds(shore)
+	var first := Vector2i((area.position / STEP).floor())
+	var end := Vector2i((area.end / STEP).ceil())
+	var field := HeightMapShape3D.new()
+	field.map_width = end.y - first.y + 1
+	field.map_depth = end.x - first.x + 1
+	var heights := PackedFloat32Array()
+	heights.resize(field.map_width * field.map_depth)
+	heights.fill(NAN)
+	for vertex: Vector2i in _heights.keys():
+		if _heights[vertex] == 0.0 and not _cutout.has_point(Vector2(vertex)):
+			continue
+		for z in range(-2, 3):
+			for x in range(-2, 3):
+				var point := vertex + Vector2i(x, z) * STEP
+				var grid := point / STEP
+				if grid.x < first.x or grid.x > end.x or grid.y < first.y or grid.y > end.y:
+					continue
+				var slot := (grid.x - first.x) * field.map_width + end.y - grid.y
+				if is_nan(heights[slot]) and Geometry2D.is_point_in_polygon(Vector2(point), shore):
+					heights[slot] = (_height(point) + top) / STEP
+	field.map_data = heights
+	var collider := CollisionShape3D.new()
+	collider.shape = field
+	collider.rotation.y = PI * 0.5
+	collider.scale = Vector3.ONE * STEP
+	collider.position = Vector3(first.x + end.x, 0, first.y + end.y) * (STEP * 0.5)
+	body.add_child(collider)
 
 
 func project(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Array, normals: PackedVector3Array, body: StaticBody3D = null) -> void:
@@ -142,7 +174,7 @@ func _emit(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Ar
 	for convex in Geometry2D.decompose_polygon_in_convex(polygon):
 		var hull_points := PackedVector3Array()
 		for point in convex:
-			hull_points.append(Vector3(point.x, height_at(point) + offset, point.y))
+			hull_points.append(Vector3(point.x, height_at(point) + offset - BACKING_DEPTH, point.y))
 			hull_points.append(Vector3(point.x, FLOOR_Y, point.y))
 		var solid := ConvexPolygonShape3D.new()
 		solid.margin = 0.0
