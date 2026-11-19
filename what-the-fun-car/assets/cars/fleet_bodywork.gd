@@ -25,6 +25,8 @@ var _glass := PARTS.material(GLASS)
 var _reflection := PARTS.material(GLASS_LIGHT)
 var _steel := PARTS.material(STEEL)
 var _headlight := PARTS.material(CREAM)
+var _doors: Array[Node3D] = []
+var work_tip: Node3D
 var _drums: Array[Node3D] = []
 var _track_pivots: Array[Node3D] = []
 var _track: MultiMesh
@@ -45,6 +47,10 @@ func _init(vehicle_index: int, wheel_radius: float, paint: Color) -> void:
 	_headlight.emission_enabled = true
 	_headlight.emission = CREAM
 	_headlight.emission_energy_multiplier = 0.23
+	_build_vehicle(vehicle_index, wheel_radius)
+
+
+func _build_vehicle(vehicle_index: int, wheel_radius: float) -> void:
 	match vehicle_index:
 		5:
 			_box_truck()
@@ -58,6 +64,11 @@ func _init(vehicle_index: int, wheel_radius: float, paint: Color) -> void:
 			_parade_tank()
 		_:
 			assert(false, "Unsupported fleet vehicle %d" % vehicle_index)
+
+
+func set_work_pose(deployment: float, _swing: float = 0.0, _cycle: float = 0.0) -> void:
+	for door: Node3D in _doors:
+		door.rotation.y = deployment * float(door.get_meta("open_angle"))
 
 
 func update_motion(distance: float) -> void:
@@ -101,6 +112,7 @@ func _box_truck() -> void:
 		for z: float in [-2.42, 0.5]:
 			_box(Vector3(side * 1.082, 1.73, z), Vector3(0.027, 1.26, 0.068), _steel)
 			PARTS.block(body, Vector3(side * 1.101, 1.05, z), Vector3(0.028, 0.057, 0.12), AMBER)
+		var door_start := body.get_child_count()
 		_box(Vector3(side * 0.465, 1.76, -2.558), Vector3(0.88, 1.40, 0.040), _steel)
 		_box(Vector3(side * 0.46, 1.76, -2.582), Vector3(0.81, 1.32, 0.023), _cream)
 		_box(Vector3(side * 0.465, 1.25, -2.595), Vector3(0.81, 0.29, 0.027), accent)
@@ -108,6 +120,7 @@ func _box_truck() -> void:
 		_box(Vector3(side * 0.39, 1.34, -2.602), Vector3(0.19, 0.047, 0.035), _steel)
 		for height: float in [1.35, 1.82, 2.21]:
 			_box(Vector3(side * 0.905, height, -2.583), Vector3(0.14, 0.049, 0.056), _steel)
+		_hinge_panels(door_start, Vector3(side * 0.91, 1.75, -2.58), -side * 1.67)
 		_box(Vector3(side * 0.78, 1.44, 2.21), Vector3(0.07, 0.051, 0.18), _steel)
 		_box(Vector3(side * 1.03, 1.67, 2.21), Vector3(0.335, 0.041, 0.069), _trim)
 		_box(Vector3(side * 1.158, 1.74, 2.22), Vector3(0.078, 0.23, 0.10), _trim)
@@ -119,6 +132,10 @@ func _box_truck() -> void:
 
 
 func _road_roller(wheel_radius: float) -> void:
+	work_tip = Node3D.new()
+	work_tip.name = "DrumContact"
+	work_tip.position = Vector3(0, 0.02, 1.53)
+	model.add_child(work_tip)
 	_shell(accent, [
 		Vector4(-1.99, 0.88, 0.60, 1.34), Vector4(-1.82, 1.02, 0.58, 1.51),
 		Vector4(-0.63, 1.02, 0.63, 1.51), Vector4(-0.46, 0.95, 0.65, 1.37),
@@ -229,10 +246,12 @@ func _city_bus() -> void:
 	for door: Vector2 in [Vector2(0.72, 0.83), Vector2(2.65, 0.66)]:
 		_box(Vector3(-1.091, 1.42, door.x), Vector3(0.046, 1.67, door.y), _trim)
 		for side: float in [-1.0, 1.0]:
+			var door_start := body.get_child_count()
 			var mid := door.x + side * door.y * 0.24
 			_box(Vector3(-1.118, 1.70, mid), Vector3(0.022, 0.98, door.y * 0.42), _glass)
 			_box(Vector3(-1.131, 2.121, mid), Vector3(0.009, 0.069, door.y * 0.39), _reflection)
 			_box(Vector3(-1.118, 0.939, mid), Vector3(0.022, 0.47, door.y * 0.42), accent)
+			_hinge_panels(door_start, Vector3(-1.12, 1.45, door.x + side * door.y * 0.48), side * 1.43)
 		_box(Vector3(-1.09, 0.605, door.x), Vector3(0.17, 0.082, door.y), _steel)
 	_letter("WATERFRONT TRANSIT", Vector3(1.091, 1.133, 0.10), PI * 0.5, 0.00162, CREAM)
 	_letter("06", Vector3(-1.091, 1.12, -1.06), -PI * 0.5, 0.00215, CREAM)
@@ -452,6 +471,19 @@ func _axial_cylinder(parent: Node3D, pos: Vector3, radius: float, width: float, 
 	mesh.radial_segments = sides
 	mesh.rings = 0
 	PARTS.part(parent, pos, mesh, finish).rotation.z = PI * 0.5
+
+
+func _hinge_panels(first: int, hinge: Vector3, open_angle: float) -> void:
+	var panels := body.get_children().slice(first)
+	var door := Node3D.new()
+	door.position = hinge
+	door.set_meta("open_angle", open_angle)
+	body.add_child(door)
+	for panel: Node3D in panels:
+		body.remove_child(panel)
+		panel.position -= hinge
+		door.add_child(panel)
+	_doors.append(door)
 
 
 func _box(location: Vector3, size: Vector3, finish: Material) -> MeshInstance3D:
