@@ -72,6 +72,12 @@ func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:
 	var width := absf(size.dot(frame.x))
 	var depth := absf(size.dot(outward))
 	var cut := clampf(contact.dot(outward) - depth * 0.30, -depth * 0.29, depth * 0.22)
+	var bay_planes: Array[Plane] = []
+	var bay_width := clampf(width * 0.64, 5.1, 15.0)
+	var bay_center := clampf(contact.dot(frame.x), -(width - bay_width) * 0.49, (width - bay_width) * 0.49)
+	if stage == 2 and kind not in OPEN_FRAMES:
+		cut -= depth * 0.19
+		bay_planes = [Plane(frame.x, bay_center - bay_width * 0.5), Plane(-frame.x, -(bay_center + bay_width * 0.5))]
 	if stage == 1:
 		_add_cracks(contact, normal.normalized())
 	else:
@@ -79,19 +85,19 @@ func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:
 			if _displayed_stage < 2:
 				span.show_intact(false)
 			if stage == 2:
-				_add_cut_mesh(span, Plane(outward, cut))
+				_add_cut_mesh(span, Plane(outward, cut), bay_planes)
 		for child in get_children():
 			if child is Label3D:
 				child.visible = stage == 2 and outward.dot(child.position) < cut - 0.6
 			elif child is CollisionShape3D:
 				if stage == 2:
-					_cut_hull(child, Plane(outward, cut))
+					_cut_hull(child, Plane(outward, cut), bay_planes)
 				else:
 					child.disabled = true
 		_wreck_builder = SurfaceTool.new()
 		_wreck_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 		if stage == 2:
-			_broken_bay(frame, width, depth, cut)
+			_broken_bay(frame, width, depth, cut, bay_center, bay_width)
 		else:
 			_collapsed_sides(frame, width, depth, contact.dot(frame.x))
 		var wreck := MeshInstance3D.new()
@@ -182,7 +188,7 @@ func _add_cracks(contact: Vector3, normal: Vector3) -> void:
 		damage_art.add_child(scar)
 
 
-func _add_cut_mesh(span: BatchSpan, plane: Plane) -> void:
+func _add_cut_mesh(span: BatchSpan, plane: Plane, bay_planes: Array[Plane]) -> void:
 	var art := SurfaceTool.new()
 	art.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var local := global_transform.affine_inverse() * span.batch.global_transform
@@ -193,14 +199,23 @@ func _add_cut_mesh(span: BatchSpan, plane: Plane) -> void:
 	var drawn := false
 	for i in range(span.first_index, span.end_index, 3):
 		var face := PackedVector3Array([local * positions[indices[i]], local * positions[indices[i + 1]], local * positions[indices[i + 2]]])
+		var polygons: Array[PackedVector3Array] = []
 		if plane.is_point_over(face[0]) or plane.is_point_over(face[1]) or plane.is_point_over(face[2]):
-			face = Geometry3D.clip_polygon(face, plane)
-		for k in range(1, face.size() - 1):
-			for vertex: Vector3 in [face[0], face[k], face[k + 1]]:
-				art.set_normal(local.basis * normals[indices[i]])
-				art.set_color(colors[indices[i]])
-				art.add_vertex(vertex)
-				drawn = true
+			polygons.append(Geometry3D.clip_polygon(face, plane))
+			if not bay_planes.is_empty():
+				var front := Geometry3D.clip_polygon(face, -plane)
+				if front.size() >= 3:
+					for edge in bay_planes:
+						polygons.append(Geometry3D.clip_polygon(front, edge))
+		else:
+			polygons.append(face)
+		for polygon in polygons:
+			for k in range(1, polygon.size() - 1):
+				for vertex: Vector3 in [polygon[0], polygon[k], polygon[k + 1]]:
+					art.set_normal(local.basis * normals[indices[i]])
+					art.set_color(colors[indices[i]])
+					art.add_vertex(vertex)
+					drawn = true
 	if drawn:
 		var remaining := MeshInstance3D.new()
 		remaining.mesh = art.commit()
@@ -209,7 +224,7 @@ func _add_cut_mesh(span: BatchSpan, plane: Plane) -> void:
 		damage_art.add_child(remaining)
 
 
-func _cut_hull(hull: CollisionShape3D, plane: Plane) -> void:
+func _cut_hull(hull: CollisionShape3D, plane: Plane, bay_planes: Array[Plane]) -> void:
 	var vertices := PackedVector3Array()
 	if hull.shape is BoxShape3D:
 		var half: Vector3 = hull.shape.size * 0.5
@@ -224,22 +239,38 @@ func _cut_hull(hull: CollisionShape3D, plane: Plane) -> void:
 				vertices.append(Vector3(cos(angle) * hull.shape.radius, end * hull.shape.height, sin(angle) * hull.shape.radius))
 	else:
 		vertices = (hull.shape as ConvexPolygonShape3D).points
+	for i in vertices.size():
+		vertices[i] = hull.transform * vertices[i]
+	var back := _clip_convex(vertices, plane)
+	if back == vertices:
+		return
+	hull.disabled = true
+	_convex_remnant(back)
+	if not bay_planes.is_empty():
+		var front := _clip_convex(vertices, -plane)
+		for edge in bay_planes:
+			_convex_remnant(_clip_convex(front, edge))
+
+
+func _clip_convex(vertices: PackedVector3Array, plane: Plane) -> PackedVector3Array:
 	var kept := PackedVector3Array()
 	var lost := PackedVector3Array()
-	for p in vertices:
-		var local := hull.transform * p
-		if plane.is_point_over(local):
-			lost.append(local)
+	for point in vertices:
+		if plane.is_point_over(point):
+			lost.append(point)
 		else:
-			kept.append(local)
-	hull.disabled = not lost.is_empty()
-	if kept.is_empty() or lost.is_empty():
-		return
+			kept.append(point)
 	var corners := kept.duplicate()
 	for a in kept:
 		for b in lost:
 			var t := plane.distance_to(a) / (plane.distance_to(a) - plane.distance_to(b))
 			corners.append(a.lerp(b, t))
+	return corners
+
+
+func _convex_remnant(corners: PackedVector3Array) -> void:
+	if corners.size() < 4:
+		return
 	var cut := ConvexPolygonShape3D.new()
 	cut.points = corners
 	var remnant := CollisionShape3D.new()
@@ -248,18 +279,59 @@ func _cut_hull(hull: CollisionShape3D, plane: Plane) -> void:
 	_ruin_hulls.append(remnant)
 
 
-func _broken_bay(frame: Basis, width: float, depth: float, cut: float) -> void:
-	if kind not in OPEN_FRAMES:
-		var timber := Color("927154")
-		_piece(frame, Vector3(0, size.y * 0.49, cut - 0.06), Vector3(width - 0.12, size.y * 0.98, 0.12), paint.darkened(0.36))
-		for side: float in [-1.0, 1.0]:
-			_piece(frame, Vector3(side * width * 0.43, size.y * 0.48, cut + 0.10), Vector3(0.22, size.y * 0.96, 0.27), timber)
-		_piece(frame, Vector3(0, size.y * 0.90, cut + 0.11), Vector3(width * 0.91, 0.23, 0.27), timber)
-		var yaw := Basis(Vector3.BACK, -0.22)
-		_piece(frame, Vector3(-width * 0.20, size.y * 0.67, cut + 0.19), Vector3(width * 0.49, 0.17, 0.24), timber.lightened(0.15), yaw)
-	var roof_size := Vector3(width * 0.30, 0.28, depth * 0.37)
-	_piece(frame, Vector3(width * 0.29, 0.56, cut + depth * 0.15), roof_size, _roof_color(), Basis(Vector3.RIGHT, -0.22), true)
-	_piece(frame, Vector3(width * 0.38, 0.70, cut + depth * 0.20), Vector3(width * 0.15, 1.4, 0.48), paint, Basis(Vector3.BACK, -0.12), true)
+func _broken_bay(frame: Basis, width: float, depth: float, cut: float, center: float, opening: float) -> void:
+	if kind in OPEN_FRAMES:
+		_piece(frame, Vector3(width * 0.29, 0.56, cut + depth * 0.15), Vector3(width * 0.30, 0.28, depth * 0.37), _roof_color(), Basis(Vector3.RIGHT, -0.22), true)
+		_piece(frame, Vector3(width * 0.38, 0.70, cut + depth * 0.20), Vector3(width * 0.15, 1.4, 0.48), paint, Basis(Vector3.BACK, -0.12), true)
+		return
+	var front := depth * 0.5
+	var recess := front - cut
+	var timber := Color("a47a4e")
+	var inside := Color("63574d")
+	var masonry := kind in ["shop", "market_hall", "cannery", "scale_house"]
+	var core := Color("a4684b") if masonry else timber
+	var light_core := Color("ce9273") if masonry else Color("cba474")
+	_piece(frame, Vector3(center, size.y * 0.5, cut - 0.09), Vector3(opening + 0.4, size.y, 0.18), inside)
+	_piece(frame, Vector3(center, 0.05, cut + recess * 0.5), Vector3(opening, 0.12, recess), inside.lightened(0.27))
+	for side: float in [-1.0, 1.0]:
+		var x := center + side * opening * 0.5
+		_piece(frame, Vector3(x + side * 0.09, size.y * 0.5, cut + recess * 0.5), Vector3(0.20, size.y, recess), core.darkened(0.10))
+		var count := 5 if side < 0 else 3
+		var step := minf(size.y * 0.12, 0.62)
+		for row in count:
+			var reach := opening * 0.043 * (count - row + (row % 2) * 0.64)
+			var offset := x - side * reach * 0.49
+			_piece(frame, Vector3(offset, (row + 0.5) * step, front - 0.13), Vector3(reach, step * 0.96, 0.56), light_core if row % 3 == 0 else core, Basis.IDENTITY, true)
+			_piece(frame, Vector3(offset + side * reach * 0.09, (row + 0.5) * step, front + 0.16), Vector3(reach * 0.80, step * 0.95, 0.05), paint)
+		var hanging := opening * (0.19 if side > 0 else 0.11)
+		var broken_tilt := Basis(Vector3.BACK, side * 0.42)
+		_piece(frame, Vector3(x - side * hanging * 0.40, size.y - hanging * 0.33, front - 0.12), Vector3(hanging, 0.23, 0.42), timber, broken_tilt)
+		var upright := size.y * (0.68 if side < 0 else 0.42)
+		_piece(frame, Vector3(x - side * 0.17, upright * 0.5, front - 0.43), Vector3(0.25, upright, 0.28), timber.lightened(0.1), Basis(Vector3.BACK, side * 0.13))
+	for i in 5:
+		var x := center + (i - 2.0) * opening * 0.18
+		var overhang: float = recess * [0.61, 0.31, 0.49, 0.72, 0.37][i]
+		var pitch: float = [0.14, 0.36, 0.62, 0.24, 0.09][i]
+		var tilt := Basis(Vector3.RIGHT, pitch)
+		var joint := Vector3(x, size.y - 0.15, cut)
+		_piece(frame, joint + tilt * Vector3(0, 0, overhang * 0.5), Vector3(0.20, 0.27, overhang), timber, tilt)
+		if i in [0, 3, 4]:
+			_piece(frame, joint + tilt * Vector3(0, 0.16, overhang * 0.35), Vector3(opening * 0.18, 0.15, overhang * 0.72), _roof_color(), tilt)
+	var beam_tilt := Basis(Vector3.BACK, -0.53)
+	_piece(frame, Vector3(center - opening * 0.20, size.y * 0.64, cut + 0.15), Vector3(opening * 0.56, 0.24, 0.27), light_core, beam_tilt)
+	_piece(frame, Vector3(center + opening * 0.23, size.y * 0.21, cut + 0.11), Vector3(opening * 0.35, size.y * 0.42, 0.22), core.darkened(0.19))
+	var roof_length := recess * 0.80
+	var roof_tilt := Basis(Vector3.RIGHT, 0.54) * Basis(Vector3.UP, 0.14)
+	var roof_pos := Vector3(center + opening * 0.28, 0.23 + roof_length * 0.25, cut + recess * 0.49)
+	_piece(frame, roof_pos, Vector3(opening * 0.30, 0.20, roof_length), _roof_color(), roof_tilt, true)
+	for x: float in [-0.10, 0.11]:
+		_piece(frame, roof_pos + roof_tilt * Vector3(opening * x, 0.15, 0), Vector3(0.14, 0.14, roof_length), timber, roof_tilt)
+	for i in 7:
+		var t := float(i) / 6.0
+		var x := center - opening * 0.38 + fmod(i * 0.29, 0.77) * opening
+		var z := front + recess * (0.03 - fmod(t * 1.79, 0.48))
+		var chip := Vector3(0.52 + 0.49 * t, 0.22 + 0.13 * (i % 2), 0.39 + 0.36 * (i % 3))
+		_ground_chip(frame, Vector2(x, z), chip, light_core if i % 2 else paint, i * 1.8, 0.12)
 
 
 func _collapsed_sides(frame: Basis, width: float, depth: float, strike: float) -> void:
@@ -285,6 +357,13 @@ func _collapsed_sides(frame: Basis, width: float, depth: float, strike: float) -
 		for rib: float in [-0.34, 0.32]:
 			_piece(frame, roof_pos + tilt * Vector3(rib * span, 0.15, 0), Vector3(0.10, 0.10, length * 0.98), _roof_color().lightened(0.19), tilt)
 		_piece(frame, Vector3(x, 0.23, -side * depth * 0.34), Vector3(span * 0.62, 0.28, 1.15), Color("846548"), Basis(Vector3.UP, side * 0.18), true)
+		var chips := 5 if side * strike > 0 else 8
+		for i in chips:
+			var chip := Vector3(minf(span * 0.34, 0.58 + 0.21 * (i % 3)), 0.19 + 0.09 * (i % 2), 0.40 + 0.31 * (i % 4))
+			var px := x + side * span * (0.15 + fmod(i * 0.27, 0.71))
+			var pz := depth * (fmod(i * 0.297, 0.91) - 0.44) + side * 0.22
+			var tint: Color = [paint.lightened(0.2), _roof_color(), Color("99764e"), Color("506364")][i % 4]
+			_ground_chip(frame, Vector2(px, pz), chip, tint, i * 1.64 + side)
 
 
 func _fallen_frame(frame: Basis, x: float, side: float, span: float, length: float) -> void:
@@ -311,6 +390,13 @@ func _fallen_frame(frame: Basis, x: float, side: float, span: float, length: flo
 			_piece(frame, deck_pos + slope * post, Vector3(0.15, 1.0, 0.16), girder, slope)
 		var rail := Vector3(side * span * 0.38, 1.07, 0)
 		_piece(frame, deck_pos + slope * rail, Vector3(0.17, 0.15, length * 0.62), girder, slope, true)
+
+
+func _ground_chip(frame: Basis, point: Vector2, dimensions: Vector3, tint: Color, yaw: float, floor_height := -INF) -> void:
+	var world := to_global(frame * Vector3(point.x, 0, point.y))
+	var ground: float = get_parent().ground_height(Vector2(world.x, world.z)) - global_position.y
+	var y := maxf(ground, floor_height) + dimensions.y * 0.48
+	_piece(frame, Vector3(point.x, y, point.y), dimensions, tint, Basis(Vector3.UP, yaw))
 
 
 func _roof_color() -> Color:
