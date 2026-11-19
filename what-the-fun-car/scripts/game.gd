@@ -880,7 +880,7 @@ func _process(delta: float) -> void:
 	var roughness := _road_roughness()
 	_update_camera(delta, roughness)
 	audio.update_vehicle_effects(car, running, delta)
-	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta, true, roughness)
+	audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, running, delta, car.damage < 1.0, roughness)
 	if running:
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 		if free_drive:
