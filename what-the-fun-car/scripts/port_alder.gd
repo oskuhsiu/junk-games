@@ -9,6 +9,8 @@ const GRASS := Color("9fac7d")
 const SAND := Color("e9cf9b")
 const PAINT := Color("fff0ce")
 const GOLD := Color("e6b659")
+const ISLAND_SURFACE_Y := -0.04
+const CLIFF_DEPTH := 5.2
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
 const BREAK_THRESHOLDS := {"cone": 4400.0, "sign": 6600.0, "tire": 8800.0, "crate": 13200.0, "drum": 16500.0}
@@ -103,6 +105,7 @@ class RoadProp extends RigidBody3D:
 			var piece := pieces[index]
 			var fragment := RigidBody3D.new()
 			fragment.mass = mass
+			fragment.continuous_cd = true
 			fragment.physics_material_override = physics_material_override
 			fragment.transform = transform * piece.pose
 			fragment.linear_velocity = linear_velocity + global_basis * Vector3(piece.pose.origin.x * 2.7, 0.9, piece.pose.origin.z * 2.7)
@@ -161,8 +164,16 @@ func _build_island() -> void:
 	var shore := PackedVector2Array(Layout.SHORE)
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	_flat_polygon(shore, -0.04, vertices, normals)
-	_mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND), true)
+	_flat_polygon(shore, ISLAND_SURFACE_Y, vertices, normals)
+	var ground := _mesh("PortAlderGround", vertices, normals, _material("alder_sand", SAND))
+	var ground_body := StaticBody3D.new()
+	var island := CollisionPolygon3D.new()
+	island.depth = CLIFF_DEPTH
+	island.polygon = shore
+	island.rotation.x = PI * 0.5
+	island.position.y = ISLAND_SURFACE_Y - island.depth * 0.5
+	ground_body.add_child(island)
+	ground.add_child(ground_body)
 	var grass_polygons := Geometry2D.offset_polygon(shore, -18.0, Geometry2D.JOIN_ROUND)
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
@@ -172,10 +183,10 @@ func _build_island() -> void:
 	vertices = PackedVector3Array()
 	normals = PackedVector3Array()
 	for index in range(shore.size()):
-		var a := Vector3(shore[index].x, -0.04, shore[index].y)
+		var a := Vector3(shore[index].x, ISLAND_SURFACE_Y, shore[index].y)
 		var next := shore[(index + 1) % shore.size()]
-		var b := Vector3(next.x, -0.04, next.y)
-		_quad(vertices, normals, a, b, b + Vector3.DOWN * 5.2, a + Vector3.DOWN * 5.2)
+		var b := Vector3(next.x, ISLAND_SURFACE_Y, next.y)
+		_quad(vertices, normals, a, b, b + Vector3.DOWN * CLIFF_DEPTH, a + Vector3.DOWN * CLIFF_DEPTH)
 	_mesh("PortAlderShore", vertices, normals, _material("alder_cliff", Color("b29e77")))
 	var water := ShaderMaterial.new()
 	water.shader = Water
