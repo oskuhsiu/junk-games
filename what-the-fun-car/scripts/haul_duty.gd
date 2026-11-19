@@ -15,6 +15,7 @@ var _bays: Array[Node3D] = []
 var _items: Array[Node3D] = []
 var _exiting: Array[Node3D] = []
 var _cards: Array[Node3D] = []
+var _waste: Array[Node3D] = []
 var _phase := ""
 var _elapsed := 0.0
 var _second_sound := false
@@ -57,7 +58,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		"flatbed_tow":
 			metric_unit = "recovery faults"
 			_bays.append(make_bay(27, "BREAKDOWN", 1.0, Vector2(4, 10)))
-			_bays.append(make_bay(89, "GARAGE", -1.6, Vector2(4.6, 10)))
+			_bays.append(make_bay(89, "GARAGE", -1.6, Vector2(4.8, 16.2)))
 			var coupe := Parts.comet(Yard.RED)
 			_bays[0].add_child(coupe)
 			coupe.position = Vector3(0, 0.04, 4.55)
@@ -93,7 +94,17 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				_items.append(Yard.refuse_bin(bay, i))
 			_bays.append(make_bay(72, "TRANSFER", -2.0))
 			Yard.hopper(_bays[3])
+			for i in 3:
+				var bale := Parts.block(_bays[3], Vector3.ZERO, Vector3(0.79, 0.54, 0.66), Yard.COLORS[i])
+				bale.hide()
+				_waste.append(bale)
 	_show_order()
+
+
+func describe_quality(value: float) -> String:
+	if value == 1:
+		return "1 %s" % metric_unit.trim_suffix("s")
+	return super.describe_quality(value)
 
 
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
@@ -116,13 +127,18 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			target_position = _items[_coupled].to_global(Vector3(0, 0, -3.05 if _coupled == 0 else -6.0))
 	if _phase != "":
 		_elapsed = minf(_elapsed + delta, _duration)
-		if not _second_sound and _elapsed >= _duration * 0.45:
+		var sound_at := 0.82 if _phase == "winch" or _phase == "unload tow" else 0.45
+		if not _second_sound and _elapsed >= _duration * sound_at:
 			_second_sound = true
 			match _phase:
 				"board", "close doors":
 					play_tool("door_air", 154, 71, 0.24, 0.93)
 				"load freight", "unload freight":
 					play_tool("dock_plate", 130, 48, 0.30, 0.65)
+				"winch":
+					play_tool("winch_lock", 550, 86, 0.22, 0.49)
+				"unload tow":
+					play_tool("winch_release", 470, 98, 0.24, 0.45)
 				"post":
 					play_tool("postal_slot", 220, 64, 0.24, 0.78)
 				"lift bin":
@@ -172,15 +188,21 @@ func operate(car: ArcadeCar) -> void:
 			_begin("load freight" if stage == 0 else "unload freight", 1.2, "Moving consignments")
 			play_tool("cargo_latch", 730, 180, 0.17, 0.55)
 		"flatbed_tow":
-			if not _aligned(car, _bays[stage], 0.95 if stage == 0 else 1.45, 1.45, 0.94):
+			var aligned := _aligned(car, _bays[stage], 0.95 if stage == 0 else 1.45, 1.45, 0.94)
+			if stage == 0:
+				var nose := _items[0].to_global(Vector3(0, 0.35, 1.53))
+				var gap := (car.work_tip_world() - nose).slide(Vector3.UP)
+				aligned = aligned and gap.length() < 1.4
+			if not aligned:
 				quality += 1
 				_feedback("Align the rear of the bed inside the marked bay")
 				return
 			_begin("winch" if stage == 0 else "unload tow", 1.65, "Winch running")
 			play_tool("flatbed_winch", 108, 206, 0.48, 0.27, true)
 		"mail_van":
-			var slot := car.to_global(Vector3(0.93, 0.72, 0))
-			if slot.distance_to(_items[stage].to_global(Vector3(-0.45, 1.48, 0))) > 2.5:
+			var slot := car.work_tip_world()
+			var along := car.to_local(_items[stage].global_position)
+			if along.x < 0.6 or slot.distance_to(_items[stage].to_global(Vector3(-0.45, 1.48, 0))) > 2.5:
 				quality += 1
 				_feedback("Bring the side hatch alongside " + Yard.MARKS[stage])
 				return
@@ -214,7 +236,7 @@ func register_impact(impact: float) -> void:
 		_cargo_hits += 1
 		quality += 1
 		_feedback("%d cargo hits" % _cargo_hits)
-	if _vehicle_id == "baggage_tug" and _coupled > 0 and impact > 4.0:
+	if _vehicle_id == "baggage_tug" and _phase == "" and _coupled > 0 and impact > 4.0:
 		_uncouple()
 
 
@@ -268,24 +290,34 @@ func _move_equipment(car: ArcadeCar, t: float) -> void:
 				_items[i].global_position = dock.lerp(rear, p * 2) if p < 0.5 else rear.lerp(cargo, (p - 0.5) * 2)
 		"winch", "unload tow":
 			car.set_work_pose(stroke)
-			var parked := _bays[stage].global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.04, 4.55 if stage == 0 else 2.7))
+			var parked := _bays[stage].global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.04, 4.55))
+			if stage == 1:
+				var rear := car.to_global(Vector3(0, 0, 4.95))
+				rear.y = _bays[1].global_position.y + 0.04
+				parked = Transform3D(Basis(Vector3.UP, car.global_rotation.y + PI), rear)
 			var p := smoothstep(0.16, 0.83, t)
 			_items[0].global_transform = parked.interpolate_with(_bed_pose(car), p if stage == 0 else 1.0 - p)
 		"post":
 			car.set_work_pose(stroke)
-			var hatch := car.to_global(Vector3(0.95, 0.74, 0))
+			var hatch := car.work_tip_world()
 			var slot := _items[stage].to_global(Vector3(-0.28, 1.47, 0))
 			_cards[stage].global_position = hatch.lerp(slot, smoothstep(0.0, 0.89, t))
 		"lift bin":
 			car.set_work_pose(stroke, 0, t)
 			var bay := _bays[_collected]
 			var spot := bay.to_global(Vector3(1.50, 0, 2.9))
-			var hook := car.to_global(Vector3(0, 0.07, 3.1))
+			var hook := car.work_tip_world()
 			var up := sin(PI * smoothstep(0.19, 0.87, t))
 			_items[_collected].global_position = spot.lerp(hook, stroke) + Vector3.UP * 1.65 * up
 			_items[_collected].rotation.x = -2.2 * up
 		"tip load":
 			car.set_work_pose(stroke, 0, t)
+			for i in range(_collected - _load, _collected):
+				var bale := _waste[i]
+				bale.visible = t > 0.18
+				var landing := _bays[3].to_global(Vector3(3.4, 0.96, 1.22 + i * 0.90))
+				var throw_progress := smoothstep(0.18, 0.93, t)
+				bale.global_position = car.work_tip_world().lerp(landing, throw_progress) + Vector3.UP * sin(PI * throw_progress) * 1.6
 
 
 func _finish_operation(car: ArcadeCar) -> void:
@@ -323,10 +355,8 @@ func _finish_operation(car: ArcadeCar) -> void:
 			_load = 1
 			drive_factor = 0.73
 			stage = 1
-			play_tool("winch_lock", 550, 86, 0.22, 0.49)
 		"unload tow":
 			_restore_tow()
-			play_tool("winch_release", 470, 98, 0.24, 0.45)
 			stage = 2
 			work_done = 1
 		"post":
@@ -363,7 +393,7 @@ func _show_order() -> void:
 			elif stage < 3:
 				set_target(_bays[stage], "Deliver " + Yard.MARKS[stage - 1] + " to its dock", "UNLOAD")
 		"flatbed_tow":
-			work_text = "%d/1 vehicles" % work_done
+			work_text = "%d/1 vehicle" % work_done
 			if stage < 2:
 				set_target(_bays[stage], "Park just ahead of the coupe" if stage == 0 else "Unload in the garage bay", "WINCH" if stage == 0 else "UNLOAD")
 		"mail_van":
@@ -390,7 +420,7 @@ func _show_order() -> void:
 
 
 func _follow_carts(car: ArcadeCar) -> void:
-	var hitch := car.to_global(Vector3(0, 0, 1.35))
+	var hitch := car.work_tip_world()
 	for i in _coupled:
 		var wagon := _items[i]
 		hitch.y = wagon.global_position.y
@@ -399,7 +429,7 @@ func _follow_carts(car: ArcadeCar) -> void:
 			wagon.global_basis = Basis.looking_at(-drawbar, Vector3.UP)
 			wagon.global_position = hitch + drawbar * 1.70
 		hitch = wagon.to_global(Vector3(0, 0, 1.25))
-	if _coupled == 2:
+	if _coupled == 2 and _phase == "":
 		var near_gate := car.global_position.distance_to(_bays[1].global_position) < 13.5
 		action_label = "HAND OVER" if near_gate else "UNCOUPLE"
 
@@ -411,13 +441,14 @@ func _operate_cart(car: ArcadeCar) -> void:
 	if _coupled < 2:
 		var wagon := _items[_coupled]
 		var leader: Node3D = car if _coupled == 0 else _items[0]
-		var hitch := leader.to_global(Vector3(0, 0, 1.35 if _coupled == 0 else 1.25))
+		var hitch := car.work_tip_world() if _coupled == 0 else leader.to_global(Vector3(0, 0, 1.25))
 		var eye := wagon.to_global(Vector3(0, 0, -1.7))
 		var gap := Vector2(hitch.x - eye.x, hitch.z - eye.z).length()
 		if gap > 1.28 or wagon.global_basis.z.dot(leader.global_basis.z) < 0.78:
 			_feedback("Line the rear coupling up with the cart drawbar")
 			return
 		_coupled += 1
+		car.set_work_pose(1.0)
 		drive_factor = 1.0 - 0.09 * _coupled
 		_coupling_sound(true)
 		stage += 1
