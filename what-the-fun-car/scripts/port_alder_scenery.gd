@@ -13,9 +13,34 @@ const WINDOW := Color("294c53")
 const WOOD := Color("936846")
 const LEAF := Color("477457")
 const LEAF_LIGHT := Color("64855b")
+const HOME_PAINTS := [CHALK, SAGE, SEA_GREEN, CORAL]
 
 const CELL_SIZE := 96.0
 const DETAIL_RANGE := 190.0
+
+class CrashableFarmhouse extends StaticBody3D:
+	const COLLAPSE_STRENGTH := 65000.0
+	var broken := false
+	var intact_visual: Node3D
+	var rubble_visual: Node3D
+	var intact_collision: CollisionShape3D
+	var rubble_collisions: Array[CollisionShape3D] = []
+
+	func apply_crash_impact(strength: float) -> void:
+		if not broken and strength >= COLLAPSE_STRENGTH:
+			_set_broken(true)
+
+	func reset() -> void:
+		if broken:
+			_set_broken(false)
+
+	func _set_broken(collapsed: bool) -> void:
+		broken = collapsed
+		intact_visual.visible = not broken
+		rubble_visual.visible = broken
+		intact_collision.set_deferred("disabled", broken)
+		for collision: CollisionShape3D in rubble_collisions:
+			collision.set_deferred("disabled", not broken)
 
 var _pose := Transform3D.IDENTITY
 var _near_detail := false
@@ -26,19 +51,29 @@ var _cell_meshes: Dictionary[Vector3i, Dictionary] = {}
 func build(track: Node3D) -> void:
 	_track = track
 	var lots: Array[Dictionary] = Layout.lots()
+	var farmhouse: CrashableFarmhouse
+	var farmhouse_lot: Dictionary
 	for index in lots.size():
 		var lot := lots[index]
 		var point: Vector2 = lot.point
 		var size: Vector3 = lot.size
 		var variant: int = lot.variant
 		_pose = Transform3D(Basis(Vector3.UP, float(lot.yaw)), Vector3(point.x, 0, point.y))
-		var body := StaticBody3D.new()
+		var body: StaticBody3D
+		if point == Layout.CRASHABLE_FARMHOUSE_POINT and not track.for_flight:
+			farmhouse = CrashableFarmhouse.new()
+			farmhouse_lot = lot
+			body = farmhouse
+		else:
+			body = StaticBody3D.new()
 		body.name = "Building_%02d_%s" % [index, lot.kind]
 		body.transform = _pose
 		body.set_meta("kind", lot.kind)
 		body.set_meta("footprint_size", size)
 		_track.add_child(body)
 		body.add_to_group("port_alder_buildings")
+		if body == farmhouse:
+			continue
 		match lot.kind:
 			"shop":
 				_box_collision(body, size, Vector3.UP * size.y * 0.5)
@@ -67,6 +102,14 @@ func build(track: Node3D) -> void:
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true
 	material.roughness = 0.94
+	_add_cell_meshes(_track, material)
+	if farmhouse != null:
+		_build_crashable_farmhouse(farmhouse, farmhouse_lot.size, farmhouse_lot.variant, material)
+		track.road_objects_reset.connect(farmhouse.reset)
+	_primitive_arrays.clear()
+
+
+func _add_cell_meshes(parent: Node3D, material: StandardMaterial3D) -> void:
 	for key: Vector3i in _cell_meshes:
 		var cell: Dictionary = _cell_meshes[key]
 		var arrays: Array = []
@@ -85,9 +128,8 @@ func build(track: Node3D) -> void:
 		if key.z == 1:
 			instance.visibility_range_end = DETAIL_RANGE
 			instance.visibility_range_end_margin = 15.0
-		_track.add_child(instance)
+		parent.add_child(instance)
 	_cell_meshes.clear()
-	_primitive_arrays.clear()
 
 
 func _part(kind: int, tint: Color, center: Vector3, size: Vector3, orientation := Basis.IDENTITY) -> void:
@@ -143,13 +185,14 @@ func _strut(tint: Color, start: Vector3, finish: Vector3, thickness: float) -> v
 	_beam(tint, _pose * start, _pose * finish, thickness, thickness)
 
 
-func _box_collision(body: StaticBody3D, size: Vector3, center: Vector3) -> void:
+func _box_collision(body: StaticBody3D, size: Vector3, center: Vector3, orientation := Basis.IDENTITY) -> CollisionShape3D:
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
-	collision.position = center
+	collision.transform = Transform3D(orientation, center)
 	body.add_child(collision)
+	return collision
 
 
 func _cylinder_collision(body: StaticBody3D, diameter: float, height: float, center: Vector3) -> void:
@@ -257,8 +300,7 @@ func _shop(size: Vector3, variant: int, body: StaticBody3D) -> void:
 
 
 func _home(size: Vector3, variant: int) -> void:
-	var colors := [CHALK, SAGE, SEA_GREEN, CORAL]
-	var tint: Color = colors[posmod(variant, colors.size())]
+	var tint: Color = HOME_PAINTS[posmod(variant, HOME_PAINTS.size())]
 	var front := size.z * 0.5
 	_section(0, tint, Vector3.UP * size.y * 0.5, size)
 	_section(0, CHALK, Vector3(0, 0.20, 0), Vector3(size.x + 0.04, 0.40, size.z + 0.04))
@@ -274,6 +316,40 @@ func _home(size: Vector3, variant: int) -> void:
 	_section(0, CHALK, Vector3(size.x * 0.27, size.y + size.x * 0.22, -size.z * 0.22), Vector3(0.76, 1.8, 0.90))
 	_section(0, ROOF, Vector3(size.x * 0.27, size.y + size.x * 0.22 + 0.94, -size.z * 0.22), Vector3(0.93, 0.20, 1.05))
 	_near_detail = false
+
+
+func _build_crashable_farmhouse(farmhouse: CrashableFarmhouse, size: Vector3, variant: int, material: StandardMaterial3D) -> void:
+	_pose = Transform3D.IDENTITY
+	farmhouse.intact_visual = Node3D.new()
+	farmhouse.intact_visual.name = "Intact"
+	farmhouse.add_child(farmhouse.intact_visual)
+	farmhouse.intact_collision = _box_collision(farmhouse, size, Vector3.UP * size.y * 0.5)
+	_home(size, variant)
+	_add_cell_meshes(farmhouse.intact_visual, material)
+
+	farmhouse.rubble_visual = Node3D.new()
+	farmhouse.rubble_visual.name = "Rubble"
+	farmhouse.rubble_visual.hide()
+	farmhouse.add_child(farmhouse.rubble_visual)
+	var wall: Color = HOME_PAINTS[posmod(variant, HOME_PAINTS.size())]
+	_add_farmhouse_rubble(farmhouse, wall, Vector3(-4.65, 0.83, 1.9), Vector3(1.65, 1.72, 3.15), Vector3(0.05, -0.10, -0.08))
+	_add_farmhouse_rubble(farmhouse, CHALK, Vector3(-4.45, 0.34, -2.7), Vector3(1.74, 0.75, 2.8), Vector3(0.08, 0.16, -0.07))
+	_add_farmhouse_rubble(farmhouse, ROOF, Vector3(-4.7, 1.20, -0.72), Vector3(2.25, 0.25, 4.5), Vector3(0.49, -0.08, 0.18))
+	_add_farmhouse_rubble(farmhouse, WOOD, Vector3(-4.24, 0.37, 3.7), Vector3(0.25, 0.24, 2.4), Vector3(0.16, 0.25, 0.11))
+	_add_farmhouse_rubble(farmhouse, wall, Vector3(4.68, 0.60, -2.15), Vector3(1.75, 1.36, 2.9), Vector3(-0.18, -0.2, -0.12))
+	_add_farmhouse_rubble(farmhouse, CHALK, Vector3(4.50, 0.29, 2.49), Vector3(1.62, 0.64, 3.05), Vector3(0.13, 0.16, 0.15))
+	_add_farmhouse_rubble(farmhouse, ROOF, Vector3(4.69, 0.92, 0.36), Vector3(2.38, 0.23, 4.05), Vector3(-0.32, 0.06, -0.16))
+	_add_farmhouse_rubble(farmhouse, WOOD, Vector3(4.32, 0.52, -3.95), Vector3(0.27, 0.28, 2.0), Vector3(0.28, -0.4, 0.12))
+	_add_cell_meshes(farmhouse.rubble_visual, material)
+	farmhouse.add_to_group("port_alder_crashable_farmhouse")
+
+
+func _add_farmhouse_rubble(farmhouse: CrashableFarmhouse, tint: Color, center: Vector3, size: Vector3, angles: Vector3) -> void:
+	var orientation := Basis.from_euler(angles)
+	_section(0, tint, center, size, orientation)
+	var collision := _box_collision(farmhouse, size, center, orientation)
+	collision.disabled = true
+	farmhouse.rubble_collisions.append(collision)
 
 
 func _cannery(size: Vector3, variant: int) -> void:
