@@ -1,0 +1,481 @@
+extends "res://scripts/fleet_duty.gd"
+
+const Yard = preload("res://scripts/haul_yard.gd")
+const Parts = preload("res://assets/cars/rally_bodywork.gd")
+const CALLS := {
+	"city_bus": ["last_bus_v1", "Last Bus by the Bay", "Board and alight at three platforms. Close the doors before pulling away to avoid door faults."],
+	"box_truck": ["dock_manifest_v1", "Dock Manifest", "Load two marked consignments. Deliver Sun first, then Wave. Wrong docks and cargo hits count."],
+	"flatbed_tow": ["roadside_recovery_v1", "Roadside Recovery", "Line the bed up with the disabled coupe. Winch it aboard and unload in the garage bay. Missed hookups and drops count."],
+	"mail_van": ["coastal_post_v1", "Coastal Post", "Match each postcard to its marked box. A missed slot or wrong box counts as a delivery fault."],
+	"baggage_tug": ["last_flight_v1", "Last Flight Baggage", "Hitch both carts, take the bend and bring the whole train inside Gate 4. Keep both couplings secure."],
+	"refuse_truck": ["alley_collection_v1", "Alley Collection", "Lift three bins and empty them at the transfer hopper. Capacity is two. Full-load pickup attempts count."],
+}
+
+var _bays: Array[Node3D] = []
+var _items: Array[Node3D] = []
+var _exiting: Array[Node3D] = []
+var _cards: Array[Node3D] = []
+var _phase := ""
+var _elapsed := 0.0
+var _second_sound := false
+var _duration := 0.0
+var _load := 0
+var _collected := 0
+var _cargo_hits := 0
+var _door_open := false
+var _throttle_held := false
+var _coupled := 0
+var _echo_player: AudioStreamPlayer
+var _echo_delay := 0.0
+var _hint_time := 0.0
+var _tow_car: ArcadeCar
+var _unloaded_com := Vector3.ZERO
+var _unloaded_mode := RigidBody3D.CENTER_OF_MASS_MODE_AUTO
+
+
+func setup(vehicle_id: String, track: RacingTrack) -> void:
+	super.setup(vehicle_id, track)
+	match vehicle_id:
+		"city_bus":
+			metric_unit = "door faults"
+			for i in 3:
+				var bay := make_bay([24, 60, 103][i], ["FERRY", "MARKET", "PIER"][i], 2.1, Vector2(3.8, 9))
+				_bays.append(bay)
+				Yard.platform(bay)
+				_items.append(Yard.passenger(bay, Vector3(2.72, 0.23, -2.1), Yard.COLORS[i]))
+				var exiting := Yard.passenger(bay, Vector3(1.0, 0.23, -0.65), Yard.IVORY)
+				exiting.hide()
+				_exiting.append(exiting)
+		"box_truck":
+			metric_unit = "cargo faults"
+			for i in 3:
+				var bay := make_bay([22, 59, 100][i], ["LOAD", "SUN DOCK", "WAVE DOCK"][i], 1.8)
+				_bays.append(bay)
+				Yard.dock(bay, i - 1)
+			for i in 2:
+				_items.append(Yard.parcel(_bays[0], Vector3(3.15, 0.8, 0.9 - 1.7 * i), i))
+		"flatbed_tow":
+			metric_unit = "recovery faults"
+			_bays.append(make_bay(27, "BREAKDOWN", 1.0, Vector2(4, 10)))
+			_bays.append(make_bay(89, "GARAGE", -1.6, Vector2(4.6, 10)))
+			var coupe := Parts.comet(Yard.RED)
+			_bays[0].add_child(coupe)
+			coupe.position = Vector3(0, 0.04, 4.55)
+			coupe.rotation.y = PI
+			_items.append(coupe)
+			for x: float in [-2.3, 2.3]:
+				Parts.block(_bays[1], Vector3(x, 1.6, 4.75), Vector3(0.17, 3.2, 0.17), Yard.TEAL)
+			Parts.block(_bays[1], Vector3(0, 3.24, 4.75), Vector3(4.77, 0.15, 0.17), Yard.TEAL)
+		"mail_van":
+			metric_unit = "missed slots"
+			for i in 3:
+				var bay := make_bay([24, 56, 92][i], Yard.MARKS[i], 2.25, Vector2(3.8, 5))
+				_bays.append(bay)
+				_items.append(Yard.mailbox(bay, i))
+				_cards.append(Yard.postcard(self, i))
+		"baggage_tug":
+			metric_unit = "uncouplings"
+			_echo_player = AudioStreamPlayer.new()
+			add_child(_echo_player)
+			_echo_player.volume_db = -22
+			_bays.append(make_bay(143, "BAGGAGE", 0.6, Vector2(4.5, 16)))
+			_bays.append(make_bay(228, "GATE 4", 0.6, Vector2(6.2, 16)))
+			for i in 2:
+				_items.append(Yard.cart(_bays[0], Vector3(0, 0.02, 3.05 + 2.95 * i), i))
+			for x: float in [-3.08, 3.08]:
+				Parts.block(_bays[1], Vector3(x, 1.84, 0), Vector3(0.13, 3.68, 0.13), Yard.TEAL)
+			Parts.block(_bays[1], Vector3(0, 3.65, 0), Vector3(6.25, 0.25, 0.18), Yard.GOLD)
+		"refuse_truck":
+			metric_unit = "full-load attempts"
+			for i in 3:
+				var bay := make_bay([23, 51, 92][i], "BIN %d" % (i + 1), 1.7)
+				_bays.append(bay)
+				_items.append(Yard.refuse_bin(bay, i))
+			_bays.append(make_bay(72, "TRANSFER", -2.0))
+			Yard.hopper(_bays[3])
+	_show_order()
+
+
+func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
+	if completed:
+		return
+	if _vehicle_id == "city_bus" and _door_open:
+		if throttle_input > 0.15 and not _throttle_held:
+			quality += 1
+			_feedback("Close the doors before departure")
+		_throttle_held = throttle_input > 0.15
+	if _vehicle_id == "flatbed_tow" and _load == 1 and _phase != "unload tow":
+		_items[0].global_transform = _bed_pose(car)
+	if _vehicle_id == "baggage_tug":
+		if _echo_delay > 0:
+			_echo_delay -= delta
+			if _echo_delay <= 0:
+				_echo_player.play()
+		_follow_carts(car)
+		if _coupled < 2:
+			target_position = _items[_coupled].to_global(Vector3(0, 0, -3.05 if _coupled == 0 else -6.0))
+	if _phase != "":
+		_elapsed = minf(_elapsed + delta, _duration)
+		if not _second_sound and _elapsed >= _duration * 0.45:
+			_second_sound = true
+			match _phase:
+				"board", "close doors":
+					play_tool("door_air", 154, 71, 0.24, 0.93)
+				"load freight", "unload freight":
+					play_tool("dock_plate", 130, 48, 0.30, 0.65)
+				"post":
+					play_tool("postal_slot", 220, 64, 0.24, 0.78)
+				"lift bin":
+					play_tool("bin_compact", 122, 41, 0.43, 0.56)
+		var fraction := _elapsed / _duration
+		_move_equipment(car, fraction)
+		if fraction >= 1.0:
+			_finish_operation(car)
+		return
+	_hint_time = maxf(0.0, _hint_time - delta)
+	if _hint_time == 0:
+		var distance := car.global_position.distance_to(target_position)
+		detail = "%d m to marker" % roundi(distance)
+		if _vehicle_id == "box_truck":
+			detail += " · %d aboard · %d cargo hits" % [_load, _cargo_hits]
+		elif _vehicle_id == "refuse_truck":
+			detail += " · %d/2 aboard" % _load
+		elif _vehicle_id == "baggage_tug":
+			detail += " · %d/2 coupled" % _coupled
+
+
+func operate(car: ArcadeCar) -> void:
+	if completed or _phase != "":
+		return
+	match _vehicle_id:
+		"city_bus":
+			if _door_open:
+				_begin("close doors", 0.48, "Doors closing")
+				play_tool("doors_close", 820, 580, 0.21, 0.07)
+			elif not _aligned(car, _bays[stage], 1.0, 2.5, 0.92):
+				quality += 1
+				_feedback("Stop parallel with the platform")
+			else:
+				_door_open = true
+				_throttle_held = false
+				_begin("board", 1.5, "Passengers boarding and alighting")
+				play_tool("door_chime", 620, 1000, 0.28, 0.04)
+		"box_truck":
+			if not _aligned(car, _bays[stage], 2.1, 3.0):
+				for i in range(1, 3):
+					if stage > 0 and i != stage and _aligned(car, _bays[i], 2.4, 3.6):
+						quality += 1
+						_feedback("Wrong dock · manifest needs " + Yard.MARKS[stage - 1])
+						return
+				_feedback("Stop inside the marked loading bay")
+				return
+			_begin("load freight" if stage == 0 else "unload freight", 1.2, "Moving consignments")
+			play_tool("cargo_latch", 730, 180, 0.17, 0.55)
+		"flatbed_tow":
+			if not _aligned(car, _bays[stage], 0.95 if stage == 0 else 1.45, 1.45, 0.94):
+				quality += 1
+				_feedback("Align the rear of the bed inside the marked bay")
+				return
+			_begin("winch" if stage == 0 else "unload tow", 1.65, "Winch running")
+			play_tool("flatbed_winch", 108, 206, 0.48, 0.27, true)
+		"mail_van":
+			var slot := car.to_global(Vector3(0.93, 0.72, 0))
+			if slot.distance_to(_items[stage].to_global(Vector3(-0.45, 1.48, 0))) > 2.5:
+				quality += 1
+				_feedback("Bring the side hatch alongside " + Yard.MARKS[stage])
+				return
+			if car.speed_kph > 3.0:
+				_feedback("Slow down at the postbox")
+				return
+			_begin("post", 0.65, "Posting " + Yard.MARKS[stage])
+			_cards[stage].show()
+			play_tool("postal_bell", 870, 1220, 0.19, 0.025)
+		"baggage_tug":
+			_operate_cart(car)
+		"refuse_truck":
+			if _load > 0 and _aligned(car, _bays[3], 2.1, 3):
+				_begin("tip load", 1.18, "Emptying at transfer")
+				play_tool("tip_load", 170, 56, 0.88, 0.62)
+			elif _collected < 3 and _aligned(car, _bays[_collected], 1.6, 2.6):
+				if _load == 2:
+					quality += 1
+					_feedback("Body full · empty at transfer")
+					return
+				_begin("lift bin", 1.6, "Lift and compact")
+				play_tool("bin_lift", 138, 390, 0.58, 0.22)
+			else:
+				_feedback("Stop at the marked bin or transfer hopper")
+
+
+func register_impact(impact: float) -> void:
+	if completed:
+		return
+	if _vehicle_id == "box_truck" and _load > 0 and impact > 2.5:
+		_cargo_hits += 1
+		quality += 1
+		_feedback("%d cargo hits" % _cargo_hits)
+	if _vehicle_id == "baggage_tug" and _coupled > 0 and impact > 4.0:
+		_uncouple()
+
+
+func _aligned(car: ArcadeCar, bay: Node3D, width: float, length: float, heading: float = 0.65) -> bool:
+	var local := bay.to_local(car.global_position)
+	return car.speed_kph <= 2.5 and absf(local.x) <= width and absf(local.z) <= length and car.global_basis.z.dot(bay.global_basis.z) >= heading
+
+
+func _feedback(message: String) -> void:
+	detail = message
+	_hint_time = 2.0
+
+
+func _begin(operation: String, duration: float, message: String) -> void:
+	_phase = operation
+	_elapsed = 0
+	_second_sound = false
+	_duration = duration
+	park_lock = true
+	detail = message
+	action_label = ""
+
+
+func _bed_pose(car: ArcadeCar) -> Transform3D:
+	return car.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.34, 0.90))
+
+
+func _move_equipment(car: ArcadeCar, t: float) -> void:
+	var opening := minf(t * 4, 1)
+	var stroke := minf(opening, (1.0 - t) * 4)
+	match _phase:
+		"board":
+			car.set_work_pose(opening)
+			var from := _bays[stage].to_global(Vector3(2.72, 0.23, -2.1))
+			var door := car.to_global(Vector3(0.77, -0.34, -2.2))
+			_items[stage].global_position = from.lerp(door, smoothstep(0.15, 0.93, t))
+			_exiting[stage].visible = t > 0.18
+			var rear := car.to_global(Vector3(0.80, -0.34, -0.72))
+			_exiting[stage].global_position = rear.lerp(_bays[stage].to_global(Vector3(3.2, 0.23, 0.75)), smoothstep(0.16, 0.88, t))
+		"close doors":
+			car.set_work_pose(1.0 - t)
+		"load freight", "unload freight":
+			car.set_work_pose(stroke)
+			var loading := _phase == "load freight"
+			for i in range(0 if loading else stage - 1, 2 if loading else stage):
+				var dock := _bays[stage].to_global(Vector3(3.15, 0.8, 0.9 - 1.7 * i))
+				var cargo := car.to_global(Vector3(0, 0.34, 0.55 + i))
+				var rear := car.to_global(Vector3(0, 0.22, 3.0))
+				var p := smoothstep(0.15, 0.87, t) if loading else 1 - smoothstep(0.15, 0.87, t)
+				_items[i].show()
+				_items[i].global_position = dock.lerp(rear, p * 2) if p < 0.5 else rear.lerp(cargo, (p - 0.5) * 2)
+		"winch", "unload tow":
+			car.set_work_pose(stroke)
+			var parked := _bays[stage].global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.04, 4.55 if stage == 0 else 2.7))
+			var p := smoothstep(0.16, 0.83, t)
+			_items[0].global_transform = parked.interpolate_with(_bed_pose(car), p if stage == 0 else 1.0 - p)
+		"post":
+			car.set_work_pose(stroke)
+			var hatch := car.to_global(Vector3(0.95, 0.74, 0))
+			var slot := _items[stage].to_global(Vector3(-0.28, 1.47, 0))
+			_cards[stage].global_position = hatch.lerp(slot, smoothstep(0.0, 0.89, t))
+		"lift bin":
+			car.set_work_pose(stroke, 0, t)
+			var bay := _bays[_collected]
+			var spot := bay.to_global(Vector3(1.50, 0, 2.9))
+			var hook := car.to_global(Vector3(0, 0.07, 3.1))
+			var up := sin(PI * smoothstep(0.19, 0.87, t))
+			_items[_collected].global_position = spot.lerp(hook, stroke) + Vector3.UP * 1.65 * up
+			_items[_collected].rotation.x = -2.2 * up
+		"tip load":
+			car.set_work_pose(stroke, 0, t)
+
+
+func _finish_operation(car: ArcadeCar) -> void:
+	var finished := _phase
+	_phase = ""
+	park_lock = false
+	match finished:
+		"board":
+			park_lock = true
+			_items[stage].hide()
+			action_label = "CLOSE DOORS"
+			objective = "Close doors at " + ["Ferry", "Market", "Pier"][stage]
+			return
+		"close doors":
+			_door_open = false
+			work_done += 1
+			stage += 1
+		"load freight":
+			for item in _items:
+				item.hide()
+			_load = 2
+			drive_factor = 0.68
+			stage = 1
+		"unload freight":
+			_load -= 1
+			work_done += 1
+			stage += 1
+			drive_factor = 1.0 - 0.16 * _load
+		"winch":
+			_tow_car = car
+			_unloaded_mode = car.center_of_mass_mode
+			_unloaded_com = car.center_of_mass
+			car.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+			car.center_of_mass = _unloaded_com + Vector3(0, 0, 0.48)
+			_load = 1
+			drive_factor = 0.73
+			stage = 1
+			play_tool("winch_lock", 550, 86, 0.22, 0.49)
+		"unload tow":
+			_restore_tow()
+			play_tool("winch_release", 470, 98, 0.24, 0.45)
+			stage = 2
+			work_done = 1
+		"post":
+			_cards[stage].hide()
+			stage += 1
+			work_done += 1
+		"lift bin":
+			_collected += 1
+			_load += 1
+			drive_factor = 1.0 - 0.17 * _load
+			stage += 1
+		"release train":
+			_coupled = 0
+			work_done = 2
+			stage += 1
+		"tip load":
+			work_done += _load
+			_load = 0
+			drive_factor = 1
+			stage += 1
+	_show_order()
+
+
+func _show_order() -> void:
+	match _vehicle_id:
+		"city_bus":
+			work_text = "%d/3 stops" % work_done
+			if stage < 3:
+				set_target(_bays[stage], "Align at " + ["Ferry", "Market", "Pier"][stage], "OPEN DOORS")
+		"box_truck":
+			work_text = "%d/2 consignments" % work_done
+			if stage == 0:
+				set_target(_bays[0], "Collect Sun and Wave at the loading dock", "LOAD")
+			elif stage < 3:
+				set_target(_bays[stage], "Deliver " + Yard.MARKS[stage - 1] + " to its dock", "UNLOAD")
+		"flatbed_tow":
+			work_text = "%d/1 vehicles" % work_done
+			if stage < 2:
+				set_target(_bays[stage], "Park just ahead of the coupe" if stage == 0 else "Unload in the garage bay", "WINCH" if stage == 0 else "UNLOAD")
+		"mail_van":
+			work_text = "%d/3 postcards" % work_done
+			if stage < 3:
+				set_target(_bays[stage], "Post the " + Yard.MARKS[stage] + " card", "POST CARD")
+		"baggage_tug":
+			work_text = "%d/2 carts at gate" % work_done
+			if work_done < 2:
+				if _coupled < 2:
+					set_target(_items[_coupled], "Back the hitch up to cart %d" % (_coupled + 1), "COUPLE")
+				else:
+					set_target(_bays[1], "Pull both carts inside Gate 4", "UNCOUPLE")
+		"refuse_truck":
+			work_text = "%d/3 bins transferred" % work_done
+			if _load == 2 or _collected == 3:
+				set_target(_bays[3], "Unload at the transfer hopper", "OPERATE")
+			else:
+				set_target(_bays[_collected], "Collect bin %d" % (_collected + 1), "OPERATE")
+	completed = work_done == {"city_bus": 3, "box_truck": 2, "flatbed_tow": 1, "mail_van": 3, "baggage_tug": 2, "refuse_truck": 3}[_vehicle_id]
+	if completed:
+		action_label = ""
+		objective = "Shift complete"
+
+
+func _follow_carts(car: ArcadeCar) -> void:
+	var hitch := car.to_global(Vector3(0, 0, 1.35))
+	for i in _coupled:
+		var wagon := _items[i]
+		hitch.y = wagon.global_position.y
+		var drawbar := hitch.direction_to(wagon.global_position)
+		if drawbar.length_squared() > 0.01:
+			wagon.global_basis = Basis.looking_at(-drawbar, Vector3.UP)
+			wagon.global_position = hitch + drawbar * 1.70
+		hitch = wagon.to_global(Vector3(0, 0, 1.25))
+	if _coupled == 2:
+		var near_gate := car.global_position.distance_to(_bays[1].global_position) < 13.5
+		action_label = "HAND OVER" if near_gate else "UNCOUPLE"
+
+
+func _operate_cart(car: ArcadeCar) -> void:
+	if car.speed_kph > 2.5:
+		_feedback("Stop before operating the hitch")
+		return
+	if _coupled < 2:
+		var wagon := _items[_coupled]
+		var leader: Node3D = car if _coupled == 0 else _items[0]
+		var hitch := leader.to_global(Vector3(0, 0, 1.35 if _coupled == 0 else 1.25))
+		var eye := wagon.to_global(Vector3(0, 0, -1.7))
+		var gap := Vector2(hitch.x - eye.x, hitch.z - eye.z).length()
+		if gap > 1.28 or wagon.global_basis.z.dot(leader.global_basis.z) < 0.78:
+			_feedback("Line the rear coupling up with the cart drawbar")
+			return
+		_coupled += 1
+		drive_factor = 1.0 - 0.09 * _coupled
+		_coupling_sound(true)
+		stage += 1
+		_show_order()
+	elif car.global_position.distance_to(_bays[1].global_position) < 13.5:
+		for body: Node3D in [car, _items[0], _items[1]]:
+			for x: float in [-0.8, 0.8]:
+				for z: float in [-1.25, 1.25]:
+					var corner := _bays[1].to_local(body.to_global(Vector3(x, 0, z)))
+					if absf(corner.x) > 3.1 or absf(corner.z) > 8.0:
+						_feedback("Pull the last cart completely inside the gate")
+						return
+		_begin("release train", 0.55, "Gate crew accepting both carts")
+		_coupling_sound(false)
+	else:
+		_uncouple()
+
+
+func _uncouple() -> void:
+	_coupled -= 1
+	quality += 1
+	drive_factor = 1.0 - 0.09 * _coupled
+	_coupling_sound(false)
+	_show_order()
+	_feedback("Cart released · return to its drawbar")
+
+
+func _coupling_sound(coupling: bool) -> void:
+	if coupling:
+		play_tool("hitch_lock", 510, 85, 0.16, 0.34)
+	else:
+		play_tool("hitch_release", 240, 64, 0.19, 0.50)
+	_echo_player.stream = _tool_player.stream
+	_echo_delay = 0.19
+
+
+func pause_tool(paused: bool) -> void:
+	super.pause_tool(paused)
+	if _vehicle_id == "baggage_tug":
+		_echo_player.stream_paused = paused
+
+
+func stop_tool() -> void:
+	super.stop_tool()
+	if _vehicle_id == "baggage_tug":
+		_echo_delay = 0
+		_echo_player.stop()
+
+
+func _restore_tow() -> void:
+	if is_instance_valid(_tow_car):
+		_tow_car.center_of_mass = _unloaded_com
+		_tow_car.center_of_mass_mode = _unloaded_mode
+	_tow_car = null
+	_load = 0
+	drive_factor = 1
+
+
+func _exit_tree() -> void:
+	if _tow_car != null:
+		_restore_tow()
