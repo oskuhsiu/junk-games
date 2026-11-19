@@ -278,9 +278,9 @@ func _verify_props() -> void:
 		if _has_renderer:
 			initial_visual = _prop_visual_pose(prop)
 		var basis := Basis(Vector3.UP, float(item.yaw))
-		await _place(Vector3(initial.x, 0.76, initial.z) + basis.z * 12.0, float(item.yaw))
+		await _place(Vector3(initial.x, 0.76, initial.z) + basis.z * 6.5, float(item.yaw))
 		impact = 0.0
-		Input.action_press("accelerate")
+		Input.action_press("accelerate", 0.18)
 		var displacement := 0.0
 		var visual_displacement := 0.0
 		for frame in range(180):
