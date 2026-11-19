@@ -31,6 +31,8 @@ class BatchSpan extends RefCounted:
 		var mesh := batch.mesh as ArrayMesh
 		mesh.surface_update_vertex_region(0, first_vertex * 12, positions.to_byte_array())
 
+static var _unit_box := BoxMesh.new()
+
 var kind: String
 var size: Vector3
 var paint: Color
@@ -39,6 +41,7 @@ var spans: Dictionary[Vector3i, BatchSpan] = {}
 var damage_art: Node3D
 var _ruin_hulls: Array[CollisionShape3D] = []
 var _displayed_stage := 0
+var _wreck_builder: SurfaceTool
 
 
 func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> void:
@@ -85,10 +88,18 @@ func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:
 					_cut_hull(child, Plane(outward, cut))
 				else:
 					child.disabled = true
+		_wreck_builder = SurfaceTool.new()
+		_wreck_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 		if stage == 2:
 			_broken_bay(frame, width, depth, cut)
 		else:
 			_collapsed_sides(frame, width, depth, contact.dot(frame.x))
+		var wreck := MeshInstance3D.new()
+		wreck.name = "FallenStructure"
+		wreck.mesh = _wreck_builder.commit()
+		wreck.material_override = spans.values()[0].batch.material_override
+		damage_art.add_child(wreck)
+		_wreck_builder = null
 	_displayed_stage = stage
 	get_parent().spawn_crash_debris(to_global(contact), global_basis * -outward, paint, [0.0, 0.16, 0.38, 0.53][stage])
 
@@ -263,6 +274,9 @@ func _collapsed_sides(frame: Basis, width: float, depth: float, strike: float) -
 		var x := (edge + inner) * 0.5
 		var rise := clampf(size.y * 0.25, 1.1, 2.9)
 		var length := minf(depth * 0.65, 9.0)
+		if kind in OPEN_FRAMES:
+			_fallen_frame(frame, x, side, span, length)
+			continue
 		_piece(frame, Vector3(x, rise * 0.46, side * depth * 0.21), Vector3(span * 0.78, rise, length * 0.68), paint, Basis(Vector3.RIGHT, side * 0.11), true)
 		_piece(frame, Vector3(x, rise * 0.19, -side * depth * 0.19), Vector3(span * 0.87, rise * 0.4, length * 0.67), paint.lightened(0.17), Basis(Vector3.RIGHT, -side * 0.09), true)
 		var tilt := Basis(Vector3.RIGHT, -side * 0.24) * Basis(Vector3.BACK, side * 0.13)
@@ -273,19 +287,39 @@ func _collapsed_sides(frame: Basis, width: float, depth: float, strike: float) -
 		_piece(frame, Vector3(x, 0.23, -side * depth * 0.34), Vector3(span * 0.62, 0.28, 1.15), Color("846548"), Basis(Vector3.UP, side * 0.18), true)
 
 
+func _fallen_frame(frame: Basis, x: float, side: float, span: float, length: float) -> void:
+	var girder := Color("79604a") if kind == "lookout" else Color("48555b")
+	var deck := Color("ae865b") if kind == "lookout" else paint
+	_piece(frame, Vector3(x + side * span * 0.21, 0.32, -length * 0.11), Vector3(0.34, 0.42, length * 1.32), girder, Basis(Vector3.RIGHT, side * 0.08), true)
+	var skew := atan2(span * 0.54, length)
+	_piece(frame, Vector3(x, 0.39, length * 0.05), Vector3(0.34, 0.40, length), girder.lightened(0.12), Basis(Vector3.UP, side * skew) * Basis(Vector3.RIGHT, -0.13), true)
+	if kind in ["grain_silo", "water_tower", "ore_hoppers"]:
+		var panel_width := span * 0.23
+		for i in 4:
+			var bend := i - 1.5
+			var panel := Vector3(x + bend * panel_width, 0.68 + (1.5 - absf(bend)) * panel_width * 0.36, side * length * 0.09)
+			var fold := Basis(Vector3.RIGHT, side * 0.12) * Basis(Vector3.BACK, -bend * 0.44)
+			_piece(frame, panel, Vector3(panel_width * 1.09, 0.15, length * 0.79), paint, fold, true)
+			for band: float in [-0.25, 0.23]:
+				_piece(frame, panel + fold * Vector3(0, 0.093, band * length), Vector3(panel_width * 1.13, 0.10, 0.14), girder, fold)
+	else:
+		var deck_pos := Vector3(x, 0.77, length * side * 0.14)
+		var slope := Basis(Vector3.RIGHT, -side * 0.16) * Basis(Vector3.BACK, side * 0.12)
+		_piece(frame, deck_pos, Vector3(span * 0.87, 0.31, length * 0.67), deck, slope, true)
+		for end: float in [-1.0, 1.0]:
+			var post := Vector3(side * span * 0.38, 0.62, end * length * 0.27)
+			_piece(frame, deck_pos + slope * post, Vector3(0.15, 1.0, 0.16), girder, slope)
+		var rail := Vector3(side * span * 0.38, 1.07, 0)
+		_piece(frame, deck_pos + slope * rail, Vector3(0.17, 0.15, length * 0.62), girder, slope, true)
+
+
 func _roof_color() -> Color:
 	return Color("535e62") if kind in ["hangar", "scale_house", "headframe", "ore_hoppers", "water_tower"] else Color("794a40")
 
 
 func _piece(frame: Basis, center: Vector3, dimensions: Vector3, tint: Color, orientation := Basis.IDENTITY, solid := false) -> void:
 	var pose := Transform3D(frame * orientation, frame * center)
-	var art := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = dimensions
-	art.mesh = mesh
-	art.material_override = get_parent()._material("ruin_" + tint.to_html(), tint)
-	art.transform = pose
-	damage_art.add_child(art)
+	get_parent()._prop_geometry(_wreck_builder, _unit_box, pose.scaled_local(dimensions), tint)
 	if solid:
 		var shape := BoxShape3D.new()
 		shape.size = dimensions
