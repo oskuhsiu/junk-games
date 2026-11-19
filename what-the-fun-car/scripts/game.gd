@@ -451,6 +451,7 @@ func _prepare_attempt() -> void:
 	_grid_opponents()
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
+		hud.set_free_drive_damage(0.0)
 	distance_driven = 0.0
 	_paused_velocity = Vector3.ZERO
 	_paused_angular_velocity = Vector3.ZERO
@@ -1096,9 +1097,17 @@ func _cycle_exterior() -> void:
 	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
 
-func _on_free_drive_impact(target: PhysicsBody3D, strength: float, _normal: Vector3) -> void:
-	if running and target.has_method(&"apply_crash_impact"):
+func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3) -> void:
+	if not running:
+		return
+	if target.has_method(&"apply_crash_impact"):
 		target.call(&"apply_crash_impact", strength)
+	var previous_damage := car.damage
+	car.apply_crash_damage(strength, target, normal)
+	if car.damage > previous_damage:
+		hud.set_free_drive_damage(car.damage)
+		if car.damage >= 1.0:
+			hud.show_message("PAUSE TO RESTART")
 
 
 func _on_collision(impact: float, direction: Vector3) -> void:

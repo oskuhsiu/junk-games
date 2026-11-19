@@ -872,8 +872,7 @@ func set_free_drive_selection(at_airfield: bool) -> void:
 	_event_detail.text = "Taxi the runway or follow the marked taxiway into town." if at_airfield else "Drive between the market, orchard, cannery and airfield."
 	_menu_best.text = "1.2 × 0.9 KM    /    PORT ALDER"
 	_time.add_theme_font_size_override("font_size", 36)
-	_best.hide()
-	_timing.size.y = 100
+	set_free_drive_damage(0.0)
 	for art: Control in _art.values():
 		art.town = true
 		art.queue_redraw()
@@ -882,6 +881,14 @@ func set_free_drive_progress(district: String, distance_m: float, forward: Vecto
 	_lap.text = district.to_upper()
 	_time.text = "%.2f KM" % (distance_m / 1000.0)
 	_map.heading = Vector2(forward.x, forward.z).normalized()
+
+func set_free_drive_damage(damage: float) -> void:
+	_best.visible = damage > 0.0
+	_timing.size.y = 123 if _best.visible else 100
+	if damage >= 1.0:
+		_best.text = "ENGINE DISABLED"
+	elif damage > 0.0:
+		_best.text = "DAMAGE   %d%%" % clampi(roundi(damage * 100.0), 1, 99)
 
 func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false) -> void:
 	_duty = true
