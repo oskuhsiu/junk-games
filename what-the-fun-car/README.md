@@ -36,7 +36,7 @@ To change cars on the island, open **Pause → Change Event**, pick a car and ta
 
 For a tight turn, slow to about 10 km/h and apply full steering. The pickup follows a 7.85 m diameter circle at its body centre. The fire engine needs 11.44 m. The same maneuver works in reverse. From 12.6 to 36 km/h each car blends into its normal road steering. [Five-car turning measurements](docs/port-alder.html#steering)
 
-Select **Patrol Car**, **Fire Engine** or **Ambulance** on the garage ticket. **Take Call** starts that vehicle's assignment at Breakwater Bay. The diamond on the map marks the next stop. Each Duty Log shows the work completed, elapsed time and quality score. A lower quality penalty wins, with elapsed time breaking ties. Retry starts a new assignment. Change Event returns to the garage.
+Select any of the 20 working vehicles in the Garage. **Take Call** starts an emergency assignment. **Take Job** starts work such as a bus route, a dock delivery, a crane lift or a broadcast link. Follow the diamond on the map and use the work button above GO for the action shown. The Duty Log records work completed, elapsed time and the job's quality measure. Lower penalties win, with elapsed time breaking ties. **Retry** starts the same assignment and **Change Event** returns to the Garage. [Vehicle and assignment guide](docs/FLEET.md)
 
 | Dispatch | Assignment |
 | --- | --- |
@@ -44,12 +44,16 @@ Select **Patrol Car**, **Fire Engine** or **Ambulance** on the garage ticket. **
 | Fire Engine · Dock Fire | Stop inside each of two marked bays, point the cab at the burning cargo and switch the pump on. An active pump locks the truck. Switch it off to realign. Spray that misses the fire adds waste time. |
 | Ambulance · Smooth Transfer | Stop at the medical tent to pick up the patient, drive through both guide markers, then stop at Bayside Clinic and hand off. A hard brake or a side impact with the patient on board adds a rough event. |
 
-To take a responder for a test drive, switch **Event** to Time Trial or Stamp Run, choose a course, then press **Drive**. Each race begins on the start line and ends after one lap through the ordered checkpoints. The finish ticket lists three sector times and offers Retry or Change Event.
+For a circuit drive, switch **Event** to Time Trial or Stamp Run, choose a course and press **Drive**. The Passenger Van, Family SUV, City Hatch and Family Sedan each offer a third event. Select it and press **Test Drive** to try parking, a crest and hairpin, a tight U-turn or a measured brake test.
+
+In Time Trial, use **Rivals** to add up to three computer cars and **Pace** to select Club or Expert. Each race runs one lap through the ordered checkpoints. Solo results show three sector times. A race with rivals shows your position and their finish times.
+
+Switch **Items** on for a Tailwind race. Drive through a gold gate to collect a ticket, then tap the button above GO or press **F**. Forward drive increases by 35% for two seconds. Braking ends it early. Every racer can collect one ticket per gate and hold one at a time. Records distinguish the course, vehicle, item rules, rival count and pace.
 
 | Selection | Options |
 | --- | --- |
 | Course | Breakwater Bay · 1,102 m coastal circuit. Red Mesa · 974 m canyon circuit. |
-| Vehicle | Rally Pickup #07, Comet GT #23, Patrol Car, Fire Engine, Ambulance, Box Truck, Road Roller, City Bus, Parade Tank, Alder Vale Locomotive, Airplane, Biplane, Twin Turboprop and Jet Airliner. |
+| Vehicle | 20 work vehicles, four civilian road cars, Rally Pickup, Comet GT, Alder Vale Locomotive and four aircraft. |
 | Event | Time Trial records the driving time. Stamp Run adds five seconds for each of three missed gates. |
 
 Each course, car and event combination keeps its own local best. In Stamp Run the official time includes penalties. Subsequently crossing a sector displays its driving-time difference against the corresponding sector of the stored best. The old rolling-lap record remains in its original `circuit_01` section. The new standing-start sessions use separate entries.
@@ -65,13 +69,15 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Center the wheel | Pause → Calibrate | T |
 | Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
 | Toggle emergency siren | Siren | H |
-| Use pump / pick up / hand off | Context button above GO | F |
+| Operate equipment, hand off cargo or use a Tailwind ticket | Context button above GO | F |
 | Change forward / reverse in any car or event | Gear, while stopped | G, while stopped |
 | Siren level / mute | Pause → Siren Volume / Mute Siren | Same pause controls |
-| Reduce camera motion | Pause → Camera Motion | M or the pause menu |
+| Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
-Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. At speed, turn and tap the brake or lift off the accelerator to slide. Counter-steer and return the wheel toward center to recover. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Siren volume, siren mute and camera motion are saved across sessions. Sirens start on dispatch, stop during work or handoff, and are manually available in races.
+Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, effect intensity and game volume. **Apply** saves the choices for the next launch. **Defaults** restores the standard values in the preview.
+
+Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. At speed, turn and tap the brake or lift off the accelerator to slide. Counter-steer and return the wheel toward center to recover. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
 
 ## Gravity alignment
 
@@ -131,6 +137,12 @@ godot --headless --path . --script res://tests/motion_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/haul_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/civic_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/works_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/road_trial_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/opponent_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/tailwind_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd

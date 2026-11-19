@@ -21,6 +21,7 @@
 | `assets/audio/*_motor.wav`, `van_slide_lock.wav`, `suv_rebound.wav`, `sedan_tire.wav` | What the Fun Car contributors. Original harmonic engine loops, synthesized latch and spring transients, and filtered rolling noise. Mono 22.05 kHz 16-bit PCM. | MIT, including redistribution of the source WAVs |
 | `docs/coast-dispatch.html` | What the Fun Car contributors. Screenshots of the running Godot project, including a staged fleet portrait. The report embeds the three original sirens. | MIT for original content. Font notices accompany the bundled fonts |
 | `scripts/port_alder*.gd` and `docs/port-alder.html` | What the Fun Car contributors. Original island layout, buildings, field and harbour scenery, physical cargo and in-engine photography. The report map uses the game's street and lot coordinates. | MIT for original content. Bundled Barlow fonts retain their OFL notices |
+| Fleet work bays, tools, cargo, service scenes, road trials and the Tailwind gate | What the Fun Car contributors. Original procedural scenery and synthesized equipment sounds in the fleet duty scripts. The recovery vehicle carries the game's Comet model. | MIT for original scripts, sounds and geometry. Reused model and font notices appear above. |
 
 Third-party notices are included in `third_party/`. The source templates' maps, vehicle rig and dashboard are not included.
 
