@@ -12,6 +12,7 @@ var opposite_bottom := false
 var device_active: bool = false
 var max_steering_angle: float = deg_to_rad(38.0)
 var steering_deadzone: float = deg_to_rad(2.0)
+var steering_sensitivity := 1.0
 
 var _steering_trim := 0.0
 
@@ -45,9 +46,13 @@ func update_from_gravity(gravity: Vector3) -> void:
 		return
 	var angle := atan2(down.x, down.y)
 	_set_device_angle(-visual_roll + angle_difference(-visual_roll, angle))
+	steering = steering_for_tilt(steering_sensitivity, steering_deadzone)
+
+
+func steering_for_tilt(sensitivity: float, deadzone: float) -> float:
 	var relative := angle_difference(_steering_trim, _tilt_from_bottom())
-	var magnitude := maxf(absf(relative) - steering_deadzone, 0.0)
-	steering = clampf(signf(relative) * magnitude / (max_steering_angle - steering_deadzone), -1.0, 1.0)
+	var magnitude := maxf(absf(relative) - deadzone, 0.0)
+	return clampf(signf(relative) * magnitude * sensitivity / (max_steering_angle - deadzone), -1.0, 1.0)
 
 
 func _set_device_angle(angle: float) -> void:
