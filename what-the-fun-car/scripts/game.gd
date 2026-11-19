@@ -1,6 +1,7 @@
 class_name RacingGame
 extends Node3D
 
+const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
@@ -32,6 +33,13 @@ const CALLS := {
 const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd")]
 const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY"]
 const MISS_PENALTY := 5.0
+
+var opponent_count := 0
+var expert_opponents := false
+var opponents: Array[CircuitOpponent] = []
+var _field_elapsed := 0.0
+var _field_hud_in := 0.0
+var _remaining_opponents := 0
 
 var track: RacingTrack
 var railway: Railway
@@ -112,6 +120,8 @@ func _ready() -> void:
 	hud.motion_requested.connect(_toggle_motion)
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
+	hud.opponents_requested.connect(_cycle_opponents)
+	hud.pace_requested.connect(_cycle_pace)
 	hud.event_requested.connect(_cycle_event)
 	hud.course_previous_requested.connect(_cycle_course.bind(-1))
 	hud.vehicle_previous_requested.connect(_cycle_vehicle.bind(-1))
@@ -277,6 +287,79 @@ func _cycle_event(direction: int = 1) -> void:
 	_enter_grid()
 
 
+func _cycle_opponents() -> void:
+	if _started or free_drive or event_index != 0:
+		return
+	opponent_count = (opponent_count + 1) % 4
+	_enter_grid()
+
+
+func _cycle_pace() -> void:
+	if _started or free_drive or event_index != 0:
+		return
+	expert_opponents = not expert_opponents
+	_enter_grid()
+
+
+func _grid_opponents() -> void:
+	for rival in opponents:
+		rival.get_parent().remove_child(rival)
+		rival.queue_free()
+	opponents.clear()
+	_remaining_opponents = 0
+	_field_elapsed = 0.0
+	_field_hud_in = 0.0
+	if free_drive or event_index != 0:
+		return
+	for index in opponent_count:
+		var rival := CircuitOpponent.new()
+		rival.name = "CPU%d" % (index + 1)
+		rival.freeze = true
+		rival.vehicle_index = 1
+		rival.set_paint(PAINTS[(index + 1) % PAINTS.size()])
+		rival.lane = [-2.6, 2.6, 0.0][index]
+		rival.pace = (1.04 if expert_opponents else 0.77) - index * 0.016
+		track.add_child(rival)
+		var spawn := track.sample_transform(-14.0 - 6.5 * index)
+		spawn.origin += spawn.basis.x * rival.lane + Vector3.UP * 0.75
+		rival.reset_to(spawn)
+		rival.set_grid_progress(track.progress_at(spawn.origin))
+		rival.set_physics_process(false)
+		opponents.append(rival)
+	_remaining_opponents = opponents.size()
+
+
+func race_participants() -> Array[ArcadeCar]:
+	var racers: Array[ArcadeCar] = [car]
+	racers.append_array(opponents)
+	return racers
+
+
+func race_standings() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for racer in race_participants():
+		var rival := racer as CircuitOpponent
+		var checkpoint := rival.checkpoint if rival else _next_checkpoint
+		var offset := rival.progress if rival else track.progress_at(car.global_position)
+		var finish_time := rival.finish_time if rival else (lap_time if completed_laps == 1 else -1.0)
+		var lower := track.checkpoint_offsets[checkpoint - 1] if checkpoint > 0 else 0.0
+		var upper := track.checkpoint_offsets[checkpoint] if checkpoint < track.checkpoint_offsets.size() else track.track_length
+		var distance := clampf(offset, lower, upper)
+		if offset > upper:
+			distance = offset - track.track_length if checkpoint == 0 else lower
+		if finish_time >= 0.0:
+			distance = track.track_length
+		rows.append({"car": racer, "name": str(racer.name) if rival else "YOU", "checkpoint": checkpoint, "progress": distance, "finish_time": finish_time})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.finish_time >= 0.0 and b.finish_time >= 0.0:
+			return a.finish_time < b.finish_time
+		if a.finish_time >= 0.0 or b.finish_time >= 0.0:
+			return a.finish_time >= 0.0
+		return a.progress > b.progress
+	)
+	return rows
+
+
 func _prepare_attempt() -> void:
 	running = false
 	finished = false
@@ -291,6 +374,7 @@ func _prepare_attempt() -> void:
 		spawn = (track as PortAlder).get_airfield_spawn_transform()
 	car.reset_to(spawn)
 	track.reset_road_props()
+	_grid_opponents()
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
 	distance_driven = 0.0
@@ -352,6 +436,7 @@ func _enter_grid() -> void:
 			_update_duty_hud()
 		else:
 			_update_race_hud()
+	hud.set_opponent_selection(not free_drive and event_index == 0, opponent_count, expert_opponents)
 	if not _view_chosen:
 		camera_mode = 1 if free_drive or duty != null else 0
 	_sync_responder()
@@ -469,6 +554,25 @@ func _record_section() -> String:
 
 
 func _physics_process(delta: float) -> void:
+	if (running and not opponents.is_empty()) or (finished and _remaining_opponents > 0):
+		_field_elapsed += delta
+		var finisher := ""
+		for rival in opponents:
+			if rival.finish_time >= 0.0:
+				continue
+			rival.advance(track, delta, _field_elapsed)
+			if rival.finish_time >= 0.0:
+				for racer in race_participants():
+					if racer != rival:
+						rival.add_collision_exception_with(racer)
+				finisher = str(rival.name)
+				_remaining_opponents -= 1
+		if not finisher.is_empty() and running:
+			hud.show_message("%s FINISHED" % finisher)
+		_field_hud_in -= delta
+		if _field_hud_in <= 0.0 or not finisher.is_empty():
+			_field_hud_in = 0.2
+			hud.set_standings(race_standings(), finished)
 	if not running:
 		return
 	if duty != null and duty.locked:
@@ -743,6 +847,8 @@ func start_run() -> void:
 	_started = true
 	running = true
 	car.set_physics_process(true)
+	for rival in opponents:
+		rival.set_racing(true)
 	hud.show_overlay("hidden")
 	hud.set_driving_enabled(true)
 	_sync_responder()
@@ -759,6 +865,8 @@ func toggle_pause() -> void:
 	if not running:
 		start_run()
 		return
+	for rival in opponents:
+		rival.set_racing(false)
 	_paused_velocity = car.linear_velocity
 	_paused_angular_velocity = car.angular_velocity
 	running = false
@@ -850,6 +958,10 @@ func _complete_lap() -> void:
 		_save_record()
 	hud.set_stamp_marks(_stamp_marks)
 	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
+	if not opponents.is_empty():
+		for rival in opponents:
+			rival.add_collision_exception_with(car)
+		hud.set_standings(race_standings(), true)
 	_show_result(new_record)
 
 

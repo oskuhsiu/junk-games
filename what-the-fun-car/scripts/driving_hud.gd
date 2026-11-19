@@ -11,6 +11,8 @@ signal exterior_requested
 signal motion_requested
 signal course_requested
 signal vehicle_requested
+signal opponents_requested
+signal pace_requested
 signal event_requested
 signal selection_requested
 signal free_drive_requested
@@ -185,6 +187,9 @@ var _retry_button: Button
 var _course: Button
 var _vehicle: Button
 var _event: Button
+var _opponent_button: Button
+var _pace_button: Button
+var _place: Label
 var _event_detail: Label
 var _menu_best: Label
 var _result_heading: Label
@@ -227,6 +232,8 @@ func _build_telemetry() -> void:
 	_time = _label(_timing, "0:00.00", Rect2(13, 29, 192, 52), 48, INK, true)
 	_best = _label(_timing, "BEST   —", Rect2(15, 83, 192, 29), 17, INK)
 
+	_place = _label(_timing, "", Rect2(110, 8, 92, 22), 18, INK, true)
+	_place.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_duty_panel = Panel.new()
 	_duty_panel.position = Vector2(25, 24)
 	_duty_panel.size = Vector2(326, 179)
@@ -374,6 +381,8 @@ func _build_overlay() -> void:
 	_event.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_rule(start, 550, INK)
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
+	_opponent_button = _button(start, "", Rect2(35, 557, 196, 43), TEAL, INK, 23, opponents_requested.emit)
+	_pace_button = _button(start, "", Rect2(241, 557, 196, 43), CREAM, INK, 23, pace_requested.emit)
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
 	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested.emit)
@@ -754,6 +763,38 @@ func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: V
 		_lap.text += "   /   STAMPS %d/3" % stamps
 	_map.stamp_position = next_stamp
 	_map.has_stamp = stamp_mode and has_next_stamp
+
+func set_opponent_selection(available: bool, count: int, expert: bool) -> void:
+	_opponent_button.visible = available
+	_pace_button.visible = available and count > 0
+	_event_detail.visible = not available
+	if available and count > 0:
+		_event.text = "Circuit Race"
+		_event.accessibility_name = "Event Circuit Race"
+		_drive_button.text = "RACE  ››"
+	_opponent_button.text = "RIVALS   %d" % count
+	_pace_button.text = "PACE   EXPERT" if expert else "PACE   CLUB"
+	_place.text = ""
+	_place.visible = available and count > 0
+
+
+func set_standings(rows: Array[Dictionary], result: bool) -> void:
+	for index in rows.size():
+		var row := rows[index]
+		if row.name == "YOU":
+			_place.text = "P%d / %d" % [index + 1, rows.size()]
+	if result:
+		_result_stamps.text = "PLACE   " + _place.text
+		var line := 0
+		for index in rows.size():
+			var row := rows[index]
+			if row.name != "YOU":
+				var time := format_time(row.finish_time) if row.finish_time >= 0.0 else "RACING"
+				_result_splits[line].text = "%d    %s     %s" % [index + 1, row.name, time]
+				line += 1
+		for index in range(line, _result_splits.size()):
+			_result_splits[index].text = ""
+
 
 func set_stamp_marks(collected: Array[bool]) -> void:
 	assert(collected.size() == _stamp_marks.size())

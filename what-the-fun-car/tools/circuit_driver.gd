@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
+
 
 static func drive(game: RacingGame, collect_stamps: bool, pace: float = 1.0) -> void:
 	var car := game.car
@@ -16,17 +18,8 @@ static func drive(game: RacingGame, collect_stamps: bool, pace: float = 1.0) -> 
 			var distance := absf(target_offset - gate_offset)
 			var weight := 1.0 - smoothstep(9.0, 30.0, distance)
 			aim += aim_frame.basis.x * game.gates.lane_centres[gate_index] * weight
-	var displacement := aim - car.global_position
-	displacement.y = 0.0
-	var right := car.global_basis.x
-	var curvature := 2.0 * displacement.dot(right) / maxf(displacement.length_squared(), 1.0)
-	var steering := clampf(curvature * maxf(speed, 4.0) / 1.05, -1.0, 1.0)
-	var tightest: float = 0.001
-	for distance in range(0, 81, 4):
-		var before := -track.sample_transform(offset + distance - 1.0).basis.z
-		var after := -track.sample_transform(offset + distance + 1.0).basis.z
-		tightest = maxf(tightest, before.angle_to(after) * 0.5)
-	var target_speed := clampf(sqrt(7.0 / tightest), 7.5, 29.0) * pace
+	var steering := CircuitOpponent.pursuit_steering(car, aim, speed)
+	var target_speed := CircuitOpponent.corner_speed(track, offset) * pace
 	var throttle := clampf((target_speed - speed) * 0.6, 0.0, 1.0)
 	var brake := clampf((speed - target_speed) * 0.25, 0.0, 0.7)
 	Input.action_press("accelerate", throttle)
