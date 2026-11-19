@@ -1,0 +1,393 @@
+extends SceneTree
+
+const TownLayout = preload("res://scripts/port_alder_layout.gd")
+const RACE_SECTION := "red_mesa_v1/rally_pickup_v1/stamp_run_1lap_v1"
+const TRIAL_SECTION := "road_trial/passenger_van/harbor_slalom_v1"
+const RACE_BEST := 84.25
+const TRIAL_BEST := "00:31.40"
+const DESTINATIONS := {
+	"CopperBasin": {
+		"spawn": Vector2(-256, 216),
+		"district": "SCALE HOUSE",
+		"next_district": "QUARRY FLOOR",
+		"district_point": Vector2(0, 0),
+		"hill": Vector2(-256, 116),
+		"wall_runup": Vector2(-260, 110),
+		"wall": &"QuarryScaleHouse",
+	},
+	"PinePass": {
+		"spawn": Vector2(-104, 232),
+		"district": "TRAILHEAD",
+		"next_district": "HIGH PASS",
+		"district_point": Vector2(232, -144),
+		"hill": Vector2(-104, 157),
+		"wall_runup": Vector2(-103, 132),
+		"wall": &"RangerLodge",
+	},
+}
+
+var game: RacingGame
+var record_path := "res://build/free-drive-maps-smoke-%d.cfg" % OS.get_process_id()
+var record_before := ""
+var checks := 0
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	if DirAccess.make_dir_recursive_absolute("res://build") != OK:
+		push_error("Could not create the Free Drive smoke test output directory")
+		quit(1)
+		return
+	var saved := ConfigFile.new()
+	saved.set_value(RACE_SECTION, "best_lap_seconds", RACE_BEST)
+	saved.set_value(TRIAL_SECTION, "summary", TRIAL_BEST)
+	if saved.save(record_path) != OK:
+		push_error("Could not create isolated Free Drive records")
+		quit(1)
+		return
+	record_before = FileAccess.get_file_as_string(record_path)
+	game = preload("res://scenes/main.tscn").instantiate()
+	game.record_path = record_path
+	root.add_child(game)
+	await process_frame
+	for scenario: Callable in [_verify_picker_and_port, _verify_new_destinations, _verify_race, _verify_aircraft, _verify_trial]:
+		if await scenario.call() != true:
+			_check(false, "Scenario did not complete: " + scenario.get_method())
+			break
+	_check(FileAccess.get_file_as_string(record_path) == record_before, "Race and Road Trial records remain byte-for-byte intact")
+	Input.action_release("accelerate")
+	DirAccess.remove_absolute(record_path)
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(100)
+	await process_frame
+	print("Free Drive maps: %d checks, %d failures" % [checks, failures])
+	quit(1 if failures else 0)
+
+
+func _verify_picker_and_port() -> bool:
+	_check(not game.free_drive and not game.running and game.hud._overlay_kind == "start", "The game opens in the Events Garage")
+	game.hud.course_requested.emit()
+	game.hud.event_requested.emit()
+	_check(game.course_index == 1 and game.event_index == 1 and game.gates != null and is_equal_approx(game.best_lap, RACE_BEST), "Red Mesa Stamp Run and its saved time are available")
+	var original_track := game.track
+	var picker := await _open_picker()
+	if picker == null:
+		return false
+	_check(not game.free_drive and game.track == original_track and game.gates != null, "Opening the picker leaves the event course and gates loaded")
+	var choices: Array[Button] = []
+	for node_name: String in ["PortAlder", "CopperBasin", "PinePass", "Garage"]:
+		var choice := picker.get_node_or_null(NodePath(node_name)) as Button
+		if not _check(choice != null and choice.is_visible_in_tree() and not choice.disabled and choice.focus_mode != Control.FOCUS_NONE, "Picker exposes %s as an enabled, keyboard-focusable button" % node_name):
+			return false
+		_check(Rect2(Vector2.ZERO, picker.size).encloses(choice.get_rect()), "%s button fits inside the picker" % node_name)
+		for previous in choices:
+			_check(not previous.get_rect().intersects(choice.get_rect()), "%s and %s have separate hit regions" % [previous.name, choice.name])
+		choices.append(choice)
+	var focused := root.gui_get_focus_owner()
+	_check(focused in choices, "Keyboard focus starts on a visible picker button")
+	await _key(KEY_TAB)
+	_check(root.gui_get_focus_owner() in choices and root.gui_get_focus_owner() != focused, "Tab moves keyboard focus through the picker")
+	await _key(KEY_ESCAPE)
+	_check(game.hud._overlay_kind == "start" and game.track == original_track and not game.running, "Escape returns to the unchanged Events Garage")
+	picker = await _open_picker()
+	if picker == null:
+		return false
+	await _touch(choices.back())
+	_check(game.hud._overlay_kind == "start" and not game.free_drive and game.track == original_track, "A touch on the Garage button returns to the event Garage")
+	game.hud.free_drive_requested.emit()
+	await _frames(35)
+	_check(game.free_drive and game.running and _point(game.car.position).distance_to(_point(TownLayout.SPAWN)) < 1.5, "The existing Free Drive signal still starts default Port Alder")
+	if not await _return_to_events():
+		return false
+	picker = await _open_picker()
+	if picker == null or not await _choose(picker, "PortAlder"):
+		return false
+	_check(game.car.position.distance_to(TownLayout.SPAWN) < 1.5 and game.car.grounded, "Port Alder retains its ground vehicle spawn")
+	_check(game.hud._lap.text == "MARKET SQUARE" and game.hud._map.course_bounds == TownLayout.BOUNDS, "Port Alder retains its town district and minimap bounds")
+	for route: Array in TownLayout.AIRFIELD_MAP_LINES:
+		_check(game.hud._map.streets.has(route), "Port Alder retains airfield map line %s" % [route])
+	return true
+
+
+func _verify_new_destinations() -> bool:
+	var previous_lines: Array = game.hud._map.street_lines.duplicate()
+	for destination: String in DESTINATIONS:
+		if not await _pause():
+			return false
+		var origin_track := game.track
+		var car_pose := game.car.global_transform
+		var trip := game.distance_driven
+		var picker := await _open_picker(true)
+		if picker == null or not _press(picker.get_node_or_null("Garage") as Button, "Back"):
+			return false
+		_check(game.hud._overlay_kind == "pause" and game.track == origin_track and not game.running and game.car.global_transform.is_equal_approx(car_pose) and game.distance_driven == trip, "Canceling Change Map preserves the current paused drive")
+		var from_garage := destination == "PinePass"
+		if from_garage and not _open_destination_garage():
+			return false
+		picker = await _open_picker(not from_garage)
+		if picker == null or not await _choose(picker, destination):
+			return false
+		var map: Dictionary = DESTINATIONS[destination]
+		var spawn := game.track.get_spawn_transform()
+		_check(_point(spawn.origin).distance_to(map.spawn) < 0.1 and game.car.position.distance_to(spawn.origin) < 1.5 and game.car.grounded, "%s starts at its own grounded car spawn" % destination)
+		_check(game.track.name == destination and game.track.find_child(destination + "Terrain", false, false) is MeshInstance3D, "%s loads the destination terrain geometry" % destination)
+		_check(game.hud._lap.text == map.district, "%s shows its starting district" % destination, {"district": game.hud._lap.text})
+		var bounds: Rect2 = game.hud._map.course_bounds
+		var lines: Array = game.hud._map.street_lines
+		_check(game.hud._map.open_area and lines != previous_lines and bounds.has_point(map.spawn) and lines.size() >= 2, "%s draws its own route network within its bounds" % destination, {"bounds": str(bounds), "lines": lines.size()})
+		previous_lines = lines.duplicate()
+		var first := game.car.position
+		var marker: Vector2 = game.hud._map.car_position
+		await _accelerate(165)
+		var travelled := _point(game.car.position).distance_to(_point(first))
+		_check(first.z - game.car.position.z > 17.0 and absf(game.car.position.x - first.x) < 3.0 and game.car.grounded, "%s supports live straight-road driving from spawn" % destination, {"distance_m": travelled, "position": str(game.car.position)})
+		_check(absf(game.distance_driven - travelled) < 3.0 and game.hud._time.text == "%.2f KM" % (game.distance_driven / 1000.0) and game.hud._map.car_position.distance_to(_point(game.car.position)) < 2.0 and game.hud._map.car_position.distance_to(marker) > 17.0 and game.hud._map.heading.dot(Vector2.UP) > 0.95, "%s updates distance, minimap marker and heading while driving" % destination, {"distance_m": game.distance_driven, "hud": game.hud._time.text})
+		_check(game.lap_time == 0.0 and game.completed_laps == 0 and game.splits.is_empty(), "%s driving does not advance event scoring" % destination)
+		var shoulder: Vector2 = map.spawn + Vector2(13, -5)
+		await _place(shoulder)
+		first = game.car.position
+		await _accelerate(140)
+		_check(first.z - game.car.position.z > 12.0 and absf(game.car.position.x - first.x) < 4.0 and game.car.grounded, "%s has a physically drivable shoulder beside the road" % destination, {"distance_m": first.z - game.car.position.z, "position": str(game.car.position)})
+		await _place(map.hill)
+		first = game.car.position
+		await _accelerate(210)
+		_check(first.z - game.car.position.z > 22.0 and game.car.position.y - first.y > 1.0 and game.car.grounded, "%s climbs the road and keeps ground contact" % destination, {"distance_m": first.z - game.car.position.z, "climb_m": game.car.position.y - first.y, "position": str(game.car.position)})
+		await _place(map.district_point)
+		_check(game.hud._lap.text == map.next_district, "%s updates its district label across the map" % destination, {"district": game.hud._lap.text})
+		if not await _verify_impact_and_restart(destination, map):
+			return false
+	return await _return_to_events()
+
+
+func _verify_impact_and_restart(destination: String, map: Dictionary) -> bool:
+	var cone_point: Vector2 = map.spawn + Vector2(8, -48)
+	var cone: RigidBody3D
+	var prop_start: Transform3D
+	for index in game.track.road_props.size():
+		if _point(game.track._prop_starts[index].origin).distance_to(cone_point) < 0.15:
+			cone = game.track.road_props[index]
+			prop_start = game.track._prop_starts[index]
+			break
+	if not _check(cone != null and cone.has_method(&"apply_crash_impact"), "%s has a breakable roadside cone at the approach" % destination):
+		return false
+	await _place(cone_point + Vector2(0, 20))
+	var hits: Array[float] = []
+	var watch := func(body: PhysicsBody3D, strength: float, _normal: Vector3) -> void:
+		if body == cone:
+			hits.append(strength)
+	game.car.free_drive_impact.connect(watch)
+	await _accelerate(175)
+	game.car.free_drive_impact.disconnect(watch)
+	_check(not hits.is_empty() and cone.get(&"broken") and cone.get(&"wreck_mesh") != null and cone.global_position.distance_to(prop_start.origin) > 0.45, "%s car contact breaks and moves the cone" % destination, {"hits": hits, "cone_moved_m": cone.global_position.distance_to(prop_start.origin)})
+	await _verify_car_damage(destination, map.wall_runup, map.wall)
+	var original_track := game.track
+	if not await _pause() or not _press(_button_with_text(game.hud._pages["pause"], "RESTART"), "Restart"):
+		return false
+	await _frames(35)
+	_check(game.running and game.free_drive and game.track == original_track and game.car.position.distance_to(game.track.get_spawn_transform().origin) < 1.5, "%s restarts at the same destination and spawn" % destination)
+	_check(not cone.get(&"broken") and cone.get(&"wreck_mesh") == null and cone.get(&"collider").shape == cone.get(&"intact_shape") and cone.position.distance_to(prop_start.origin) < 0.5, "%s restart restores cone mesh, collider and placement" % destination)
+	_check(game.car.damage == 0.0 and not game.hud._best.visible and game.distance_driven < 1.0 and game.hud._time.text == "0.00 KM", "%s restart clears damage and distance" % destination)
+	return true
+
+
+func _verify_car_damage(destination: String, runup: Vector2, wall: StringName) -> void:
+	await _place(runup, -PI * 0.5)
+	var impacts: Array[float] = []
+	var watch := func(body: PhysicsBody3D, strength: float, _normal: Vector3) -> void:
+		if body is StaticBody3D and body.name == wall:
+			impacts.append(strength)
+	game.car.free_drive_impact.connect(watch)
+	await _accelerate(220)
+	game.car.free_drive_impact.disconnect(watch)
+	_check(not impacts.is_empty() and game.car.damage > 0.0 and game.hud._best.visible, "%s car takes damage from a native fixed-object impact" % destination, {"damage": game.car.damage, "target": wall, "impacts": impacts, "position": str(game.car.position)})
+
+
+func _verify_race() -> bool:
+	if not _check(game.course_index == 1 and game.event_index == 1 and game.gates != null and is_equal_approx(game.best_lap, RACE_BEST), "Map changes return to Red Mesa Stamp Run with its saved time and gates"):
+		return false
+	if not _press(game.hud._drive_button, "Drive"):
+		return false
+	await _accelerate(65)
+	_check(game.running and game.lap_time > 0.5 and game.car.speed_kph > 2.0 and game.hud._map.route_line.size() > 2 and not game.hud._map.open_area, "The Stamp Run begins timed driving with the event minimap")
+	game.hud.selection_requested.emit()
+	await process_frame
+	return true
+
+
+func _verify_aircraft() -> bool:
+	await _select_vehicle("airfield_plane")
+	if not _check(game.car.is_aircraft, "Garage selects the aircraft used for road taxiing"):
+		return false
+	for destination: String in ["PortAlder", "CopperBasin", "PinePass"]:
+		var change_map := game.free_drive
+		if change_map and not await _pause():
+			return false
+		var picker := await _open_picker(change_map)
+		if picker == null or not await _choose(picker, destination):
+			return false
+		var is_town := destination == "PortAlder"
+		var expected_point := _point(TownLayout.AIRFIELD_SPAWN) if is_town else Vector2(DESTINATIONS[destination].spawn)
+		var expected_heading := Vector3.RIGHT if is_town else Vector3.FORWARD
+		var before := game.car.global_position
+		_check(_point(before).distance_to(expected_point) < 1.0 and (-game.car.global_basis.z).dot(expected_heading) > 0.95 and game.car.grounded, "%s aircraft starts grounded with the expected taxi heading" % destination, {"position": str(before), "heading": str(-game.car.global_basis.z)})
+		if is_town:
+			_check(TownLayout.RUNWAY.has_point(_point(before)) and game.hud._lap.text == "ALDER AIRFIELD", "Port Alder keeps the established runway placement and district")
+		await _accelerate(150)
+		var distance := (game.car.global_position - before).dot(expected_heading)
+		_check(distance > 12.0 and game.car.grounded and game.flight == null, "%s aircraft taxis on live ground physics" % destination, {"distance_m": distance})
+	return await _return_to_events()
+
+
+func _verify_trial() -> bool:
+	await _select_vehicle("passenger_van")
+	game.hud.event_previous_requested.emit()
+	_check(game.event_index == 0 and game.course_index == 1, "Events preserves the prior race course after the vehicle and map changes")
+	game.hud.event_previous_requested.emit()
+	if not _check(game.trial != null and game.event_index == RacingGame.ROAD_TRIAL and game.hud._menu_best.text.contains(TRIAL_BEST), "The Harbor Slalom Road Trial and its record are available"):
+		return false
+	var picker := await _open_picker()
+	if picker == null or not await _choose(picker, "PinePass") or not await _return_to_events():
+		return false
+	_check(game.course_index == 1 and game.event_index == 0, "Events restores the saved race selection after a Road Trial detour")
+	game.hud.event_previous_requested.emit()
+	_check(game.trial != null and game.trial.stage == 0 and game.hud._menu_best.text.contains(TRIAL_BEST), "The Road Trial can be reopened with the same record")
+	if not _press(game.hud._drive_button, "Test Drive"):
+		return false
+	await _accelerate(65)
+	_check(game.running and game.lap_time > 0.5 and game.car.speed_kph > 2.0 and game.hud._map.duty_marker and not game.hud._map.open_area, "Road Trial begins a timed drive with the event minimap")
+	return true
+
+
+func _return_to_events() -> bool:
+	if not await _pause() or not _open_destination_garage():
+		return false
+	if not _press(game.hud._events_button, "Events"):
+		return false
+	await process_frame
+	return _check(game.hud._overlay_kind == "start" and not game.free_drive and not game.running and not game.hud._map.open_area and game.track.curve != null, "Events returns to the normal Events Garage and circuit minimap")
+
+
+func _open_destination_garage() -> bool:
+	if not _press(_button_with_text(game.hud._pages["pause"], "GARAGE"), "Pause Garage"):
+		return false
+	return _check(game.hud._overlay_kind == "start" and game.free_drive and not game.running, "Pause Garage opens the current destination's vehicle Garage")
+
+
+func _open_picker(from_pause := false) -> Control:
+	var entry := game.hud._course if game.free_drive else game.hud._free_drive_button
+	if from_pause:
+		entry = _button_with_text(game.hud._pages["pause"], "CHANGE MAP")
+	var context := "Pause" if from_pause else ("Destination Garage" if game.free_drive else "Events Garage")
+	if not _press(entry, "Picker entry in " + context):
+		return null
+	await process_frame
+	var picker := game.hud._pages.get("free_drive_select") as Control
+	if not _check(picker != null and picker.name == &"FreeDriveSelection" and picker.is_visible_in_tree() and game.hud._overlay_kind == "free_drive_select", "The map picker opens from " + context):
+		return null
+	return picker
+
+
+func _choose(picker: Control, destination: String) -> bool:
+	if not _press(picker.get_node_or_null(NodePath(destination)) as Button, destination):
+		return false
+	await _frames(35)
+	return _check(game.free_drive and game.running and game.hud._overlay_kind == "hidden" and game.gates == null and game.duty == null and game.trial == null, "%s starts Free Drive with no event systems" % destination)
+
+
+func _pause() -> bool:
+	if not _press(_button_with_text(game.hud._top_actions, "PAUSE"), "Pause"):
+		return false
+	await process_frame
+	return _check(game.hud._overlay_kind == "pause" and not game.running and game.car.freeze, "Pause freezes the current drive")
+
+
+func _select_vehicle(id: String) -> void:
+	var target := RacingGame.VEHICLE_IDS.find(id)
+	var count := RacingGame.VEHICLE_IDS.size()
+	var forward := posmod(target - game.vehicle_index, count)
+	var backward := posmod(game.vehicle_index - target, count)
+	for step in mini(forward, backward):
+		if forward <= backward:
+			game.hud.vehicle_requested.emit()
+		else:
+			game.hud.vehicle_previous_requested.emit()
+		await process_frame
+
+
+func _place(point: Vector2, yaw := 0.0) -> void:
+	await physics_frame
+	var query := PhysicsRayQueryParameters3D.create(Vector3(point.x, 240, point.y), Vector3(point.x, -30, point.y))
+	query.exclude = [game.car.get_rid()]
+	var ground := game.get_world_3d().direct_space_state.intersect_ray(query)
+	if not _check(not ground.is_empty() and ground.normal.dot(Vector3.UP) > 0.65, "Native ground collision supports %s" % str(point)):
+		return
+	game.car.global_transform = Transform3D(Basis(Vector3.UP, yaw), ground.position + Vector3.UP * 0.76)
+	game.car.linear_velocity = Vector3.ZERO
+	game.car.angular_velocity = Vector3.ZERO
+	game.car.sleeping = false
+	game.car.reset_physics_interpolation()
+	await _frames(30)
+
+
+func _accelerate(count: int) -> void:
+	Input.action_press("accelerate")
+	await _frames(count)
+	Input.action_release("accelerate")
+
+
+func _frames(count: int) -> void:
+	for frame in count:
+		await physics_frame
+
+
+func _key(code: Key) -> void:
+	for pressed: bool in [true, false]:
+		var input := InputEventKey.new()
+		input.keycode = code
+		input.physical_keycode = code
+		input.pressed = pressed
+		root.push_input(input)
+		await process_frame
+
+
+func _touch(button: Button) -> void:
+	var center := button.get_global_transform_with_canvas() * (button.size * 0.5)
+	for pressed: bool in [true, false]:
+		var input := InputEventScreenTouch.new()
+		input.position = center
+		input.pressed = pressed
+		root.push_input(input, true)
+		await process_frame
+
+
+func _press(button: Button, label: String) -> bool:
+	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, label + " is an available button"):
+		return false
+	button.pressed.emit()
+	return true
+
+
+func _button_with_text(parent: Node, caption: String) -> Button:
+	for child: Button in parent.find_children("*", "Button", true, false):
+		if child.text == caption:
+			return child
+	return null
+
+
+func _point(world_point: Vector3) -> Vector2:
+	return Vector2(world_point.x, world_point.z)
+
+
+func _check(condition: bool, label: String, details: Dictionary = {}) -> bool:
+	checks += 1
+	if condition:
+		print("PASS ", label, " ", details)
+	else:
+		failures += 1
+		push_error("FAIL %s %s" % [label, details])
+	return condition
