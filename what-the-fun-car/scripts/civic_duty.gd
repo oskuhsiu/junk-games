@@ -20,6 +20,8 @@ var _tool_down := false
 var _cycle := 0.0
 var _angle := 0.0
 var _boom := 0.0
+var _drum_release := 0.0
+var _stow_legs := false
 var _cell_state := PackedByteArray()
 var _banked := [false, false]
 var _in_contact := false
@@ -53,6 +55,10 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			work_text = "0 / 2 drifts banked"
 			set_target(site.bays[0], "Push both drifts to a blue shoulder", "LOWER PLOW")
 		"bucket_truck":
+			var camera := get_viewport().get_camera_3d()
+			if camera:
+				tree_exiting.connect(camera.set_environment.bind(camera.environment), CONNECT_ONE_SHOT)
+				camera.environment = site.evening_environment(get_world_3d().environment)
 			for i in 2:
 				site.build_lamp(make_bay(38 + 29 * i, "LAMP %d" % (i + 1), 2.2), i)
 			metric_unit = "wrong-height repairs"
@@ -83,7 +89,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		"bucket_truck":
 			_advance_bucket(delta, car, brake_input)
 		"mobile_crane":
-			_advance_crane(delta, car)
+			_advance_crane(delta, car, brake_input)
 		"concrete_mixer":
 			_advance_mixer(delta, car)
 
@@ -178,7 +184,8 @@ func _advance_surface(delta: float, car: ArcadeCar) -> void:
 			quality += delta
 		detail = "Brush on the leaf line" if contact else "Right brush outside the trail"
 	else:
-		var vibrating := rough_ground and car.speed_kph > 0.45
+		_drum_release = 0.48 if rough_ground else maxf(0, _drum_release - delta)
+		var vibrating := contact and _drum_release > 0 and car.speed_kph > 0.45
 		if vibrating != _in_contact:
 			if vibrating:
 				play_tool("asphalt_drum", 52, 60, 0.42, 0.32, true)
@@ -306,22 +313,24 @@ func _operate_bucket(car: ArcadeCar) -> void:
 	play_tool("lamp_chime", 680, 1190, 0.48, 0.025)
 
 
-func _advance_crane(delta: float, car: ArcadeCar) -> void:
+func _advance_crane(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if not park_lock:
 		detail = "Stop facing the direction of travel"
 		return
 	if work_done == 2:
 		return
+	_stow_legs = brake_input > 0.5 and _carried < 0
+	action_label = "STOW LEGS" if _stow_legs else ("DROP" if _carried >= 0 else "HOOK")
+	if not _tool_player.playing:
+		play_tool("crane_hydraulics", 114, 166, 0.50, 0.19, true)
 	_angle = wrapf(_angle + delta * 0.64, -PI, PI)
 	car.set_work_pose(1.0, _angle)
 	var tip := car.work_tip_world()
 	if _carried >= 0:
 		site.cargo[_carried].global_position = tip - Vector3.UP * 0.97
-		var pad := site.pads[_carried]
-		var offset := pad.to_local(tip)
-		detail = "Over matching outline · drop" if Vector2(offset.x, offset.z).length() < 1 else "Wait for the matching outline"
+		detail = "Over matching outline · drop" if site.over_cargo_pad(_carried, tip) else "Wait for the matching outline"
 	else:
-		detail = "Press HOOK when it crosses a crate"
+		detail = "Hook over crate · hold brake to stow"
 
 
 func _operate_crane(car: ArcadeCar) -> void:
@@ -336,11 +345,14 @@ func _operate_crane(car: ArcadeCar) -> void:
 		objective = "Catch a crate under the moving hook"
 		play_tool("crane_hydraulics", 114, 166, 0.50, 0.19, true)
 		return
-	if work_done == 2:
+	if work_done == 2 or _stow_legs:
 		car.set_work_pose(0)
 		park_lock = false
+		_stow_legs = false
 		stop_tool()
-		completed = true
+		completed = work_done == 2
+		if not completed:
+			set_target(site.bays[0], "Park facing forward in the hoist bay", "SET LEGS")
 		return
 	var tip := car.work_tip_world()
 	if _carried < 0:
@@ -359,9 +371,8 @@ func _operate_crane(car: ArcadeCar) -> void:
 			objective = "Land the %s crate in its outline" % ("square" if _carried == 0 else "long")
 		return
 	var pad := site.pads[_carried]
-	var local_tip := pad.to_local(tip)
 	var crate := site.cargo[_carried]
-	if Vector2(local_tip.x, local_tip.z).length() <= 0.96:
+	if site.over_cargo_pad(_carried, tip):
 		crate.global_position = pad.global_position
 		_delivered[_carried] = true
 		work_done += 1
@@ -382,6 +393,8 @@ func _chute_aligned(car: ArcadeCar) -> bool:
 
 
 func _advance_mixer(delta: float, car: ArcadeCar) -> void:
+	var remaining_load := 1.0 - (work_done + _fill) * 0.5
+	drive_factor = 1.0 - 0.30 * remaining_load * clampf(absf(car.angular_velocity.y) * 1.6, 0, 1)
 	car.set_work_pose(float(_pouring), 0, _cycle)
 	if not _pouring:
 		if not _in_contact:
