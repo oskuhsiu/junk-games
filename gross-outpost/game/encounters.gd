@@ -11,52 +11,22 @@ const FLIGHT_TICKS := 24
 const HAMMER_CHARGE_TICKS := 120
 const HAMMER_SLAM_TICKS := 24
 
-const FIRST_LEVEL := [
-	[0, "D", 0.0, 16.0],
-	[120, "D", -25.0, 16.0],
-	[240, "D", 25.0, 16.0],
-	[360, "D", -45.0, 16.0],
-	[480, "D", 45.0, 16.0],
-	[600, "D", 0.0, 16.0],
-	[780, "S", 35.0, 16.0],
-	[900, "D", -38.0, 16.0],
-	[900, "D", -30.0, 16.0],
-	[960, "D", -46.0, 16.0],
-	[1080, "S", 48.0, 16.0],
-	[1260, "H", 0.0, 16.0],
-	[1380, "D", -50.0, 16.0],
-	[1380, "S", 50.0, 16.0],
-	[1500, "D", 28.0, 11.9],
-	[1500, "S", -28.0, 16.0],
-]
-const OPENERS := [
-	[0, "D", -25.0, 16.0],
-	[120, "D", 25.0, 16.0],
-	[240, "D", 0.0, 16.0],
-	[360, "S", -42.0, 16.0],
-	[480, "D", 42.0, 16.0],
-]
-const GUARDS := [
-	[240, "D", -42.0, 16.0],
-	[360, "D", 42.0, 16.0],
-	[480, "S", -28.0, 16.0],
-	[600, "D", 28.0, 16.0],
-	[720, "H", -50.0, 16.0],
-	[840, "D", 50.0, 16.0],
-]
-const INITIAL_HP := {"D": 3, "S": 2, "H": 6, "mini": -1, "king": -1}
-const WALL_DAMAGE := {"D": 95, "S": 75, "H": 135, "mini": 190, "king": 240}
-const WALL_DAMAGE_PER_LEVEL := 30
+const Campaign := preload("res://campaign.gd")
+const INITIAL_HP := {"D": 2, "S": 2, "H": 6, "mini": -1, "king": -1}
+const WALL_DAMAGE := {"D": 10, "S": 8, "H": 16, "mini": 190, "king": 270}
+const BASE_SPEED := {"D": 1.4, "S": 3.4, "H": 1.0}
 
 var enemies: Array[Dictionary] = []
 var complete := false
 var boss_started := false
 var flip_available := false
 var boss_tick := -1
+var wave_number := 1
+var total_enemies := 0
 
 var _level := 1
 var _spawn_index := 0
-var _guard_index := 0
+var _schedule: Array[Dictionary] = []
 var _flip_tick := -1
 var _flip_side := 0
 
@@ -67,47 +37,39 @@ static func world_point(radius: float, theta: float, height: float) -> Vector3:
 
 
 func reset(level: int) -> void:
-	assert(level >= 1 and level <= 3)
+	assert(level >= 1 and level <= Campaign.LEVEL_NAMES.size())
 	_level = level
 	enemies.clear()
 	complete = false
 	boss_started = false
 	boss_tick = -1
-	flip_available = false
+	flip_available = level >= Campaign.FLIP_LEVEL
+	wave_number = 1
+	_schedule = Campaign.schedule(level)
+	total_enemies = _schedule.size() + int(not Campaign.boss_kind(level).is_empty())
 	_spawn_index = 0
-	_guard_index = 0
 	_flip_tick = -1
 	_flip_side = 0
 
 
 func step(tick: int) -> void:
-	var openers: Array = FIRST_LEVEL if _level == 1 else OPENERS
-	while _spawn_index < openers.size() and openers[_spawn_index][0] <= tick:
-		var entry: Array = openers[_spawn_index]
-		_spawn("C%d-%02d" % [_level, _spawn_index + 1], entry[1], entry[2], entry[3], tick)
+	while _spawn_index < _schedule.size() and _schedule[_spawn_index].tick <= tick:
+		var entry := _schedule[_spawn_index]
+		wave_number = entry.wave
+		_spawn("C%d-%02d" % [_level, _spawn_index + 1], entry.kind, entry.theta, FAR_RADIUS, tick)
 		_spawn_index += 1
 
-	if _level == 1:
-		complete = _spawn_index == openers.size()
-	elif not boss_started and _spawn_index == OPENERS.size():
-		var opening_cleared := true
-		for enemy in enemies:
-			if enemy.alive:
-				opening_cleared = false
-				break
-		if opening_cleared:
+	if not complete and _spawn_index == _schedule.size():
+		var kind := Campaign.boss_kind(_level)
+		if kind.is_empty():
+			complete = true
+		elif not enemies.any(func(enemy: Dictionary) -> bool: return enemy.alive):
 			boss_started = true
 			boss_tick = tick
-			flip_available = _level == 3
-			var kind := "mini" if _level == 2 else "king"
+			flip_available = false
+			_flip_tick = -1
 			_spawn("C%d-B" % _level, kind, 0.0, 8.0, tick)
-
-	if boss_started:
-		while _guard_index < GUARDS.size() and GUARDS[_guard_index][0] <= tick - boss_tick:
-			var entry: Array = GUARDS[_guard_index]
-			_spawn("C%d-G%d" % [_level, _guard_index + 1], entry[1], entry[2], entry[3], tick)
-			_guard_index += 1
-		complete = _guard_index == GUARDS.size()
+			complete = true
 
 	for enemy in enemies:
 		if not enemy.alive or enemy.spawn_tick == tick:
@@ -272,11 +234,11 @@ func flip_step(tick: int) -> Array[Dictionary]:
 func _spawn(id: String, kind: String, theta: float, radius: float, tick: int) -> void:
 	var hp: int = INITIAL_HP[kind]
 	var enemy := {
-		"id": id, "kind": kind, "r": radius, "theta": theta, "y": 0.0, "hp": hp + 2 * (_level - 1) if hp > 0 else hp,
+		"id": id, "kind": kind, "r": radius, "theta": theta, "y": 0.0, "hp": hp + floori((_level - 1) / 6.0) if hp > 0 else hp,
 		"alive": true, "spawn_tick": tick, "death_tick": -1,
 		"weak": "", "weak_center": Vector3.ZERO, "weak_radius": 0.0,
 		"impact_tick": -1, "attack_theta": theta, "attack_part": "", "threat_theta": theta,
-		"attack_damage": WALL_DAMAGE[kind] + WALL_DAMAGE_PER_LEVEL * (_level - 1),
+		"attack_damage": WALL_DAMAGE[kind] + (floori((_level - 1) / 3.0) if hp > 0 else 0),
 		"threat_charging": false, "tilt": 0.0,
 		"scored_hit": false, "scored_kill": false,
 		"shielded": kind == "H", "shield_closed": kind == "H",
@@ -336,8 +298,8 @@ func _step_ordinary(enemy: Dictionary, tick: int) -> void:
 	var elapsed: int = tick - enemy.state_since
 	match enemy.state:
 		"walk", "jump":
-			var speed := 0.05 if enemy.state == "jump" else (0.7 / 60.0 if enemy.kind == "H" else 1.0 / 60.0)
-			enemy.r = maxf(WALL_RADIUS, enemy.r - speed)
+			var speed: float = BASE_SPEED[enemy.kind] + (_level - 1) * 0.025
+			enemy.r = maxf(WALL_RADIUS, enemy.r - speed / 60.0)
 			if enemy.r <= WALL_RADIUS + 0.000001:
 				enemy.r = WALL_RADIUS
 				enemy.y = 0.0
