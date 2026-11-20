@@ -134,13 +134,16 @@ func step(tick: int, origin: Vector3, direction: Vector3, fire: bool, encounters
 
 func _fire_projectile(tick: int, weapon: int, level: int, origin: Vector3, direction: Vector3, limit: float, ignored: String, enemies: Array, events: Array[Dictionary]) -> void:
 	var radius := 0.04
-	var falling := false
+	var bomb_lift := BOMB_LIFT_PER_TICK
 	if weapon == MOUTH:
 		radius = SPIT_RADII[level]
 	elif weapon == BOMB:
 		radius = 0.06
 		var aim_end := origin + direction * (Encounters.FAR_RADIUS + 1.0)
-		falling = _first_contact(origin, aim_end, radius, enemies, ignored).is_empty()
+		var aimed := _first_contact(origin, aim_end, radius, enemies, ignored)
+		if not aimed.is_empty():
+			var flight_ticks := origin.distance_to(aimed.center) / MOVEMENT_PER_TICK
+			bomb_lift = 0.5 * BOMB_GRAVITY_PER_TICK * flight_ticks
 	var jump := weapon == NOSE and not ignored.is_empty()
 	var projectile := {
 		"id": _next_projectile_id,
@@ -155,7 +158,7 @@ func _fire_projectile(tick: int, weapon: int, level: int, origin: Vector3, direc
 		"radius": radius,
 		"ignored": ignored,
 		"jump": jump,
-		"falling": falling,
+		"bomb_lift": bomb_lift,
 	}
 	_next_projectile_id += 1
 	projectiles.append(projectile)
@@ -168,8 +171,8 @@ func _advance_projectile(tick: int, projectile: Dictionary, encounters: Encounte
 	var origin: Vector3 = projectile["position"]
 	var direction: Vector3 = projectile["direction"]
 	var travel := direction * MOVEMENT_PER_TICK
-	if projectile.falling:
-		travel.y += BOMB_LIFT_PER_TICK - BOMB_GRAVITY_PER_TICK * (tick - int(projectile.born) - 0.5)
+	if projectile.slot == BOMB:
+		travel.y += float(projectile.bomb_lift) - BOMB_GRAVITY_PER_TICK * (tick - int(projectile.born) - 0.5)
 		direction = travel.normalized()
 	var distance := minf(travel.length(), float(projectile["range"]) - float(projectile["distance"]))
 	var end := origin + direction * distance

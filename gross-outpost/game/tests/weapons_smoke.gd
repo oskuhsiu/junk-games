@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_weapon_output()
 	_nose_control()
 	_bomb_placements()
+	_dodged_bomb()
 	_committed_burst()
 	_piercing_spit()
 	_follow_up()
@@ -170,6 +171,17 @@ func _bomb_placements() -> void:
 			_check(absf(blasts[0].position.length() - float(shot[2])) < 0.15, "Forward and downward throws land at playable ranges")
 			if shot[2] > 14.0:
 				_check(blasts[0].position.normalized().is_equal_approx(point.normalized()), "Aimed ground throw preserves the reticle bearing")
+
+func _dodged_bomb() -> void:
+	_start()
+	var jumper := _spawn("spring", "S", 36.0, 10.0)
+	_equip_tier(Weapons.BOMB, 0)
+	var aim := EYE.direction_to(Encounters.world_point(jumper.r, jumper.theta, 1.45))
+	var impacts: Array[Dictionary] = []
+	for tick in range(125):
+		encounters.step(tick)
+		impacts.append_array(_events_of(_step(tick, tick == 26, aim), "impact"))
+	_check(impacts.size() == 1 and impacts[0].part == "ground" and encounters.barricades.size() == 1 and encounters.barricades[0].position.is_equal_approx(impacts[0].position), "A bomb aimed at a dodging jumper lands and leaves a barricade at its impact")
 
 func _committed_burst() -> void:
 	_start()
