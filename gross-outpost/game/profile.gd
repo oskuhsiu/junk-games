@@ -1,7 +1,7 @@
 extends RefCounted
 
+const Campaign = preload("res://campaign.gd")
 const PROFILE_PATH := "user://gross-outpost-profile-v1.json"
-const LAST_LEVEL := 3
 const MILESTONE_FLAGS := ["left_kill", "right_kill", "mini_disarmed"]
 const TALENT_REQUIREMENTS := {
 	"pierce": "",
@@ -102,7 +102,7 @@ func finish(level: int, won: bool, flags: Dictionary) -> int:
 	for flag in MILESTONE_FLAGS:
 		data[flag] = data[flag] or flags.get(flag, false)
 	if won:
-		data.highest_unlocked = maxi(data.highest_unlocked, mini(level + 1, LAST_LEVEL))
+		data.highest_unlocked = maxi(data.highest_unlocked, mini(level + 1, Campaign.LEVEL_NAMES.size()))
 	return _earned_points(data) - previous_points
 
 func _earned_points(profile: Dictionary) -> int:
@@ -121,7 +121,7 @@ func _valid_profile(profile: Dictionary) -> bool:
 		return false
 	if not (unlocked is int or unlocked is float):
 		return false
-	if unlocked < 1 or unlocked > LAST_LEVEL or unlocked != floor(unlocked):
+	if unlocked < 1 or unlocked > Campaign.LEVEL_NAMES.size() or unlocked != floor(unlocked):
 		return false
 	for flag in MILESTONE_FLAGS:
 		if not profile[flag] is bool:

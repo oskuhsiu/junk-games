@@ -130,8 +130,12 @@ func _radar(ui) -> void:
 	else:
 		var hammers := int(boss.hammer) if boss.kind == "mini" else int(boss.left_hammer) + int(boss.right_hammer)
 		var state_text := "槌臂剩餘　%d" % hammers
-		if not boss.weak.is_empty():
+		if boss.fasteners.has(boss.weak):
+			state_text = "%s槌扣　剩 %d" % [PARTS[boss.weak], boss.fasteners[boss.weak]]
+		elif not boss.weak.is_empty():
 			state_text = "弱點開啟 · %s" % PARTS[boss.weak]
+		elif boss.state == "sidestep":
+			state_text = "轉往左翼" if boss.target_theta < 0.0 else "轉往右翼"
 		elif hammers == 0:
 			state_text = "等待胸口開啟" if boss.kind == "mini" else "等待鐘擺露出"
 		ui.text_box(Rect2(338, 94, 150, 27), state_text, 16, SIGNAL if not boss.weak.is_empty() else CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)

@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_blast_occlusion()
 	_blast_weak_point()
 	_blast_shieldless_shoulder()
+	_boss_interrupt()
 	_enclosed_wall()
 	_merc_timing()
 	if failures == 0:
@@ -158,12 +159,13 @@ func _blast_occlusion() -> void:
 	_start()
 	weapons.select_card("大便炸彈")
 	var covered := _spawn("covered", "D", 0, 4.9)
+	var covered_hp: int = covered.hp
 	var wall_ray := EYE.direction_to(Vector3(0, 0.8, -4.15))
 	var centre := Vector3.ZERO
 	for tick in range(20):
 		for event in _events_of(_step(tick, tick == 0, wall_ray), "blast"):
 			centre = event.position
-	_check(is_equal_approx(absf(centre.z), 4.15) and covered.hp == 3 and weapons.score == 0, "Wall impact occurs at the wall surface and occludes crossing blast rays")
+	_check(is_equal_approx(absf(centre.z), 4.15) and covered.hp == covered_hp and weapons.score == 0, "Wall impact occurs at the wall surface and occludes crossing blast rays")
 	_start()
 	weapons.select_card("大便炸彈")
 	var shield := _spawn("shield", "H", 0, 4.9)
@@ -202,6 +204,22 @@ func _blast_shieldless_shoulder() -> void:
 		_step(tick, tick == 0, direction)
 	_check(shield.hp == 1 and shield.blast_until == 28 and shield.impact_tick == 60, "Shieldless shoulder receives ordinary blast recovery and retains attack timing")
 
+func _boss_interrupt() -> void:
+	for slot in [Weapons.MOUTH, Weapons.NOSE, Weapons.BOMB]:
+		_start()
+		if slot != Weapons.MOUTH:
+			weapons.select_card(Weapons.FIRST_CARDS[slot])
+		var boss := _spawn("solo", "mini", 0, 6.8)
+		encounters._enter(boss, "slam", 0, 26)
+		encounters._update_pose(boss, 0)
+		var aim := EYE.direction_to(boss.weak_center)
+		var events: Array[Dictionary] = []
+		for tick in range(30):
+			events.append_array(_step(tick, tick == 0, aim))
+		_check(_events_of(events, "interrupt").size() == 1 and _events_of(events, "save").size() == 1, "A direct last-second weak shot interrupts the hammer with " + Weapons.FIRST_CARDS[slot])
+		_check(boss.hammer and boss.fasteners.elbow == 2 and boss.sticky_until < 0, "The hit removes one fastener and releases the boss to move")
+		_check(weapons.score == 10 and not weapons.milestones.mini_disarmed, "The disarm milestone waits for the hammer to fall")
+
 func _enclosed_wall() -> void:
 	_start()
 	for angle in [-105.0, -80.0, 80.0, 105.0, 180.0]:
@@ -225,10 +243,11 @@ func _merc_timing() -> void:
 	var shield := _spawn("shield", "H", -38, 6)
 	shield.hp = 1
 	var rear := _spawn("rear", "D", -38, 8)
+	var soldier_hp: int = rear.hp
 	var shots: Array[int] = []
 	for tick in range(144):
 		for event in _events_of(_step(tick), "merc_fire"):
 			shots.append(event.tick)
 	_check(shots == [30, 90], "Mercenary waits 30 ticks and observes its 60-tick interval")
-	_check(wrong_wing.hp == 3 and not shield.alive and rear.hp == 2 and weapons.score == 30, "Mercenary selects an exposed shoulder and shares score without earning milestones")
+	_check(wrong_wing.hp == soldier_hp and not shield.alive and rear.hp == soldier_hp - 1 and weapons.score == 30, "Mercenary selects an exposed shoulder and shares score without earning milestones")
 	_check(not weapons.milestones.left_kill, "Mercenary kill does not give the personal wing milestone")

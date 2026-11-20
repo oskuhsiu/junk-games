@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Profile := preload("res://profile.gd")
+const Campaign := preload("res://campaign.gd")
 
 var _failures: Array[String] = []
 
@@ -33,10 +34,21 @@ func _initialize() -> void:
 	_check(FileAccess.get_file_as_string(path) == legacy_content, "loading an older profile preserves its file")
 	_check(profile.finish(1, true, {"right_kill": true}) == 1, "other wing completes milestone")
 	_check(profile.data.highest_unlocked == 2, "win unlocks next level")
-	_check(profile.finish(2, false, {"mini_disarmed": true}) == 1, "boss milestone on loss")
-	_check(profile.data.highest_unlocked == 2, "second loss keeps third level locked")
-	_check(profile.finish(2, true, {"mini_disarmed": true}) == 0, "milestone awards only once")
-	_check(profile.finish(3, true, {}) == 0 and profile.data.highest_unlocked == 3, "final win caps unlock")
+	_check(profile.finish(2, false, {}) == 0 and profile.data.highest_unlocked == 2, "second loss keeps third level locked")
+	profile.finish(2, true, {})
+	_check(profile.save_profile() == OK, "save progress at the original campaign limit")
+	profile = Profile.new(path)
+	_check(profile.load_profile() == OK and profile.data.highest_unlocked == 3, "existing third-level progress loads")
+	for level in range(3, 10):
+		profile.finish(level, true, {})
+		_check(profile.data.highest_unlocked == level + 1, "winning stage %d unlocks the next stage" % level)
+	_check(profile.finish(10, false, {"mini_disarmed": true}) == 1 and profile.data.highest_unlocked == 10, "disarming the drum major on a loss grants a point and keeps stage eleven locked")
+	_check(profile.finish(10, true, {"mini_disarmed": true}) == 0, "milestone awards only once")
+	for level in range(11, Campaign.LEVEL_NAMES.size() + 1):
+		profile.finish(level, true, {})
+	_check(profile.data.highest_unlocked == Campaign.LEVEL_NAMES.size(), "final win caps unlock")
+	profile.finish(1, true, {})
+	_check(profile.data.highest_unlocked == Campaign.LEVEL_NAMES.size(), "replaying an early stage retains final-stage access")
 	_check(not profile.set_talent("follow_up", true), "child needs prerequisite")
 	_check(profile.set_talent("stumble", true) and profile.set_talent("follow_up", true), "allocate both tiers")
 	_check(not profile.set_talent("stumble", false), "refund child before prerequisite")
@@ -70,6 +82,9 @@ func _initialize() -> void:
 	_reject_save(profile, path, JSON.stringify(invalid), expected)
 	invalid = expected.duplicate(true)
 	invalid.auto_supply = "true"
+	_reject_save(profile, path, JSON.stringify(invalid), expected)
+	invalid = expected.duplicate(true)
+	invalid.highest_unlocked = Campaign.LEVEL_NAMES.size() + 1
 	_reject_save(profile, path, JSON.stringify(invalid), expected)
 	_reject_save(profile, path, "{\"schema\":", expected)
 

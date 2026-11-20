@@ -3,7 +3,7 @@ extends Node3D
 const Art = preload("res://arena_art.gd")
 const Encounters = preload("res://encounters.gd")
 const Sound = preload("res://arena_audio.gd")
-const REACTION_ORDER := {"impact": 0, "hit": 1, "stumble": 2, "follow_up": 2, "blast_recovery": 2, "sticky": 3, "detach": 4, "kill": 5}
+const REACTION_ORDER := {"impact": 0, "hit": 1, "stumble": 2, "follow_up": 2, "blast_recovery": 2, "sticky": 3, "interrupt": 4, "detach": 4, "kill": 5}
 const WEAPON_COLORS := [Art.SPIT, Art.NOSE, Art.BOMB, Art.CREAM]
 
 var art := Art.new()
@@ -28,7 +28,6 @@ var section_flips := {}
 var save_lights := {}
 var warning_sections := {}
 var mercenary: Node3D
-var flip_visible := false
 var wall_health := Encounters.WALL_MAX_HP
 var reduced_motion := false
 var tick_now := 0
@@ -113,9 +112,8 @@ func set_wall_health(remaining: int) -> void:
 	wall_health = remaining
 
 func set_flip_available(value: bool) -> void:
-	flip_visible = flip_visible or value
 	for section: Dictionary in sections:
-		section.board.visible = flip_visible
+		section.board.visible = value
 
 func set_mercenary(side: int) -> void:
 	if is_instance_valid(mercenary):
@@ -163,7 +161,6 @@ func reset() -> void:
 	reload_tick = -99
 	is_ready = true
 	outcome = ""
-	flip_visible = false
 	set_flip_available(false)
 	set_wall_health(Encounters.WALL_MAX_HP)
 	sound.reset()
@@ -230,7 +227,6 @@ func present(events: Array, tick: int) -> void:
 				var section: int = event.section
 				if event.get("age", 0) != 0:
 					continue
-				set_flip_available(true)
 				section_flips[section] = {"start": tick, "reduced": reduced_motion}
 				_add_shake(section, 2, tick + 3, 24)
 				sound.cue("flip", art.polar(5.0, -50.0 + 20.0 * section))
@@ -317,6 +313,14 @@ func _update_enemy(enemy: Dictionary) -> void:
 	var id: String = enemy.id
 	var kind: String = enemy.kind
 	var boss := kind in ["mini", "king"]
+	if not enemy.alive and not boss and tick_now - int(enemy.death_tick) >= 126:
+		if enemies_seen.has(id):
+			var expired: Dictionary = enemies_seen[id]
+			expired.root.queue_free()
+			expired.weak.queue_free()
+			enemies_seen.erase(id)
+			reactions.erase(id)
+		return
 	if not enemies_seen.has(id):
 		var model := art.toy(action, kind)
 		model.weak_name = ""
@@ -330,8 +334,6 @@ func _update_enemy(enemy: Dictionary) -> void:
 			sound.cue("step", art.polar(enemy.r, enemy.theta))
 	var model: Dictionary = enemies_seen[id]
 	var root: Node3D = model.root
-	if root == null:
-		return
 	var rig: Node3D = model.rig
 	var body: Node3D = model.body
 	var weak: Node3D = model.weak
@@ -349,7 +351,7 @@ func _update_enemy(enemy: Dictionary) -> void:
 	if outcome.is_empty() and state != model.last_state and state in ["charge", "compress", "slam", "stride_one", "stride_two", "stride_three"]:
 		if not boss and state == "charge" or boss and state in ["stride_one", "stride_two"]:
 			sound.cue("charge" if state == "charge" else "step", root.global_position)
-	if outcome.is_empty() and state in ["walk", "land", "entrance", "rebound"] and tick_now > int(enemy.get("spawn_tick", -1)) and (tick_now - int(enemy.state_since)) % (18 if state == "walk" else 36) == 0:
+	if outcome.is_empty() and state in ["walk", "land", "entrance", "rebound", "sidestep"] and tick_now > int(enemy.get("spawn_tick", -1)) and (tick_now - int(enemy.state_since)) % (18 if state == "walk" else 36) == 0:
 		sound.cue("step", root.global_position)
 	model.last_state = state
 	var sticky_end: int = enemy.sticky_until
@@ -359,7 +361,7 @@ func _update_enemy(enemy: Dictionary) -> void:
 		model.hold_tick = tick_now
 	var age := maxi(0, int(model.hold_tick) - int(enemy.state_since))
 	var progress := clampf(float(age) / maxi(1, int(enemy.state_end) - int(enemy.state_since)), 0.0, 1.0)
-	var walk := sin(float(age) * (0.13 if boss else 0.22)) if state in ["walk", "entrance", "advance", "rebound"] else 0.0
+	var walk := sin(float(age) * (0.13 if boss else 0.22)) if state in ["walk", "entrance", "advance", "rebound", "sidestep"] else 0.0
 	rig.position.y = enemy.y
 	body.position.y = -0.012 * absf(walk)
 	body.rotation.x = deg_to_rad(float(enemy.get("tilt", 0.0)))
@@ -402,7 +404,7 @@ func _update_enemy(enemy: Dictionary) -> void:
 					body.scale.z = 1.0 - 0.08 * flex
 				else:
 					body.scale.z = 1.0
-			"blast_recovery":
+			"blast_recovery", "interrupt":
 				if elapsed < 18:
 					body.rotation.x -= deg_to_rad(15.0 * rise_fall(elapsed, 3, 15))
 			"stumble":
@@ -432,12 +434,7 @@ func _update_enemy(enemy: Dictionary) -> void:
 		if kind == "king" and since_death == 53:
 			sound.cue("part_land", root.global_position)
 		if not boss and since_death >= 96:
-			if since_death >= 126:
-				root.queue_free()
-				weak.queue_free()
-				model.root = null
-			else:
-				_fade_dead(model, 1.0 - float(since_death - 96) / 30.0)
+			_fade_dead(model, 1.0 - float(since_death - 96) / 30.0)
 
 func rise_fall(age: int, rise: int, fall: int) -> float:
 	return minf(float(age) / rise, maxf(0.0, 1.0 - float(age - rise) / fall))
@@ -596,6 +593,8 @@ func _react(event: Dictionary) -> void:
 		"detach":
 			sound.cue("detach", position)
 			_detach(event)
+		"interrupt":
+			sound.cue("snap", position)
 		"sticky":
 			sound.cue("sticky", position)
 		"hit", "stumble", "follow_up":

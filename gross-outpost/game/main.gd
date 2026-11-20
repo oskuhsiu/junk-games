@@ -235,7 +235,7 @@ func advance() -> void:
 	elif profile.data.auto_supply and upgrade_available():
 		_supply()
 	for event in last_events:
-		if event.kind in ["hit", "detach", "kill", "sticky"] and event.get("source", "player") == "player":
+		if event.kind in ["hit", "interrupt", "detach", "kill", "sticky"] and event.get("source", "player") == "player":
 			reticle_weak = bool(event.get("weak", false)) or (reticle_until == tick + 6 and reticle_weak)
 			reticle_until = tick + 6
 	arena.set_equipped(weapons.slot, weapons.ready(tick))

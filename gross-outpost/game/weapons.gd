@@ -182,7 +182,7 @@ func _advance_projectile(tick: int, projectile: Dictionary, encounters: Encounte
 		events.append(impact)
 		if weapon == BOMB:
 			_explode(tick, projectile, contact, encounters, events)
-		elif weapon == NOSE and not enemy.is_empty() and _ordinary(enemy):
+		elif weapon == NOSE and not enemy.is_empty():
 			if _nose_hit(tick, projectile, contact, encounters, events) and projectile["level"] == 2 and not projectile["jump"]:
 				_jump(tick, enemy, point, encounters, events)
 		elif weapon == MOUTH and not enemy.is_empty() and part != "shield":
@@ -222,6 +222,10 @@ func _nose_hit(tick: int, projectile: Dictionary, contact: Dictionary, encounter
 	var point: Vector3 = contact.position
 	var origin: Vector3 = projectile.start
 	var direction: Vector3 = projectile.direction
+	if not _ordinary(enemy):
+		if contact.weak:
+			_apply_hit(tick, NOSE, enemy, contact.part, projectile.level + 1, point, origin, direction, true, encounters, events)
+		return false
 	var can_glue := encounters.can_glue(enemy, tick)
 	if contact.part != "shield":
 		_apply_hit(tick, NOSE, enemy, "body", projectile.level + 1, point, origin, direction, false, encounters, events)
@@ -331,17 +335,16 @@ func _apply_hit(tick: int, weapon: int, enemy: Dictionary, part: String, damage:
 		return result
 	_score_enemy(enemy, result == "kill")
 	events.append(_event(result, tick, weapon, enemy, part, point, origin, direction, weak))
-	if result == "kill" or result == "detach":
-		if impact_tick >= tick and impact_tick - tick <= 18:
-			events.append({"kind": "save", "tick": tick, "theta": attack_theta, "enemy": enemy})
-		if weapon != MERC:
-			if result == "kill" and _ordinary(enemy):
-				if enemy["theta"] <= -20.0:
-					milestones["left_kill"] = true
-				elif enemy["theta"] >= 20.0:
-					milestones["right_kill"] = true
-			elif result == "detach" and enemy["kind"] == "mini" and part == "elbow":
-				milestones["mini_disarmed"] = true
+	if result in ["interrupt", "detach", "kill"] and impact_tick >= tick and impact_tick - tick <= 18:
+		events.append({"kind": "save", "tick": tick, "theta": attack_theta, "enemy": enemy})
+	if weapon != MERC:
+		if result == "kill" and _ordinary(enemy):
+			if enemy["theta"] <= -20.0:
+				milestones["left_kill"] = true
+			elif enemy["theta"] >= 20.0:
+				milestones["right_kill"] = true
+		elif result == "detach" and enemy["kind"] == "mini" and part == "elbow":
+			milestones["mini_disarmed"] = true
 	return result
 
 func _score_enemy(enemy: Dictionary, kill: bool) -> void:

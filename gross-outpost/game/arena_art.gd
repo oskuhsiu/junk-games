@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Campaign = preload("res://campaign.gd")
 const Encounters = preload("res://encounters.gd")
 
 const INK := Color("#172e38")
@@ -157,10 +158,11 @@ func world(parent: Node3D) -> Array:
 	return wall(parent)
 
 func set_level(level: int) -> void:
+	var palette := floori(3.0 * (level - 1) / Campaign.LEVEL_NAMES.size())
 	for plate: ShaderMaterial in [horizon, ground]:
-		plate.set_shader_parameter("heading", [0.0, 0.73, -0.97][level - 1])
-		plate.set_shader_parameter("sky_tint", [Color.WHITE, Color("#ffe7c8"), Color("#e4edf8")][level - 1])
-	key_light.light_color = [Color("#fff0cf"), Color("#ffdfb6"), Color("#f6e3ca")][level - 1]
+		plate.set_shader_parameter("heading", [0.0, 0.73, -0.97][palette])
+		plate.set_shader_parameter("sky_tint", [Color.WHITE, Color("#ffe7c8"), Color("#e4edf8")][palette])
+	key_light.light_color = [Color("#fff0cf"), Color("#ffdfb6"), Color("#f6e3ca")][palette]
 
 func enclosure(parent: Node3D) -> void:
 	var shell := node(parent)
