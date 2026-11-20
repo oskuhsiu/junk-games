@@ -183,7 +183,7 @@ func _threats(ui) -> void:
 		if ui.game.tick - hit.tick >= 75:
 			continue
 		var direction := "左翼" if wing < 0 else ("右翼" if wing > 0 else "正面")
-		var at := Rect2(427 + wing * 242, 151, 170, 37)
+		var at := Rect2(427 + wing * 222, 151, 170, 37)
 		ui.plate(at, RED, CREAM, 4, 1)
 		ui.text_box(at, "%s受擊 −%d" % [direction, hit.damage], 18, CREAM, CENTER, ui.bold_font)
 	var threats: Dictionary = ui.game.threat_arrows()
