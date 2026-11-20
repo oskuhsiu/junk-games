@@ -3,6 +3,7 @@ extends Control
 const Field = preload("res://encounters.gd")
 const Campaign = preload("res://campaign.gd")
 const CombatHUD = preload("res://combat_hud.gd")
+const WEAPON_FIRE_ACTIONS := ["fire_spit", "fire_nose", "fire_bomb"]
 const COVER = preload("res://art/title-illustration.webp")
 const SUPPLIES = preload("res://art/supply-illustrations.webp")
 const DISPLAY = preload("res://art/type/BarlowCondensed-BlackItalic.ttf")
@@ -219,7 +220,7 @@ func _lobby() -> void:
 	_button("talents", Rect2(44, 664, 164, 61), "天賦 +%d" % points if points > 0 else "天賦", "key")
 	var mobile := OS.has_feature("mobile")
 	text_box(Rect2(233, 663, 370, 30), "橫持 iPad，轉動機身瞄準" if mobile else "方向鍵或滑鼠右鍵拖曳瞄準", 19, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
-	text_box(Rect2(233, 695, 412, 26), "按住開火，點換用切換三種武器" if mobile else "按住空白鍵射擊，Q 切換三種武器", 17, MUTED)
+	text_box(Rect2(233, 695, 412, 26), "點武器鈕射擊，按住連發" if mobile else "按住空白鍵射擊，Q 切換三種武器", 17, MUTED)
 	_button("start", Rect2(662, 662, 318, 65), "開始第 %d 關" % game.level, "next", true, game.profile_error.is_empty())
 
 func _level_ticket(index: int, at: Rect2) -> void:
@@ -275,7 +276,7 @@ func _settings() -> void:
 	_settings_rows(Vector2(104, 292), 387)
 	draw_line(Vector2(515, 235), Vector2(515, 552), RULE, 1)
 	text_box(Rect2(545, 227, 340, 44), "操作方式", 25, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
-	var entries := [["瞄準", "轉動橫持的 iPad"], ["開火", "按住右下開火鈕"], ["回正", "點左下回正鈕"], ["換用／強化", "點畫面對應按鈕"]] if OS.has_feature("mobile") else [["瞄準", "方向鍵／滑鼠右鍵拖曳"], ["開火", "空白鍵／按住開火鈕"], ["回正／換用", "R ／ Q"], ["強化／暫停", "E ／ Esc"]]
+	var entries := [["瞄準", "轉動橫持的 iPad"], ["開火", "點武器鈕射擊，按住連發"], ["回正", "點左下回正鈕"], ["強化", "點選強化鈕"]] if OS.has_feature("mobile") else [["瞄準", "方向鍵／滑鼠右鍵拖曳"], ["開火", "空白鍵／按住開火鈕"], ["回正／換用", "R ／ Q"], ["強化／暫停", "E ／ Esc"]]
 	for i in entries.size():
 		var row_y := 290 + 59 * i
 		text_box(Rect2(545, row_y, 105, 42), entries[i][0], 18, MUTED)

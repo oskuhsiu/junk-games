@@ -12,6 +12,8 @@ const RED := Color("#c54932")
 const SIGNAL := Color("#ff9573")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
+const TOUCH_WEAPON_CENTERS := [Vector2(945, 690), Vector2(838, 676), Vector2(938, 582)]
+const TOUCH_WEAPON_RADIUS := 47.0
 const PARTS := {"elbow": "手肘", "chest": "胸口", "left_shoulder": "左肩", "right_shoulder": "右肩", "pendulum": "鐘擺"}
 const ARROWS := {
 	"left": [Vector2(33, 344), Vector2.LEFT],
@@ -35,8 +37,9 @@ func paint(ui, interactive: bool) -> void:
 	var mobile := OS.has_feature("mobile")
 	_key(ui, "pause", Rect2(893, 19, 111, 56), "暫停", "" if mobile else "Esc")
 	_key(ui, "recenter", Rect2(20, 687, 121, 59), "回正", "" if mobile else "R")
-	var switch_label := "待切換" if ui.game.weapons.switch_pending() else "換用"
-	_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "" if mobile else "Q")
+	if not mobile:
+		var switch_label := "待切換" if ui.game.weapons.switch_pending() else "換用"
+		_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "Q")
 	if ui.game.upgrade_available():
 		_key(ui, "upgrade", Rect2(831, 133, 173, 60), "選強化", "" if mobile else "E", true)
 	if ui.game.encounters.flip_available:
@@ -49,7 +52,10 @@ func paint(ui, interactive: bool) -> void:
 		var aim_help := "轉動平板瞄準" if mobile else "方向鍵或右鍵拖曳瞄準"
 		ui.plate(Rect2(20, 648, 126 if mobile else 200, 30), INK, BEVEL, 4, 1)
 		ui.text_box(Rect2(27, 649, 190, 27), aim_help, 16, CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
-	_weapon(ui, mobile)
+	if mobile:
+		_touch_weapons(ui)
+	else:
+		_desktop_weapon(ui)
 
 func _instrument(ui, at: Rect2) -> void:
 	ui.plate(Rect2(at.position + Vector2(0, 3), at.size), INK, INK, 7, 2)
@@ -168,7 +174,27 @@ func _key(ui, action: String, at: Rect2, label: String, shortcut: String, primar
 		text_at.size.x -= 49
 	ui.text_box(text_at, label, 20, INK if primary or hot else CREAM, CENTER, ui.bold_font)
 
-func _weapon(ui, mobile: bool) -> void:
+func _touch_weapons(ui) -> void:
+	var arsenal = ui.game.weapons
+	for slot in TOUCH_WEAPON_CENTERS.size():
+		var center: Vector2 = TOUCH_WEAPON_CENTERS[slot]
+		var action: String = ui.WEAPON_FIRE_ACTIONS[slot]
+		var at := Rect2(center, Vector2.ZERO).grow(TOUCH_WEAPON_RADIUS)
+		ui.mark_action(action, at, TOUCH_WEAPON_RADIUS)
+		var equipped: bool = arsenal.slot == slot
+		var pressed: bool = ui.is_hot(action)
+		var face := RED if equipped else ENAMEL
+		ui.draw_circle(center + Vector2.DOWN * 3, TOUCH_WEAPON_RADIUS, INK, true, -1, true)
+		ui.draw_circle(center, TOUCH_WEAPON_RADIUS, BRASS if equipped else BEVEL, true, -1, true)
+		ui.draw_circle(center, TOUCH_WEAPON_RADIUS - 2, INK, true, -1, true)
+		ui.draw_circle(center, TOUCH_WEAPON_RADIUS - 7, face.lightened(0.18) if pressed else face, true, -1, true)
+		var progress: float = arsenal.cooldown_progress(ui.game.tick, slot)
+		if progress > 0.0:
+			ui.draw_arc(center, TOUCH_WEAPON_RADIUS - 4, -PI / 2, -PI / 2 + TAU * progress, 64, BRASS if equipped else BEVEL, 3, true)
+		ui.weapon_icon(center + Vector2.UP * 10, slot, 18)
+		ui.text_box(Rect2(center + Vector2(-37, 8), Vector2(74, 25)), arsenal.title(slot), 17, CREAM, CENTER, ui.bold_font)
+
+func _desktop_weapon(ui) -> void:
 	var center := Vector2(927, 670)
 	var at := Rect2(center - Vector2(71, 71), Vector2(142, 142))
 	_instrument(ui, Rect2(689, 685, 186, 61))
@@ -189,7 +215,7 @@ func _weapon(ui, mobile: bool) -> void:
 	ui.draw_arc(center, 52, PI * 1.03, PI * 1.88, 40, SIGNAL if ready else BEVEL, 2, true)
 	var title := "開火" if ready else "裝填中"
 	ui.text_box(Rect2(center.x - 52, center.y - 29, 104, 44), title, 30 if ready else 24, CREAM, CENTER, ui.bold_font)
-	ui.text_box(Rect2(center.x - 48, center.y + 13, 96, 25), "長按連發" if mobile else "空白鍵", 15, CREAM, CENTER, ui.bold_font)
+	ui.text_box(Rect2(center.x - 48, center.y + 13, 96, 25), "空白鍵", 15, CREAM, CENTER, ui.bold_font)
 
 func _threats(ui) -> void:
 	for wing: int in ui.game.wall_alerts:

@@ -32,6 +32,9 @@ const MERC_AIM := [Vector3(-0.25, 1.60, 0.15), Vector3(0.25, 1.60, 0.15), Vector
 
 var score := 0
 var slot := MOUTH
+var requested_slot: int:
+	get:
+		return _pending_slot if _pending_slot >= 0 else slot
 var projectiles: Array[Dictionary] = []
 var milestones := {"left_kill": false, "right_kill": false, "mini_disarmed": false}
 var merc_side := 0
@@ -67,8 +70,7 @@ func switch_pending() -> bool:
 
 
 func request_switch() -> void:
-	var next := slot if _pending_slot == -1 else _pending_slot
-	_equip((next + 1) % 3)
+	request_equip((requested_slot + 1) % 3)
 
 func cards(threshold: int, level: int) -> Array[String]:
 	if threshold == 100:
@@ -97,11 +99,14 @@ func select_card(card: String, side: int = 0) -> void:
 		route = SECOND_CARDS.find(card)
 		assert(route != -1 and _levels[route] == 1)
 		_levels[route] = 2
-	_equip(route)
+	request_equip(route)
 
-func _equip(next: int) -> void:
+func request_equip(next: int, interrupt_burst := false) -> void:
+	if interrupt_burst and next != slot:
+		_cycle.clear()
 	if _cycle.is_empty():
 		slot = next
+		_pending_slot = -1
 	else:
 		_pending_slot = -1 if next == slot else next
 
@@ -382,18 +387,17 @@ func _ordinary(enemy: Dictionary) -> bool:
 func ready(tick: int) -> bool:
 	if not _cycle.is_empty() and tick < _cycle["release"]:
 		return false
-	var next := slot if _pending_slot == -1 else _pending_slot
-	return tick >= _ready[next]
+	return tick >= _ready[requested_slot]
 
-func cooldown_progress(tick: int) -> float:
-	if _ready[slot] == 0:
+func cooldown_progress(tick: int, weapon_slot: int = slot) -> float:
+	if _ready[weapon_slot] == 0:
 		return 1.0
-	return clampf(1.0 - float(_ready[slot] - tick) / float(_cooldowns[slot]), 0.0, 1.0)
+	return clampf(1.0 - float(_ready[weapon_slot] - tick) / float(_cooldowns[weapon_slot]), 0.0, 1.0)
 
-func title() -> String:
-	if _levels[slot] == 0:
-		return BASE_NAMES[slot]
-	return FIRST_CARDS[slot] if _levels[slot] == 1 else SECOND_CARDS[slot]
+func title(weapon_slot: int = slot) -> String:
+	if _levels[weapon_slot] == 0:
+		return BASE_NAMES[weapon_slot]
+	return FIRST_CARDS[weapon_slot] if _levels[weapon_slot] == 1 else SECOND_CARDS[weapon_slot]
 
 func _first_contact(start: Vector3, end: Vector3, radius: float, enemies: Array, ignored: String) -> Dictionary:
 	var wall_time := _wall_sweep(start, end, radius)

@@ -2,6 +2,7 @@ extends SceneTree
 
 const EnemyField = preload("res://encounters.gd")
 const Campaign = preload("res://campaign.gd")
+const Interface = preload("res://interface.gd")
 const AUDIO_DRAIN_SECONDS := 1.0
 
 var game
@@ -71,17 +72,19 @@ func _expect(predicate: bool, name: String) -> void:
 func _test_opening_loadout() -> void:
 	game._activate("start")
 	_expect(game.weapon_title() == "嘴吐口水", "the first mission starts with basic spit equipped")
-	var switch_key := InputEventKey.new()
-	switch_key.physical_keycode = KEY_Q
-	switch_key.pressed = true
-	game._input(switch_key)
-	game.advance()
-	_expect(game.weapon_title() == "彈指鼻屎", "Q equips basic nose before earning points")
 	game.hud.queue_redraw()
 	await process_frame
 	await process_frame
-	_expect(game.hud.regions.has("switch"), "the battle HUD offers switch before earning points")
-	if game.hud.regions.has("switch"):
+	if OS.has_feature("mobile"):
+		_expect(game.hud.regions.has_all(Interface.WEAPON_FIRE_ACTIONS) and not game.hud.regions.has("fire") and not game.hud.regions.has("switch"), "iPad has three dedicated triggers")
+	else:
+		_expect(game.hud.regions.has("switch") and game.hud.regions.has("fire") and not game.hud.regions.has("fire_bomb"), "desktop offers fire and cycle")
+		var switch_key := InputEventKey.new()
+		switch_key.physical_keycode = KEY_Q
+		switch_key.pressed = true
+		game._input(switch_key)
+		game.advance()
+		_expect(game.weapon_title() == "彈指鼻屎", "Q equips basic nose before earning points")
 		var region: Rect2 = game.hud.regions.switch
 		for pressed in [true, false]:
 			var touch := InputEventScreenTouch.new()
@@ -93,8 +96,58 @@ func _test_opening_loadout() -> void:
 		game._input(switch_key)
 		game.advance()
 		_expect(game.weapon_title() == "嘴吐口水" and game.weapons.score == 0, "Q wraps back to spit without spending a supply")
+		game.hud.regions.clear()
+		game.hud.circles.clear()
+		for slot in Interface.WEAPON_FIRE_ACTIONS.size():
+			var center: Vector2 = Interface.CombatHUD.TOUCH_WEAPON_CENTERS[slot]
+			var radius: float = Interface.CombatHUD.TOUCH_WEAPON_RADIUS
+			game.hud.mark_action(Interface.WEAPON_FIRE_ACTIONS[slot], Rect2(center, Vector2.ZERO).grow(radius), radius)
+	_touch_weapon(0, 0, true)
+	_touch_weapon(1, 2, true)
+	_touch_weapon(1, 2, false)
+	_expect(_player_shots(85) == [2] and game.weapons.slot == 2, "a quick bomb tap wins the same tick and held spit does not resume")
+	game.weapons.select_card("口水連發")
+	_touch_weapon(2, 0, true)
+	_expect(_player_shots(4) == [0], "touch starts the upgraded spit burst")
+	_touch_weapon(3, 1, true)
+	_touch_weapon(2, 0, false)
+	_expect(_player_shots(34) == [1, 1, 1], "nose interrupts the remaining spit burst and keeps firing after the old finger lifts")
+	var drag := InputEventScreenDrag.new()
+	drag.index = 3
+	drag.position = game.frame.position + game.hud.regions.fire_bomb.get_center()
+	game._input(drag)
+	_expect(_player_shots(20).is_empty(), "leaving the nose button stops fire without triggering its neighbor")
+	_touch_weapon(4, 2, true)
+	_touch_weapon(4, 2, false, true)
+	_expect(_player_shots(20).is_empty(), "a canceled touch before the next tick leaves no shot")
+	_touch_weapon(5, 2, true)
+	_expect(_player_shots(4) == [2], "a fresh press can fire bomb again")
+	_touch_weapon(6, 0, true)
+	_touch_weapon(7, 2, true)
+	_expect(_player_shots(20).is_empty() and game.weapons.slot == 2, "the last tap keeps its own cooldown and blocks the earlier trigger")
+	_touch_weapon(8, 1, true)
+	game._pause()
+	game._activate("continue")
+	_expect(_player_shots(20).is_empty(), "returning from pause cannot restore an old trigger")
 	game._pause()
 	game._activate("lobby")
+
+func _touch_weapon(finger: int, slot: int, pressed: bool, canceled := false) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = finger
+	event.position = game.frame.position + game.hud.regions[Interface.WEAPON_FIRE_ACTIONS[slot]].get_center()
+	event.pressed = pressed
+	event.canceled = canceled
+	game._input(event)
+
+func _player_shots(frames: int) -> Array[int]:
+	var slots: Array[int] = []
+	for frame in frames:
+		game.advance()
+		for event in game.last_events:
+			if event.kind == "fire" and not event.jump:
+				slots.append(event.slot)
+	return slots
 
 func _test_bad_profile() -> void:
 	var corrupt := "{corrupt save"

@@ -67,6 +67,7 @@ var accept_sensor := false
 var recenter := false
 var pending_flip := 0
 var pending_switch := 0
+var weapon_finger := -1
 var fire_held := false
 var fire_tap := false
 var captured: Dictionary = {}
@@ -304,6 +305,7 @@ func _transition(next: String) -> void:
 	mouse_aim = false
 	pending_flip = 0
 	pending_switch = 0
+	weapon_finger = -1
 	recenter = false
 	queued_aim = Vector2.ZERO
 	accept_sensor = false
@@ -463,9 +465,13 @@ func _menu_key(event: InputEventKey) -> void:
 		return
 	keyboard_menu = true
 
-func _release_fire(id: int) -> void:
+func _release_fire(id: int, canceled := false) -> void:
 	captured.erase(id)
-	fire_held = captured.values().has("fire")
+	if weapon_finger >= 0 and id == weapon_finger:
+		weapon_finger = -1
+		if canceled:
+			fire_tap = false
+	fire_held = weapon_finger >= 0 or captured.values().has("fire")
 
 func _point(id: int, point: Vector2, down: bool, canceled: bool = false) -> void:
 	var action: String = hud.action_at(point - frame.position)
@@ -473,13 +479,19 @@ func _point(id: int, point: Vector2, down: bool, canceled: bool = false) -> void
 		keyboard_menu = false
 		if not action.is_empty():
 			captured[id] = action
-			if action == "fire":
+			var weapon := Interface.WEAPON_FIRE_ACTIONS.find(action)
+			if weapon >= 0:
+				if weapon_finger >= 0 and weapon_finger != id:
+					captured.erase(weapon_finger)
+				weapon_finger = id
+				weapons.request_equip(weapon, true)
+			if action == "fire" or weapon >= 0:
 				fire_tap = true
 				fire_held = true
 	else:
 		var original: String = captured.get(id, "")
-		if original == "fire":
-			_release_fire(id)
+		if original == "fire" or original in Interface.WEAPON_FIRE_ACTIONS:
+			_release_fire(id, canceled or action != original)
 		else:
 			captured.erase(id)
 			if not canceled and not original.is_empty() and action == original:
@@ -493,8 +505,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		_point(event.index, event.position, event.pressed, event.canceled)
 	elif event is InputEventScreenDrag:
-		if captured.get(event.index) == "fire" and hud.action_at(event.position - frame.position) != "fire":
-			_release_fire(event.index)
+		var original: String = captured.get(event.index, "")
+		if (original == "fire" or original in Interface.WEAPON_FIRE_ACTIONS) and hud.action_at(event.position - frame.position) != original:
+			_release_fire(event.index, true)
 	elif event is InputEventMouseButton and not OS.has_feature("mobile"):
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_point(MOUSE_POINTER, event.position, event.pressed, event.canceled)
