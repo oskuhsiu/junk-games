@@ -1,6 +1,7 @@
 extends Control
 
 const Field = preload("res://encounters.gd")
+const Campaign = preload("res://campaign.gd")
 const CombatHUD = preload("res://combat_hud.gd")
 const COVER = preload("res://art/title-illustration.webp")
 const SUPPLIES = preload("res://art/supply-illustrations.webp")
@@ -19,7 +20,6 @@ const RED := Color("#ad3928")
 const HOT_RED := Color("#ca4b31")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
-const LEVEL_BRIEFS := ["守住弧牆，擊退 16 隻發條兵。", "拆掉鼓長的槌臂，再瞄準胸扣。", "拆掉鐘王雙槌，再擊中鐘擺。"]
 const TALENT_NAMES := ["穿列", "拆件穿列", "絆步", "追扣放倒"]
 const TALENT_TEXT := ["口水擊倒前排，可再擊中一名後排。", "打落部件的口水也能穿過前排。", "口水首次擊中行進中的普通兵可絆住牠。", "絆步時再以口水命中，可延長停頓。"]
 const CARD_TEXT := {
@@ -178,12 +178,15 @@ func _button(action: String, at: Rect2, caption: String, icon: String = "", prim
 	plate(at.grow(-4), fill, Color(CREAM, 0.45), 5, 1)
 	var label_at := at.grow(-9)
 	if not icon.is_empty():
-		var icon_x := at.end.x - 30 if icon == "next" else at.position.x + 29
+		var icon_x := at.get_center().x
+		if not caption.is_empty():
+			icon_x = at.end.x - 30 if icon == "next" else at.position.x + 29
+			label_at.size.x -= 35
+			if icon != "next":
+				label_at.position.x += 35
 		_icon(icon, Vector2(icon_x, at.get_center().y), 12, GOLD if primary else CREAM)
-		label_at.size.x -= 35
-		if icon != "next":
-			label_at.position.x += 35
-	text_box(label_at, caption, 27 if primary else 22, CREAM, CENTER, bold_font)
+	if not caption.is_empty():
+		text_box(label_at, caption, 27 if primary else 22, CREAM, CENTER, bold_font)
 
 func _lobby() -> void:
 	draw_rect(Rect2(Vector2.ZERO, PAGE), INK)
@@ -198,20 +201,26 @@ func _lobby() -> void:
 	text_box(title_at, "噁作劇前哨站", 38, GOLD, CENTER, bold_font)
 	_button("settings", Rect2(860, 24, 135, 52), "設定", "gear")
 	_sheet(Rect2(14, 421, 996, 332))
-	text_box(Rect2(46, 443, 234, 46), "關卡選擇", 34, INK, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
-	text_box(Rect2(260, 452, 151, 33), "已開放　%d / 3" % game.profile.data.highest_unlocked, 18, MUTED)
-	draw_line(Vector2(424, 451), Vector2(424, 482), RULE, 1.5)
-	text_box(Rect2(446, 447, 527, 41), LEVEL_BRIEFS[game.level - 1], 22, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	text_box(Rect2(46, 443, 158, 46), "關卡選擇", 34, INK, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	text_box(Rect2(209, 452, 153, 33), "已開放　%d / %d" % [game.profile.data.highest_unlocked, Campaign.LEVEL_NAMES.size()], 18, MUTED)
+	draw_line(Vector2(365, 451), Vector2(365, 482), RULE, 1.5)
+	text_box(Rect2(385, 447, 381, 41), Campaign.brief(game.level), 20, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	var page: int = game.level_page
+	_button("page_prev", Rect2(782, 442, 53, 48), "", "back", false, page > 0)
+	text_box(Rect2(844, 447, 74, 40), "%d / %d" % [page + 1, game.level_pages], 23, TEAL, CENTER, display_font)
+	_button("page_next", Rect2(927, 442, 53, 48), "", "next", false, page + 1 < game.level_pages)
 	draw_line(Vector2(44, 499), Vector2(980, 499), RULE, 1.5)
-	for i in 3:
-		_level_ticket(i, Rect2(44 + 317 * i, 516, 302, 110))
+	for i in game.LEVELS_PER_PAGE:
+		var index: int = page * game.LEVELS_PER_PAGE + i
+		if index < Campaign.LEVEL_NAMES.size():
+			_level_ticket(index, Rect2(44 + 238 * i, 516, 222, 110))
 	draw_line(Vector2(44, 645), Vector2(980, 645), RULE, 1.5)
 	var points: int = game.profile.available_points()
 	_button("talents", Rect2(44, 664, 164, 61), "天賦 +%d" % points if points > 0 else "天賦", "key")
 	var mobile := OS.has_feature("mobile")
 	text_box(Rect2(233, 663, 370, 30), "橫持 iPad，轉動機身瞄準" if mobile else "方向鍵或滑鼠右鍵拖曳瞄準", 19, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
 	text_box(Rect2(233, 695, 370, 26), "按住開火可連續射擊" if mobile else "按住空白鍵或開火鈕射擊", 17, MUTED)
-	_button("start", Rect2(662, 662, 318, 65), "開始防守", "next", true, game.profile_error.is_empty())
+	_button("start", Rect2(662, 662, 318, 65), "開始第 %d 關" % game.level, "next", true, game.profile_error.is_empty())
 
 func _level_ticket(index: int, at: Rect2) -> void:
 	var opened: bool = index + 1 <= game.profile.data.highest_unlocked
@@ -226,12 +235,12 @@ func _level_ticket(index: int, at: Rect2) -> void:
 	plate(at, fill, edge, 9, 2)
 	var color := CREAM if selected else INK
 	var accent := GOLD if selected else MUTED
-	text_box(Rect2(at.position + Vector2(6, 22), Vector2(57, 64)), "%02d" % (index + 1), 43, accent, CENTER, display_font)
-	draw_dashed_line(at.position + Vector2(68, 6), Vector2(at.position.x + 68, at.end.y - 6), accent, 1.2, 4)
-	text_box(Rect2(at.position + Vector2(84, 12), Vector2(206, 44)), game.LEVEL_NAMES[index], 26, color, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	text_box(Rect2(at.position + Vector2(4, 22), Vector2(49, 64)), "%02d" % (index + 1), 38, accent, CENTER, display_font)
+	draw_dashed_line(at.position + Vector2(57, 6), Vector2(at.position.x + 57, at.end.y - 6), accent, 1.2, 4)
+	text_box(Rect2(at.position + Vector2(70, 12), Vector2(140, 44)), Campaign.LEVEL_NAMES[index], 24, color, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
 	var status := "已選擇" if selected else ("可出勤" if opened else "通過第 %d 關開放" % index)
-	_icon("check" if selected else ("next" if opened else "lock"), at.position + Vector2(92, 78), 9, accent)
-	text_box(Rect2(at.position + Vector2(108, 62), Vector2(184, 32)), status, 17, accent)
+	_icon("check" if selected else ("next" if opened else "lock"), at.position + Vector2(78, 78), 8, accent)
+	text_box(Rect2(at.position + Vector2(93, 62), Vector2(121, 32)), status, 15, accent)
 	for x in [at.position.x, at.end.x]:
 		draw_circle(Vector2(x, at.get_center().y), 5, PAPER, true, -1, true)
 
@@ -242,7 +251,7 @@ func _heading(at: Rect2, title: String, detail: String = "") -> void:
 	draw_line(Vector2(at.position.x, at.end.y + 7), at.end + Vector2(0, 7), RULE, 2)
 
 func _stage_name() -> String:
-	return "第 %d 關　%s" % [game.level, game.LEVEL_NAMES[game.level - 1]]
+	return "第 %d 關　%s" % [game.level, Campaign.LEVEL_NAMES[game.level - 1]]
 
 func _setting(action: String, at: Rect2, title: String, value: String) -> void:
 	var active: bool = game.profile_error.is_empty()
@@ -386,10 +395,10 @@ func _result() -> void:
 		text_box(Rect2(x, 335, 248, 39), metrics[i][0], 20, MUTED, CENTER)
 		text_box(Rect2(x, 375, 248, 65), metrics[i][1], 47, INK, CENTER, display_font)
 	draw_line(Vector2(128, 466), Vector2(896, 466), RULE, 1.5)
-	var proceed: bool = game.won and game.level < 3
-	var reason: String = LEVEL_BRIEFS[game.level - 1]
+	var proceed: bool = game.won and game.level < Campaign.LEVEL_NAMES.size()
+	var reason := Campaign.brief(game.level)
 	if game.won:
-		reason = "下一關　" + game.LEVEL_NAMES[game.level] if proceed else "第三關完成"
+		reason = "下一關　" + Campaign.LEVEL_NAMES[game.level] if proceed else "全 %d 關完成" % Campaign.LEVEL_NAMES.size()
 	text_box(Rect2(131, 481, 760, 42), reason, 21, TEAL, CENTER, bold_font)
 	_button("lobby", Rect2(130, 551, 219, 62), "返回關前", "back", false, not game.write_pending)
 	_button("retry", Rect2(368 if proceed else 642, 551, 252, 62), "再守一次", "", not proceed, not game.write_pending)

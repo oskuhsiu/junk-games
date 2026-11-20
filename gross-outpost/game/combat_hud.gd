@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Field = preload("res://encounters.gd")
+const Campaign = preload("res://campaign.gd")
 const INK := Color("#102c2e")
 const ENAMEL := Color("#163a3d")
 const BEVEL := Color("#66847a")
@@ -39,14 +40,13 @@ func paint(ui, interactive: bool) -> void:
 		_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "" if mobile else "Q")
 	if ui.game.upgrade_available():
 		_key(ui, "upgrade", Rect2(831, 133, 173, 60), "選強化", "" if mobile else "E", true)
-	if ui.game.level == 3 and ui.game.encounters.boss_started:
-		if ui.game.encounters.flip_available:
-			_key(ui, "flip_left", Rect2(20, 617, 121, 58), "左翻板", "" if mobile else "Z")
-			_key(ui, "flip_right", Rect2(150, 617, 132, 58), "右翻板", "" if mobile else "X")
-		else:
-			ui.plate(Rect2(20, 648, 144, 30), INK, BEVEL, 4, 1)
-			ui.text_box(Rect2(24, 649, 136, 27), "翻板已用", 16, CREAM, CENTER, ui.bold_font)
-	else:
+	if ui.game.encounters.flip_available:
+		_key(ui, "flip_left", Rect2(20, 617, 121, 58), "左翻板", "" if mobile else "Z")
+		_key(ui, "flip_right", Rect2(150, 617, 132, 58), "右翻板", "" if mobile else "X")
+	elif not ui.game.encounters.boss_started and ui.game.level >= Campaign.FLIP_LEVEL:
+		ui.plate(Rect2(20, 648, 144, 30), INK, BEVEL, 4, 1)
+		ui.text_box(Rect2(24, 649, 136, 27), "翻板已用", 16, CREAM, CENTER, ui.bold_font)
+	elif ui.game.level < Campaign.FLIP_LEVEL:
 		var aim_help := "轉動平板瞄準" if mobile else "方向鍵或右鍵拖曳瞄準"
 		ui.plate(Rect2(20, 648, 126 if mobile else 200, 30), INK, BEVEL, 4, 1)
 		ui.text_box(Rect2(27, 649, 190, 27), aim_help, 16, CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
@@ -77,13 +77,13 @@ func _wall(ui) -> void:
 		ui.draw_rect(Rect2(track.position + Vector2(track.size.x * i / 10.0, 0), Vector2(2, 6)), ENAMEL)
 
 func _radar(ui) -> void:
-	_instrument(ui, Rect2(323, 17, 378, 82))
+	_instrument(ui, Rect2(323, 17, 378, 109))
 	var level: int = ui.game.level
-	var total := Field.FIRST_LEVEL.size() if level == 1 else Field.OPENERS.size() + Field.GUARDS.size() + 1
+	var field = ui.game.encounters
 	var defeated := 0
 	var charging := false
 	var boss: Dictionary = {}
-	for enemy: Dictionary in ui.game.encounters.enemies:
+	for enemy: Dictionary in field.enemies:
 		if not enemy.alive:
 			defeated += 1
 			continue
@@ -92,9 +92,13 @@ func _radar(ui) -> void:
 			boss = enemy
 	ui.plate(Rect2(335, 25, 32, 23), BRASS, BRASS, 2, 0)
 	ui.text_box(Rect2(335, 24, 32, 24), "%02d" % level, 19, INK, CENTER, ui.display_font)
-	ui.text_box(Rect2(374, 22, 160, 28), ui.game.LEVEL_NAMES[level - 1], 18, CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
-	ui.text_box(Rect2(500, 23, 61, 27), "蓄力中" if charging else "敵情", 15, SIGNAL if charging else MINT, CENTER, ui.bold_font)
-	ui.text_box(Rect2(565, 24, 120, 25), "擊退　%d / %d" % [defeated, total], 16, CREAM, RIGHT, ui.bold_font)
+	ui.text_box(Rect2(376, 22, 164, 28), Campaign.LEVEL_NAMES[level - 1], 18, CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
+	if field.boss_started:
+		ui.text_box(Rect2(550, 22, 137, 28), "首領戰", 17, BRASS, RIGHT, ui.bold_font)
+	else:
+		var phase := "第 %d 波 / 共 %d 波" % [field.wave_number, Campaign.wave_count(level)]
+		ui.text_box(Rect2(550, 22, 137, 28), phase, 17, CREAM, RIGHT, ui.bold_font)
+	ui.text_box(Rect2(580, 94, 107, 27), "擊退　%d / %d" % [defeated, field.total_enemies], 16, CREAM, RIGHT, ui.bold_font)
 	ui.plate(Rect2(336, 53, 352, 38), INK, BEVEL, 3, 1)
 	ui.text_box(Rect2(338, 56, 24, 30), "左", 15, CREAM, CENTER)
 	ui.text_box(Rect2(662, 56, 24, 30), "右", 15, CREAM, CENTER)
@@ -108,7 +112,7 @@ func _radar(ui) -> void:
 	var sight := remap(ui.game.yaw, -65.0, 65.0, X_MIN, X_MAX)
 	ui.draw_line(Vector2(sight, 58), Vector2(sight, 86), MINT, 1.5)
 	ui.draw_colored_polygon(PackedVector2Array([Vector2(sight - 4, 56), Vector2(sight + 4, 56), Vector2(sight, 61)]), MINT)
-	for enemy: Dictionary in ui.game.encounters.enemies:
+	for enemy: Dictionary in field.enemies:
 		if not enemy.alive:
 			continue
 		var bearing: float = enemy.threat_theta if enemy.threat_charging else enemy.theta
@@ -121,15 +125,18 @@ func _radar(ui) -> void:
 		else:
 			ui.draw_circle(point, 5, INK, true, -1, true)
 			ui.draw_circle(point, 3.6, BRASS, true, -1, true)
-	if not boss.is_empty():
+	if boss.is_empty():
+		ui.text_box(Rect2(338, 94, 127, 27), "蓄力中" if charging else "敵情", 16, SIGNAL if charging else MINT, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
+	else:
 		var hammers := int(boss.hammer) if boss.kind == "mini" else int(boss.left_hammer) + int(boss.right_hammer)
 		var state_text := "槌臂剩餘　%d" % hammers
 		if not boss.weak.is_empty():
 			state_text = "弱點開啟 · %s" % PARTS[boss.weak]
 		elif hammers == 0:
 			state_text = "等待胸口開啟" if boss.kind == "mini" else "等待鐘擺露出"
-		ui.plate(Rect2(415, 108, 194, 35), INK, SIGNAL if boss.weak != "" else BEVEL, 4, 1)
-		ui.text_box(Rect2(419, 108, 186, 35), state_text, 18, SIGNAL if boss.weak != "" else CREAM, CENTER, ui.bold_font)
+		ui.text_box(Rect2(338, 94, 173, 27), state_text, 16, SIGNAL if not boss.weak.is_empty() else CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
+		if charging:
+			ui.text_box(Rect2(511, 94, 62, 27), "蓄力中", 16, SIGNAL, RIGHT, ui.bold_font)
 
 func _score(ui) -> void:
 	_instrument(ui, Rect2(721, 17, 157, 83))

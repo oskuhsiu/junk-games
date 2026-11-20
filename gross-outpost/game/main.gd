@@ -1,6 +1,7 @@
 extends Node3D
 
 const EnemyField = preload("res://encounters.gd")
+const Campaign = preload("res://campaign.gd")
 const Arsenal = preload("res://weapons.gd")
 const Profile = preload("res://profile.gd")
 const Presentation = preload("res://arena.gd")
@@ -14,9 +15,9 @@ const MENU_DIRECTIONS := {
 }
 const MENU_DEFAULTS := {
 	"lobby": "start", "settings": "motion", "talents": "back",
-	"supply": "card_0", "contract": "contract_left", "pause": "continue", "result": "retry",
+	"supply": "card_0", "contract": "contract_left", "pause": "continue", "result": "next",
 }
-const LEVEL_NAMES := ["弧牆防守", "獨槌鼓長", "雙槌鐘樓王"]
+const LEVELS_PER_PAGE := 4
 const TALENTS := ["pierce", "part_pierce", "stumble", "follow_up"]
 
 var encounters = EnemyField.new()
@@ -39,11 +40,15 @@ var menu_focus: String:
 		if hud.regions.has(focused_action):
 			return focused_action
 		var preferred: String = MENU_DEFAULTS[state] if profile_error.is_empty() else "profile_retry"
-		return preferred if hud.regions.has(preferred) else hud.regions.keys().front()
+		if hud.regions.has(preferred):
+			return preferred
+		return "retry" if state == "result" and hud.regions.has("retry") else hud.regions.keys().front()
 
 var return_state := "battle"
 var tick := 0
 var level := 1
+var level_page := 0
+var level_pages := ceili(float(Campaign.LEVEL_NAMES.size()) / LEVELS_PER_PAGE)
 var wall := EnemyField.WALL_MAX_HP
 var won := false
 var gained := 0
@@ -187,8 +192,8 @@ func advance() -> void:
 	_set_view()
 	var boss_was_present: bool = encounters.boss_started
 	encounters.step(tick)
-	if level == 3 and not boss_was_present and encounters.boss_started:
-		arena.set_flip_available(true)
+	if not boss_was_present and encounters.boss_started:
+		arena.set_flip_available(false)
 	last_events.clear()
 	if pending_flip != 0:
 		encounters.activate_flip(pending_flip, tick)
@@ -257,6 +262,7 @@ func _start() -> void:
 	_set_view()
 	arena.reset()
 	arena.set_level(level)
+	arena.set_flip_available(encounters.flip_available)
 	reticle_until = -1
 	threat_since.clear()
 	_transition("battle")
@@ -286,6 +292,8 @@ func _pause() -> void:
 	_transition("pause")
 
 func _transition(next: String) -> void:
+	if next == "lobby" and state not in ["settings", "talents"]:
+		level_page = floori(float(level - 1) / LEVELS_PER_PAGE)
 	state = next
 	ui_revision += 1
 	focused_action = ""
@@ -309,6 +317,9 @@ func _transition(next: String) -> void:
 
 func _load_profile() -> void:
 	profile_error = "" if profile.load_profile() == OK else "進度讀取失敗"
+	if state == "lobby" and profile_error.is_empty():
+		level = profile.data.highest_unlocked
+		level_page = floori(float(level - 1) / LEVELS_PER_PAGE)
 	arena.set_reduced_motion(profile.data.reduced_motion)
 
 func _save_profile() -> void:
@@ -320,15 +331,31 @@ func _activate(action: String) -> void:
 		return
 	hud.queue_redraw()
 	match action:
-		"start", "retry":
-			_start()
+		"start":
+			if state == "lobby" and level <= profile.data.highest_unlocked:
+				_start()
+		"retry":
+			if state == "result":
+				_start()
 		"lobby":
 			if not write_pending:
 				_transition("lobby")
 		"next":
-			if level < profile.data.highest_unlocked and not write_pending:
+			if state == "result" and won and level < profile.data.highest_unlocked and not write_pending:
 				level += 1
 				_transition("lobby")
+		"page_prev", "page_next":
+			var step := -1 if action == "page_prev" else 1
+			if state == "lobby" and level_page + step in range(level_pages):
+				level_page += step
+				if not keyboard_menu:
+					focused_action = ""
+				elif level_page + step in range(level_pages):
+					focused_action = action
+				else:
+					focused_action = "page_next" if step < 0 else "page_prev"
+				captured.clear()
+				ui_revision += 1
 		"talents", "settings":
 			_transition(action)
 		"back":
@@ -359,12 +386,9 @@ func _activate(action: String) -> void:
 			queued_aim = Vector2.ZERO
 		"switch":
 			pending_switch += 1
-		"flip_left":
-			if pending_flip == 0:
-				pending_flip = -1
-		"flip_right":
-			if pending_flip == 0:
-				pending_flip = 1
+		"flip_left", "flip_right":
+			if state == "battle" and encounters.flip_available and pending_flip == 0:
+				pending_flip = -1 if action == "flip_left" else 1
 		"contract_back":
 			_transition("supply")
 		"contract_left", "contract_right":
@@ -373,8 +397,12 @@ func _activate(action: String) -> void:
 			result_frames = 90
 			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_:
-			if action.begins_with("level_"):
-				level = int(action.get_slice("_", 1))
+			if state == "lobby" and action.begins_with("level_"):
+				var selected := int(action.trim_prefix("level_"))
+				if selected != level and selected >= 1 and selected <= profile.data.highest_unlocked:
+					level = selected
+					captured.clear()
+					ui_revision += 1
 			elif action.begins_with("card_"):
 				var card := card_options[int(action.get_slice("_", 1))]
 				if card == "守翼合約":
@@ -501,8 +529,7 @@ func _input(event: InputEvent) -> void:
 					keyboard_menu = true
 					_activate("upgrade")
 				KEY_Z, KEY_X:
-					if encounters.flip_available:
-						_activate("flip_left" if event.physical_keycode == KEY_Z else "flip_right")
+					_activate("flip_left" if event.physical_keycode == KEY_Z else "flip_right")
 
 func threat_arrows() -> Dictionary:
 	var arrows: Dictionary = {}
