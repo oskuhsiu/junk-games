@@ -1,6 +1,8 @@
 extends SceneTree
 
 const EnemyField = preload("res://encounters.gd")
+const Campaign = preload("res://campaign.gd")
+const AUDIO_DRAIN_SECONDS := 1.0
 
 var game
 var failed: Array[String] = []
@@ -25,11 +27,33 @@ func _run() -> void:
 	_test_auto_supply()
 	_test_final_wall()
 	_test_two_wall_strikes()
-	for level in [1, 2, 3]:
-		_test_campaign(level)
-	_test_talents_and_retry()
-	game.arena.reset()
+	game._pause()
+	game._activate("lobby")
+	_expect(game.state == "lobby" and game.level == 1 and game.profile.data.highest_unlocked == 1, "campaign begins in the first mission lobby")
+	_expect(Campaign.LEVEL_NAMES.size() == 20, "campaign contains twenty levels")
+	var full_campaign := OS.get_cmdline_user_args().has("--full-campaign")
+	var levels := range(1, Campaign.LEVEL_NAMES.size() + 1) if full_campaign else [1, 3, 10, 20]
+	print("Full campaign replay" if full_campaign else "Representative replay from temporary profile checkpoints")
+	for level: int in levels:
+		if not failed.is_empty():
+			break
+		if not full_campaign and game.profile.data.highest_unlocked < level:
+			game.profile.data.highest_unlocked = level
+			game._save_profile()
+			game._load_profile()
+		var passed: Variant = await _test_campaign(level)
+		if passed != true:
+			_expect(false, "campaign stopped at C%d" % level)
+			break
+		if level < Campaign.LEVEL_NAMES.size():
+			game._activate("skip")
+			game._activate("next")
+			_expect(game.state == "lobby" and game.level == level + 1, "C%d result opens the next mission lobby" % level)
+	if failed.is_empty():
+		_test_talents_and_retry()
+	game.queue_free()
 	await process_frame
+	await create_timer(AUDIO_DRAIN_SECONDS).timeout
 	if failed.is_empty():
 		print("Campaign smoke passed")
 	else:
@@ -104,7 +128,6 @@ func _charged(id: String, theta: float, due: int) -> Dictionary:
 
 func _test_rescue(shoot: bool) -> void:
 	game._start()
-	game.encounters._spawn_index = 6
 	game.weapons.score = 90
 	var fifth := _charged("fixture-05", 45.0, 18)
 	fifth.scored_hit = true
@@ -162,7 +185,6 @@ func _test_auto_supply() -> void:
 
 func _test_final_wall() -> void:
 	game._start()
-	game.encounters._spawn_index = 16
 	game.wall = 1
 	game.weapons.score = 90
 	var target := _charged("last-right", 45.0, rescue_contact_tick)
@@ -176,7 +198,6 @@ func _test_final_wall() -> void:
 
 func _test_two_wall_strikes() -> void:
 	game._start()
-	game.encounters._spawn_index = 16
 	var left := _charged("double-left", -45.0, 18)
 	var right := _charged("double-right", 45.0, 18)
 	_aim(right.weak_center)
@@ -188,51 +209,138 @@ func _test_two_wall_strikes() -> void:
 	_expect(game.wall == EnemyField.WALL_MAX_HP - left.attack_damage - right.attack_damage and game.state == "battle", "both same-tick wing impacts are applied")
 	_expect(game.wall_alerts[-1].damage == left.attack_damage and game.wall_alerts[1].damage == right.attack_damage, "same-tick hits are both announced with distinct sides")
 
-func _test_campaign(level: int) -> void:
-	game.level = level
-	game._start()
+func _aim_at_threat() -> void:
+	var target: Dictionary = {}
+	for enemy in game.encounters.enemies:
+		if not enemy.alive:
+			continue
+		if enemy.kind in ["mini", "king"]:
+			if not str(enemy.weak).is_empty():
+				target = enemy
+				break
+		elif target.is_empty() or enemy.r < target.r:
+			target = enemy
+	game.fire_held = not target.is_empty()
+	if target.is_empty():
+		return
+	if not str(target.weak).is_empty():
+		_aim(target.weak_center)
+		return
+	var point := EnemyField.world_point(target.r, target.theta, target.y + 1.47)
+	if target.shield_closed:
+		var theta := deg_to_rad(float(target.theta))
+		point += Vector3(cos(theta), 0.0, sin(theta)) * 0.27
+	_aim(point)
+
+func _test_campaign(level: int) -> bool:
+	var initial_failures := failed.size()
+	var field = game.encounters
+	var expected_boss: String = {10: "mini", 20: "king"}.get(level, "")
+	var tick_rate := Engine.physics_ticks_per_second
+	game._activate("start")
+	_expect(game.state == "battle" and game.level == level and game.tick == 0, "C%d starts from its selected lobby" % level)
+	_expect(game.thresholds == [100, 200] and field.flip_available == (level >= Campaign.FLIP_LEVEL), "C%d initializes supply and flip" % level)
+	var waves := 0
+	var spawned := 0
+	var bosses := 0
+	var kills := 0
 	var saves := 0
-	for iteration in range(3200):
-		if level != 2 and game.state == "battle" and game.upgrade_available():
-			game._activate("upgrade")
-		if game.state == "supply":
-			var threshold: int = game.thresholds.front()
-			if threshold == 100:
-				game._select("彈指鼻屎")
-				game.weapons.request_switch()
-			else:
-				game._select("彈跳鼻屎")
+	var first_minion := -1
+	var last_minion := -1
+	var last_minion_kill := -1
+	var minion_ticks := 0
+	var boss_parts: Array[String] = []
+	var interrupts := {}
+	for iteration in range(10 * 60 * tick_rate):
 		if game.state == "result":
 			break
-		var target: Dictionary = {}
-		for enemy in game.encounters.enemies:
-			if not enemy.alive:
-				continue
-			var priority: bool = enemy.kind in ["mini", "king"] and not str(enemy.weak).is_empty()
-			var ordinary: bool = enemy.kind not in ["mini", "king"]
-			if priority or (ordinary and (target.is_empty() or (target.kind not in ["mini", "king"] and enemy.r < target.r))):
-				target = enemy
-		game.fire_held = not target.is_empty()
-		if game.fire_held:
-			var theta := deg_to_rad(float(target.theta))
-			var xy := Vector3(sin(theta) * target.r, float(target.y) + 1.47, -cos(theta) * target.r)
-			if not str(target.weak).is_empty():
-				xy = target.weak_center
-			elif target.shield_closed:
-				xy += Vector3(cos(theta), 0.0, sin(theta)) * 0.27
-			_aim(xy)
+		if game.state != "battle":
+			_expect(false, "C%d replay interrupted by %s" % [level, game.state])
+			return false
+		if level != 10 and game.upgrade_available():
+			game._activate("upgrade")
+			_expect(game.state == "supply", "C%d opens earned supply" % level)
+			game._activate("card_0")
+		if level == Campaign.FLIP_LEVEL and iteration == 0:
+			game._activate("flip_left")
+		_aim_at_threat()
+		var tick: int = game.tick
 		game.advance()
+		if level == Campaign.FLIP_LEVEL and iteration == 0:
+			_expect(not field.flip_available, "the first authorized flip is consumed")
+		var minion_present := false
+		for enemy in field.enemies:
+			var ordinary: bool = enemy.kind not in ["mini", "king"]
+			if ordinary and (enemy.alive or enemy.death_tick == tick):
+				minion_present = true
+			if enemy.spawn_tick != tick:
+				continue
+			spawned += 1
+			if ordinary:
+				if field.wave_number != waves:
+					_expect(field.wave_number == waves + 1, "C%d wave sequence skips after wave %d" % [level, waves])
+					waves = field.wave_number
+				if first_minion == -1:
+					first_minion = tick
+				last_minion = tick
+				if field.boss_started:
+					_expect(false, "C%d minion spawned during the boss fight at tick %d" % [level, tick])
+			else:
+				bosses += 1
+				_expect(enemy.kind == expected_boss and field.boss_started and field.boss_tick == tick, "C%d spawns the scheduled boss" % level)
+				_expect(tick >= 180 * tick_rate and last_minion_kill >= 0 and last_minion_kill < tick, "C%d boss follows three combat minutes and cleared minions" % level)
+				_expect(not field.flip_available, "C%d disables the available flip on boss entry" % level)
+		if minion_present:
+			minion_ticks += 1
+			if field.boss_tick == tick:
+				_expect(false, "C%d has a live minion at boss entry" % level)
 		for event in game.last_events:
-			if event.kind == "save":
-				saves += 1
-	print("C%d tick=%d wall=%d score=%d state=%s saves=%d" % [level, game.tick, game.wall, game.weapons.score, game.state, saves])
-	_expect(game.state == "result" and game.won and game.wall == EnemyField.WALL_MAX_HP, "C%d clears with full wall through real aimed projectiles" % level)
-	if level == 2:
-		_expect(game.thresholds == [100, 200] and game.encounters.boss_started, "waiting to spend upgrades cannot block boss arrival or victory")
-	_expect(game.weapons.score == (320 if level == 1 else 240), "C%d scores full enemy roster once" % level)
-	_expect(game.profile.data.highest_unlocked >= mini(3, level + 1), "C%d completes and unlocks next level" % level)
+			match event.kind:
+				"save":
+					saves += 1
+				"kill":
+					kills += 1
+					if event.enemy.kind in ["mini", "king"]:
+						boss_parts.append(event.part)
+					else:
+						last_minion_kill = tick
+				"interrupt":
+					if event.enemy.kind in ["mini", "king"]:
+						interrupts[event.part] = int(interrupts.get(event.part, 0)) + 1
+				"detach":
+					if event.enemy.kind in ["mini", "king"]:
+						boss_parts.append(event.part)
+		if iteration % 60 == 0:
+			await process_frame
+	print("C%d tick=%d wall=%d score=%d state=%s waves=%d spawned=%d kills=%d saves=%d first_minion=%d last_minion=%d last_minion_kill=%d minion_ticks=%d boss_tick=%d interrupts=%s boss_parts=%s" % [
+		level, game.tick, game.wall, game.weapons.score, game.state, waves, spawned, kills, saves,
+		first_minion, last_minion, last_minion_kill, minion_ticks, field.boss_tick, str(interrupts), str(boss_parts)])
+	_expect(game.state == "result" and game.won and game.wall > 0, "C%d survives through real aimed projectiles" % level)
+	_expect(kills == spawned and spawned == field.total_enemies and game.weapons.score == 20 * kills, "C%d kills and scores the full roster once" % level)
+	_expect(Campaign.wave_count(level) >= 2 and waves == Campaign.wave_count(level), "C%d finishes all scheduled waves" % level)
+	_expect(bosses == int(not expected_boss.is_empty()) and field.boss_started == (bosses == 1), "C%d expected boss count" % level)
+	if expected_boss == "mini":
+		_expect(interrupts == {"elbow": 2}, "two elbow interrupts precede mini disarm")
+		_expect(boss_parts == ["elbow", "chest"] and game.thresholds == [100, 200], "waiting to spend upgrades permits the full mini boss fight and victory")
+	elif expected_boss == "king":
+		_expect(interrupts == {"left_shoulder": 1, "right_shoulder": 1}, "king interrupts each shoulder before it detaches")
+		_expect(boss_parts.size() == 3 and boss_parts.has("left_shoulder") and boss_parts.has("right_shoulder") and boss_parts.back() == "pendulum", "king loses both shoulders before its pendulum")
+	else:
+		_expect(field.boss_tick == -1, "C%d finishes as a normal battle" % level)
+	game._load_profile()
+	_expect(game.profile_error.is_empty() and game.profile.data.highest_unlocked == mini(Campaign.LEVEL_NAMES.size(), level + 1), "C%d persists exactly the next unlock" % level)
+	return failed.size() == initial_failures
 
 func _test_talents_and_retry() -> void:
+	game._activate("skip")
+	game._activate("next")
+	_expect(game.state == "result" and game.level == Campaign.LEVEL_NAMES.size(), "final victory has no next level")
+	game._activate("retry")
+	_expect(game.state == "battle" and game.level == Campaign.LEVEL_NAMES.size() and game.wall == EnemyField.WALL_MAX_HP and game.weapons.score == 0, "final retry starts fresh on the same level")
+	_expect(game.thresholds == [100, 200] and game.weapons.slot == 0 and game.encounters.flip_available, "retry restores supplies, loadout and the opening flip")
+	game._pause()
+	game._activate("lobby")
+	game._activate("talents")
 	game._load_profile()
 	_expect(game.profile.available_points() == 2, "both distinct milestones persist after the campaigns")
 	game._activate("talent_pierce")
@@ -243,13 +351,13 @@ func _test_talents_and_retry() -> void:
 	_expect(game.profile.data.talents == ["pierce", "stumble"], "refunded point can make a mixed allocation")
 	game._activate("talent_pierce")
 	game._activate("talent_follow_up")
+	game._activate("back")
+	game._activate("settings")
 	game._activate("motion")
 	game._load_profile()
 	_expect(game.profile.data.talents == ["stumble", "follow_up"] and game.profile.data.reduced_motion, "control branch and low motion survive reload")
-	game._activate("skip")
-	game._activate("retry")
-	_expect(game.state == "battle" and game.level == 3 and game.wall == EnemyField.WALL_MAX_HP and game.weapons.score == 0, "skip and retry starts fresh on the same unlocked level")
-	_expect(game.thresholds == [100, 200] and game.weapons.slot == 0 and not game.encounters.flip_available, "new run resets supplies, loadout, and flip authorization")
+	game._activate("back")
+	game._activate("start")
 	_expect(game.weapons._talents == ["stumble", "follow_up"], "new run snapshots saved allocation")
 
 func _aim(point: Vector3) -> void:
