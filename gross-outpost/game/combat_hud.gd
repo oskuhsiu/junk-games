@@ -98,7 +98,7 @@ func _radar(ui) -> void:
 	else:
 		var phase := "第 %d 波 / 共 %d 波" % [field.wave_number, Campaign.wave_count(level)]
 		ui.text_box(Rect2(550, 22, 137, 28), phase, 17, CREAM, RIGHT, ui.bold_font)
-	ui.text_box(Rect2(580, 94, 107, 27), "擊退　%d / %d" % [defeated, field.total_enemies], 16, CREAM, RIGHT, ui.bold_font)
+	ui.text_box(Rect2(562, 94, 125, 27), "擊退　%d / %d" % [defeated, field.total_enemies], 16, CREAM, RIGHT, ui.bold_font)
 	ui.plate(Rect2(336, 53, 352, 38), INK, BEVEL, 3, 1)
 	ui.text_box(Rect2(338, 56, 24, 30), "左", 15, CREAM, CENTER)
 	ui.text_box(Rect2(662, 56, 24, 30), "右", 15, CREAM, CENTER)
@@ -134,9 +134,9 @@ func _radar(ui) -> void:
 			state_text = "弱點開啟 · %s" % PARTS[boss.weak]
 		elif hammers == 0:
 			state_text = "等待胸口開啟" if boss.kind == "mini" else "等待鐘擺露出"
-		ui.text_box(Rect2(338, 94, 173, 27), state_text, 16, SIGNAL if not boss.weak.is_empty() else CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
+		ui.text_box(Rect2(338, 94, 150, 27), state_text, 16, SIGNAL if not boss.weak.is_empty() else CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
 		if charging:
-			ui.text_box(Rect2(511, 94, 62, 27), "蓄力中", 16, SIGNAL, RIGHT, ui.bold_font)
+			ui.text_box(Rect2(496, 94, 58, 27), "蓄力中", 16, SIGNAL, RIGHT, ui.bold_font)
 
 func _score(ui) -> void:
 	_instrument(ui, Rect2(721, 17, 157, 83))
