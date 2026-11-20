@@ -173,7 +173,7 @@ func apply_motion_sample(gravity: Vector3, rate: Vector3, elapsed: float) -> voi
 		var yaw_rate := rate.dot(up)
 		if absf(yaw_rate) > 0.008:
 			queued_aim.x -= rad_to_deg(yaw_rate * elapsed) * 1.55
-		queued_aim.y += rad_to_deg(angle_difference(last_tilt, tilt)) * 1.1
+		queued_aim.y -= rad_to_deg(angle_difference(last_tilt, tilt)) * 1.1
 	last_tilt = tilt
 	motion_ready = true
 

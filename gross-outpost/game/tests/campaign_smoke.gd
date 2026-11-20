@@ -212,18 +212,22 @@ func _test_aim() -> void:
 	var reticle: Vector2 = Vector2(game.viewport.size) * Interface.RETICLE_POSITION
 	_expect(game.camera.project_ray_normal(reticle).is_equal_approx(Vector3.FORWARD), "CENTER aims the actual off-center reticle at the forward horizon")
 	var still := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(35.0)) * 9.80665
-	var lower := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(47.0)) * 9.80665
+	var forward_lean := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(23.0)) * 9.80665
+	var backward_lean := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(47.0)) * 9.80665
 	var bias := Vector3.RIGHT * deg_to_rad(0.75)
 	for frame in 1800:
 		game.apply_motion_sample(still, bias, 1.0 / 60.0)
 	game.advance()
 	_expect(is_equal_approx(game.pitch, neutral), "pitch stays level for thirty seconds of stationary gyro bias")
-	game.apply_motion_sample(lower, bias, 1.0 / 60.0)
+	game.apply_motion_sample(backward_lean, bias, 1.0 / 60.0)
 	game.advance()
-	_expect(is_equal_approx(game.pitch, neutral - 13.2) and game.camera.project_ray_normal(reticle).y < -0.2, "a twelve-degree downward tilt takes the reticle below the horizon")
+	_expect(is_equal_approx(game.pitch, neutral + 13.2) and game.camera.project_ray_normal(reticle).y > 0.2, "leaning the iPad back aims above the horizon")
+	game.apply_motion_sample(forward_lean, bias, 1.0 / 60.0)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, neutral - 13.2) and game.camera.project_ray_normal(reticle).y < -0.2, "leaning the iPad forward aims below the horizon")
 	var held: float = game.pitch
 	for frame in 300:
-		game.apply_motion_sample(lower, bias, 1.0 / 60.0)
+		game.apply_motion_sample(forward_lean, bias, 1.0 / 60.0)
 	game.advance()
 	_expect(is_equal_approx(game.pitch, held), "holding the lowered posture does not climb back up")
 	game._pause()
@@ -237,10 +241,10 @@ func _test_aim() -> void:
 	game.advance()
 	game.apply_motion_sample(Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(95.0)) * 9.80665, bias, 1.0 / 60.0)
 	game.advance()
-	_expect(is_equal_approx(game.pitch, neutral - 11.0), "CENTER in a nearly flat grip allows a further downward tilt through flat")
+	_expect(is_equal_approx(game.pitch, neutral + 11.0), "CENTER in a nearly flat grip allows a continuous tilt through flat")
 	game.apply_motion_sample(still, Vector3.ZERO, 0.2)
 	game.advance()
-	_expect(is_equal_approx(game.pitch, neutral - 11.0), "a stale motion sample rebases without jumping")
+	_expect(is_equal_approx(game.pitch, neutral + 11.0), "a stale motion sample rebases without jumping")
 	game.apply_motion_sample(still, still.normalized() * deg_to_rad(30.0), 0.02)
 	game.advance()
 	_expect(is_equal_approx(game.yaw, 0.93), "turning around world up works in a tilted grip")
@@ -249,7 +253,7 @@ func _test_aim() -> void:
 	game.advance()
 	game.apply_motion_sample(Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(179.0)) * 9.80665, Vector3.ZERO, 0.02)
 	game.advance()
-	_expect(is_equal_approx(game.pitch, neutral + 2.2), "crossing the tilt angle wrap continues through the nearest two degrees")
+	_expect(is_equal_approx(game.pitch, neutral - 2.2), "crossing the tilt angle wrap continues through the nearest two degrees")
 
 func _charged(id: String, theta: float, due: int) -> Dictionary:
 	var field = game.encounters
