@@ -31,6 +31,7 @@ func _run() -> void:
 	game._activate("lobby")
 	_expect(game.state == "lobby" and game.level == 1 and game.profile.data.highest_unlocked == 1, "campaign begins in the first mission lobby")
 	_expect(Campaign.LEVEL_NAMES.size() == 20, "campaign contains twenty levels")
+	await _test_opening_loadout()
 	var full_campaign := OS.get_cmdline_user_args().has("--full-campaign")
 	var levels := range(1, Campaign.LEVEL_NAMES.size() + 1) if full_campaign else [1, 3, 10, 20]
 	print("Full campaign replay" if full_campaign else "Representative replay from temporary profile checkpoints")
@@ -66,6 +67,34 @@ func _run() -> void:
 func _expect(predicate: bool, name: String) -> void:
 	if not predicate:
 		failed.append(name)
+
+func _test_opening_loadout() -> void:
+	game._activate("start")
+	_expect(game.weapon_title() == "嘴吐口水", "the first mission starts with basic spit equipped")
+	var switch_key := InputEventKey.new()
+	switch_key.physical_keycode = KEY_Q
+	switch_key.pressed = true
+	game._input(switch_key)
+	game.advance()
+	_expect(game.weapon_title() == "彈指鼻屎", "Q equips basic nose before earning points")
+	game.hud.queue_redraw()
+	await process_frame
+	await process_frame
+	_expect(game.hud.regions.has("switch"), "the battle HUD offers switch before earning points")
+	if game.hud.regions.has("switch"):
+		var region: Rect2 = game.hud.regions.switch
+		for pressed in [true, false]:
+			var touch := InputEventScreenTouch.new()
+			touch.position = game.frame.position + region.get_center()
+			touch.pressed = pressed
+			game._input(touch)
+		game.advance()
+		_expect(game.weapon_title() == "大便炸彈", "touch equips basic bomb before earning points")
+		game._input(switch_key)
+		game.advance()
+		_expect(game.weapon_title() == "嘴吐口水" and game.weapons.score == 0, "Q wraps back to spit without spending a supply")
+	game._pause()
+	game._activate("lobby")
 
 func _test_bad_profile() -> void:
 	var corrupt := "{corrupt save"
@@ -145,7 +174,7 @@ func _test_rescue(shoot: bool) -> void:
 		_expect(game.wall == EnemyField.WALL_MAX_HP and game.weapons.score == 100 and rescued, "fifth falls before due with one +10 and a right-wing save")
 		_expect(game.state == "battle" and game.upgrade_available() and game.tick == 20, "manual mode keeps time running after reaching 100")
 		game._activate("upgrade")
-		_expect(game.state == "supply" and game.card_options == ["口水連發", "彈指鼻屎", "大便炸彈"], "side upgrade opens first choices on request")
+		_expect(game.state == "supply" and game.card_options == ["口水連發", "黏著鼻屎", "加厚大便"], "side upgrade opens first choices on request")
 		var frozen_tick: int = game.tick
 		var frozen_camera: Vector3 = game.camera.rotation
 		game._pause_on_system_interruption(2)
@@ -178,7 +207,7 @@ func _test_auto_supply() -> void:
 	game.advance()
 	_expect(game.tick == old_tick, "auto cards pause the battle")
 	game._activate("card_1")
-	_expect(game.state == "battle" and game.weapons.slot == 1, "auto card selection equips and returns immediately")
+	_expect(game.state == "battle" and game.weapon_title() == "黏著鼻屎", "auto card selection equips the upgraded weapon and returns immediately")
 	game.advance()
 	_expect(game.tick == old_tick + 1, "auto card selection restarts the battle clock")
 	game._activate("supply_mode")
@@ -337,7 +366,11 @@ func _test_talents_and_retry() -> void:
 	_expect(game.state == "result" and game.level == Campaign.LEVEL_NAMES.size(), "final victory has no next level")
 	game._activate("retry")
 	_expect(game.state == "battle" and game.level == Campaign.LEVEL_NAMES.size() and game.wall == EnemyField.WALL_MAX_HP and game.weapons.score == 0, "final retry starts fresh on the same level")
-	_expect(game.thresholds == [100, 200] and game.weapons.slot == 0 and game.encounters.flip_available, "retry restores supplies, loadout and the opening flip")
+	_expect(game.thresholds == [100, 200] and game.weapon_title() == "嘴吐口水" and game.encounters.flip_available, "retry restores supplies, loadout and the opening flip")
+	for title in ["彈指鼻屎", "大便炸彈", "嘴吐口水"]:
+		game._activate("switch")
+		game.advance()
+		_expect(game.weapon_title() == title, "retry makes %s available at its base level" % title)
 	game._pause()
 	game._activate("lobby")
 	game._activate("talents")
