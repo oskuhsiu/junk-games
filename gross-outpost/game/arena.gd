@@ -52,6 +52,9 @@ func _ready() -> void:
 	add_child(sound)
 	set_flip_available(false)
 
+func set_level(level: int) -> void:
+	art.set_level(level)
+
 func set_camera(value: Camera3D) -> void:
 	camera = value
 	first_person = art.node(camera)
@@ -365,7 +368,7 @@ func _update_enemy(enemy: Dictionary) -> void:
 		model.spring.scale.y = lerpf(1.0, 0.88, progress) if state in ["charge", "compress"] else 1.0
 		model.key.rotation.y = float(age) * 0.13
 	else:
-		model.key.rotation.y = float(age) * 0.065
+		model.key.rotation.y = sin(float(age) * 0.065) * 0.74
 	model.hatch.rotation.x = -1.03 if weak.visible and enemy.weak in ["chest", "chin"] else 0.0
 	if kind == "H":
 		model.shield.visible = enemy.shielded

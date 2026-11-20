@@ -2,12 +2,12 @@ extends RefCounted
 
 const Encounters = preload("res://encounters.gd")
 
-const INK := Color("#26343c")
-const TEAL := Color("#3a9690")
-const DEEP_TEAL := Color("#265d60")
-const ORANGE := Color("#e88437")
-const CREAM := Color("#ffdea2")
-const BRASS := Color("#d49a39")
+const INK := Color("#172e38")
+const TEAL := Color("#328c88")
+const DEEP_TEAL := Color("#1c555a")
+const ORANGE := Color("#d95b2d")
+const CREAM := Color("#ffe0a2")
+const BRASS := Color("#d49b43")
 const SAND := Color("#c88d58")
 const SPIT := Color("#9ceaff")
 const NOSE := Color("#a0d941")
@@ -18,6 +18,9 @@ const SKIN_SHADE := Color("#d57e65")
 
 var materials := {}
 var meshes := {}
+var horizon := ShaderMaterial.new()
+var ground := ShaderMaterial.new()
+var key_light := DirectionalLight3D.new()
 
 func material(color: Color, glow := false) -> StandardMaterial3D:
 	var key := [color, glow]
@@ -25,7 +28,10 @@ func material(color: Color, glow := false) -> StandardMaterial3D:
 		return materials[key]
 	var result := StandardMaterial3D.new()
 	result.albedo_color = color
-	result.roughness = 0.72
+	result.roughness = 0.44
+	if color == BRASS:
+		result.metallic = 0.47
+		result.roughness = 0.28
 	if glow:
 		result.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if color.a < 1.0:
@@ -107,66 +113,55 @@ func polar(r: float, theta: float, y := 0.0) -> Vector3:
 	return Vector3(sin(deg_to_rad(theta)) * r, y, -cos(deg_to_rad(theta)) * r)
 
 func world(parent: Node3D) -> Array:
-	var sky := ProceduralSkyMaterial.new()
-	sky.sky_top_color = Color("#387a91")
-	sky.sky_horizon_color = Color("#f7ddaa")
-	sky.ground_horizon_color = Color("#edb87f")
-	sky.ground_bottom_color = Color("#b16e50")
-	sky.sun_angle_max = 20.0
+	horizon.shader = preload("res://art/painted_horizon.gdshader")
+	horizon.set_shader_parameter("print_plate", preload("res://art/clockworks-horizon.webp"))
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = Sky.new()
-	environment.sky.sky_material = sky
+	environment.sky.radiance_size = Sky.RADIANCE_SIZE_64
+	environment.sky.sky_material = horizon
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#ffe8c9")
-	environment.ambient_light_energy = 0.58
-	environment.fog_enabled = true
-	environment.fog_light_color = Color("#ecc49a")
-	environment.fog_density = 0.008
+	environment.ambient_light_color = Color("#e2d4bf")
+	environment.ambient_light_energy = 0.53
 	var sky_node := WorldEnvironment.new()
 	sky_node.environment = environment
 	parent.add_child(sky_node)
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("#fff1d3")
-	sun.light_energy = 1.15
-	sun.rotation_degrees = Vector3(-51, -30, 0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 25.0
-	parent.add_child(sun)
+	key_light.light_energy = 0.71
+	key_light.rotation_degrees = Vector3(-48, 35, 0)
+	key_light.shadow_enabled = true
+	key_light.directional_shadow_max_distance = 22.0
+	parent.add_child(key_light)
 	var fill := DirectionalLight3D.new()
-	fill.light_color = Color("#9be3f0")
-	fill.light_energy = 0.38
-	fill.rotation_degrees = Vector3(-26, 145, 0)
+	fill.light_color = Color("#a9d7d7")
+	fill.light_energy = 0.15
+	fill.rotation_degrees = Vector3(-16, 145, 0)
 	parent.add_child(fill)
-	shape(parent, "pipe", Vector3(0, -0.18, 0), Vector3(152, 0.3, 152), SAND)
-	shape(parent, "pipe", Vector3(0, -0.08, 0), Vector3(8.55, 0.16, 8.55), Color("#78988c"))
+	var field := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(380, 380)
+	field.mesh = plane
+	field.position.y = -0.035
+	ground.shader = preload("res://art/parade_ground.gdshader")
+	ground.set_shader_parameter("print_plate", preload("res://art/clockworks-horizon.webp"))
+	ground.set_shader_parameter("sand", preload("res://art/parade-ground.webp"))
+	field.material_override = ground
+	parent.add_child(field)
+	set_level(1)
+	shape(parent, "pipe", Vector3(0, -0.08, 0), Vector3(8.55, 0.16, 8.55), INK)
 	for row in 6:
 		for column in 8:
 			var x := (column - 3.5) * 1.1
 			var z := -(row + 0.5) * 0.87
 			if Vector2(x, z).length() < 3.9:
-				shape(parent, "box", Vector3(x, 0.005, z), Vector3(1.07, 0.014, 0.84), [Color("#8eab99"), Color("#a1b9a2")][(row + column) % 2])
-	for i in 20:
-		var angle := -102.0 + i * 11.0
-		var radius := 26.0 + float((i * 7) % 13)
-		var height := 2.1 + float((i * 11) % 8) * 0.75
-		var hill := shape(parent, "octagon", polar(radius, angle, -0.25), Vector3(6.0, height, 4.4), [Color("#ac7153"), Color("#cf9766"), Color("#c38661")][i % 3])
-		hill.rotation.y = i * 0.39
-	for i in 10:
-		var angle := -78.0 + i * 17.2
-		var radius := 19.0 + float((i * 7) % 6)
-		var at := polar(radius, angle)
-		var crate := node(parent, at)
-		crate.rotation.y = -deg_to_rad(angle) + 0.2
-		var crate_height := 0.73 + 0.17 * float(i % 3)
-		shape(crate, "box", Vector3(0, crate_height * 0.5, 0), Vector3(1.46, crate_height, 1.1), [Color("#a06640"), DEEP_TEAL, Color("#aa5e43")][i % 3])
-		for side in [-1, 1]:
-			shape(crate, "box", Vector3(0.62 * side, crate_height * 0.5, 0.565), Vector3(0.12, crate_height, 0.04), BRASS)
-		if i % 2 == 0:
-			var plank := shape(crate, "box", Vector3(0, crate_height * 0.5, 0.57), Vector3(1.32, 0.11, 0.045), CREAM.lerp(SAND, 0.35))
-			plank.rotation.z = 0.33
+				shape(parent, "box", Vector3(x, 0.005, z), Vector3(1.081, 0.014, 0.852), [Color("#466d6b"), Color("#52746e")][(row + column) % 2])
 	enclosure(parent)
 	return wall(parent)
+
+func set_level(level: int) -> void:
+	for plate: ShaderMaterial in [horizon, ground]:
+		plate.set_shader_parameter("heading", [0.0, 0.73, -0.97][level - 1])
+		plate.set_shader_parameter("sky_tint", [Color.WHITE, Color("#ffe7c8"), Color("#e4edf8")][level - 1])
+	key_light.light_color = [Color("#fff0cf"), Color("#ffdfb6"), Color("#f6e3ca")][level - 1]
 
 func enclosure(parent: Node3D) -> void:
 	var shell := node(parent)
@@ -193,6 +188,8 @@ func enclosure(parent: Node3D) -> void:
 
 func wall(parent: Node3D) -> Array:
 	var sections := []
+	var faceplate := QuadMesh.new()
+	faceplate.size = Vector2(1.23, 0.395)
 	for i in 6:
 		var center := -50.0 + i * 20.0
 		var pivot := polar(4.9, center)
@@ -202,13 +199,19 @@ func wall(parent: Node3D) -> Array:
 		var panel := node(parent, polar(4.125, center, 0.52))
 		panel.rotation.y = -deg_to_rad(center)
 		shape(panel, "box", Vector3.ZERO, Vector3(1.28, 0.46, 0.055), INK)
-		shape(panel, "box", Vector3(0, 0, 0.034), Vector3(1.19, 0.38, 0.026), [TEAL, Color("#4f9d8e")][i % 2])
+		var print := StandardMaterial3D.new()
+		print.albedo_texture = preload("res://art/barricade-plates.webp")
+		print.uv1_scale = Vector3(1.0 / 3.0, 0.5, 1)
+		print.uv1_offset = Vector3(float(i % 3) / 3.0, floori(i / 3.0) * 0.5, 0)
+		print.roughness = 0.52
+		var plate := MeshInstance3D.new()
+		plate.mesh = faceplate
+		plate.material_override = print
+		plate.position.z = 0.045
+		panel.add_child(plate)
 		for rivet in [-0.53, 0.53]:
 			disc(panel, Vector3(rivet, 0.12, 0.056), Vector3(0.058, 0.018, 0.058), BRASS)
 			disc(panel, Vector3(rivet, -0.12, 0.056), Vector3(0.058, 0.018, 0.058), BRASS)
-		for stripe in [-1, 0, 1]:
-			var slash := shape(panel, "box", Vector3(float(stripe) * 0.11, 0, 0.050), Vector3(0.038, 0.24, 0.014), CREAM)
-			slash.rotation.z = -0.38
 		var warning := node(parent)
 		arc(warning, Vector3.ZERO, 4.20, 4.40, center - 7.5, center + 7.5, 1.05, 1.069, Color("#ffd560"), 0.0, true)
 		warning.hide()
@@ -272,6 +275,37 @@ func arc(parent: Node3D, origin: Vector3, inner: float, outer: float, left: floa
 	mesh.material_override = material(color, glow)
 	parent.add_child(mesh)
 
+func pressed_tin(parent: Node3D, stamp: String, at: Vector3, size: Vector3, profile: PackedVector2Array, paint: Array) -> MeshInstance3D:
+	if not meshes.has(stamp):
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for row in profile.size() - 1:
+			var slope := profile[row + 1] - profile[row]
+			for sector in 20:
+				for corner in [0, 2, 1, 0, 3, 2]:
+					var angle := TAU * (sector + int(corner == 1 or corner == 2)) / 20.0
+					var radius_height := profile[row + int(corner >= 2)]
+					var radial := Vector3(sin(angle), 0.0, cos(angle))
+					surface.set_color(paint[row])
+					surface.set_normal((radial * slope.y - Vector3.UP * slope.x).normalized())
+					surface.add_vertex(radial * radius_height.x + Vector3.UP * radius_height.y)
+		surface.index()
+		meshes[stamp] = surface.commit()
+	if not materials.has("enamel"):
+		var enamel := StandardMaterial3D.new()
+		enamel.vertex_color_use_as_albedo = true
+		enamel.vertex_color_is_srgb = true
+		enamel.roughness = 0.37
+		enamel.metallic = 0.12
+		materials["enamel"] = enamel
+	var part := MeshInstance3D.new()
+	part.mesh = meshes[stamp]
+	part.material_override = materials["enamel"]
+	parent.add_child(part)
+	part.position = at
+	part.scale = size
+	return part
+
 func toy(parent: Node3D, kind: String) -> Dictionary:
 	var root := node(parent)
 	shape(root, "ball", Vector3(0, 0.025, 0), Vector3(1.0, 0.035, 0.86), Color(0.13, 0.11, 0.09, 0.29), true)
@@ -279,22 +313,32 @@ func toy(parent: Node3D, kind: String) -> Dictionary:
 	var body := node(rig)
 	var boss := kind in ["mini", "king"]
 	var color := {"D": ORANGE, "S": TEAL, "H": Color("#c6533a"), "mini": ORANGE, "king": DEEP_TEAL}[kind] as Color
-	var width := 1.32 if boss else 0.59
-	var core_y := 2.06 if boss else 1.40
-	var core_height := 1.67 if boss else 0.49
-	var core_depth := 1.28 if boss else 0.57
-	shape(body, "octagon", Vector3(0, core_y, 0), Vector3(width, core_height, core_depth), color)
-	for sign_y in [-1, 1]:
-		shape(body, "octagon", Vector3(0, core_y + core_height * 0.43 * sign_y, 0), Vector3(width * 1.02, 0.064 if boss else 0.045, core_depth * 1.04), CREAM)
-	var eye_y := 2.63 if boss else 1.65
-	var eye_z := 0.64 if boss else 0.272
-	var eye_size := 0.27 if boss else 0.155
-	disc(body, Vector3(0, eye_y, eye_z), Vector3(eye_size * 1.28, 0.10, eye_size * 1.28), INK)
-	var eye := disc(body, Vector3(0, eye_y, eye_z + 0.057), Vector3(eye_size, 0.021, eye_size), Color("#ffd96e"), true)
-	disc(eye, Vector3(-0.19, 0.56, 0.19), Vector3(0.19, 0.10, 0.19), Color("#fff2be"), true)
-	var hatch := node(body, Vector3(0, 1.86 if boss else 1.43, 0.69 if boss else 0.257))
-	disc(hatch, Vector3.ZERO, Vector3(0.67 if boss else 0.33, 0.090, 0.67 if boss else 0.28), BRASS)
-	disc(hatch, Vector3(0, 0, 0.048), Vector3(0.54 if boss else 0.26, 0.026, 0.54 if boss else 0.213), CREAM if boss else color)
+	var width := 1.38 if boss else 0.60
+	var core_y := 2.03 if boss else 1.43
+	var core_height := 1.68 if boss else 0.56
+	var core_depth := 1.32 if boss else 0.58
+	pressed_tin(body, "boiler_" + kind, Vector3(0, core_y, 0), Vector3(width, core_height, core_depth),
+		PackedVector2Array([Vector2(0,-0.68), Vector2(0.30,-0.68), Vector2(0.31,-0.51), Vector2(0.38,-0.50), Vector2(0.48,-0.46), Vector2(0.49,-0.40), Vector2(0.44,-0.38),
+			Vector2(0.50,-0.08), Vector2(0.49,0.18), Vector2(0.47,0.22), Vector2(0.47,0.27), Vector2(0.40,0.41), Vector2(0.28,0.49), Vector2(0,0.49)]),
+		[INK, DEEP_TEAL, BRASS, INK, BRASS, CREAM, color, color, CREAM, BRASS, color, color, INK])
+	var eye_y := 2.68 if boss else 1.66
+	var eye_z := 0.51 if boss else 0.21
+	var eye_size := 0.33 if boss else 0.16
+	var head_scale := 1.0 if boss else 0.45
+	pressed_tin(body, "head_" + kind, Vector3(0, eye_y, 0), Vector3.ONE * head_scale,
+		PackedVector2Array([Vector2(0,-0.19), Vector2(0.39,-0.19), Vector2(0.48,-0.14), Vector2(0.49,0.12),
+			Vector2(0.52,0.13), Vector2(0.52,0.17), Vector2(0.45,0.20), Vector2(0.33,0.29), Vector2(0.13,0.34), Vector2(0,0.34)]),
+		[INK, BRASS, color, INK, CREAM, BRASS, color, color, BRASS])
+	disc(body, Vector3(0, eye_y, eye_z - 0.01), Vector3(eye_size * 1.59, 0.11, eye_size * 1.59), BRASS)
+	disc(body, Vector3(0, eye_y, eye_z + 0.043), Vector3(eye_size * 1.30, 0.059, eye_size * 1.30), INK)
+	var eye := shape(body, "ball", Vector3(0, eye_y, eye_z + 0.075), Vector3(eye_size, eye_size, eye_size * 0.45), Color("#ffad3b"), true)
+	shape(eye, "ball", Vector3(-0.18, 0.19, 0.39), Vector3(0.27, 0.21, 0.17), Color("#fff0ae"), true)
+	var hatch := node(body, Vector3(0, 1.84 if boss else 1.39, 0.66 if boss else 0.274))
+	var panel_size := 1.0 if boss else 0.47
+	disc(hatch, Vector3.ZERO, Vector3(0.65, 0.07, 0.52) * panel_size, BRASS)
+	disc(hatch, Vector3(0, 0, 0.036) * panel_size, Vector3(0.53, 0.06, 0.423) * panel_size, CREAM)
+	for vent in [-1, 0, 1]:
+		shape(hatch, "box", Vector3(0, vent * 0.079, 0.069) * panel_size, Vector3(0.31 - absf(vent) * 0.06, 0.029, 0.01) * panel_size, INK)
 	var doors := []
 	var pendulum := node(body, Vector3(0, 2.20, 0.66))
 	if kind == "king":
@@ -304,18 +348,25 @@ func toy(parent: Node3D, kind: String) -> Dictionary:
 	var arms := []
 	for side in [-1.0, 1.0]:
 		var shin := node(rig, Vector3(side * (0.40 if boss else 0.155), 0.53 if boss else 0.61, 0.014))
-		var foot_width := 0.55 if boss else 0.23
+		var foot_width := 0.55 if boss else 0.28
 		var leg_height := 0.91 if boss else 0.56
 		shin.visible = kind != "S"
-		shape(shin, "octagon", Vector3(0, leg_height * 0.13, 0), Vector3(foot_width * 0.57, leg_height, foot_width * 0.65), DEEP_TEAL)
-		shape(shin, "ball", Vector3(0, leg_height * 0.43, 0.01), Vector3(foot_width * 0.70, foot_width * 0.70, foot_width * 0.70), BRASS)
-		shape(shin, "ball", Vector3(0, -0.43 if boss else -0.49, foot_width * 0.32), Vector3(foot_width, foot_width * 0.56, foot_width * 1.35), CREAM)
-		shape(shin, "box", Vector3(0, -0.53 if boss else -0.58, foot_width * 0.31), Vector3(foot_width * 0.91, 0.05, foot_width * 1.16), INK)
+		if kind != "S":
+			pressed_tin(shin, "leg", Vector3(0, 0.19 if boss else 0.015, 0), Vector3(foot_width, leg_height, foot_width),
+				PackedVector2Array([Vector2(0,-0.78), Vector2(0.42,-0.78), Vector2(0.46,-0.61), Vector2(0.40,-0.24),
+					Vector2(0.31,-0.19), Vector2(0.30,0.15), Vector2(0.40,0.16), Vector2(0.40,0.25), Vector2(0.24,0.29), Vector2(0.23,0.89), Vector2(0,0.89)]),
+				[INK, INK, TEAL, BRASS, DEEP_TEAL, INK, BRASS, BRASS, INK, INK])
+			shape(shin, "ball", Vector3(0, -0.40 if boss else -0.50, foot_width * 0.28), Vector3(foot_width, foot_width * 0.72, foot_width * 1.46), CREAM)
+			shape(shin, "octagon", Vector3(0, -0.50 if boss else -0.58, foot_width * 0.31), Vector3(foot_width * 1.02, 0.065, foot_width * 1.37), INK)
 		limbs.append(shin)
 		var arm := node(body, Vector3(side * (0.68 if boss else 0.227), 2.27 if boss else 1.49, 0.027))
 		shape(arm, "ball", Vector3.ZERO, Vector3.ONE * (0.54 if boss else 0.235), TEAL if kind != "S" else ORANGE)
-		shape(arm, "octagon", Vector3(side * (0.18 if boss else 0.077), -0.25 if boss else -0.18, 0.055), Vector3(0.36, 0.53, 0.38) if boss else Vector3(0.108, 0.32, 0.145), DEEP_TEAL)
-		shape(arm, "ball", Vector3(side * (0.24 if boss else 0.078), -0.48 if boss else -0.34, 0.065), Vector3.ONE * (0.38 if boss else 0.138), INK)
+		pressed_tin(arm, "gauntlet", Vector3(side * (0.16 if boss else 0.084), -0.28 if boss else -0.17, 0.055),
+			Vector3(0.39, 0.53, 0.38) if boss else Vector3(0.17, 0.28, 0.19),
+			PackedVector2Array([Vector2(0,-0.5), Vector2(0.46,-0.5), Vector2(0.49,-0.36), Vector2(0.48,0.03),
+				Vector2(0.49,0.09), Vector2(0.45,0.18), Vector2(0.33,0.20), Vector2(0.27,0.48), Vector2(0,0.48)]),
+			[INK, BRASS, DEEP_TEAL, CREAM, TEAL, BRASS, INK, INK])
+		shape(arm, "ball", Vector3(side * (0.24 if boss else 0.078), -0.48 if boss else -0.34, 0.065), Vector3.ONE * (0.38 if boss else 0.16), INK)
 		arms.append(arm)
 	var spring := node(rig)
 	if kind == "S":
@@ -327,7 +378,7 @@ func toy(parent: Node3D, kind: String) -> Dictionary:
 			var next := Vector3(cos(angle) * 0.14, 0.22 + 0.98 * i / 24.0, sin(angle) * 0.14)
 			bar(spring, previous, next, 0.066, BRASS)
 			previous = next
-	var key := node(body, Vector3(0, 2.96 if boss else 1.76, -0.15))
+	var key := node(body, Vector3(0, 3.00 if boss else 1.81, -0.04))
 	if kind == "king":
 		shape(key, "octagon", Vector3(0, 0.008, 0.04), Vector3(0.71, 0.10, 0.68), CREAM)
 		for side in [-1, 1]:
@@ -336,9 +387,9 @@ func toy(parent: Node3D, kind: String) -> Dictionary:
 		shape(key, "cone", Vector3(0, 0.095, 0.22), Vector3(0.20, 0.17, 0.20), BRASS)
 	else:
 		var key_scale := 1.65 if boss else 1.0
-		shape(key, "pipe", Vector3(0, 0.014, 0), Vector3(0.06, 0.13, 0.06) * key_scale, BRASS)
+		shape(key, "pipe", Vector3(0, 0.014, 0), Vector3(0.069, 0.17, 0.069) * key_scale, BRASS)
 		for side in [-1, 1]:
-			var handle := ring(key, Vector3(0.067 * side, 0.06, 0) * key_scale, 0.036 * key_scale, 0.067 * key_scale, BRASS)
+			var handle := ring(key, Vector3(0.092 * side, 0.101, 0) * key_scale, 0.050 * key_scale, 0.091 * key_scale, BRASS)
 			handle.rotation.x = PI / 2.0
 	var shield := node(body, Vector3(0, 1.48, 0.34))
 	if kind == "H":
@@ -373,10 +424,12 @@ func build_shield(parent: Node3D) -> void:
 func build_hammer(parent: Node3D) -> void:
 	shape(parent, "octagon", Vector3(0, 0.49, 0.035), Vector3(0.116, 1.12, 0.12), BRASS)
 	shape(parent, "octagon", Vector3(0, 0.22, 0.035), Vector3(0.16, 0.38, 0.16), INK)
-	var center := Vector3(0, 1.09, 0.047)
-	disc(parent, center, Vector3(0.49, 0.48, 0.49), ORANGE)
-	disc(parent, center + Vector3(0, 0, 0.19), Vector3(0.52, 0.12, 0.52), CREAM)
-	disc(parent, center - Vector3(0, 0, 0.19), Vector3(0.52, 0.12, 0.52), CREAM)
+	var mallet := pressed_tin(parent, "mallet", Vector3(0, 1.09, 0.047), Vector3.ONE,
+		PackedVector2Array([Vector2(0,-0.31), Vector2(0.21,-0.31), Vector2(0.28,-0.25), Vector2(0.29,-0.20),
+			Vector2(0.27,-0.17), Vector2(0.27,-0.09), Vector2(0.276,-0.075), Vector2(0.276,0.075), Vector2(0.27,0.09),
+			Vector2(0.27,0.17), Vector2(0.29,0.20), Vector2(0.28,0.25), Vector2(0.21,0.31), Vector2(0,0.31)]),
+		[CREAM, CREAM, BRASS, ORANGE, CREAM, BRASS, ORANGE, BRASS, CREAM, ORANGE, BRASS, CREAM, CREAM])
+	mallet.rotation.x = PI / 2.0
 
 func projectile(parent: Node3D, slot: int, radius: float, glow := false) -> Node3D:
 	var result := node(parent)
@@ -397,10 +450,19 @@ func articulate_clock(body: Node3D, pendulum: Node3D, doors: Array) -> void:
 	shape(body, "box", Vector3(0, 1.86, 0.63), Vector3(0.80, 0.77, 0.15), INK)
 	shape(pendulum, "box", Vector3(0, -0.17, 0.085), Vector3(0.098, 0.39, 0.055), BRASS)
 	shape(pendulum, "ball", Vector3(0, -0.33, 0.10), Vector3(0.245, 0.24, 0.10), BRASS)
+	var enamel := StandardMaterial3D.new()
+	enamel.albedo_texture = preload("res://art/clock-case.webp")
+	enamel.roughness = 0.42
+	var inset := QuadMesh.new()
+	inset.size = Vector2(0.35, 0.69)
 	for side in [-1.0, 1.0]:
 		var door := node(body, Vector3(side * 0.43, 1.86, 0.74))
 		shape(door, "box", Vector3(-0.22 * side, 0, 0), Vector3(0.435, 0.78, 0.080), CREAM)
-		shape(door, "box", Vector3(-0.22 * side, 0, 0.047), Vector3(0.35, 0.69, 0.019), TEAL)
+		var face := MeshInstance3D.new()
+		face.mesh = inset
+		face.material_override = enamel
+		face.position = Vector3(-0.22 * side, 0, 0.052)
+		door.add_child(face)
 		shape(door, "ball", Vector3(-0.34 * side, 0, 0.063), Vector3.ONE * 0.079, BRASS)
 		for hinge in [-0.30, 0.30]:
 			shape(door, "box", Vector3(0, hinge, 0.045), Vector3(0.11, 0.13, 0.050), BRASS)
