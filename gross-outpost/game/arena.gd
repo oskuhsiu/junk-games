@@ -21,6 +21,7 @@ var hands: Array[Dictionary] = []
 var enemies_seen := {}
 var flights := {}
 var flight_starts := {}
+var barricade_models: Dictionary[int, Node3D] = {}
 var effects: Array[Dictionary] = []
 var reactions := {}
 var decorations := {}
@@ -144,6 +145,7 @@ func reset() -> void:
 	enemies_seen.clear()
 	flights.clear()
 	flight_starts.clear()
+	barricade_models.clear()
 	effects.clear()
 	reactions.clear()
 	decorations.clear()
@@ -166,18 +168,47 @@ func reset() -> void:
 	sound.reset()
 	_update_body()
 
-func sync(enemies: Array, projectiles: Array, tick: int) -> void:
+func sync(field: Encounters, projectiles: Array, tick: int) -> void:
 	tick_now = tick
 	_update_body()
 	warning_sections.clear()
-	for enemy: Dictionary in enemies:
+	for enemy: Dictionary in field.enemies:
 		if outcome.is_empty() and enemy.alive and enemy.kind in ["mini", "king"] and enemy.get("threat_charging", false):
 			warning_sections[_section(enemy.threat_theta)] = true
 		_update_enemy(enemy)
 	_update_flights(projectiles)
+	if not field.barricades.is_empty() or not barricade_models.is_empty():
+		_update_barricades(field.barricades)
 	_update_effects()
 	_update_wall()
 	sound.sync(tick, camera)
+
+func _update_barricades(barricades: Array[Dictionary]) -> void:
+	var visible_ids: Array[int] = []
+	for pile in barricades:
+		var remaining: int = pile.expires - tick_now
+		if remaining <= 0:
+			continue
+		visible_ids.append(pile.id)
+		var radius: float = pile.radius
+		if not barricade_models.has(pile.id):
+			var center: Vector3 = pile.position
+			var outer_edge := center.length() + radius
+			var inner_edge := maxf(Encounters.WALL_RADIUS, center.length() - radius)
+			var depth := (outer_edge - inner_edge) * 0.5
+			var mound := art.projectile(action, 2, 1.0, true)
+			mound.rotation.y = atan2(-center.x, -center.z)
+			mound.scale = Vector3(radius, 1.0, depth)
+			mound.position = center.normalized() * (outer_edge - depth)
+			barricade_models[pile.id] = mound
+		var model := barricade_models[pile.id]
+		var height := (0.48 + radius * 0.14) * smoothstep(0.0, 18.0, remaining)
+		model.scale.y = height
+		model.position.y = 0.89 * height
+	for id: int in barricade_models.keys():
+		if id not in visible_ids:
+			barricade_models[id].queue_free()
+			barricade_models.erase(id)
 
 func present(events: Array, tick: int) -> void:
 	tick_now = tick

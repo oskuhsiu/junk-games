@@ -25,10 +25,10 @@ const TALENT_TEXT := ["口水擊倒前排，可再擊中一名後排。", "打�
 const CARD_TEXT := {
 	"口水連發": ["連吐三發口水", "每一發都能重新瞄準"],
 	"五連吐": ["連吐五發口水", "彈徑加大"],
-	"彈指鼻屎": ["彈出黏球", "擊傷並定住普通兵"],
-	"彈跳鼻屎": ["黏球命中後彈跳", "可再黏住附近一名敵人"],
-	"大便炸彈": ["拋出一顆便彈", "爆開時波及附近敵人"],
-	"大便重爆": ["擴大爆炸範圍", "縮短再次投擲的等待"],
+	"黏著鼻屎": ["連射更快", "命中可黏住小兵"],
+	"彈跳鼻屎": ["再次加快連射", "黏球可彈向附近一名小兵"],
+	"加厚大便": ["擴大爆炸與路障範圍", "地上路障持續 4 秒"],
+	"大便重爆": ["投得更快，炸得更廣", "地上路障持續 5 秒"],
 	"守翼合約": ["挑選左翼或右翼", "雇用傭兵協防該側"]
 }
 
@@ -219,7 +219,7 @@ func _lobby() -> void:
 	_button("talents", Rect2(44, 664, 164, 61), "天賦 +%d" % points if points > 0 else "天賦", "key")
 	var mobile := OS.has_feature("mobile")
 	text_box(Rect2(233, 663, 370, 30), "橫持 iPad，轉動機身瞄準" if mobile else "方向鍵或滑鼠右鍵拖曳瞄準", 19, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
-	text_box(Rect2(233, 695, 370, 26), "按住開火可連續射擊" if mobile else "按住空白鍵或開火鈕射擊", 17, MUTED)
+	text_box(Rect2(233, 695, 412, 26), "按住開火，點換用切換三種武器" if mobile else "按住空白鍵射擊，Q 切換三種武器", 17, MUTED)
 	_button("start", Rect2(662, 662, 318, 65), "開始第 %d 關" % game.level, "next", true, game.profile_error.is_empty())
 
 func _level_ticket(index: int, at: Rect2) -> void:

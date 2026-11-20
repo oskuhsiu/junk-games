@@ -35,9 +35,8 @@ func paint(ui, interactive: bool) -> void:
 	var mobile := OS.has_feature("mobile")
 	_key(ui, "pause", Rect2(893, 19, 111, 56), "暫停", "" if mobile else "Esc")
 	_key(ui, "recenter", Rect2(20, 687, 121, 59), "回正", "" if mobile else "R")
-	if ui.game.can_switch_weapon():
-		var switch_label := "待切換" if ui.game.weapons.switch_pending() else "換用"
-		_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "" if mobile else "Q")
+	var switch_label := "待切換" if ui.game.weapons.switch_pending() else "換用"
+	_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "" if mobile else "Q")
 	if ui.game.upgrade_available():
 		_key(ui, "upgrade", Rect2(831, 133, 173, 60), "選強化", "" if mobile else "E", true)
 	if ui.game.encounters.flip_available:

@@ -139,7 +139,7 @@ func _physics_process(delta: float) -> void:
 		hud.queue_redraw()
 	elif state == "result" and result_frames < 90:
 		result_frames += 1
-		arena.sync(encounters.enemies, [], tick + result_frames - 1)
+		arena.sync(encounters, [], tick + result_frames - 1)
 		hud.queue_redraw()
 		if result_frames == 90:
 			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -241,7 +241,7 @@ func advance() -> void:
 	arena.set_equipped(weapons.slot, weapons.ready(tick))
 	arena.set_wall_health(wall)
 	arena.present(last_events, tick)
-	arena.sync(encounters.enemies, weapons.projectiles, tick)
+	arena.sync(encounters, weapons.projectiles, tick)
 	tick += 1
 
 func _start() -> void:
@@ -577,9 +577,6 @@ func current_weapon_ready() -> bool:
 
 func cooldown_progress() -> float:
 	return weapons.cooldown_progress(tick)
-
-func can_switch_weapon() -> bool:
-	return weapons.can_switch()
 
 func weapon_title() -> String:
 	return weapons.title()
