@@ -5,6 +5,7 @@ const FRONT_WALL_HEIGHT := 1.05
 const BACK_WALL_HEIGHT := 2.2
 const WALL_RADIUS := 4.9
 const FAR_RADIUS := 16.0
+const FIELD_EPSILON := 0.00001
 const SPRING_PRESS_TICKS := 30
 const SPRING_JUMP_TICKS := 48
 const FLIGHT_TICKS := 24
@@ -18,6 +19,7 @@ const WALL_DAMAGE := {"D": 10, "S": 8, "H": 16, "mini": 190, "king": 270}
 const BASE_SPEED := {"D": 1.4, "S": 3.4, "H": 1.0}
 
 var enemies: Array[Dictionary] = []
+var barricades: Array[Dictionary] = []
 var complete := false
 var boss_started := false
 var flip_available := false
@@ -41,6 +43,7 @@ func reset(level: int) -> void:
 	assert(level >= 1 and level <= Campaign.LEVEL_NAMES.size())
 	_level = level
 	enemies.clear()
+	barricades.clear()
 	complete = false
 	boss_started = false
 	boss_tick = -1
@@ -53,7 +56,25 @@ func reset(level: int) -> void:
 	_flip_side = 0
 
 
+func place_barricade(id: int, point: Vector3, radius: float, duration: int, tick: int) -> void:
+	point.y = 0.0
+	var distance := point.length()
+	var angle := absf(rad_to_deg(atan2(point.x, -point.z)))
+	if boss_started or distance < WALL_RADIUS - FIELD_EPSILON or distance > FAR_RADIUS + FIELD_EPSILON or angle > 60.0 + FIELD_EPSILON:
+		return
+	for index in range(barricades.size() - 1, -1, -1):
+		var pile := barricades[index]
+		if pile.expires <= tick or point.is_equal_approx(pile.position):
+			barricades.remove_at(index)
+	if barricades.size() == 2:
+		barricades.pop_front()
+	barricades.append({"id": id, "position": point, "radius": radius, "expires": tick + duration})
+
+
 func step(tick: int) -> void:
+	for index in range(barricades.size() - 1, -1, -1):
+		if barricades[index].expires <= tick:
+			barricades.remove_at(index)
 	while _spawn_index < _schedule.size() and _schedule[_spawn_index].tick <= tick:
 		var entry := _schedule[_spawn_index]
 		wave_number = entry.wave
@@ -66,6 +87,7 @@ func step(tick: int) -> void:
 			complete = true
 		elif not enemies.any(func(enemy: Dictionary) -> bool: return enemy.alive):
 			boss_started = true
+			barricades.clear()
 			boss_tick = tick
 			flip_available = false
 			_flip_tick = -1
@@ -301,13 +323,31 @@ func _glue_state(state: String) -> bool:
 	return state in ["walk", "compress", "charge"]
 
 
+func _approach_radius(enemy: Dictionary, distance: float) -> float:
+	var next_radius: float = enemy.r - distance
+	if barricades.is_empty():
+		return next_radius
+	var lane := world_point(1.0, enemy.theta, 0.0)
+	for pile in barricades:
+		var center: Vector3 = pile.position
+		var along := center.dot(lane)
+		var across := center.x * lane.z - center.z * lane.x
+		if along > enemy.r + FIELD_EPSILON or absf(across) > pile.radius:
+			continue
+		var edge := along + sqrt(pile.radius * pile.radius - across * across)
+		next_radius = maxf(next_radius, minf(enemy.r, edge))
+	return next_radius
+
+
 func _step_ordinary(enemy: Dictionary, tick: int) -> void:
 	var elapsed: int = tick - enemy.state_since
 	match enemy.state:
 		"walk", "jump":
 			var speed: float = BASE_SPEED[enemy.kind] + (_level - 1) * 0.025
-			enemy.r = maxf(WALL_RADIUS, enemy.r - speed / 60.0)
-			if enemy.r <= WALL_RADIUS + 0.000001:
+			var next_radius := _approach_radius(enemy, speed / 60.0)
+			var reached_wall: bool = next_radius <= WALL_RADIUS + 0.000001 and next_radius < enemy.r
+			enemy.r = maxf(WALL_RADIUS, next_radius)
+			if reached_wall:
 				enemy.r = WALL_RADIUS
 				enemy.y = 0.0
 				if enemy.shielded:
