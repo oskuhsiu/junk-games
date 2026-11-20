@@ -1,0 +1,85 @@
+extends SceneTree
+
+const Profile := preload("res://game/profile.gd")
+
+var _failures: Array[String] = []
+
+func _initialize() -> void:
+	var directory := OS.get_temp_dir().path_join("gross-outpost-profile-%d" % OS.get_process_id())
+	if DirAccess.make_dir_absolute(directory) != OK:
+		printerr("Could not create profile test directory")
+		quit(1)
+		return
+	var path := directory.path_join("profile.json")
+	var profile := Profile.new(path)
+
+	_check(profile.load_profile() == OK, "missing profile loads")
+	_check(profile.data.highest_unlocked == 1 and profile.available_points() == 0, "initial progress")
+	_check(not profile.set_talent("pierce", true), "no talent before a milestone")
+	_check(profile.finish(1, false, {"left_kill": true}) == 0, "partial milestone on loss")
+	_check(profile.data.highest_unlocked == 1, "loss keeps level locked")
+	_check(profile.save_profile() == OK, "save partial milestone")
+
+	profile = Profile.new(path)
+	_check(profile.load_profile() == OK and profile.data.left_kill, "partial milestone survives reload")
+	_check(profile.finish(1, true, {"right_kill": true}) == 1, "other wing completes milestone")
+	_check(profile.data.highest_unlocked == 2, "win unlocks next level")
+	_check(profile.finish(2, false, {"mini_disarmed": true}) == 1, "boss milestone on loss")
+	_check(profile.data.highest_unlocked == 2, "second loss keeps third level locked")
+	_check(profile.finish(2, true, {"mini_disarmed": true}) == 0, "milestone awards only once")
+	_check(profile.finish(3, true, {}) == 0 and profile.data.highest_unlocked == 3, "final win caps unlock")
+	_check(not profile.set_talent("follow_up", true), "child needs prerequisite")
+	_check(profile.set_talent("stumble", true) and profile.set_talent("follow_up", true), "allocate both tiers")
+	_check(not profile.set_talent("stumble", false), "refund child before prerequisite")
+	_check(not profile.set_talent("pierce", true), "points cap")
+	_check(profile.set_talent("follow_up", false) and profile.available_points() == 1, "refunded point reused")
+	_check(profile.set_talent("pierce", true), "mixed allocation")
+	profile.data.reduced_motion = true
+
+	var previous_save := FileAccess.get_file_as_string(path)
+	var temporary_path := path + ".tmp"
+	_check(DirAccess.make_dir_absolute(temporary_path) == OK, "block temporary file")
+	_check(profile.save_profile() != OK, "write failure reported")
+	_check(FileAccess.get_file_as_string(path) == previous_save, "write failure preserves prior save")
+	_check(profile.data.reduced_motion and profile.available_points() == 0, "write failure preserves pending changes")
+	_check(DirAccess.remove_absolute(temporary_path) == OK, "unblock temporary file")
+	_check(profile.save_profile() == OK, "retry saves pending changes")
+	_check(not FileAccess.file_exists(temporary_path), "successful write consumes temporary file")
+
+	var expected := profile.data.duplicate(true)
+	profile = Profile.new(path)
+	_check(profile.load_profile() == OK and profile.data == expected, "all settings and progress round trip")
+	_check(profile.data.schema is int and profile.data.highest_unlocked is int, "numeric fields restored as integers")
+
+	var future := expected.duplicate(true)
+	future.schema = 2
+	_reject_save(profile, path, JSON.stringify(future), expected)
+	var invalid := expected.duplicate(true)
+	invalid.talents = ["follow_up"]
+	_reject_save(profile, path, JSON.stringify(invalid), expected)
+	_reject_save(profile, path, "{\"schema\":", expected)
+
+	_check(profile.save_profile() == OK and profile.load_profile() == OK, "load retry after file repair")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(directory)
+	if _failures.is_empty():
+		print("Profile smoke passed")
+	else:
+		for failure in _failures:
+			printerr(failure)
+	quit(0 if _failures.is_empty() else 1)
+
+func _reject_save(profile: RefCounted, path: String, content: String, expected: Dictionary) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_failures.append("Could not write invalid profile fixture")
+		return
+	_check(file.store_string(content), "write invalid profile fixture")
+	file.close()
+	_check(profile.load_profile() != OK, "reject invalid profile: " + content)
+	_check(profile.data == expected, "retain prior state on failed read")
+	_check(FileAccess.get_file_as_string(path) == content, "preserve invalid file on failed read")
+
+func _check(condition: bool, description: String) -> void:
+	if not condition:
+		_failures.append(description)
