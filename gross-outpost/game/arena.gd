@@ -39,7 +39,7 @@ var fire_tick := -99
 var prep_slot := -1
 var reload_tick := -99
 var is_ready := true
-var burst_level := 0
+var shot_offsets: Array = [3]
 var outcome := ""
 
 func _ready() -> void:
@@ -190,7 +190,7 @@ func present(events: Array, tick: int) -> void:
 			"prepare":
 				prep_tick = tick
 				prep_slot = event.slot
-				burst_level = event.level
+				shot_offsets = event.offsets
 				equip_tick = tick - 12
 				sound.cue("prepare", Vector3.ZERO, true)
 			"fire":
@@ -265,14 +265,11 @@ func _update_body() -> void:
 	var age := tick_now - prep_tick
 	var shot_age := tick_now - fire_tick
 	var first_preparation := age >= 0 and age < 3
-	var wait_for_spit := false
-	if prep_slot == 0 and burst_level > 0:
-		var offsets := [3, 9, 15] if burst_level == 1 else [3, 8, 13, 18, 23]
-		wait_for_spit = age + 1 in offsets
+	var wait_for_spit := shot_offsets.size() > 1 and age + 1 in shot_offsets
 	var preparing := prep_slot == 0 and (first_preparation or wait_for_spit)
 	var cheek_puff := 1.0
 	if prep_slot == 0:
-		var last := [3, 15, 23][clampi(burst_level, 0, 2)] as int
+		var last := int(shot_offsets.back())
 		cheek_puff += 0.08 * (minf(1.0, float(age + 1) / 3.0) if age < last else maxf(0.0, 1.0 - float(age - last) / 9.0))
 	for cheek in cheeks:
 		cheek.scale.x = 0.093 * cheek_puff

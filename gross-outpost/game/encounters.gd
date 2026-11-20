@@ -322,7 +322,7 @@ func _clear_control(enemy: Dictionary, tick: int) -> void:
 
 
 func _glue_state(state: String) -> bool:
-	return state in ["walk", "compress", "shield_lift", "charge"]
+	return state in ["walk", "compress", "charge"]
 
 
 func _step_ordinary(enemy: Dictionary, tick: int) -> void:

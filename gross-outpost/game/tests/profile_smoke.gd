@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Profile := preload("res://game/profile.gd")
+const Profile := preload("res://profile.gd")
 
 var _failures: Array[String] = []
 

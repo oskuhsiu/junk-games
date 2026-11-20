@@ -53,6 +53,10 @@ func reset(talents: Array = []) -> void:
 	_merc_ready = -1
 	_next_projectile_id = 0
 
+func switch_pending() -> bool:
+	return _pending_slot >= 0
+
+
 func request_switch() -> void:
 	var next := slot if _pending_slot == -1 else _pending_slot
 	for i in range(3):
@@ -115,7 +119,7 @@ func step(tick: int, origin: Vector3, direction: Vector3, fire: bool, encounters
 		_ready[slot] = tick + cooldown
 		_cooldowns[slot] = cooldown
 		_cycle = {"tick": tick, "release": tick + int(offsets.back()) + 6, "level": level, "offsets": offsets}
-		events.append({"kind": "prepare", "tick": tick, "slot": slot, "level": level, "position": origin, "origin": origin, "direction": direction})
+		events.append({"kind": "prepare", "tick": tick, "slot": slot, "level": level, "offsets": offsets, "position": origin, "origin": origin, "direction": direction})
 	if not _cycle.is_empty() and tick - int(_cycle["tick"]) in _cycle["offsets"]:
 		_fire_projectile(tick, slot, _cycle["level"], origin, direction.normalized(), RANGE, "", events)
 	_step_merc(tick, encounters, events)
@@ -407,6 +411,9 @@ func _first_contact(start: Vector3, end: Vector3, radius: float, enemies: Array,
 	elif weak:
 		var weak_center: Vector3 = target["weak_center"]
 		position = weak_center + (center - weak_center).limit_length(target["weak_radius"])
+		if target.kind == "H" and not target.shielded:
+			part = "body"
+			weak = false
 	return {"position": position, "center": center, "enemy": target, "part": part, "weak": weak}
 
 func _enemy_root(enemy: Dictionary) -> Vector3:

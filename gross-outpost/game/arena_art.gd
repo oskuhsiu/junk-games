@@ -248,7 +248,7 @@ func arc(parent: Node3D, origin: Vector3, inner: float, outer: float, left: floa
 
 func toy(parent: Node3D, kind: String) -> Dictionary:
 	var root := node(parent)
-	var shadow := shape(root, "ball", Vector3(0, 0.025, 0), Vector3(1.0, 0.035, 0.86), Color(0.13, 0.11, 0.09, 0.29), true)
+	shape(root, "ball", Vector3(0, 0.025, 0), Vector3(1.0, 0.035, 0.86), Color(0.13, 0.11, 0.09, 0.29), true)
 	var rig := node(root)
 	var body := node(rig)
 	var boss := kind in ["mini", "king"]
@@ -334,7 +334,7 @@ func toy(parent: Node3D, kind: String) -> Dictionary:
 		disc(joint, Vector3(0, 0.47, 0.26), Vector3(0.39, 0.14, 0.39), CREAM, true)
 		disc(joint, Vector3(0, 0.47, 0.36), Vector3(0.17, 0.10, 0.17), INK)
 	weak.hide()
-	return {"root": root, "rig": rig, "body": body, "eye": eye, "hatch": hatch, "limbs": limbs, "arms": arms, "spring": spring, "key": key, "shield": shield, "hammers": hammers, "weak": weak, "shadow": shadow, "doors": doors, "pendulum": pendulum}
+	return {"root": root, "rig": rig, "body": body, "eye": eye, "hatch": hatch, "limbs": limbs, "arms": arms, "spring": spring, "key": key, "shield": shield, "hammers": hammers, "weak": weak, "doors": doors, "pendulum": pendulum}
 
 func build_shield(parent: Node3D) -> void:
 	disc(parent, Vector3.ZERO, Vector3(0.43, 0.042, 0.55), BRASS)

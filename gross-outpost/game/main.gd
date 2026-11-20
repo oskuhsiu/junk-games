@@ -1,0 +1,437 @@
+extends Node3D
+
+const EnemyField = preload("res://encounters.gd")
+const Arsenal = preload("res://weapons.gd")
+const Profile = preload("res://profile.gd")
+const Presentation = preload("res://arena.gd")
+const Interface = preload("res://interface.gd")
+
+const LEVEL_NAMES := ["弧牆防守", "獨槌鼓長", "雙槌鐘樓王"]
+const TALENTS := ["pierce", "part_pierce", "stumble", "follow_up"]
+
+var encounters = EnemyField.new()
+var weapons = Arsenal.new()
+var profile = Profile.new()
+var arena = Presentation.new()
+var hud = Interface.new()
+var frame := SubViewportContainer.new()
+var viewport := SubViewport.new()
+var camera := Camera3D.new()
+
+var state := "lobby"
+var ui_revision := 0
+var return_state := "battle"
+var tick := 0
+var level := 1
+var wall := 3
+var won := false
+var gained := 0
+var result_frames := 0
+var profile_error := ""
+var write_pending := false
+var doors_open := false
+var thresholds: Array[int] = [100, 200]
+var card_options: Array[String] = []
+var last_events: Array[Dictionary] = []
+
+var yaw := 0.0
+var pitch := 0.0
+var queued_aim := Vector2.ZERO
+var sensor_time := 0
+var accept_sensor := false
+var recenter := false
+var pending_flip := 0
+var pending_switch := 0
+var fire_held := false
+var fire_tap := false
+var touches: Dictionary = {}
+var captured: Dictionary = {}
+var release_barrier: Dictionary = {}
+var mouse_aim := false
+var reticle_until := -1
+var reticle_weak := false
+var threat_since: Dictionary = {}
+
+func _ready() -> void:
+	add_child(frame)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.stretch = true
+	frame.add_child(viewport)
+	viewport.own_world_3d = true
+	viewport.msaa_3d = Viewport.MSAA_2X
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.add_child(arena)
+	viewport.add_child(camera)
+	camera.position = Vector3(0.0, 1.65, 0.0)
+	camera.fov = 60.0
+	camera.current = true
+	arena.set_camera(camera)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	layer.add_child(hud)
+	hud.game = self
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	get_viewport().size_changed.connect(_layout)
+	if OS.has_feature("mobile"):
+		DisplayServer.orientation_changed.connect(_pause_on_system_interruption)
+	_layout()
+	_load_profile()
+	encounters.reset(level)
+	_set_view()
+
+func _layout() -> void:
+	var window_size := Vector2(get_window().size)
+	var safe := Rect2(Vector2.ZERO, window_size)
+	if OS.has_feature("mobile"):
+		var native := DisplayServer.get_display_safe_area()
+		if native.size.x > 0 and native.size.y > 0:
+			safe = safe.intersection(Rect2(native))
+	if safe.size.x <= 0.0 or safe.size.y <= 0.0:
+		safe = Rect2(Vector2.ZERO, window_size)
+	var h := minf(safe.size.y, safe.size.x * 0.75)
+	var fitted := Vector2(h * 4.0 / 3.0, h)
+	if OS.has_feature("mobile") and fitted != frame.size and state == "battle":
+		_pause()
+	frame.size = fitted
+	frame.position = safe.get_center() - frame.size * 0.5
+	hud.position = frame.position
+	hud.size = frame.size
+
+func _physics_process(delta: float) -> void:
+	if state == "battle":
+		_sample_gyro()
+		if not OS.has_feature("mobile"):
+			queued_aim += Input.get_vector("ui_left", "ui_right", "ui_down", "ui_up") * 74.0 * delta
+		advance()
+	elif state == "result" and result_frames < 90:
+		result_frames += 1
+		arena.sync(encounters.enemies, [], tick + result_frames - 1)
+	hud.queue_redraw()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_pause_on_system_interruption()
+
+func _pause_on_system_interruption(_orientation: int = 0) -> void:
+	if state in ["battle", "supply", "contract", "resume"]:
+		_pause()
+
+func _sample_gyro() -> void:
+	if not OS.has_feature("mobile"):
+		return
+	var now := Time.get_ticks_usec()
+	var elapsed := (now - sensor_time) / 1000000.0
+	sensor_time = now
+	if not accept_sensor:
+		accept_sensor = true
+		return
+	if elapsed > 0.1:
+		return
+	queued_aim += gyro_delta(Input.get_gyroscope(), elapsed)
+
+func gyro_delta(rate_radians: Vector3, elapsed: float) -> Vector2:
+	if elapsed > 0.1:
+		return Vector2.ZERO
+	var rate := rate_radians * (180.0 / PI)
+	return Vector2(
+		0.0 if absf(rate.y) < 0.35 else -rate.y * elapsed * 2.5,
+		0.0 if absf(rate.x) < 0.35 else rate.x * elapsed * 1.25
+	)
+
+func _set_view() -> void:
+	camera.rotation_degrees = Vector3(pitch, -yaw, 0.0)
+
+func advance() -> void:
+	if state != "battle":
+		return
+	if recenter:
+		yaw = 0.0
+		pitch = 0.0
+		recenter = false
+	else:
+		yaw = clampf(yaw + queued_aim.x, -65.0, 65.0)
+		pitch = clampf(pitch + queued_aim.y, -20.0, 25.0)
+	queued_aim = Vector2.ZERO
+	_set_view()
+	var boss_was_present: bool = encounters.boss_started
+	encounters.step(tick, doors_open)
+	if level == 3 and not boss_was_present and encounters.boss_started:
+		arena.set_flip_available(true)
+	last_events.clear()
+	if pending_flip != 0:
+		encounters.activate_flip(pending_flip, tick)
+		pending_flip = 0
+	for flip in encounters.flip_step(tick):
+		if flip.age != 0:
+			continue
+		flip["kind"] = "flip"
+		last_events.append(flip)
+		for saved in flip.get("saved", []):
+			last_events.append({"kind": "save", "theta": saved.theta})
+	for press in range(pending_switch):
+		weapons.request_switch()
+	pending_switch = 0
+	var aim := camera.project_ray_normal(Vector2(viewport.size) * Interface.RETICLE_POSITION)
+	last_events.append_array(weapons.step(tick, camera.position, aim, fire_held or fire_tap, encounters))
+	fire_tap = false
+	for impact in encounters.impacts(tick):
+		wall = maxi(wall - 1, 0)
+		last_events.append({
+			"kind": "wall_hit", "theta": impact.theta, "enemy": impact.enemy,
+			"position": Vector3(sin(deg_to_rad(impact.theta)) * 4.5, 1.05, -cos(deg_to_rad(impact.theta)) * 4.5),
+			"remaining": wall
+		})
+	var cleared: bool = encounters.complete and not encounters.enemies.any(func(enemy): return enemy.alive)
+	if wall == 0 or cleared:
+		won = wall > 0
+		if not won:
+			last_events = last_events.filter(func(event): return event.kind != "save")
+		last_events.append({"kind": "win" if won else "loss", "remaining": wall})
+		_finish()
+	elif not thresholds.is_empty() and weapons.score >= thresholds.front():
+		_supply()
+	for event in last_events:
+		if event.kind in ["hit", "detach", "kill", "sticky"] and event.get("source", "player") == "player":
+			reticle_weak = bool(event.get("weak", false)) or (reticle_until == tick + 6 and reticle_weak)
+			reticle_until = tick + 6
+	arena.set_equipped(weapons.slot, weapons.ready(tick))
+	arena.set_wall_health(wall)
+	arena.present(last_events, tick)
+	arena.sync(encounters.enemies, weapons.projectiles, tick)
+	tick += 1
+
+func _start() -> void:
+	if not profile_error.is_empty():
+		return
+	encounters.reset(level)
+	weapons.reset(profile.data.talents)
+	wall = 3
+	won = false
+	gained = 0
+	tick = 0
+	doors_open = false
+	thresholds.assign([100, 200])
+	last_events.clear()
+	yaw = 0.0
+	pitch = 0.0
+	_set_view()
+	arena.reset()
+	reticle_until = -1
+	threat_since.clear()
+	_transition("battle")
+
+func _finish() -> void:
+	gained = profile.finish(level, won, weapons.milestones)
+	result_frames = 0
+	_transition("result")
+	_save_profile()
+
+func _supply() -> void:
+	card_options = weapons.cards(thresholds.front(), level)
+	_transition("supply")
+
+func _select(card: String, side: int = 0) -> void:
+	weapons.select_card(card, side)
+	if side != 0:
+		arena.set_mercenary(side)
+	var awarded: int = thresholds.pop_front()
+	if awarded == 100:
+		doors_open = true
+	if not thresholds.is_empty() and weapons.score >= thresholds.front():
+		_supply()
+	else:
+		_transition("resume")
+
+func _pause() -> void:
+	return_state = state if state != "battle" else "resume"
+	_transition("pause")
+
+func _transition(next: String) -> void:
+	state = next
+	ui_revision += 1
+	for finger in touches:
+		release_barrier[finger] = true
+	captured.clear()
+	fire_tap = false
+	fire_held = false
+	mouse_aim = false
+	pending_flip = 0
+	pending_switch = 0
+	recenter = false
+	queued_aim = Vector2.ZERO
+	accept_sensor = false
+	if state == "lobby":
+		arena.reset()
+	arena.set_paused(state in ["pause", "supply", "contract", "resume"])
+
+func _load_profile() -> void:
+	profile_error = "" if profile.load_profile() == OK else "進度讀取失敗"
+	arena.set_reduced_motion(profile.data.reduced_motion)
+
+func _save_profile() -> void:
+	write_pending = profile.save_profile() != OK
+	profile_error = "儲存失敗" if write_pending else ""
+
+func _activate(action: String) -> void:
+	match action:
+		"start", "retry":
+			_start()
+		"lobby":
+			if not write_pending:
+				_transition("lobby")
+		"next":
+			if level < profile.data.highest_unlocked and not write_pending:
+				level += 1
+				_transition("lobby")
+		"talents", "settings":
+			_transition(action)
+		"back":
+			_transition("lobby")
+		"profile_retry":
+			if write_pending:
+				_save_profile()
+			else:
+				_load_profile()
+		"motion":
+			if profile_error.is_empty():
+				profile.data.reduced_motion = not profile.data.reduced_motion
+				arena.set_reduced_motion(profile.data.reduced_motion)
+				_save_profile()
+		"pause":
+			_pause()
+		"continue":
+			_transition(return_state)
+		"resume":
+			_transition("battle")
+		"front":
+			yaw = 0.0
+			pitch = 0.0
+			_set_view()
+			_transition("battle")
+		"recenter":
+			recenter = true
+			queued_aim = Vector2.ZERO
+		"switch":
+			pending_switch += 1
+		"flip_left":
+			if pending_flip == 0:
+				pending_flip = -1
+		"flip_right":
+			if pending_flip == 0:
+				pending_flip = 1
+		"contract_back":
+			_transition("supply")
+		"contract_left", "contract_right":
+			_select("守翼合約", -1 if action == "contract_left" else 1)
+		"skip":
+			result_frames = 90
+		_:
+			if action.begins_with("level_"):
+				level = int(action.get_slice("_", 1))
+			elif action.begins_with("card_"):
+				var card := card_options[int(action.get_slice("_", 1))]
+				if card == "守翼合約":
+					_transition("contract")
+				else:
+					_select(card)
+			elif action.begins_with("talent_"):
+				var id: String = action.trim_prefix("talent_")
+				if profile_error.is_empty() and profile.set_talent(id, not profile.data.talents.has(id)):
+					_save_profile()
+
+func _point(id: int, point: Vector2, down: bool) -> void:
+	var action: String = hud.action_at(point - frame.position)
+	if down:
+		touches[id] = true
+		if id not in release_barrier and not action.is_empty():
+			captured[id] = action
+			if action == "fire":
+				fire_tap = true
+				fire_held = true
+	else:
+		touches.erase(id)
+		release_barrier.erase(id)
+		var original: String = captured.get(id, "")
+		captured.erase(id)
+		if original == "fire":
+			fire_held = captured.values().has("fire")
+		elif not original.is_empty() and action == original:
+			_activate(action)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		_point(event.index, event.position, event.pressed)
+	elif event is InputEventScreenDrag:
+		if captured.get(event.index) == "fire" and hud.action_at(event.position - frame.position) != "fire":
+			captured.erase(event.index)
+			fire_held = captured.values().has("fire")
+	elif event is InputEventMouseButton and not OS.has_feature("mobile"):
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_point(-1, event.position, event.pressed)
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			mouse_aim = event.pressed and state == "battle"
+	elif event is InputEventMouseMotion and state == "battle" and mouse_aim:
+		queued_aim += event.relative * Vector2(0.20, -0.20)
+	elif event is InputEventKey and not event.echo and not OS.has_feature("mobile"):
+		if event.physical_keycode == KEY_SPACE and state == "battle":
+			fire_held = event.pressed
+			fire_tap = fire_tap or event.pressed
+		elif event.pressed and event.physical_keycode == KEY_ESCAPE and state == "battle":
+			_pause()
+		elif event.pressed and event.physical_keycode == KEY_R and state == "battle":
+			_activate("recenter")
+		elif event.pressed and event.physical_keycode == KEY_Q and state == "battle":
+			_activate("switch")
+
+func threat_arrows() -> Dictionary:
+	var arrows: Dictionary = {}
+	for enemy in encounters.enemies:
+		if not enemy.alive:
+			continue
+		var boss: bool = enemy.kind in ["mini", "king"]
+		var charging: bool = enemy.get("threat_charging", false)
+		if (boss and not charging) or (not boss and enemy.r > 9.0 and not charging):
+			continue
+		var angle := deg_to_rad(float(enemy.get("threat_theta", enemy.theta)))
+		var distance: float = 4.5 if boss else enemy.r
+		var point := Vector3(sin(angle) * distance, 1.05 if boss else 1.45 + float(enemy.y), -cos(angle) * distance)
+		var edge := ""
+		if camera.is_position_behind(point):
+			edge = "right" if wrapf(rad_to_deg(angle) - yaw, -180.0, 180.0) > 0.0 else "left"
+		else:
+			var p := camera.unproject_position(point) / Vector2(viewport.size)
+			if p.x < 0.0 or p.x > 1.0:
+				edge = "left" if p.x < 0.0 else "right"
+			elif p.y < 0.0 or p.y > 1.0:
+				edge = "up" if p.y < 0.0 else "down"
+		if edge.is_empty():
+			continue
+		var rank := 0 if boss else (1 if charging else 2)
+		var order: float = float(enemy.impact_tick) if charging else distance
+		if edge not in arrows or rank < arrows[edge].rank or (rank == arrows[edge].rank and order < arrows[edge].order):
+			arrows[edge] = {"rank": rank, "order": order, "charging": charging, "id": enemy.id}
+	for edge in ["left", "right", "up", "down"]:
+		if edge not in arrows:
+			threat_since.erase(edge)
+			continue
+		if edge not in threat_since or threat_since[edge].id != arrows[edge].id:
+			threat_since[edge] = {"id": arrows[edge].id, "tick": tick}
+		arrows[edge]["bright"] = arrows[edge].charging or tick - int(threat_since[edge].tick) < 6
+	return arrows
+
+func reticle_tint() -> Color:
+	if tick <= reticle_until:
+		return Color("#ffd06a") if reticle_weak else Color.WHITE
+	return Color(1.0, 1.0, 1.0, 0.65)
+
+func current_weapon_ready() -> bool:
+	return weapons.ready(tick)
+
+func cooldown_progress() -> float:
+	return weapons.cooldown_progress(tick)
+
+func can_switch_weapon() -> bool:
+	return weapons.can_switch()
+
+func weapon_title() -> String:
+	return weapons.title()

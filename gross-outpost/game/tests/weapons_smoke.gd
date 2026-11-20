@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_sticky_bounce()
 	_blast_occlusion()
 	_blast_weak_point()
+	_blast_shieldless_shoulder()
 	_merc_timing()
 	if failures == 0:
 		print("Weapon smoke checks passed")
@@ -154,6 +155,18 @@ func _blast_weak_point() -> void:
 				result_events.append(event.kind)
 	_check(result_events == ["kill", "detach", "save"], "Bomb resolves nearby victims in birth order and reports the canceled attack")
 	_check(not nearby.alive and shield.alive and not shield.shielded and shield.hp == 4 and weapons.score == 30, "Direct weak hit detaches the shield and excludes the same target from the blast")
+
+func _blast_shieldless_shoulder() -> void:
+	_start()
+	weapons.select_card("大便炸彈")
+	var shield := _spawn("shield", "H", 0, 4.9)
+	shield.shielded = false
+	encounters._enter(shield, "charge", 0, 60)
+	encounters._update_pose(shield, 0)
+	var direction := EYE.direction_to(shield.weak_center)
+	for tick in range(12):
+		_step(tick, tick == 0, direction)
+	_check(shield.hp == 1 and shield.blast_until == 28 and shield.impact_tick == 60, "Shieldless shoulder receives ordinary blast recovery and retains attack timing")
 
 func _merc_timing() -> void:
 	_start()
