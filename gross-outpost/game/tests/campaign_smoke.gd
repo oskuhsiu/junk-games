@@ -18,6 +18,7 @@ func _run() -> void:
 	game.set_physics_process(false)
 	await process_frame
 	_test_bad_profile()
+	_test_save_retry()
 	_test_aim()
 	_test_rescue(true)
 	_test_rescue(false)
@@ -53,6 +54,27 @@ func _test_bad_profile() -> void:
 	_expect(game.profile_error == "進度讀取失敗", "load failure remains available for retry")
 	DirAccess.remove_absolute(profile_path)
 	game._load_profile()
+
+func _test_save_retry() -> void:
+	game._start()
+	game._pause()
+	var blocked_path := profile_path + ".tmp"
+	_expect(DirAccess.make_dir_absolute(blocked_path) == OK, "temporary save path is blocked")
+	game._activate("motion")
+	_expect(game.write_pending and not game.profile_error.is_empty(), "a failed write opens the retry prompt")
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	game._input(escape)
+	game._activate("continue")
+	_expect(game.state == "pause", "neither Escape nor a stale continue action passes through the retry prompt")
+	DirAccess.remove_absolute(blocked_path)
+	game._activate("profile_retry")
+	game._load_profile()
+	_expect(not game.write_pending and game.profile_error.is_empty() and game.profile.data.reduced_motion, "retry persists the pending setting")
+	game._activate("motion")
+	game._activate("continue")
+	_expect(game.state == "battle", "play resumes after the write succeeds")
 
 func _test_aim() -> void:
 	game._start()

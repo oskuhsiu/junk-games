@@ -60,14 +60,19 @@ func set_camera(value: Camera3D) -> void:
 	first_person = art.node(camera)
 	first_person.name = "FirstPerson"
 	face = art.node(first_person)
+	face.scale = Vector3.ONE * 0.86
 	upper_lip = art.node(face)
 	art.shape(upper_lip, "ball", Vector3(0, -0.025, -0.019), Vector3(0.134, 0.054, 0.116), Art.SKIN, true)
 	art.shape(upper_lip, "ball", Vector3(0, -0.023, -0.069), Vector3(0.111, 0.037, 0.055), Color("#a95a50"), true)
 	art.shape(upper_lip, "ball", Vector3(0, -0.012, -0.063), Vector3(0.142, 0.038, 0.062), Color("#e68b74"), true)
+	var rim := art.ring(upper_lip, Vector3(0, 0.006, -0.087), 0.014, 0.029, Color("#b8524f"), true)
+	rim.scale = Vector3(1.22, 1, 0.85)
+	rim.rotation.x = 0.30
+	art.shape(rim, "ball", Vector3.ZERO, Vector3(0.032, 0.009, 0.032), Color("#6a373b"), true)
 	mouth_anchor = art.node(upper_lip, Vector3(0, -0.020, -0.097))
 	for side in [-1.0, 1.0]:
 		cheeks.append(art.shape(face, "ball", Vector3(side * 0.055, -0.032, 0.016), Vector3(0.093, 0.066, 0.089), Art.SKIN, true))
-		var crest := art.shape(upper_lip, "ball", Vector3(side * 0.033, 0.003, -0.060), Vector3(0.072, 0.024, 0.058), Color("#f5a28a"), true)
+		var crest := art.shape(upper_lip, "ball", Vector3(side * 0.025, 0.002, -0.065), Vector3(0.069, 0.016, 0.040), Color("#c57565"))
 		crest.rotation.y = -side * 0.32
 	for slot in [1, 2]:
 		var hand := art.node(first_person)
@@ -278,7 +283,7 @@ func _update_body() -> void:
 		cheek_puff += 0.08 * (minf(1.0, float(age + 1) / 3.0) if age < last else maxf(0.0, 1.0 - float(age - last) / 9.0))
 	for cheek in cheeks:
 		cheek.scale.x = 0.093 * cheek_puff
-	face.position = _view_at(Vector2(0.50, lerpf(1.13, 0.967, show_mouth)), 0.51)
+	face.position = _view_at(Vector2(0.50, lerpf(1.13, 1.01, show_mouth)), 0.51)
 	var recoil := 1.0 - clampf(float(shot_age) / 5.0, 0.0, 1.0) if prep_slot == 0 else 0.0
 	upper_lip.scale = Vector3(0.87 if preparing else 1.0 + 0.19 * recoil, 1.0, 1.11 if preparing else 1.0 - 0.14 * recoil)
 	for slot in [1, 2]:

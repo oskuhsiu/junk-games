@@ -1,31 +1,91 @@
 extends Control
 
-const EnemyField = preload("res://encounters.gd")
-
+const Field = preload("res://encounters.gd")
+const CombatHUD = preload("res://combat_hud.gd")
+const COVER = preload("res://art/title-illustration.webp")
+const SUPPLIES = preload("res://art/supply-illustrations.webp")
+const DISPLAY = preload("res://art/type/BarlowCondensed-BlackItalic.ttf")
+const TYPEFACE = preload("res://art/type/OutpostTC.ttf")
 const RETICLE_POSITION := Vector2(0.50, 0.44)
-const PAPER := Color("#fff0ca")
-const INK := Color("#152627")
-const GOLD := Color("#ffd06a")
-const MINT := Color("#79e2c0")
-const CREAM := Color("#f3e8cc")
-const DANGER := Color("#ff8c73")
-const HUD_FILL := Color(0.07, 0.14, 0.14, 0.92)
+const PAGE := Vector2(1024, 768)
+const INK := Color("#132f32")
+const TEAL := Color("#1c4a48")
+const PAPER := Color("#f5e6bd")
+const CREAM := Color("#fff4d5")
+const RULE := Color("#baab83")
+const MUTED := Color("#655f4c")
+const GOLD := Color("#f7bd54")
+const RED := Color("#ad3928")
+const HOT_RED := Color("#ca4b31")
+const CENTER := HORIZONTAL_ALIGNMENT_CENTER
+const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
+const LEVEL_BRIEFS := ["守住弧牆，擊退 16 隻發條兵。", "拆掉鼓長的槌臂，再瞄準胸扣。", "拆掉鐘王雙槌，再擊中鐘擺。"]
 const TALENT_NAMES := ["穿列", "拆件穿列", "絆步", "追扣放倒"]
+const TALENT_TEXT := ["口水擊倒前排，可再擊中一名後排。", "打落部件的口水也能穿過前排。", "口水首次擊中行進中的普通兵可絆住牠。", "絆步時再以口水命中，可延長停頓。"]
 const CARD_TEXT := {
-	"口水連發": "嘴吐三顆較粗的口水",
-	"五連吐": "嘴吐五顆更粗的口水",
-	"彈指鼻屎": "快速彈射，傷害並定身",
-	"彈跳鼻屎": "彈向附近另一隻敵人",
-	"大便炸彈": "碰撞時濺射附近敵人",
-	"大便重爆": "爆炸更大、能更快再投",
-	"守翼合約": "雇一位傭兵守指定翼"
+	"口水連發": ["連吐三發口水", "每一發都能重新瞄準"],
+	"五連吐": ["連吐五發口水", "彈徑加大"],
+	"彈指鼻屎": ["彈出黏球", "擊傷並定住普通兵"],
+	"彈跳鼻屎": ["黏球命中後彈跳", "可再黏住附近一名敵人"],
+	"大便炸彈": ["拋出一顆便彈", "爆開時波及附近敵人"],
+	"大便重爆": ["擴大爆炸範圍", "縮短再次投擲的等待"],
+	"守翼合約": ["挑選左翼或右翼", "雇用傭兵協防該側"]
 }
 
 var game
 var regions: Dictionary = {}
 var circles: Dictionary = {}
 var drawn_revision := -1
-var font: Font = ThemeDB.fallback_font
+var display_font: Font = DISPLAY
+var body_font := FontVariation.new()
+var bold_font := FontVariation.new()
+var combat := CombatHUD.new()
+
+func _ready() -> void:
+	body_font.base_font = TYPEFACE
+	body_font.variation_opentype = {"weight": 475.0}
+	bold_font.base_font = TYPEFACE
+	bold_font.variation_opentype = {"weight": 740.0}
+
+func _draw() -> void:
+	regions.clear()
+	circles.clear()
+	if game == null or size.y < 1.0:
+		return
+	drawn_revision = game.ui_revision
+	draw_set_transform(Vector2.ZERO, 0, size / PAGE)
+	match game.state:
+		"lobby":
+			_lobby()
+		"battle":
+			combat.paint(self, true)
+		"settings", "talents":
+			draw_texture_rect(COVER, Rect2(Vector2.ZERO, PAGE), false)
+			draw_rect(Rect2(Vector2.ZERO, PAGE), Color(0.035, 0.10, 0.11, 0.73))
+			if game.state == "settings":
+				_settings()
+			else:
+				_talents()
+		"pause", "supply", "contract":
+			draw_rect(Rect2(Vector2.ZERO, PAGE), Color(0.035, 0.10, 0.11, 0.68))
+			match game.state:
+				"pause": _pause_sheet()
+				"supply": _supply()
+				"contract": _contract()
+		"result":
+			if game.result_frames < 90:
+				combat.paint(self, false)
+				_button("skip", Rect2(824, 666, 155, 61), "跳過", "next")
+			else:
+				draw_rect(Rect2(Vector2.ZERO, PAGE), Color(0.035, 0.10, 0.11, 0.70))
+				_result()
+	if not game.profile_error.is_empty():
+		_save_error()
+	var focus: String = game.menu_focus
+	if not focus.is_empty():
+		var at := Rect2(regions[focus].position * PAGE / size, regions[focus].size * PAGE / size).grow(4)
+		draw_rect(at, INK, false, 5)
+		draw_rect(at, GOLD, false, 2)
 
 func action_at(point: Vector2) -> String:
 	if drawn_revision != game.ui_revision:
@@ -35,265 +95,311 @@ func action_at(point: Vector2) -> String:
 			return action
 	return ""
 
-func _rect(x: float, y: float, w: float, h: float) -> Rect2:
-	return Rect2(Vector2(x, y) * size, Vector2(w, h) * size)
+func mark_action(action: String, at: Rect2, radius: float = 0.0) -> void:
+	var factor := size / PAGE
+	regions[action] = Rect2(at.position * factor, at.size * factor)
+	if radius > 0:
+		circles[action] = radius * factor.y
 
-func _label(at: Rect2, value: String, scale: float, color: Color = PAPER) -> void:
-	var height := maxi(11, roundi(size.y * scale))
-	var baseline := at.get_center().y + height * 0.30
-	draw_string(font, Vector2(at.position.x, baseline), value, HORIZONTAL_ALIGNMENT_CENTER, at.size.x, height, color)
+func is_hot(action: String) -> bool:
+	if game.captured.values().has(action):
+		return true
+	if OS.has_feature("mobile") or game.keyboard_menu or not regions.has(action):
+		return false
+	var mouse := get_local_mouse_position()
+	return regions[action].has_point(mouse) and (action not in circles or mouse.distance_to(regions[action].get_center()) <= circles[action])
 
-func _panel(at: Rect2, fill: Color, border: Color, rounding: float = 0.012) -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = border
-	box.set_border_width_all(2)
-	box.set_corner_radius_all(maxi(2, roundi(size.y * rounding)))
-	draw_style_box(box, at)
+func text_box(at: Rect2, value: String, px: int, color: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, face: Font = null) -> void:
+	if face == null:
+		face = body_font
+	var width := face.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if width > at.size.x:
+		px = maxi(1, floori(px * at.size.x / width))
+	var baseline := at.get_center().y + (face.get_ascent(px) - face.get_descent(px)) * 0.5
+	draw_string(face, Vector2(at.position.x, roundf(baseline)), value, align, at.size.x, px, color)
 
-func _button(action: String, at: Rect2, value: String, active: bool = true, prominent: bool = false) -> void:
+func plate(at: Rect2, fill: Color, edge: Color, radius: float = 6.0, border: int = 2) -> void:
+	var corner := minf(radius, minf(at.size.x, at.size.y) * 0.5)
+	var x := at.position.x
+	var y := at.position.y
+	var right := at.end.x
+	var bottom := at.end.y
+	var outline := PackedVector2Array([Vector2(x + corner, y), Vector2(right - corner, y), Vector2(right, y + corner), Vector2(right, bottom - corner), Vector2(right - corner, bottom), Vector2(x + corner, bottom), Vector2(x, bottom - corner), Vector2(x, y + corner)])
+	draw_colored_polygon(outline, fill)
+	if border > 0:
+		outline.append(outline[0])
+		draw_polyline(outline, edge, border, true)
+
+func _rivet(at: Vector2) -> void:
+	draw_circle(at, 5, INK, true, -1, true)
+	draw_circle(at, 3.5, GOLD, true, -1, true)
+	draw_line(at + Vector2(-1.8, 1.8), at + Vector2(1.8, -1.8), MUTED, 1.5, true)
+
+func _sheet(at: Rect2) -> void:
+	plate(Rect2(at.position + Vector2(0, 5), at.size), INK, INK, 15, 3)
+	plate(at, PAPER, INK, 15, 4)
+	plate(at.grow(-6), PAPER, RULE, 11, 1)
+	for x in [at.position.x + 15, at.end.x - 15]:
+		for y in [at.position.y + 15, at.end.y - 15]:
+			_rivet(Vector2(x, y))
+
+func _icon(kind: String, at: Vector2, radius: float, ink: Color) -> void:
+	var weight := maxf(2.0, radius * 0.22)
+	match kind:
+		"gear":
+			for i in 8:
+				var outward := Vector2.from_angle(i * TAU / 8)
+				draw_line(at + outward * radius * 0.68, at + outward * radius, ink, weight * 1.65, true)
+			draw_arc(at, radius * 0.56, 0, TAU, 32, ink, weight * 2.2, true)
+		"key":
+			draw_arc(at + Vector2(-0.37, -0.34) * radius, radius * 0.34, 0, TAU, 22, ink, weight, true)
+			draw_arc(at + Vector2(0.37, -0.34) * radius, radius * 0.34, 0, TAU, 22, ink, weight, true)
+			draw_line(at + Vector2.UP * radius * 0.28, at + Vector2.DOWN * radius * 0.85, ink, weight, true)
+			draw_line(at + Vector2(-0.28, 0.61) * radius, at + Vector2(0.28, 0.61) * radius, ink, weight, true)
+		"lock":
+			draw_arc(at + Vector2.UP * radius * 0.17, radius * 0.45, PI, TAU, 18, ink, weight, true)
+			draw_rect(Rect2(at + Vector2(-0.61, -0.17) * radius, Vector2(1.22, 0.95) * radius), ink)
+		"next", "back":
+			var sign_x := 1 if kind == "next" else -1
+			draw_polyline(PackedVector2Array([at + Vector2(-0.42 * sign_x, -0.70) * radius, at + Vector2(0.36 * sign_x, 0) * radius, at + Vector2(-0.42 * sign_x, 0.70) * radius]), ink, weight * 1.5, true)
+		"check":
+			draw_polyline(PackedVector2Array([at + Vector2(-0.76, -0.02) * radius, at + Vector2(-0.18, 0.57) * radius, at + Vector2(0.83, -0.61) * radius]), ink, weight * 1.20, true)
+
+func _button(action: String, at: Rect2, caption: String, icon: String = "", primary: bool = false, active: bool = true) -> void:
 	if active:
-		regions[action] = at
-	var fill := GOLD if prominent and active else Color("#203333")
-	var edge := MINT if active else Color("#5f7063")
-	_panel(at, fill, edge)
-	_label(at, value, 0.027, INK if prominent and active else (PAPER if active else Color("#a4ae9e")))
+		mark_action(action, at)
+	var fill := RED if primary else TEAL
+	if active and is_hot(action):
+		fill = HOT_RED if primary else Color("#326662")
+	if not active:
+		fill = Color("#8a8775")
+	plate(Rect2(at.position + Vector2(0, 3), at.size), INK, INK, 8, 2)
+	plate(at, fill, INK, 8, 2)
+	plate(at.grow(-4), fill, Color(CREAM, 0.45), 5, 1)
+	var label_at := at.grow(-9)
+	if not icon.is_empty():
+		var icon_x := at.end.x - 30 if icon == "next" else at.position.x + 29
+		_icon(icon, Vector2(icon_x, at.get_center().y), 12, GOLD if primary else CREAM)
+		label_at.size.x -= 35
+		if icon != "next":
+			label_at.position.x += 35
+	text_box(label_at, caption, 27 if primary else 22, CREAM, CENTER, bold_font)
 
-func _round(action: String, center: Vector2, diameter: float, value: String, enabled: bool = true) -> void:
-	var at := center * size
-	var radius := diameter * size.y * 0.5
-	if enabled:
-		regions[action] = Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
-		circles[action] = radius
-	draw_circle(at, radius, Color(0.07, 0.14, 0.14, 0.84), true, -1.0, true)
-	var ready: bool = enabled and (action != "fire" or game.current_weapon_ready())
-	var ring := GOLD if ready else Color("#8a9b89")
-	draw_arc(at, radius - 2.0, 0.0, TAU, 56, ring, 2.5, true)
-	if action == "fire" and not ready:
-		draw_arc(at, radius - 2.0, -PI * 0.5, TAU * game.cooldown_progress() - PI * 0.5, 56, GOLD, 3.5, true)
-	_label(Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2), value, 0.023)
+func _lobby() -> void:
+	draw_rect(Rect2(Vector2.ZERO, PAGE), INK)
+	var cover_width := float(COVER.get_width())
+	draw_texture_rect_region(COVER, Rect2(0, 0, 1024, 462), Rect2(0, 0, cover_width, cover_width * 462 / 1024))
+	for line in [["GROSS", 144], ["OUTPOST", 252]]:
+		var origin := Vector2(40, line[1])
+		draw_string(display_font, origin + Vector2(5, 6), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 146, INK)
+		draw_string(display_font, origin, line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 146, CREAM)
+	var title_at := Rect2(46, 266, 376, 63)
+	plate(title_at, INK, GOLD, 4, 1)
+	text_box(title_at, "噁作劇前哨站", 38, GOLD, CENTER, bold_font)
+	_button("settings", Rect2(860, 24, 135, 52), "設定", "gear")
+	_sheet(Rect2(14, 421, 996, 332))
+	text_box(Rect2(46, 443, 234, 46), "關卡選擇", 34, INK, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	text_box(Rect2(260, 452, 151, 33), "已開放　%d / 3" % game.profile.data.highest_unlocked, 18, MUTED)
+	draw_line(Vector2(424, 451), Vector2(424, 482), RULE, 1.5)
+	text_box(Rect2(446, 447, 527, 41), LEVEL_BRIEFS[game.level - 1], 22, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	draw_line(Vector2(44, 499), Vector2(980, 499), RULE, 1.5)
+	for i in 3:
+		_level_ticket(i, Rect2(44 + 317 * i, 516, 302, 110))
+	draw_line(Vector2(44, 645), Vector2(980, 645), RULE, 1.5)
+	var points: int = game.profile.available_points()
+	_button("talents", Rect2(44, 664, 164, 61), "天賦 +%d" % points if points > 0 else "天賦", "key")
+	var mobile := OS.has_feature("mobile")
+	text_box(Rect2(233, 663, 370, 30), "橫持 iPad，轉動機身瞄準" if mobile else "方向鍵或滑鼠右鍵拖曳瞄準", 19, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	text_box(Rect2(233, 695, 370, 26), "按住開火可連續射擊" if mobile else "按住空白鍵或開火鈕射擊", 17, MUTED)
+	_button("start", Rect2(662, 662, 318, 65), "開始防守", "next", true, game.profile_error.is_empty())
 
-func _headline(title: String, y: float = 0.20) -> void:
-	_label(_rect(0.05, y, 0.90, 0.10), title, 0.061)
+func _level_ticket(index: int, at: Rect2) -> void:
+	var opened: bool = index + 1 <= game.profile.data.highest_unlocked
+	var selected: bool = index + 1 == game.level
+	var action := "level_%d" % (index + 1)
+	if opened:
+		mark_action(action, at)
+	var fill := TEAL if selected else (CREAM if opened else Color("#ded0ad"))
+	if opened and is_hot(action):
+		fill = fill.lightened(0.08) if selected else GOLD.lightened(0.35)
+	var edge := INK if opened else RULE
+	plate(at, fill, edge, 9, 2)
+	var color := CREAM if selected else INK
+	var accent := GOLD if selected else MUTED
+	text_box(Rect2(at.position + Vector2(6, 22), Vector2(57, 64)), "%02d" % (index + 1), 43, accent, CENTER, display_font)
+	draw_dashed_line(at.position + Vector2(68, 6), Vector2(at.position.x + 68, at.end.y - 6), accent, 1.2, 4)
+	text_box(Rect2(at.position + Vector2(84, 12), Vector2(206, 44)), game.LEVEL_NAMES[index], 26, color, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	var status := "已選擇" if selected else ("可出勤" if opened else "通過第 %d 關開放" % index)
+	_icon("check" if selected else ("next" if opened else "lock"), at.position + Vector2(92, 78), 9, accent)
+	text_box(Rect2(at.position + Vector2(108, 62), Vector2(184, 32)), status, 17, accent)
+	for x in [at.position.x, at.end.x]:
+		draw_circle(Vector2(x, at.get_center().y), 5, PAPER, true, -1, true)
 
-func _draw() -> void:
-	regions.clear()
-	circles.clear()
-	if game == null or size.y < 1.0:
-		return
-	var state: String = game.state
-	drawn_revision = game.ui_revision
-	if state in ["battle", "supply", "contract", "pause", "result"]:
-		_battle(state == "battle")
-	match state:
-		"lobby":
-			draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.11, 0.11, 0.64))
-			_label(_rect(0.10, 0.12, 0.80, 0.08), "GROSS OUTPOST", 0.051, GOLD)
-			_headline("噁作劇前哨站", 0.22)
-			for i in range(3):
-				var open: bool = game.profile.data.highest_unlocked >= i + 1
-				var title: String = game.LEVEL_NAMES[i] if open else "🔒 " + game.LEVEL_NAMES[i]
-				_button("level_%d" % (i + 1), _rect(0.08 + i * 0.29, 0.46, 0.26, 0.15), title, open, game.level == i + 1)
-			_button("settings", _rect(0.81, 0.05, 0.15, 0.07), "設定")
-			_button("talents", _rect(0.05, 0.83, 0.19, 0.10), "天賦")
-			_button("start", _rect(0.70, 0.83, 0.25, 0.10), "開始防守", game.profile_error.is_empty(), true)
-		"settings", "talents":
-			_shade(0.81)
-			_button("back", _rect(0.07, 0.82, 0.22, 0.10), "返回")
-			if state == "settings":
-				_headline("設定")
-				_motion_button(_rect(0.30, 0.43, 0.40, 0.10))
-				_supply_mode_button(_rect(0.30, 0.56, 0.40, 0.10))
-			else:
-				_headline("天賦")
-				_label(_rect(0.20, 0.32, 0.60, 0.06), "可用點數 %d" % game.profile.available_points(), 0.030, MINT)
-				for i in range(4):
-					var id: String = game.TALENTS[i]
-					var selected: bool = game.profile.data.talents.has(id)
-					var unlocked: bool = i % 2 == 0 or game.profile.data.talents.has(game.TALENTS[i - 1])
-					_button("talent_" + id, _rect(0.21 + 0.32 * floori(i / 2.0), 0.45 + 0.14 * (i % 2), 0.26, 0.10), TALENT_NAMES[i], unlocked, selected)
-		"supply":
-			_shade(0.55)
-			_headline("選一張卡", 0.12)
-			var count: int = game.card_options.size()
-			for i in range(count):
-				var center := (0.18 + 0.32 * i) if count == 3 else (0.14 + 0.24 * i)
-				var card_width := 0.25 if count == 3 else 0.21
-				var card: String = game.card_options[i]
-				var at := _rect(center - card_width * 0.5, 0.30, card_width, 0.48)
-				regions["card_%d" % i] = at
-				_panel(at, CREAM, GOLD)
-				var icon_at := Vector2(center * size.x, 0.47 * size.y)
-				_card_icon(icon_at, _card_action(card), size.y * 0.044)
-				_label(_rect(center - card_width * 0.5, 0.57, card_width, 0.06), card, 0.034, INK)
-				_label(_rect(center - card_width * 0.5, 0.65, card_width, 0.06), CARD_TEXT[card], 0.022, INK)
-		"contract":
-			_shade(0.55)
-			_headline("守翼合約")
-			_button("contract_left", _rect(0.18, 0.48, 0.28, 0.15), "守左翼", true, true)
-			_button("contract_right", _rect(0.54, 0.48, 0.28, 0.15), "守右翼", true, true)
-			_button("contract_back", _rect(0.07, 0.82, 0.22, 0.10), "返回選牌")
-		"pause":
-			_shade(0.62)
-			_headline("暫停", 0.14)
-			_button("continue", _rect(0.30, 0.32, 0.40, 0.09), "繼續", true, true)
-			_motion_button(_rect(0.30, 0.44, 0.40, 0.09))
-			_supply_mode_button(_rect(0.30, 0.56, 0.40, 0.09))
-			_button("lobby", _rect(0.30, 0.68, 0.40, 0.09), "退出本局", not game.write_pending)
-		"result":
-			if game.result_frames < 90:
-				_button("skip", _rect(0.79, 0.84, 0.16, 0.09), "跳過")
-			else:
-				_shade(0.62)
-				_headline("守住" if game.won else "失守")
-				_label(_rect(0.10, 0.36, 0.80, 0.10), "%d 分   ·   工事 %d / %d" % [game.weapons.score, game.wall, EnemyField.WALL_MAX_HP], 0.039, MINT)
-				_label(_rect(0.10, 0.48, 0.80, 0.08), "天賦點 +%d" % game.gained, 0.032)
-				_button("retry", _rect(0.11, 0.77, 0.23, 0.11), "重試", not game.write_pending, true)
-				_button("lobby", _rect(0.385, 0.77, 0.23, 0.11), "返回關前", not game.write_pending)
-				if game.won and game.level < 3:
-					_button("next", _rect(0.66, 0.77, 0.23, 0.11), "下一關", not game.write_pending)
-	if not game.profile_error.is_empty():
-		_panel(_rect(0.27, 0.65, 0.46, 0.10), INK, GOLD)
-		_label(_rect(0.29, 0.66, 0.27, 0.08), game.profile_error, 0.026)
-		_button("profile_retry", _rect(0.57, 0.67, 0.13, 0.06), "重試")
+func _heading(at: Rect2, title: String, detail: String = "") -> void:
+	text_box(Rect2(at.position, Vector2(at.size.x * 0.53, at.size.y)), title, 39, INK, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	if not detail.is_empty():
+		text_box(Rect2(at.position + Vector2(at.size.x * 0.55, 0), Vector2(at.size.x * 0.45, at.size.y)), detail, 20, TEAL, RIGHT, bold_font)
+	draw_line(Vector2(at.position.x, at.end.y + 7), at.end + Vector2(0, 7), RULE, 2)
 
-func _shade(opacity: float) -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.09, 0.09, opacity))
+func _stage_name() -> String:
+	return "第 %d 關　%s" % [game.level, game.LEVEL_NAMES[game.level - 1]]
 
-func _motion_button(at: Rect2) -> void:
-	_button("motion", at, "低動態 · 開" if game.profile.data.reduced_motion else "低動態 · 關", game.profile_error.is_empty())
+func _setting(action: String, at: Rect2, title: String, value: String) -> void:
+	var active: bool = game.profile_error.is_empty()
+	if active:
+		mark_action(action, at)
+	var fill := CREAM if not is_hot(action) else GOLD.lightened(0.50)
+	plate(at, fill, RULE, 5, 1)
+	text_box(Rect2(at.position + Vector2(16, 3), Vector2(at.size.x * 0.48, at.size.y - 6)), title, 21, INK, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	var pill := Rect2(at.end - Vector2(139, at.size.y - 10), Vector2(126, at.size.y - 20))
+	plate(pill, TEAL if active else MUTED, INK, 5, 1)
+	text_box(pill, value, 17, CREAM, CENTER, bold_font)
 
-func _supply_mode_button(at: Rect2) -> void:
-	var mode := "達分自動跳卡" if game.profile.data.auto_supply else "側邊提示"
-	_button("supply_mode", at, "強化方式 · " + mode, game.profile_error.is_empty())
+func _settings_rows(at: Vector2, width: float) -> void:
+	_setting("motion", Rect2(at, Vector2(width, 64)), "動態效果", "低動態" if game.profile.data.reduced_motion else "標準")
+	_setting("supply_mode", Rect2(at + Vector2.DOWN * 80, Vector2(width, 64)), "強化方式", "達分自動開啟" if game.profile.data.auto_supply else "側邊手動開啟")
 
-func _card_action(card: String) -> int:
+func _settings() -> void:
+	_sheet(Rect2(65, 101, 894, 565))
+	_heading(Rect2(102, 135, 820, 61), "設定")
+	text_box(Rect2(105, 227, 365, 44), "遊戲設定", 25, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	_settings_rows(Vector2(104, 292), 387)
+	draw_line(Vector2(515, 235), Vector2(515, 552), RULE, 1)
+	text_box(Rect2(545, 227, 340, 44), "操作方式", 25, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	var entries := [["瞄準", "轉動橫持的 iPad"], ["開火", "按住右下開火鈕"], ["回正", "點左下回正鈕"], ["換用／強化", "點畫面對應按鈕"]] if OS.has_feature("mobile") else [["瞄準", "方向鍵／滑鼠右鍵拖曳"], ["開火", "空白鍵／按住開火鈕"], ["回正／換用", "R ／ Q"], ["強化／暫停", "E ／ Esc"]]
+	for i in entries.size():
+		var row_y := 290 + 59 * i
+		text_box(Rect2(545, row_y, 105, 42), entries[i][0], 18, MUTED)
+		text_box(Rect2(652, row_y, 260, 42), entries[i][1], 19, INK, RIGHT, bold_font)
+		draw_line(Vector2(545, row_y + 45), Vector2(913, row_y + 45), RULE, 1)
+	_button("back", Rect2(103, 565, 155, 59), "返回", "back")
+
+func _talents() -> void:
+	_sheet(Rect2(42, 62, 940, 643))
+	_heading(Rect2(81, 96, 862, 58), "天賦", "可用點數　%d" % game.profile.available_points())
+	for i in 4:
+		var column := floori(i / 2.0)
+		var x := 82 + 441 * column
+		var row := i % 2
+		if row == 0:
+			text_box(Rect2(x, 174, 418, 42), "穿透路線" if i == 0 else "攔截路線", 23, TEAL, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+			draw_line(Vector2(x + 29, 314), Vector2(x + 29, 393), TEAL, 3)
+		var at := Rect2(x, 229 + 124 * row, 418, 108)
+		var id: String = game.TALENTS[i]
+		var selected: bool = game.profile.data.talents.has(id)
+		var available: bool = game.profile_error.is_empty() and game.profile.can_set_talent(id, not selected)
+		var action := "talent_" + id
+		if available:
+			mark_action(action, at)
+		var fill := TEAL if selected else (CREAM if available else Color("#e3d7b9"))
+		if is_hot(action):
+			fill = fill.lightened(0.10) if selected else GOLD.lightened(0.5)
+		plate(at, fill, INK if selected or available else RULE, 7, 2)
+		var front := CREAM if selected else INK
+		var state_text := "收回" if selected else "投入 1 點"
+		if selected and not available:
+			state_text = "先收回下階"
+		elif not selected and not available:
+			state_text = "需先選上階" if row == 1 and not game.profile.data.talents.has(game.TALENTS[i - 1]) else "需要 1 點"
+		text_box(Rect2(at.position + Vector2(16, 7), Vector2(226, 47)), TALENT_NAMES[i], 25, front, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+		text_box(Rect2(at.position + Vector2(254, 12), Vector2(148, 36)), state_text, 17, GOLD if selected else MUTED, RIGHT, bold_font)
+		text_box(Rect2(at.position + Vector2(17, 61), Vector2(385, 33)), TALENT_TEXT[i], 17, front)
+	var profile: Dictionary = game.profile.data
+	var wing_point: bool = profile.left_kill and profile.right_kill
+	var milestones := [["親手擊倒左右翼各一名普通兵", wing_point], ["拆落獨槌鼓長的槌臂", profile.mini_disarmed]]
+	for i in 2:
+		var x := 83 + 440 * i
+		var earned: bool = milestones[i][1]
+		var badge := Rect2(x, 490, 67, 36)
+		plate(badge, TEAL if earned else PAPER, TEAL if earned else RULE, 4, 1)
+		text_box(badge, "已取得" if earned else "+1 點", 16, CREAM if earned else TEAL, CENTER, bold_font)
+		text_box(Rect2(x + 77, 490, 336, 36), milestones[i][0], 17, INK)
+	draw_line(Vector2(82, 551), Vector2(942, 551), RULE, 1.5)
+	_button("back", Rect2(83, 588, 155, 60), "返回", "back")
+	text_box(Rect2(276, 592, 665, 52), "關前可免費收回點數，配好的天賦將帶入下一局。", 18, MUTED, RIGHT)
+
+func _card_slot(card: String) -> int:
 	if "鼻屎" in card:
 		return 1
 	if "大便" in card:
 		return 2
-	if card == "守翼合約":
-		return 3
-	return 0
+	return 3 if card == "守翼合約" else 0
 
-func _card_icon(at: Vector2, action: int, radius: float) -> void:
-	var skin := Color("#ed987d")
-	match action:
-		0:
-			draw_circle(at + Vector2.LEFT * radius * 0.48, radius * 0.64, skin, true, -1.0, true)
-			draw_circle(at + Vector2.RIGHT * radius * 0.48, radius * 0.64, skin, true, -1.0, true)
-			draw_circle(at, radius * 0.39, Color("#6c3a41"), true, -1.0, true)
-			draw_circle(at + Vector2.UP * radius * 0.95, radius * 0.26, Color("#4aaebb"), true, -1.0, true)
-		1:
-			draw_circle(at + Vector2.DOWN * radius * 0.32, radius * 0.61, skin, true, -1.0, true)
-			var tip := at + Vector2(0.44, -0.88) * radius
-			draw_line(at + Vector2.DOWN * radius * 0.30, tip, skin, radius * 0.48, true)
-			draw_line(at + Vector2(-0.67, 0.28) * radius, at + Vector2(-0.27, -0.35) * radius, skin, radius * 0.41, true)
-			draw_circle(tip + Vector2(0.08, -0.23) * radius, radius * 0.25, Color("#68b56d"), true, -1.0, true)
-		2:
-			draw_circle(at + Vector2(0.19, 0.50) * radius, radius * 0.60, skin, true, -1.0, true)
-			for i in range(4):
-				var finger := Vector2(-0.68 + i * 0.31, 0.25 - i * 0.14) * radius
-				draw_line(at + Vector2(0.19, 0.48) * radius, at + finger, skin, radius * 0.25, true)
-			draw_circle(at + Vector2(-0.18, -0.63) * radius, radius * 0.59, Color("#995736"), true, -1.0, true)
-		3:
-			draw_circle(at, radius * 0.82, Color("#c69b53"), true, -1.0, true)
-			draw_arc(at, radius * 0.57, 0, TAU, 20, INK, 2.0, true)
-			draw_line(at + Vector2.UP * radius * 0.35, at + Vector2.DOWN * radius * 0.35, INK, 2.0, true)
+func weapon_icon(at: Vector2, slot: int, radius: float) -> void:
+	var tile := SUPPLIES.get_size() * 0.5
+	var origin := Vector2(slot % 2, floori(slot / 2.0)) * tile
+	var target := Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2)
+	draw_texture_rect_region(SUPPLIES, target, Rect2(origin, tile))
 
-func _battle(interactive: bool) -> void:
-	var reticle := size * RETICLE_POSITION
-	var r := size.y * 0.010
-	var highlight: Color = game.reticle_tint()
-	for direction in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
-		draw_line(reticle + direction * r * 0.5, reticle + direction * r * 1.6, INK, 5.0, true)
-		draw_line(reticle + direction * r * 0.5, reticle + direction * r * 1.6, highlight, 2.2, true)
-	var taking_damage: bool = game.tick - game.wall_hit_at <= 15
-	var health_color := DANGER if taking_damage else MINT
-	var health_panel := _rect(0.048, 0.043, 0.206, 0.074)
-	_panel(health_panel, HUD_FILL, health_color)
-	_label(_rect(0.048, 0.047, 0.206, 0.048), "%d / %d" % [game.wall, EnemyField.WALL_MAX_HP], 0.030, health_color)
-	var track := _rect(0.063, 0.095, 0.176, 0.008)
-	draw_rect(track, Color("#385150"))
-	var fill := Rect2(track.position, Vector2(track.size.x * float(game.wall) / EnemyField.WALL_MAX_HP, track.size.y))
-	draw_rect(fill, health_color)
-	var score := "%d 分" % game.weapons.score
-	if not game.thresholds.is_empty() and not game.upgrade_available():
-		score = "%d／%d" % [game.weapons.score, game.thresholds.front()]
-	var score_panel := _rect(0.429, 0.045, 0.142, 0.061)
-	_panel(score_panel, HUD_FILL, INK)
-	_label(score_panel, score, 0.030)
-	_front_radar()
-	_threats()
-	if not interactive:
-		return
-	_round("fire", Vector2(0.90, 0.86), 0.18, "開火")
-	_round("pause", Vector2(0.93, 0.08), 0.11, "Ⅱ")
-	if game.upgrade_available():
-		var upgrade_text := "選強化" if OS.has_feature("mobile") else "選強化 [E]"
-		_button("upgrade", _rect(0.79, 0.31, 0.17, 0.075), upgrade_text, true, true)
-	_round("recenter", Vector2(0.08, 0.91), 0.11, "回正")
-	if game.can_switch_weapon():
-		_round("switch", Vector2(0.21, 0.91), 0.11, "待切換" if game.weapons.switch_pending() else "換用")
-	var weapon_panel := _rect(0.075, 0.624, 0.17, 0.054)
-	_panel(weapon_panel, Color(0.07, 0.14, 0.14, 0.84), INK)
-	_card_icon(weapon_panel.position + Vector2(size.y * 0.026, weapon_panel.size.y * 0.50), game.weapons.slot, size.y * 0.012)
-	var weapon_label := Rect2(weapon_panel.position + Vector2(size.y * 0.035, 0), weapon_panel.size - Vector2(size.y * 0.035, 0))
-	_label(weapon_label, game.weapon_title(), 0.023)
-	if game.level == 3 and game.encounters.boss_started:
-		_round("flip_left", Vector2(0.08, 0.76), 0.11, "左啟" if game.encounters.flip_available else "已用", game.encounters.flip_available)
-		_round("flip_right", Vector2(0.21, 0.76), 0.11, "右啟" if game.encounters.flip_available else "已用", game.encounters.flip_available)
+func _supply() -> void:
+	_sheet(Rect2(31, 107, 962, 551))
+	_heading(Rect2(69, 137, 886, 61), "選一張強化卡", "%d 分補給" % game.thresholds.front())
+	var count: int = game.card_options.size()
+	var width := (886.0 - (count - 1) * 16) / count
+	for i in count:
+		var at := Rect2(69 + i * (width + 16), 232, width, 344)
+		var card: String = game.card_options[i]
+		var slot := _card_slot(card)
+		var action := "card_%d" % i
+		mark_action(action, at)
+		plate(Rect2(at.position + Vector2(0, 4), at.size), RULE, RULE, 9, 2)
+		plate(at, GOLD.lightened(0.55) if is_hot(action) else CREAM, TEAL, 9, 2)
+		plate(Rect2(at.position + Vector2(7, 7), Vector2(width - 14, 54)), TEAL, TEAL, 5, 1)
+		text_box(Rect2(at.position + Vector2(12, 8), Vector2(width - 24, 51)), card, 25, CREAM, CENTER, bold_font)
+		var center := at.get_center().x
+		weapon_icon(Vector2(center, 386), slot, minf(width * 0.38, 77.0))
+		draw_dashed_line(Vector2(at.position.x + 14, 473), Vector2(at.end.x - 14, 473), RULE, 1.5, 5)
+		text_box(Rect2(at.position.x + 10, 485, width - 20, 32), CARD_TEXT[card][0], 21, INK, CENTER, bold_font)
+		text_box(Rect2(at.position.x + 10, 523, width - 20, 29), CARD_TEXT[card][1], 17, MUTED, CENTER)
+	text_box(Rect2(70, 593, 884, 34), "戰鬥已暫停，選好即返回原視線。", 18, TEAL, CENTER)
 
-func _front_radar() -> void:
-	var radar := _rect(0.304, 0.12, 0.392, 0.087)
-	_panel(radar, HUD_FILL, Color("#53756e"))
-	var from := radar.position.x + size.x * 0.045
-	var to := radar.end.x - size.x * 0.045
-	var axis := radar.get_center().y
-	draw_line(Vector2(from, axis), Vector2(to, axis), Color("#718882"), 1.0, true)
-	_label(_rect(0.309, 0.131, 0.034, 0.062), "左", 0.018, PAPER)
-	_label(_rect(0.657, 0.131, 0.034, 0.062), "右", 0.018, PAPER)
-	var look := lerpf(from, to, inverse_lerp(-65.0, 65.0, game.yaw))
-	draw_line(Vector2(look, radar.position.y + size.y * 0.010), Vector2(look, radar.end.y - size.y * 0.010), MINT, 2.0, true)
-	for enemy in game.encounters.enemies:
-		if not enemy.alive:
-			continue
-		var charging: bool = enemy.threat_charging
-		var theta: float = enemy.threat_theta if charging else enemy.theta
-		var x := lerpf(from, to, clampf(inverse_lerp(-60.0, 60.0, theta), 0.0, 1.0))
-		var near := clampf(inverse_lerp(16.0, 4.9, enemy.r), 0.0, 1.0)
-		var point := Vector2(x, axis + lerpf(-0.019, 0.019, near) * size.y)
-		var radius := (0.009 if charging else 0.0056) * size.y
-		draw_circle(point, radius + 1.0, INK, true, -1.0, true)
-		draw_circle(point, radius, DANGER if charging else GOLD, true, -1.0, true)
-	for wing in game.wall_alerts:
-		var hit: Dictionary = game.wall_alerts[wing]
-		if game.tick - hit.tick >= 75:
-			continue
-		var direction := "左翼" if wing < 0 else ("右翼" if wing > 0 else "正面")
-		var alert := _rect(0.136 + 0.254 * (wing + 1), 0.22, 0.22, 0.052)
-		_panel(alert, HUD_FILL, DANGER)
-		_label(alert, "%s受擊 −%d" % [direction, hit.damage], 0.023, DANGER)
+func _contract() -> void:
+	_sheet(Rect2(106, 128, 812, 514))
+	_heading(Rect2(147, 162, 730, 58), "守翼合約", "選擇協防位置")
+	weapon_icon(Vector2(514, 320), 3, 76)
+	text_box(Rect2(155, 401, 714, 38), "傭兵會攻擊指定側的普通兵。", 22, TEAL, CENTER, bold_font)
+	_button("contract_left", Rect2(167, 460, 311, 69), "守左翼", "back", true)
+	_button("contract_right", Rect2(546, 460, 311, 69), "守右翼", "next", true)
+	_button("contract_back", Rect2(151, 558, 202, 54), "返回選卡", "back")
 
-func _threats() -> void:
-	var sides := {
-		"left": [Vector2(0.04, 0.45), Vector2.LEFT],
-		"right": [Vector2(0.96, 0.45), Vector2.RIGHT],
-		"up": [Vector2(0.50, 0.31), Vector2.UP],
-		"down": [Vector2(0.50, 0.80), Vector2.DOWN]
-	}
-	var threats: Dictionary = game.threat_arrows()
-	for edge in threats:
-		var center: Vector2 = sides[edge][0] * size
-		var outward: Vector2 = sides[edge][1]
-		var span := size.y * 0.022
-		var cross := outward.orthogonal() * span * 0.68
-		var tip := center + outward * span
-		var back := center - outward * span * 0.5
-		var arrow := PackedVector2Array([tip, back + cross, back - cross])
-		if not threats[edge].charging:
-			arrow.insert(2, center)
-		var tint := DANGER if threats[edge].charging else GOLD
-		tint.a = 1.0 if threats[edge].bright else 0.75
-		draw_circle(center, span * 1.30, HUD_FILL, true, -1.0, true)
-		draw_colored_polygon(arrow, tint)
+func _pause_sheet() -> void:
+	_sheet(Rect2(234, 111, 556, 540))
+	_heading(Rect2(274, 145, 476, 62), "暫停", _stage_name())
+	_settings_rows(Vector2(276, 252), 472)
+	draw_line(Vector2(276, 426), Vector2(748, 426), RULE, 1.5)
+	var destination: String = "繼續選卡" if game.return_state in ["supply", "contract"] else "繼續防守"
+	_button("continue", Rect2(276, 459, 472, 65), destination, "next", true)
+	_button("lobby", Rect2(276, 552, 202, 57), "退出本局", "back", false, not game.write_pending)
+
+func _result() -> void:
+	_sheet(Rect2(87, 111, 850, 547))
+	var accent := TEAL if game.won else RED
+	plate(Rect2(126, 148, 772, 159), accent, INK, 10, 2)
+	text_box(Rect2(149, 165, 542, 40), _stage_name(), 23, GOLD, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	text_box(Rect2(149, 207, 563, 78), "守住前哨站" if game.won else "前哨站失守", 53, CREAM, HORIZONTAL_ALIGNMENT_LEFT, bold_font)
+	weapon_icon(Vector2(815, 227), 3 if game.won else 0, 65)
+	var metrics := [["本局得分", str(game.weapons.score)], ["剩餘耐久", "%d / %d" % [game.wall, Field.WALL_MAX_HP]], ["獲得天賦點", "+%d" % game.gained]]
+	for i in 3:
+		var x := 130 + i * 255
+		if i > 0:
+			draw_line(Vector2(x - 3, 343), Vector2(x - 3, 444), RULE, 1.5)
+		text_box(Rect2(x, 335, 248, 39), metrics[i][0], 20, MUTED, CENTER)
+		text_box(Rect2(x, 375, 248, 65), metrics[i][1], 47, INK, CENTER, display_font)
+	draw_line(Vector2(128, 466), Vector2(896, 466), RULE, 1.5)
+	var proceed: bool = game.won and game.level < 3
+	var reason: String = LEVEL_BRIEFS[game.level - 1]
+	if game.won:
+		reason = "下一關　" + game.LEVEL_NAMES[game.level] if proceed else "第三關完成"
+	text_box(Rect2(131, 481, 760, 42), reason, 21, TEAL, CENTER, bold_font)
+	_button("lobby", Rect2(130, 551, 219, 62), "返回關前", "back", false, not game.write_pending)
+	_button("retry", Rect2(368 if proceed else 642, 551, 252, 62), "再守一次", "", not proceed, not game.write_pending)
+	if proceed:
+		_button("next", Rect2(640, 551, 254, 62), "下一關", "next", true, not game.write_pending)
+
+func _save_error() -> void:
+	regions.clear()
+	circles.clear()
+	draw_rect(Rect2(Vector2.ZERO, PAGE), Color(0.03, 0.08, 0.08, 0.78))
+	_sheet(Rect2(274, 246, 476, 260))
+	text_box(Rect2(305, 282, 414, 68), game.profile_error, 31, RED, CENTER, bold_font)
+	_button("profile_retry", Rect2(365, 388, 294, 61), "重試", "next", true)

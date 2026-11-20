@@ -39,9 +39,13 @@ func paint(ui, interactive: bool) -> void:
 		_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "" if mobile else "Q")
 	if ui.game.upgrade_available():
 		_key(ui, "upgrade", Rect2(831, 133, 173, 60), "選強化", "" if mobile else "E", true)
-	if ui.game.level == 3 and ui.game.encounters.flip_available:
-		_key(ui, "flip_left", Rect2(20, 617, 121, 58), "左起翻板", "")
-		_key(ui, "flip_right", Rect2(150, 617, 132, 58), "右起翻板", "")
+	if ui.game.level == 3 and ui.game.encounters.boss_started:
+		if ui.game.encounters.flip_available:
+			_key(ui, "flip_left", Rect2(20, 617, 121, 58), "左翻板", "" if mobile else "Z")
+			_key(ui, "flip_right", Rect2(150, 617, 132, 58), "右翻板", "" if mobile else "X")
+		else:
+			ui.plate(Rect2(20, 648, 144, 30), INK, BEVEL, 4, 1)
+			ui.text_box(Rect2(24, 649, 136, 27), "翻板已用", 16, CREAM, CENTER, ui.bold_font)
 	else:
 		var aim_help := "轉動平板瞄準" if mobile else "方向鍵或右鍵拖曳瞄準"
 		ui.plate(Rect2(20, 648, 126 if mobile else 200, 30), INK, BEVEL, 4, 1)

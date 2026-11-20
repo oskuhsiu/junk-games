@@ -77,10 +77,11 @@ func _ready() -> void:
 	add_child(frame)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.stretch = true
+	frame.hide()
 	frame.add_child(viewport)
 	viewport.own_world_3d = true
 	viewport.msaa_3d = Viewport.MSAA_2X
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	viewport.add_child(arena)
 	viewport.add_child(camera)
 	camera.position = Vector3(0.0, 1.65, 0.0)
@@ -113,6 +114,9 @@ func _layout() -> void:
 	var fitted := Vector2(h * 4.0 / 3.0, h)
 	if OS.has_feature("mobile") and fitted != frame.size and state == "battle":
 		_pause()
+	if OS.has_feature("mobile"):
+		frame.stretch_shrink = maxi(1, floori(h / Interface.PAGE.y))
+		viewport.msaa_3d = Viewport.MSAA_DISABLED if frame.stretch_shrink > 1 else Viewport.MSAA_2X
 	frame.size = fitted
 	frame.position = safe.get_center() - frame.size * 0.5
 	hud.position = frame.position
@@ -127,10 +131,13 @@ func _physics_process(delta: float) -> void:
 			if not wait_for_aim_release:
 				queued_aim += direction * 74.0 * delta
 		advance()
+		hud.queue_redraw()
 	elif state == "result" and result_frames < 90:
 		result_frames += 1
 		arena.sync(encounters.enemies, [], tick + result_frames - 1)
-	hud.queue_redraw()
+		hud.queue_redraw()
+		if result_frames == 90:
+			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
@@ -249,6 +256,7 @@ func _start() -> void:
 	pitch = 0.0
 	_set_view()
 	arena.reset()
+	arena.set_level(level)
 	reticle_until = -1
 	threat_since.clear()
 	_transition("battle")
@@ -293,7 +301,11 @@ func _transition(next: String) -> void:
 	accept_sensor = false
 	if state == "lobby":
 		arena.reset()
-	arena.set_paused(state in ["pause", "supply", "contract"])
+	var frozen := state in ["pause", "supply", "contract"]
+	frame.visible = state not in ["lobby", "settings", "talents"]
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if frozen else SubViewport.UPDATE_WHEN_VISIBLE
+	arena.set_paused(frozen)
+	hud.queue_redraw()
 
 func _load_profile() -> void:
 	profile_error = "" if profile.load_profile() == OK else "進度讀取失敗"
@@ -304,6 +316,9 @@ func _save_profile() -> void:
 	profile_error = "儲存失敗" if write_pending else ""
 
 func _activate(action: String) -> void:
+	if not profile_error.is_empty() and action != "profile_retry":
+		return
+	hud.queue_redraw()
 	match action:
 		"start", "retry":
 			_start()
@@ -356,6 +371,7 @@ func _activate(action: String) -> void:
 			_select("守翼合約", -1 if action == "contract_left" else 1)
 		"skip":
 			result_frames = 90
+			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_:
 			if action.begins_with("level_"):
 				level = int(action.get_slice("_", 1))
@@ -373,6 +389,8 @@ func _activate(action: String) -> void:
 func _menu_key(event: InputEventKey) -> void:
 	var code := event.physical_keycode
 	if code == KEY_ESCAPE:
+		if not profile_error.is_empty():
+			return
 		keyboard_menu = true
 		match state:
 			"settings", "talents":
@@ -442,6 +460,8 @@ func _point(id: int, point: Vector2, down: bool, canceled: bool = false) -> void
 func _input(event: InputEvent) -> void:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
+	if state != "battle":
+		hud.queue_redraw()
 	if event is InputEventScreenTouch:
 		_point(event.index, event.position, event.pressed, event.canceled)
 	elif event is InputEventScreenDrag:
@@ -480,6 +500,9 @@ func _input(event: InputEvent) -> void:
 				KEY_E:
 					keyboard_menu = true
 					_activate("upgrade")
+				KEY_Z, KEY_X:
+					if encounters.flip_available:
+						_activate("flip_left" if event.physical_keycode == KEY_Z else "flip_right")
 
 func threat_arrows() -> Dictionary:
 	var arrows: Dictionary = {}

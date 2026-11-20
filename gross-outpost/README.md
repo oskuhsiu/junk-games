@@ -4,21 +4,26 @@
 
 首章是 [game/](game/) 內的獨立 Godot 4.7 專案。本資料夾也收錄詳細規格、玩法研究、可用開源與示意圖。
 
-從倉庫根目錄執行：
+![關前任務票與發條鼓長](docs/screenshots/lobby.webp)
+
+在 Godot 開啟 `game/project.godot` 並執行主場景。使用命令列時，先從倉庫根目錄匯入素材，再啟動遊戲。
 
 ```sh
+godot --headless --path gross-outpost/game --import
 godot --path gross-outpost/game
 ```
 
-桌面可用方向鍵或按住滑鼠右鍵拖曳瞄準。點開火或按空白鍵射擊，R 回正、Q 換用武器、E 開啟強化、Esc 暫停。iPad 使用體感瞄準與畫面觸控。iPad 匯出使用專案的 iPad 預設，在 Godot 中填入開發團隊 ID。
+iPad 橫持轉動機身瞄準，按住右下角開火。桌面可用方向鍵或按住滑鼠右鍵拖曳瞄準，按住空白鍵射擊。R 回正、Q 換用武器、E 開啟強化、Esc 暫停或繼續。第三關可用 Z／X 從左／右啟動翻板。在選單用 Tab、Shift+Tab 或方向鍵移動焦點，Enter 或空白鍵確認。匯出 iPad 版時，在 Godot 的 iPad 預設填入開發團隊 ID。
 
-工事有 1000 HP。上方敵情條顯示各方位敵人的位置，紅點代表蓄力中。左右翼受擊時會各自顯示傷害。預設達分後從側邊開啟強化，也可以在設定選擇自動跳卡。選完直接回到戰鬥。
+關前任務票顯示關卡目標與開放條件。戰鬥時，左上角顯示工事剩餘耐久，中央敵情雷達用金色圓點標出敵人、紅色菱形標出蓄力目標。左右翼受擊會分別顯示傷害，Boss 露出弱點時會顯示部位。100、200 分各可領一次強化，預設從側邊開啟，也能在設定改成達分自動跳卡。選好後直接回到原視線。[iPad 防線](docs/screenshots/ipad-battle.webp) · [鐘王弱點](docs/screenshots/battle.webp) · [強化選卡](docs/screenshots/supply.webp)
 
 以無頭模式執行首章重播：
 
 ```sh
 godot --headless --path gross-outpost/game --script res://tests/campaign_smoke.gd
 ```
+
+關前封面、強化卡插畫與戰場全景採用生成美術。介面字型隨遊戲收錄。[Barlow Condensed 授權](game/art/type/BarlowCondensed-OFL.txt) · [Noto Sans TC 遊戲字集授權](game/art/type/NotoSansTC-OFL.txt)
 
 [Plan v1.0 · 首次試玩前的首章規格及驗收](docs/plan.md) · [審查處置](docs/plan-review.md) · [玩法與開源研究](docs/scouting-report.md)
 
