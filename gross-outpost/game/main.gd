@@ -6,6 +6,16 @@ const Profile = preload("res://profile.gd")
 const Presentation = preload("res://arena.gd")
 const Interface = preload("res://interface.gd")
 
+const MOUSE_POINTER := -1
+const KEYBOARD_FIRE := -2
+const MENU_DIRECTIONS := {
+	KEY_LEFT: Vector2.LEFT, KEY_RIGHT: Vector2.RIGHT,
+	KEY_UP: Vector2.UP, KEY_DOWN: Vector2.DOWN,
+}
+const MENU_DEFAULTS := {
+	"lobby": "start", "settings": "motion", "talents": "back",
+	"supply": "card_0", "contract": "contract_left", "pause": "continue", "result": "retry",
+}
 const LEVEL_NAMES := ["弧牆防守", "獨槌鼓長", "雙槌鐘樓王"]
 const TALENTS := ["pierce", "part_pierce", "stumble", "follow_up"]
 
@@ -20,6 +30,17 @@ var camera := Camera3D.new()
 
 var state := "lobby"
 var ui_revision := 0
+var keyboard_menu := false
+var focused_action := ""
+var menu_focus: String:
+	get:
+		if not keyboard_menu or state == "battle" or hud.drawn_revision != ui_revision or hud.regions.is_empty():
+			return ""
+		if hud.regions.has(focused_action):
+			return focused_action
+		var preferred: String = MENU_DEFAULTS[state] if profile_error.is_empty() else "profile_retry"
+		return preferred if hud.regions.has(preferred) else hud.regions.keys().front()
+
 var return_state := "battle"
 var tick := 0
 var level := 1
@@ -43,9 +64,8 @@ var pending_flip := 0
 var pending_switch := 0
 var fire_held := false
 var fire_tap := false
-var touches: Dictionary = {}
 var captured: Dictionary = {}
-var release_barrier: Dictionary = {}
+var wait_for_aim_release := false
 var mouse_aim := false
 var reticle_until := -1
 var reticle_weak := false
@@ -102,7 +122,10 @@ func _physics_process(delta: float) -> void:
 	if state == "battle":
 		_sample_gyro()
 		if not OS.has_feature("mobile"):
-			queued_aim += Input.get_vector("ui_left", "ui_right", "ui_down", "ui_up") * 74.0 * delta
+			var direction := Input.get_vector("ui_left", "ui_right", "ui_down", "ui_up")
+			wait_for_aim_release = wait_for_aim_release and direction != Vector2.ZERO
+			if not wait_for_aim_release:
+				queued_aim += direction * 74.0 * delta
 		advance()
 	elif state == "result" and result_frames < 90:
 		result_frames += 1
@@ -114,6 +137,7 @@ func _notification(what: int) -> void:
 		_pause_on_system_interruption()
 
 func _pause_on_system_interruption(_orientation: int = 0) -> void:
+	captured.clear()
 	if state in ["battle", "supply", "contract"]:
 		_pause()
 
@@ -256,8 +280,8 @@ func _pause() -> void:
 func _transition(next: String) -> void:
 	state = next
 	ui_revision += 1
-	for finger in touches:
-		release_barrier[finger] = true
+	focused_action = ""
+	wait_for_aim_release = state == "battle" and Input.get_vector("ui_left", "ui_right", "ui_down", "ui_up") != Vector2.ZERO
 	captured.clear()
 	fire_tap = false
 	fire_held = false
@@ -346,51 +370,116 @@ func _activate(action: String) -> void:
 				if profile_error.is_empty() and profile.set_talent(id, not profile.data.talents.has(id)):
 					_save_profile()
 
-func _point(id: int, point: Vector2, down: bool) -> void:
+func _menu_key(event: InputEventKey) -> void:
+	var code := event.physical_keycode
+	if code == KEY_ESCAPE:
+		keyboard_menu = true
+		match state:
+			"settings", "talents":
+				_activate("back")
+			"pause":
+				_activate("continue")
+			"contract":
+				_activate("contract_back")
+			"supply":
+				_pause()
+			"result":
+				_activate("skip" if result_frames < 90 else "lobby")
+		return
+	if hud.drawn_revision != ui_revision or hud.regions.is_empty():
+		return
+	var current := menu_focus
+	if code == KEY_TAB:
+		var actions: Array = hud.regions.keys()
+		var step := -1 if event.shift_pressed else 1
+		var index := actions.find(current)
+		if index < 0:
+			index = 0 if event.shift_pressed else -1
+		focused_action = actions[posmod(index + step, actions.size())]
+	elif code in MENU_DIRECTIONS and not current.is_empty():
+		var origin: Vector2 = hud.regions[current].get_center()
+		var direction: Vector2 = MENU_DIRECTIONS[code]
+		var best := INF
+		for action in hud.regions:
+			var offset: Vector2 = hud.regions[action].get_center() - origin
+			var forward := offset.dot(direction)
+			if forward <= 0.0:
+				continue
+			var distance := offset.length_squared() / forward
+			if distance < best:
+				best = distance
+				focused_action = action
+	elif code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		keyboard_menu = true
+		_activate(menu_focus)
+		return
+	elif code not in MENU_DIRECTIONS:
+		return
+	keyboard_menu = true
+
+func _release_fire(id: int) -> void:
+	captured.erase(id)
+	fire_held = captured.values().has("fire")
+
+func _point(id: int, point: Vector2, down: bool, canceled: bool = false) -> void:
 	var action: String = hud.action_at(point - frame.position)
-	if down:
-		touches[id] = true
-		if id not in release_barrier and not action.is_empty():
+	if down and not canceled:
+		keyboard_menu = false
+		if not action.is_empty():
 			captured[id] = action
 			if action == "fire":
 				fire_tap = true
 				fire_held = true
 	else:
-		touches.erase(id)
-		release_barrier.erase(id)
 		var original: String = captured.get(id, "")
-		captured.erase(id)
 		if original == "fire":
-			fire_held = captured.values().has("fire")
-		elif not original.is_empty() and action == original:
-			_activate(action)
+			_release_fire(id)
+		else:
+			captured.erase(id)
+			if not canceled and not original.is_empty() and action == original:
+				_activate(action)
 
 func _input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
 	if event is InputEventScreenTouch:
-		_point(event.index, event.position, event.pressed)
+		_point(event.index, event.position, event.pressed, event.canceled)
 	elif event is InputEventScreenDrag:
 		if captured.get(event.index) == "fire" and hud.action_at(event.position - frame.position) != "fire":
-			captured.erase(event.index)
-			fire_held = captured.values().has("fire")
+			_release_fire(event.index)
 	elif event is InputEventMouseButton and not OS.has_feature("mobile"):
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			_point(-1, event.position, event.pressed)
+			_point(MOUSE_POINTER, event.position, event.pressed, event.canceled)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			mouse_aim = event.pressed and state == "battle"
-	elif event is InputEventMouseMotion and state == "battle" and mouse_aim:
-		queued_aim += event.relative * Vector2(0.20, -0.20)
+			mouse_aim = event.pressed and not event.canceled and state == "battle"
+	elif event is InputEventMouseMotion and state == "battle":
+		if captured.get(MOUSE_POINTER) == "fire" and hud.action_at(event.position - frame.position) != "fire":
+			_release_fire(MOUSE_POINTER)
+		if mouse_aim:
+			queued_aim += event.relative * Vector2(0.20, -0.20)
 	elif event is InputEventKey and not event.echo and not OS.has_feature("mobile"):
-		if event.physical_keycode == KEY_SPACE and state == "battle":
-			fire_held = event.pressed
-			fire_tap = fire_tap or event.pressed
-		elif event.pressed and event.physical_keycode == KEY_ESCAPE and state == "battle":
-			_pause()
-		elif event.pressed and event.physical_keycode == KEY_R and state == "battle":
-			_activate("recenter")
-		elif event.pressed and event.physical_keycode == KEY_Q and state == "battle":
-			_activate("switch")
-		elif event.pressed and event.physical_keycode == KEY_E and state == "battle":
-			_activate("upgrade")
+		if state != "battle":
+			if event.pressed:
+				_menu_key(event)
+		elif event.physical_keycode == KEY_SPACE:
+			if event.pressed:
+				captured[KEYBOARD_FIRE] = "fire"
+				fire_held = true
+				fire_tap = true
+			else:
+				_release_fire(KEYBOARD_FIRE)
+		elif event.pressed:
+			match event.physical_keycode:
+				KEY_ESCAPE:
+					keyboard_menu = true
+					_pause()
+				KEY_R:
+					_activate("recenter")
+				KEY_Q:
+					_activate("switch")
+				KEY_E:
+					keyboard_menu = true
+					_activate("upgrade")
 
 func threat_arrows() -> Dictionary:
 	var arrows: Dictionary = {}

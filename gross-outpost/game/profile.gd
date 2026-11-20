@@ -77,19 +77,24 @@ func save_profile() -> Error:
 func available_points() -> int:
 	return _earned_points(data) - data.talents.size()
 
-func set_talent(id: String, enabled: bool) -> bool:
+func can_set_talent(id: String, enabled: bool) -> bool:
 	var talents: Array = data.talents
 	if not TALENT_REQUIREMENTS.has(id) or talents.has(id) == enabled:
 		return false
 	if enabled:
-		if available_points() == 0 or not _has_prerequisite(talents, id):
+		return available_points() > 0 and _has_prerequisite(talents, id)
+	for talent in talents:
+		if TALENT_REQUIREMENTS[talent] == id:
 			return false
-		talents.append(id)
+	return true
+
+func set_talent(id: String, enabled: bool) -> bool:
+	if not can_set_talent(id, enabled):
+		return false
+	if enabled:
+		data.talents.append(id)
 	else:
-		for talent in talents:
-			if TALENT_REQUIREMENTS[talent] == id:
-				return false
-		talents.erase(id)
+		data.talents.erase(id)
 	return true
 
 func finish(level: int, won: bool, flags: Dictionary) -> int:
