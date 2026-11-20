@@ -65,6 +65,7 @@ func _march(level: int) -> Encounters:
 		last_spawn = tick
 		for index in range(spawned, encounter.enemies.size()):
 			var enemy := encounter.enemies[index]
+			_check(not enemy.has("fasteners"), "Only bosses carry hammer fasteners")
 			_check(enemy.kind in ["D", "S", "H"] and absf(enemy.theta) <= 60.0, "Ordinary formations stay on the playable arc")
 			_check(enemy.id == "C%d-%02d" % [level, index + 1], "Tied spawns have stable distinct IDs")
 			counts[previous_wave - 1] += 1
@@ -188,58 +189,106 @@ func _check_control() -> bool:
 	return true
 
 
+func _check_sidestep(enemy: Dictionary, midpoint: float) -> void:
+	_check(enemy.state == "sidestep" and enemy.weak.is_empty() and enemy.impact_tick == -1, "A moving boss has no attack or exposed part")
+	_check(is_equal_approx(enemy.theta, midpoint) and is_equal_approx(enemy.r, 6.8), "The boss follows the arc halfway between its positions")
+	_check(enemy.attack_theta == enemy.theta and enemy.threat_theta == enemy.theta, "Radar and wall targeting track the actual moving body")
+
+
+func _check_weak_point(enemy: Dictionary, part: String, local: Vector3) -> void:
+	var angle := deg_to_rad(float(enemy.theta))
+	var tangent := Vector3(cos(angle), 0.0, sin(angle))
+	var center := Encounters.world_point(enemy.r - local.z, enemy.theta, enemy.y + local.y) + tangent * local.x
+	_check(enemy.weak == part and enemy.weak_center.is_equal_approx(center), "The exposed %s follows the body at its current bearing" % part)
+
+
 func _check_mini(encounter: Encounters) -> bool:
 	var mini := encounter.enemies.back() as Dictionary
+	_check(mini.fasteners == {"elbow": 3}, "Mini starts with three elbow fasteners")
 	var boss_strikes: Array[int] = []
-	for offset in range(1, 842):
+	for offset in range(1, 1300):
 		var tick := encounter.boss_tick + offset
 		encounter.step(tick)
 		match offset:
 			120:
-				_check(is_equal_approx(mini.r, 6.8) and mini.state == "prep", "mini entrance is 120 ticks")
-				_check(encounter.hit(mini, "body", 20, tick) == "hit" and mini.alive, "mini body damage extends a window without killing")
+				_check(is_equal_approx(mini.r, 6.8) and mini.state == "prep", "Mini entrance is 120 ticks")
+				_check(encounter.hit(mini, "body", 20, tick) == "hit" and mini.alive, "Mini body damage extends a window without killing")
 			180:
-				_check(mini.weak == "elbow" and mini.impact_tick == tick + 204, "mini's first elbow extension is capped at 60 ticks")
+				_check(mini.weak == "elbow" and mini.impact_tick == tick + 204, "First elbow extension is capped at sixty ticks")
 			181:
 				encounter.hit(mini, "body", 1, tick)
 			594:
-				_check(mini.weak == "elbow" and mini.impact_tick == tick + 150, "mini reopens and consumes only the next extension")
+				_check(mini.fasteners.elbow == 3 and mini.impact_tick == tick + 150, "A missed window keeps every fastener and consumes only the next extension")
 			744:
-				_check(encounter.hit(mini, "elbow", 1, tick) == "detach", "mini's second elbow window remains open on the strike tick")
-			774:
-				_check(mini.weak == "chest" and not mini.hammer, "mini opens its chest 30 ticks after permanently losing the hammer")
-				_check(encounter.hit(mini, "chest", 1, tick) == "kill" and encounter.complete, "mini chest kills after the final spawn")
-			840:
-				_check(encounter.enemies.size() == encounter.total_enemies and not encounter.enemies.any(func(enemy): return enemy.alive), "Mini death ends the fight without reinforcements")
+				_check(encounter.hit(mini, "elbow", 1, tick) == "interrupt", "Elbow hit on the due tick interrupts the slam")
+				_check(encounter.hit(mini, "weak", 1, tick) == "miss" and mini.fasteners.elbow == 2 and mini.hammer, "Burst fire cannot undo two fasteners in one opening")
+			816:
+				_check_sidestep(mini, -16.0)
+				_check(encounter.hit(mini, "elbow", 1, tick) == "miss", "The moving elbow remains protected")
+			888:
+				_check(mini.state == "prep" and mini.theta == -32.0, "Mini plants its feet on the left before raising the hammer")
+			948:
+				_check_weak_point(mini, "elbow", Vector3(0.52, 2.10, 0.90))
+				_check(encounter.hit(mini, "elbow", 1, tick) == "interrupt" and mini.fasteners.elbow == 1, "Second window leaves the hammer attached")
+			1020:
+				_check_sidestep(mini, 0.0)
+			1152:
+				_check(mini.theta == 32.0 and mini.attack_theta == 32.0, "Mini threatens the right wing from its right position")
+				_check_weak_point(mini, "elbow", Vector3(0.52, 2.10, 0.90))
+				_check(encounter.hit(mini, "elbow", 1, tick) == "detach" and mini.fasteners.elbow == 0 and not mini.hammer, "Third opening removes the hammer")
+			1182:
+				_check_weak_point(mini, "chest", Vector3(0.0, 1.75, 0.90))
+				_check(encounter.hit(mini, "chest", 1, tick) == "kill", "Mini opens its chest after thirty ticks of stagger and dies to one precise hit")
 		for strike in encounter.impacts(tick):
-			if strike.kind == "mini":
-				boss_strikes.append(offset)
-				_check(strike.damage == 190, "The drum major deals 190 damage")
-	_check(boss_strikes == [384], "second mini slam is canceled at the exact deadline")
+			boss_strikes.append(offset)
+			_check(strike.kind == "mini" and strike.damage == 190 and strike.theta == mini.theta, "Missed elbow causes 190 damage at the boss position")
+	_check(boss_strikes == [384], "Only the missed mini slam hits the wall")
+	_check(encounter.enemies.size() == encounter.total_enemies and not encounter.enemies.any(func(enemy): return enemy.alive), "No reinforcements enter the mini fight or follow its death")
 	return true
 
 
 func _check_king(encounter: Encounters) -> bool:
 	var king := encounter.enemies.back() as Dictionary
-	for offset in range(1, 970):
+	_check(king.fasteners == {"left_shoulder": 2, "right_shoulder": 2}, "King starts with two fasteners per shoulder")
+	var boss_strikes: Array[int] = []
+	for offset in range(1, 1800):
 		var tick := encounter.boss_tick + offset
 		encounter.step(tick)
 		match offset:
 			195:
-				_check(king.weak == "left_shoulder" and king.attack_theta == -20.0, "king attacks from the left first")
-				_check(encounter.hit(king, "left_shoulder", 1, tick) == "detach", "king left shoulder detaches")
-			315:
-				_check(king.weak == "right_shoulder" and king.attack_theta == 20.0 and not king.left_hammer, "king picks the surviving shoulder")
-			330:
-				_check(encounter.hit(king, "right_shoulder", 1, tick) == "detach", "king right shoulder detaches")
-			600:
-				_check(king.weak == "pendulum" and king.attack_theta == 0.0 and is_equal_approx(king.r, 6.8), "the pendulum opens in stride three without moving the king")
-				_check(king.weak_center.is_equal_approx(Vector3(0.0, 1.85, -5.9)), "the pendulum's world collision remains fixed")
-			615:
-				_check(encounter.hit(king, "pendulum", 1, tick) == "kill", "king dies on the published baseline")
+				_check(king.theta == -20.0 and king.attack_theta == king.theta, "King opens from the left wall")
+				_check_weak_point(king, "left_shoulder", Vector3(-0.70, 2.35, 0.90))
+				_check(encounter.hit(king, "right_shoulder", 1, tick) == "miss", "Resting shoulder cannot be loosened")
+				_check(encounter.hit(king, "left_shoulder", 1, tick) == "interrupt", "Left shoulder loosens on its first opening")
+				_check(encounter.hit(king, "left_shoulder", 1, tick) == "miss" and king.fasteners.left_shoulder == 1 and king.left_hammer, "A second round in the same window leaves the joint attached")
+			267:
+				_check_sidestep(king, 6.0)
+			399:
+				_check(king.theta == 32.0 and king.attack_theta == king.theta, "King attacks from the new right position")
+				_check_weak_point(king, "right_shoulder", Vector3(0.70, 2.35, 0.90))
+				_check(encounter.hit(king, "right_shoulder", 1, tick) == "interrupt" and king.fasteners.right_shoulder == 1 and king.right_hammer, "Right shoulder has an independent pair of fasteners")
+			471:
+				_check_sidestep(king, 0.0)
+			603:
+				_check(king.theta == -32.0 and king.attack_part == "left_shoulder", "King switches back to the left hammer and left wall")
+			957:
+				_check_weak_point(king, "right_shoulder", Vector3(0.70, 2.35, 0.90))
+				_check(encounter.hit(king, "right_shoulder", 1, tick) == "detach" and king.fasteners.right_shoulder == 0 and not king.right_hammer, "Right shoulder detaches on its second hit")
+			1077:
+				_check_weak_point(king, "left_shoulder", Vector3(-0.70, 2.35, 0.90))
+				_check(encounter.hit(king, "left_shoulder", 1, tick) == "detach" and king.fasteners.left_shoulder == 0 and not king.left_hammer, "Surviving shoulder detaches on its second hit")
+			1137:
+				_check(king.state == "doors" and king.weak.is_empty(), "Both shoulders must detach before the doors unlock")
+			1347:
+				_check_weak_point(king, "pendulum", Vector3(0.0, 1.85, 0.90))
+				_check(king.state == "stride_three" and is_equal_approx(king.r, 6.8) and king.theta == -32.0, "The pendulum opens on stride three at the actual boss position")
+			1683:
+				_check(encounter.hit(king, "pendulum", 1, tick) == "kill", "One pendulum hit ends the fight even after a missed rush")
 		for strike in encounter.impacts(tick):
-			_check(strike.kind != "king", "king baseline cancels every scheduled blow")
-	_check(encounter.enemies.size() == encounter.total_enemies and not encounter.enemies.any(func(enemy): return enemy.alive), "No guards arrive during the king fight or after his death")
+			boss_strikes.append(offset)
+			_check(strike.kind == "king" and strike.damage == 270 and strike.theta == king.theta, "A missed blow deals 270 to the wall directly beneath the king")
+	_check(boss_strikes == [747, 1467], "Missed hammer and missed rush each hit once")
+	_check(encounter.enemies.size() == encounter.total_enemies and not encounter.enemies.any(func(enemy): return enemy.alive), "No reinforcements enter the king fight or follow its death")
 	return true
 
 

@@ -10,6 +10,7 @@ const SPRING_JUMP_TICKS := 48
 const FLIGHT_TICKS := 24
 const HAMMER_CHARGE_TICKS := 120
 const HAMMER_SLAM_TICKS := 24
+const SIDESTEP_TICKS := 144
 
 const Campaign := preload("res://campaign.gd")
 const INITIAL_HP := {"D": 2, "S": 2, "H": 6, "mini": -1, "king": -1}
@@ -68,7 +69,7 @@ func step(tick: int) -> void:
 			boss_tick = tick
 			flip_available = false
 			_flip_tick = -1
-			_spawn("C%d-B" % _level, kind, 0.0, 8.0, tick)
+			_spawn("C%d-B" % _level, kind, -20.0 if kind == "king" else 0.0, 8.0, tick)
 			complete = true
 
 	for enemy in enemies:
@@ -126,22 +127,27 @@ func hit(enemy: Dictionary, part: String, damage: int, tick: int) -> String:
 					_enter(enemy, "stagger", tick, 36)
 					_update_pose(enemy, tick)
 					return "detach"
-			"mini":
-				if natural_weak == "chest":
+			"mini", "king":
+				if natural_weak in ["chest", "pendulum"]:
 					return _kill(enemy, tick)
-				enemy.hammer = false
-				enemy.attack_part = "chest"
-				_enter(enemy, "stagger", tick, 30)
-				_update_pose(enemy, tick)
-				return "detach"
-			"king":
-				if natural_weak == "pendulum":
-					return _kill(enemy, tick)
-				if natural_weak == "left_shoulder":
-					enemy.left_hammer = false
-				else:
-					enemy.right_hammer = false
-				_enter(enemy, "stagger", tick, 60)
+				enemy.fasteners[natural_weak] -= 1
+				if enemy.fasteners[natural_weak] > 0:
+					enemy.start_theta = enemy.theta
+					enemy.target_theta = 32.0 if enemy.theta < 0.0 else -32.0
+					if enemy.kind == "king":
+						enemy.attack_part = _next_shoulder(enemy)
+					_enter(enemy, "sidestep", tick, SIDESTEP_TICKS)
+					_update_pose(enemy, tick)
+					return "interrupt"
+				match natural_weak:
+					"elbow":
+						enemy.hammer = false
+						enemy.attack_part = "chest"
+					"left_shoulder":
+						enemy.left_hammer = false
+					"right_shoulder":
+						enemy.right_hammer = false
+				_enter(enemy, "stagger", tick, 30 if enemy.kind == "mini" else 60)
 				_update_pose(enemy, tick)
 				return "detach"
 	elif part != "body":
@@ -252,6 +258,7 @@ func _spawn(id: String, kind: String, theta: float, radius: float, tick: int) ->
 		"S":
 			_enter(enemy, "compress", tick, SPRING_PRESS_TICKS)
 		"mini", "king":
+			enemy.fasteners = {"elbow": 3} if kind == "mini" else {"left_shoulder": 2, "right_shoulder": 2}
 			enemy.attack_part = "elbow" if kind == "mini" else "left_shoulder"
 			_enter(enemy, "entrance", tick, 120)
 		_:
@@ -357,11 +364,15 @@ func _step_boss(enemy: Dictionary, tick: int) -> void:
 		var elapsed: int = tick - enemy.state_since
 		var target_r := 6.8 if enemy.state == "entrance" else 5.4
 		enemy.r = lerpf(enemy.start_r, target_r, clampf(elapsed / 120.0, 0.0, 1.0))
+	elif enemy.state == "sidestep":
+		var progress := smoothstep(0.0, SIDESTEP_TICKS, tick - enemy.state_since)
+		enemy.theta = lerpf(enemy.start_theta, enemy.target_theta, progress)
+	enemy.attack_theta = enemy.theta
 	if tick < enemy.state_end:
 		return
 
 	match enemy.state:
-		"entrance":
+		"entrance", "sidestep":
 			_enter(enemy, "prep", tick, 60)
 		"prep":
 			var part: String = enemy.attack_part
@@ -436,13 +447,6 @@ func _update_pose(enemy: Dictionary, tick: int) -> void:
 				enemy.weak_radius = 0.18
 				weak_local = Vector3(0.0, 1.75, 0.90)
 		"king":
-			match enemy.attack_part:
-				"left_shoulder":
-					enemy.attack_theta = -20.0
-				"right_shoulder":
-					enemy.attack_theta = 20.0
-				_:
-					enemy.attack_theta = 0.0
 			if state == "charge" or state == "slam":
 				enemy.weak = enemy.attack_part
 				enemy.weak_radius = 0.20
