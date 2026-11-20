@@ -120,8 +120,24 @@ func _test_opening_loadout() -> void:
 	_touch_weapon(4, 2, true)
 	_touch_weapon(4, 2, false, true)
 	_expect(_player_shots(20).is_empty(), "a canceled touch before the next tick leaves no shot")
+	var swipe_finger := InputEventScreenTouch.new()
+	swipe_finger.index = 9
+	swipe_finger.position = game.frame.position + game.frame.size * 0.5
+	swipe_finger.pressed = true
+	game._input(swipe_finger)
 	_touch_weapon(5, 2, true)
+	var look_drag := InputEventScreenDrag.new()
+	look_drag.index = swipe_finger.index
+	look_drag.relative = Vector2(30, 60) * game.frame.size / Interface.PAGE
+	look_drag.position = swipe_finger.position + look_drag.relative
+	var old_aim := Vector2(game.yaw, game.pitch)
+	game._input(look_drag)
 	_expect(_player_shots(4) == [2], "a fresh press can fire bomb again")
+	_expect(Vector2(game.yaw, game.pitch).is_equal_approx(old_aim + Vector2(30, -60) * rad_to_deg(0.004)), "dragging a separate finger aims down and right while firing")
+	swipe_finger.pressed = false
+	swipe_finger.position = look_drag.position
+	game._input(swipe_finger)
+	_expect(game.fire_held and game.aim_finger == -1, "releasing the aiming finger does not release the weapon")
 	_touch_weapon(6, 0, true)
 	_touch_weapon(7, 2, true)
 	_expect(_player_shots(20).is_empty() and game.weapons.slot == 2, "the last tap keeps its own cooldown and blocks the earlier trigger")
@@ -184,21 +200,56 @@ func _test_save_retry() -> void:
 
 func _test_aim() -> void:
 	game._start()
-	game.queued_aim = Vector2(200, -50)
+	var neutral: float = game.pitch
+	game.queued_aim = Vector2(200, -120)
 	game.advance()
-	_expect(game.yaw == 65.0 and game.pitch == -20.0, "aim clamps both axes")
-	game.queued_aim = Vector2(-1, 1)
+	_expect(is_equal_approx(game.yaw, -160.0) and is_equal_approx(game.pitch, neutral - 120.0), "aim can turn around and go past vertical")
+	game.queued_aim = Vector2(360, 360)
 	game.advance()
-	_expect(game.yaw == 64.0 and game.pitch == -19.0, "first reverse delta immediately moves")
+	_expect(is_equal_approx(game.yaw, -160.0) and is_equal_approx(game.pitch, neutral - 120.0), "full turns preserve both viewing angles")
 	game._activate("recenter")
 	game.advance()
-	_expect(game.yaw == 0.0 and game.pitch == 0.0, "battle recenter")
-	var ray: Vector3 = game.camera.project_ray_normal(Vector2(game.viewport.size) * Vector2(0.5, 0.44))
-	_expect(absf(rad_to_deg(asin(ray.y)) - 3.9632) < 0.01 and absf(ray.x) < 0.001, "4:3 off-center real camera ray")
-	var gyro: Vector2 = game.gyro_delta(Vector3(deg_to_rad(20.0), deg_to_rad(-40.0), 5.0), 0.02)
-	_expect(gyro.is_equal_approx(Vector2(2.0, 0.5)), "orientation-adjusted gyro rate applies independent gains")
-	_expect(game.gyro_delta(Vector3.ONE * deg_to_rad(0.34), 0.02) == Vector2.ZERO, "gyro dead zone")
-	_expect(game.gyro_delta(Vector3.ONE, 0.101) == Vector2.ZERO, "stale gyro sample ignored")
+	var reticle: Vector2 = Vector2(game.viewport.size) * Interface.RETICLE_POSITION
+	_expect(game.camera.project_ray_normal(reticle).is_equal_approx(Vector3.FORWARD), "CENTER aims the actual off-center reticle at the forward horizon")
+	var still := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(35.0)) * 9.80665
+	var lower := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(47.0)) * 9.80665
+	var bias := Vector3.RIGHT * deg_to_rad(0.75)
+	for frame in 1800:
+		game.apply_motion_sample(still, bias, 1.0 / 60.0)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, neutral), "pitch stays level for thirty seconds of stationary gyro bias")
+	game.apply_motion_sample(lower, bias, 1.0 / 60.0)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, neutral - 13.2) and game.camera.project_ray_normal(reticle).y < -0.2, "a twelve-degree downward tilt takes the reticle below the horizon")
+	var held: float = game.pitch
+	for frame in 300:
+		game.apply_motion_sample(lower, bias, 1.0 / 60.0)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, held), "holding the lowered posture does not climb back up")
+	game._pause()
+	game._activate("continue")
+	game.apply_motion_sample(still, Vector3.ZERO, 1.0 / 60.0)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, held), "resume preserves the view even if the iPad moved while paused")
+	game._activate("recenter")
+	var nearly_flat := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(85.0)) * 9.80665
+	game.apply_motion_sample(nearly_flat, bias, 1.0 / 60.0)
+	game.advance()
+	game.apply_motion_sample(Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(95.0)) * 9.80665, bias, 1.0 / 60.0)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, neutral - 11.0), "CENTER in a nearly flat grip allows a further downward tilt through flat")
+	game.apply_motion_sample(still, Vector3.ZERO, 0.2)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, neutral - 11.0), "a stale motion sample rebases without jumping")
+	game.apply_motion_sample(still, still.normalized() * deg_to_rad(30.0), 0.02)
+	game.advance()
+	_expect(is_equal_approx(game.yaw, 0.93), "turning around world up works in a tilted grip")
+	game._activate("recenter")
+	game.apply_motion_sample(Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(-179.0)) * 9.80665, Vector3.ZERO, 0.02)
+	game.advance()
+	game.apply_motion_sample(Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(179.0)) * 9.80665, Vector3.ZERO, 0.02)
+	game.advance()
+	_expect(is_equal_approx(game.pitch, neutral + 2.2), "crossing the tilt angle wrap continues through the nearest two degrees")
 
 func _charged(id: String, theta: float, due: int) -> Dictionary:
 	var field = game.encounters

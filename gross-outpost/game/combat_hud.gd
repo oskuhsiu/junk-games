@@ -36,7 +36,7 @@ func paint(ui, interactive: bool) -> void:
 		return
 	var mobile := OS.has_feature("mobile")
 	_key(ui, "pause", Rect2(893, 19, 111, 56), "暫停", "" if mobile else "Esc")
-	_key(ui, "recenter", Rect2(20, 687, 121, 59), "回正", "" if mobile else "R")
+	_key(ui, "recenter", Rect2(20, 687, 121, 59), "CENTER" if mobile else "回正", "" if mobile else "R")
 	if not mobile:
 		var switch_label := "待切換" if ui.game.weapons.switch_pending() else "換用"
 		_key(ui, "switch", Rect2(150, 687, 132, 59), switch_label, "Q")
@@ -49,7 +49,7 @@ func paint(ui, interactive: bool) -> void:
 		ui.plate(Rect2(20, 648, 144, 30), INK, BEVEL, 4, 1)
 		ui.text_box(Rect2(24, 649, 136, 27), "翻板已用", 16, CREAM, CENTER, ui.bold_font)
 	elif ui.game.level < Campaign.FLIP_LEVEL:
-		var aim_help := "轉動平板瞄準" if mobile else "方向鍵或右鍵拖曳瞄準"
+		var aim_help := "轉動或拖曳瞄準" if mobile else "方向鍵或右鍵拖曳瞄準"
 		ui.plate(Rect2(20, 648, 126 if mobile else 200, 30), INK, BEVEL, 4, 1)
 		ui.text_box(Rect2(27, 649, 190, 27), aim_help, 16, CREAM, HORIZONTAL_ALIGNMENT_LEFT, ui.bold_font)
 	if mobile:
@@ -114,14 +114,16 @@ func _radar(ui) -> void:
 		var x := lerpf(X_MIN, X_MAX, float(i) / 12.0)
 		var height := 6 if i % 3 == 0 else 3
 		ui.draw_line(Vector2(x, 72 - height), Vector2(x, 72 + height), BEVEL)
-	var sight := remap(ui.game.yaw, -65.0, 65.0, X_MIN, X_MAX)
+	var ray: Vector3 = ui.game.camera.project_ray_normal(Vector2(ui.game.viewport.size) * ui.RETICLE_POSITION)
+	var bearing := rad_to_deg(atan2(ray.x, -ray.z))
+	var sight := remap(clampf(bearing, -65.0, 65.0), -65.0, 65.0, X_MIN, X_MAX)
 	ui.draw_line(Vector2(sight, 58), Vector2(sight, 86), MINT, 1.5)
 	ui.draw_colored_polygon(PackedVector2Array([Vector2(sight - 4, 56), Vector2(sight + 4, 56), Vector2(sight, 61)]), MINT)
 	for enemy: Dictionary in field.enemies:
 		if not enemy.alive:
 			continue
-		var bearing: float = enemy.threat_theta if enemy.threat_charging else enemy.theta
-		var x := remap(bearing, -65.0, 65.0, X_MIN, X_MAX)
+		var enemy_bearing: float = enemy.threat_theta if enemy.threat_charging else enemy.theta
+		var x := remap(enemy_bearing, -65.0, 65.0, X_MIN, X_MAX)
 		var near := clampf(inverse_lerp(16.0, Field.WALL_RADIUS, enemy.r), 0, 1)
 		var point := Vector2(x, lerpf(63, 80, near))
 		if enemy.threat_charging:

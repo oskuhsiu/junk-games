@@ -62,8 +62,10 @@ var last_events: Array[Dictionary] = []
 var yaw := 0.0
 var pitch := 0.0
 var queued_aim := Vector2.ZERO
-var sensor_time := 0
-var accept_sensor := false
+var motion_ready := false
+var last_tilt := 0.0
+var screen_right := Vector3.RIGHT
+var aim_finger := -1
 var recenter := false
 var pending_flip := 0
 var pending_switch := 0
@@ -130,8 +132,9 @@ func _layout() -> void:
 
 func _physics_process(delta: float) -> void:
 	if state == "battle":
-		_sample_gyro()
-		if not OS.has_feature("mobile"):
+		if OS.has_feature("mobile"):
+			apply_motion_sample(Input.get_gravity(), Input.get_gyroscope(), delta)
+		else:
 			var direction := Input.get_vector("ui_left", "ui_right", "ui_down", "ui_up")
 			wait_for_aim_release = wait_for_aim_release and direction != Vector2.ZERO
 			if not wait_for_aim_release:
@@ -154,27 +157,30 @@ func _pause_on_system_interruption(_orientation: int = 0) -> void:
 	if state in ["battle", "supply", "contract"]:
 		_pause()
 
-func _sample_gyro() -> void:
-	if not OS.has_feature("mobile"):
+func apply_motion_sample(gravity: Vector3, rate: Vector3, elapsed: float) -> void:
+	if gravity.length_squared() < 1.0:
+		motion_ready = false
 		return
-	var now := Time.get_ticks_usec()
-	var elapsed := (now - sensor_time) / 1000000.0
-	sensor_time = now
-	if not accept_sensor:
-		accept_sensor = true
-		return
-	if elapsed > 0.1:
-		return
-	queued_aim += gyro_delta(Input.get_gyroscope(), elapsed)
+	var up := -gravity.normalized()
+	var horizontal := up.cross(Vector3.BACK)
+	if not motion_ready:
+		screen_right = Vector3.RIGHT
+	if horizontal.length_squared() > 0.04:
+		var right := horizontal.normalized()
+		screen_right = -right if right.dot(screen_right) < 0.0 else right
+	var tilt := atan2(-up.z, horizontal.dot(screen_right))
+	if motion_ready and elapsed > 0.0 and elapsed <= 0.1:
+		var yaw_rate := rate.dot(up)
+		if absf(yaw_rate) > 0.008:
+			queued_aim.x -= rad_to_deg(yaw_rate * elapsed) * 1.55
+		queued_aim.y += rad_to_deg(angle_difference(last_tilt, tilt)) * 1.1
+	last_tilt = tilt
+	motion_ready = true
 
-func gyro_delta(rate_radians: Vector3, elapsed: float) -> Vector2:
-	if elapsed > 0.1:
-		return Vector2.ZERO
-	var rate := rate_radians * (180.0 / PI)
-	return Vector2(
-		0.0 if absf(rate.y) < 0.35 else -rate.y * elapsed * 2.5,
-		0.0 if absf(rate.x) < 0.35 else rate.x * elapsed * 1.25
-	)
+func _center_aim() -> void:
+	yaw = 0.0
+	var ray := camera.project_local_ray_normal(Vector2(viewport.size) * Interface.RETICLE_POSITION)
+	pitch = -rad_to_deg(asin(ray.y))
 
 func _set_view() -> void:
 	camera.rotation_degrees = Vector3(pitch, -yaw, 0.0)
@@ -183,12 +189,11 @@ func advance() -> void:
 	if state != "battle":
 		return
 	if recenter:
-		yaw = 0.0
-		pitch = 0.0
+		_center_aim()
 		recenter = false
 	else:
-		yaw = clampf(yaw + queued_aim.x, -65.0, 65.0)
-		pitch = clampf(pitch + queued_aim.y, -20.0, 25.0)
+		yaw = wrapf(yaw + queued_aim.x, -180.0, 180.0)
+		pitch = wrapf(pitch + queued_aim.y, -180.0, 180.0)
 	queued_aim = Vector2.ZERO
 	_set_view()
 	var boss_was_present: bool = encounters.boss_started
@@ -258,8 +263,7 @@ func _start() -> void:
 	tick = 0
 	thresholds.assign([100, 200])
 	last_events.clear()
-	yaw = 0.0
-	pitch = 0.0
+	_center_aim()
 	_set_view()
 	arena.reset()
 	arena.set_level(level)
@@ -306,9 +310,10 @@ func _transition(next: String) -> void:
 	pending_flip = 0
 	pending_switch = 0
 	weapon_finger = -1
+	aim_finger = -1
 	recenter = false
 	queued_aim = Vector2.ZERO
-	accept_sensor = false
+	motion_ready = false
 	if state == "lobby":
 		arena.reset()
 	var frozen := state in ["pause", "supply", "contract"]
@@ -385,6 +390,7 @@ func _activate(action: String) -> void:
 			_transition(return_state)
 		"recenter":
 			recenter = true
+			motion_ready = false
 			queued_aim = Vector2.ZERO
 		"switch":
 			pending_switch += 1
@@ -488,7 +494,11 @@ func _point(id: int, point: Vector2, down: bool, canceled: bool = false) -> void
 			if action == "fire" or weapon >= 0:
 				fire_tap = true
 				fire_held = true
+		elif state == "battle" and id >= 0 and aim_finger == -1 and hud.drawn_revision == ui_revision and Rect2(frame.position, frame.size).has_point(point):
+			aim_finger = id
 	else:
+		if id >= 0 and id == aim_finger:
+			aim_finger = -1
 		var original: String = captured.get(id, "")
 		if original == "fire" or original in Interface.WEAPON_FIRE_ACTIONS:
 			_release_fire(id, canceled or action != original)
@@ -505,9 +515,13 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		_point(event.index, event.position, event.pressed, event.canceled)
 	elif event is InputEventScreenDrag:
-		var original: String = captured.get(event.index, "")
-		if (original == "fire" or original in Interface.WEAPON_FIRE_ACTIONS) and hud.action_at(event.position - frame.position) != original:
-			_release_fire(event.index, true)
+		if event.index == aim_finger:
+			var drag: Vector2 = event.relative * Interface.PAGE / frame.size
+			queued_aim += Vector2(drag.x, -drag.y) * rad_to_deg(0.004)
+		else:
+			var original: String = captured.get(event.index, "")
+			if (original == "fire" or original in Interface.WEAPON_FIRE_ACTIONS) and hud.action_at(event.position - frame.position) != original:
+				_release_fire(event.index, true)
 	elif event is InputEventMouseButton and not OS.has_feature("mobile"):
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_point(MOUSE_POINTER, event.position, event.pressed, event.canceled)
@@ -558,7 +572,11 @@ func threat_arrows() -> Dictionary:
 		var point := Vector3(sin(angle) * distance, 1.05 if boss else 1.45 + float(enemy.y), -cos(angle) * distance)
 		var edge := ""
 		if camera.is_position_behind(point):
-			edge = "right" if wrapf(rad_to_deg(angle) - yaw, -180.0, 180.0) > 0.0 else "left"
+			var local := camera.to_local(point)
+			if absf(local.y) > absf(local.x):
+				edge = "up" if local.y > 0.0 else "down"
+			else:
+				edge = "right" if local.x > 0.0 else "left"
 		else:
 			var p := camera.unproject_position(point) / Vector2(viewport.size)
 			if p.x < 0.0 or p.x > 1.0:

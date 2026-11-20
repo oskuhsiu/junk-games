@@ -15,6 +15,7 @@ window/handheld/orientation=4
 
 [input_devices]
 sensors/enable_gyroscope=true
+sensors/enable_gravity=true
 
 [physics]
 common/physics_ticks_per_second=60

@@ -17,7 +17,7 @@ godot --headless --path gross-outpost/game --import
 godot --path gross-outpost/game
 ```
 
-iPad 橫持轉動機身瞄準。右下角有三顆武器鈕，點一下就用該武器射擊，按住可連發。多指同時按住時，最後按下的武器接手開火。要讓前一把再開火，需重新點它。[iPad 武器鈕](docs/screenshots/ipad-weapons.webp)
+iPad 橫持轉動機身或上下俯仰，可自由看向四周，也能在戰場空白處拖曳瞄準。用舒服的姿勢握好平板，點左下角 **CENTER**，準星會回到正前方的水平線，並以當下握姿重新起算。右下角三顆武器鈕可點射或長按連發。多指同時按住時，最後按下的武器接手開火。要讓前一把再開火，需重新點它。[iPad 武器鈕](docs/screenshots/ipad-weapons.webp)
 
 桌面可用方向鍵或按住滑鼠右鍵拖曳瞄準，按住空白鍵射擊。R 回正、Q 輪切武器、E 開啟強化、Esc 暫停或繼續。第 3 關起，每關的小兵階段可用 Z／X 從左／右啟動一次翻板。在選單用 Tab、Shift+Tab 或方向鍵移動焦點，Enter 或空白鍵確認。匯出 iPad 版時，在 Godot 的 iPad 預設填入開發團隊 ID。
 
