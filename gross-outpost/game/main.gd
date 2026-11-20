@@ -163,8 +163,6 @@ func apply_motion_sample(gravity: Vector3, rate: Vector3, elapsed: float) -> voi
 		return
 	var up := -gravity.normalized()
 	var horizontal := up.cross(Vector3.BACK)
-	if not motion_ready:
-		screen_right = Vector3.RIGHT
 	if horizontal.length_squared() > 0.04:
 		var right := horizontal.normalized()
 		screen_right = -right if right.dot(screen_right) < 0.0 else right
@@ -314,6 +312,7 @@ func _transition(next: String) -> void:
 	recenter = false
 	queued_aim = Vector2.ZERO
 	motion_ready = false
+	screen_right = Vector3.RIGHT
 	if state == "lobby":
 		arena.reset()
 	var frozen := state in ["pause", "supply", "contract"]

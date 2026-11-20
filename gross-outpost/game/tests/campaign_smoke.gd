@@ -23,6 +23,7 @@ func _run() -> void:
 	_test_bad_profile()
 	_test_save_retry()
 	_test_aim()
+	await _test_center_direction()
 	_test_rescue(true)
 	_test_rescue(false)
 	_test_auto_supply()
@@ -254,6 +255,42 @@ func _test_aim() -> void:
 	game.apply_motion_sample(Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(179.0)) * 9.80665, Vector3.ZERO, 0.02)
 	game.advance()
 	_expect(is_equal_approx(game.pitch, neutral - 2.2), "crossing the tilt angle wrap continues through the nearest two degrees")
+
+func _test_center_direction() -> void:
+	game._start()
+	await process_frame
+	await process_frame
+	var dt := 1.0 / 60.0
+	var rest := Vector3.DOWN.rotated(Vector3.RIGHT, deg_to_rad(76.0)) * 9.80665
+	for roll in range(0, 121, 5):
+		game.apply_motion_sample(rest.rotated(Vector3.BACK, deg_to_rad(roll)), Vector3.ZERO, dt)
+		game.advance()
+	rest = rest.rotated(Vector3.BACK, deg_to_rad(120.0))
+	var pitch_axis := Vector3.RIGHT.rotated(Vector3.BACK, deg_to_rad(120.0))
+	var reticle: Vector2 = Vector2(game.viewport.size) * Interface.RETICLE_POSITION
+	for press_count in 3:
+		if press_count > 0:
+			game.queued_aim = Vector2(20, 12)
+			game.advance()
+			for pressed in [true, false]:
+				var touch := InputEventScreenTouch.new()
+				touch.index = 7
+				touch.position = game.frame.position + game.hud.regions.recenter.get_center()
+				touch.pressed = pressed
+				game._input(touch)
+			if press_count == 2:
+				game.apply_motion_sample(Vector3.ZERO, Vector3.ZERO, dt)
+				game.advance()
+			game.apply_motion_sample(rest, Vector3.ZERO, dt)
+			game.advance()
+		_expect(game.camera.project_ray_normal(reticle).is_equal_approx(Vector3.FORWARD), "neutral grip aims level after %d CENTER taps" % press_count)
+		for tilt in [-6.0, 6.0]:
+			game.apply_motion_sample(rest.rotated(pitch_axis, deg_to_rad(tilt)), Vector3.ZERO, dt)
+			game.advance()
+			var ray: Vector3 = game.camera.project_ray_normal(reticle)
+			_expect(absf(rad_to_deg(asin(ray.y)) - tilt * 1.1) < 0.01, "rolled-grip tilt %.0f has the same direction after %d CENTER taps" % [tilt, press_count])
+		game.apply_motion_sample(rest, Vector3.ZERO, dt)
+		game.advance()
 
 func _charged(id: String, theta: float, due: int) -> Dictionary:
 	var field = game.encounters
