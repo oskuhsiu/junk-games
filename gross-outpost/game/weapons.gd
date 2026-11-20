@@ -7,7 +7,8 @@ const NOSE := 1
 const BOMB := 2
 const MERC := 3
 const CONTRACT := "守翼合約"
-const FIRST_CARDS := ["口水連發", "彈指鼻屎", "大便炸彈"]
+const BASE_NAMES := ["嘴吐口水", "彈指鼻屎", "大便炸彈"]
+const FIRST_CARDS := ["口水連發", "黏著鼻屎", "加厚大便"]
 const SECOND_CARDS := ["五連吐", "彈跳鼻屎", "大便重爆"]
 const MOVEMENT_PER_TICK := 40.0 / 60.0
 const RANGE := 60.0
@@ -20,8 +21,13 @@ const REAR_HALFPLANES := [Vector2(0.5, 0.8660254038), Vector2(-0.5, 0.8660254038
 const SPIT_OFFSETS := [[3], [3, 9, 15], [3, 8, 13, 18, 23]]
 const SPIT_RADII := [0.035, 0.05, 0.085]
 const SPIT_DAMAGE := 4
-const NOSE_COOLDOWNS := [36, 27]
-const BOMB_COOLDOWNS := [60, 45]
+const COOLDOWNS := [[18, 36, 36], [15, 12, 7], [78, 60, 45]]
+const BOMB_DAMAGE := [3, 5, 7]
+const BLAST_RADII := [1.6, 2.4, 3.2]
+const BARRICADE_RADII := [1.35, 1.7, 2.0]
+const BARRICADE_DURATIONS := [180, 240, 300]
+const BOMB_LIFT_PER_TICK := 4.2 / 60.0
+const BOMB_GRAVITY_PER_TICK := 72.0 / (60.0 * 60.0)
 const MERC_AIM := [Vector3(-0.25, 1.60, 0.15), Vector3(0.25, 1.60, 0.15), Vector3(0, 1.45, 0.28)]
 
 var score := 0
@@ -33,7 +39,7 @@ var merc_side := 0
 var _talents: Array = []
 var _levels: Array[int] = [0, 0, 0]
 var _ready: Array[int] = [0, 0, 0]
-var _cooldowns: Array[int] = [18, NOSE_COOLDOWNS[0], BOMB_COOLDOWNS[0]]
+var _cooldowns: Array[int] = [0, 0, 0]
 var _cycle: Dictionary = {}
 var _pending_slot := -1
 var _first_route := -1
@@ -49,7 +55,7 @@ func reset(talents: Array = []) -> void:
 	_talents = talents.duplicate()
 	_levels = [0, 0, 0]
 	_ready = [0, 0, 0]
-	_cooldowns = [18, NOSE_COOLDOWNS[0], BOMB_COOLDOWNS[0]]
+	_cooldowns = [0, 0, 0]
 	_cycle.clear()
 	_pending_slot = -1
 	_first_route = -1
@@ -62,11 +68,7 @@ func switch_pending() -> bool:
 
 func request_switch() -> void:
 	var next := slot if _pending_slot == -1 else _pending_slot
-	for i in range(3):
-		next = (next + 1) % 3
-		if next == MOUTH or _levels[next] > 0:
-			_equip(next)
-			return
+	_equip((next + 1) % 3)
 
 func cards(threshold: int, level: int) -> Array[String]:
 	if threshold == 100:
@@ -91,18 +93,17 @@ func select_card(card: String, side: int = 0) -> void:
 		_levels[route] = 1
 		if _first_route == -1:
 			_first_route = route
-		if route != MOUTH:
-			_equip(route)
-		return
-	route = SECOND_CARDS.find(card)
-	assert(route != -1 and _levels[route] == 1)
-	_levels[route] = 2
+	else:
+		route = SECOND_CARDS.find(card)
+		assert(route != -1 and _levels[route] == 1)
+		_levels[route] = 2
+	_equip(route)
 
 func _equip(next: int) -> void:
 	if _cycle.is_empty():
 		slot = next
 	else:
-		_pending_slot = next
+		_pending_slot = -1 if next == slot else next
 
 func step(tick: int, origin: Vector3, direction: Vector3, fire: bool, encounters: Encounters) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
@@ -114,17 +115,13 @@ func step(tick: int, origin: Vector3, direction: Vector3, fire: bool, encounters
 	if fire and _cycle.is_empty() and tick >= _ready[slot]:
 		var level := _levels[slot]
 		var offsets: Array = SPIT_OFFSETS[level] if slot == MOUTH else [3]
-		var cooldown := 18 if level == 0 else 36
-		if slot == NOSE:
-			cooldown = NOSE_COOLDOWNS[level - 1]
-		elif slot == BOMB:
-			cooldown = BOMB_COOLDOWNS[level - 1]
+		var cooldown: int = COOLDOWNS[slot][level]
 		_ready[slot] = tick + cooldown
 		_cooldowns[slot] = cooldown
-		_cycle = {"tick": tick, "release": tick + int(offsets.back()) + 6, "level": level, "offsets": offsets}
+		_cycle = {"tick": tick, "release": tick + mini(int(offsets.back()) + 6, cooldown), "level": level, "offsets": offsets}
 		events.append({"kind": "prepare", "tick": tick, "slot": slot, "level": level, "offsets": offsets, "position": origin, "origin": origin, "direction": direction})
 	if not _cycle.is_empty() and tick - int(_cycle["tick"]) in _cycle["offsets"]:
-		_fire_projectile(tick, slot, _cycle["level"], origin, direction.normalized(), RANGE, "", events)
+		_fire_projectile(tick, slot, _cycle["level"], origin, direction.normalized(), RANGE, "", encounters.enemies, events)
 	_step_merc(tick, encounters, events)
 	var index := 0
 	while index < projectiles.size():
@@ -135,12 +132,15 @@ func step(tick: int, origin: Vector3, direction: Vector3, fire: bool, encounters
 			projectiles.remove_at(index)
 	return events
 
-func _fire_projectile(tick: int, weapon: int, level: int, origin: Vector3, direction: Vector3, limit: float, ignored: String, events: Array[Dictionary]) -> void:
+func _fire_projectile(tick: int, weapon: int, level: int, origin: Vector3, direction: Vector3, limit: float, ignored: String, enemies: Array, events: Array[Dictionary]) -> void:
 	var radius := 0.04
+	var falling := false
 	if weapon == MOUTH:
 		radius = SPIT_RADII[level]
 	elif weapon == BOMB:
 		radius = 0.06
+		var aim_end := origin + direction * (Encounters.FAR_RADIUS + 1.0)
+		falling = _first_contact(origin, aim_end, radius, enemies, ignored).is_empty()
 	var jump := weapon == NOSE and not ignored.is_empty()
 	var projectile := {
 		"id": _next_projectile_id,
@@ -155,6 +155,7 @@ func _fire_projectile(tick: int, weapon: int, level: int, origin: Vector3, direc
 		"radius": radius,
 		"ignored": ignored,
 		"jump": jump,
+		"falling": falling,
 	}
 	_next_projectile_id += 1
 	projectiles.append(projectile)
@@ -166,7 +167,11 @@ func _fire_projectile(tick: int, weapon: int, level: int, origin: Vector3, direc
 func _advance_projectile(tick: int, projectile: Dictionary, encounters: Encounters, events: Array[Dictionary]) -> bool:
 	var origin: Vector3 = projectile["position"]
 	var direction: Vector3 = projectile["direction"]
-	var distance := minf(MOVEMENT_PER_TICK, float(projectile["range"]) - float(projectile["distance"]))
+	var travel := direction * MOVEMENT_PER_TICK
+	if projectile.falling:
+		travel.y += BOMB_LIFT_PER_TICK - BOMB_GRAVITY_PER_TICK * (tick - int(projectile.born) - 0.5)
+		direction = travel.normalized()
+	var distance := minf(travel.length(), float(projectile["range"]) - float(projectile["distance"]))
 	var end := origin + direction * distance
 	var start := origin
 	while true:
@@ -222,13 +227,14 @@ func _nose_hit(tick: int, projectile: Dictionary, contact: Dictionary, encounter
 	var point: Vector3 = contact.position
 	var origin: Vector3 = projectile.start
 	var direction: Vector3 = projectile.direction
+	var damage := maxi(2, int(projectile.level) + 1)
 	if not _ordinary(enemy):
 		if contact.weak:
-			_apply_hit(tick, NOSE, enemy, contact.part, projectile.level + 1, point, origin, direction, true, encounters, events)
+			_apply_hit(tick, NOSE, enemy, contact.part, damage, point, origin, direction, true, encounters, events)
 		return false
-	var can_glue := encounters.can_glue(enemy, tick)
+	var can_glue: bool = projectile.level > 0 and encounters.can_glue(enemy, tick)
 	if contact.part != "shield":
-		_apply_hit(tick, NOSE, enemy, "body", projectile.level + 1, point, origin, direction, false, encounters, events)
+		_apply_hit(tick, NOSE, enemy, "body", damage, point, origin, direction, false, encounters, events)
 	if not enemy.alive or not can_glue:
 		return can_glue
 	enemy["sticky_until"] = tick + (60 if projectile.jump else 90)
@@ -254,14 +260,20 @@ func _jump(tick: int, first: Dictionary, point: Vector3, encounters: Encounters,
 		nearest = distance
 		target = center
 	if nearest < INF:
-		_fire_projectile(tick, NOSE, 2, point, point.direction_to(target), point.distance_to(target) + 0.1, first["id"], events)
+		_fire_projectile(tick, NOSE, 2, point, point.direction_to(target), point.distance_to(target) + 0.1, first["id"], encounters.enemies, events)
 
 func _explode(tick: int, projectile: Dictionary, contact: Dictionary, encounters: Encounters, events: Array[Dictionary]) -> void:
 	var point: Vector3 = contact["position"]
 	var origin: Vector3 = projectile["start"]
 	var direction: Vector3 = projectile["direction"]
-	var damage := 5 if projectile["level"] == 1 else 7
-	var radius := 2.4 if projectile["level"] == 1 else 3.2
+	var level: int = projectile.level
+	var damage: int = BOMB_DAMAGE[level]
+	var radius: float = BLAST_RADII[level]
+	var target: Dictionary = contact.enemy
+	if not target.is_empty() and _ordinary(target):
+		encounters.place_barricade(projectile.id, _enemy_root(target), BARRICADE_RADII[level], BARRICADE_DURATIONS[level], tick)
+	elif contact.part == "ground":
+		encounters.place_barricade(projectile.id, point, BARRICADE_RADII[level], BARRICADE_DURATIONS[level], tick)
 	var blast := _event("blast", tick, BOMB, contact["enemy"], contact["part"], point, origin, direction)
 	blast["radius"] = radius
 	events.append(blast)
@@ -375,12 +387,9 @@ func cooldown_progress(tick: int) -> float:
 		return 1.0
 	return clampf(1.0 - float(_ready[slot] - tick) / float(_cooldowns[slot]), 0.0, 1.0)
 
-func can_switch() -> bool:
-	return _levels[NOSE] != 0 or _levels[BOMB] != 0
-
 func title() -> String:
 	if _levels[slot] == 0:
-		return "嘴吐口水"
+		return BASE_NAMES[slot]
 	return FIRST_CARDS[slot] if _levels[slot] == 1 else SECOND_CARDS[slot]
 
 func _first_contact(start: Vector3, end: Vector3, radius: float, enemies: Array, ignored: String) -> Dictionary:
