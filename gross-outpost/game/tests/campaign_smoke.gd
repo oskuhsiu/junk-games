@@ -1,5 +1,7 @@
 extends SceneTree
 
+const EnemyField = preload("res://encounters.gd")
+
 var game
 var failed: Array[String] = []
 var profile_path: String
@@ -19,6 +21,7 @@ func _run() -> void:
 	_test_aim()
 	_test_rescue(true)
 	_test_rescue(false)
+	_test_auto_supply()
 	_test_final_wall()
 	_test_two_wall_strikes()
 	for level in [1, 2, 3]:
@@ -93,11 +96,11 @@ func _test_rescue(shoot: bool) -> void:
 			if event.kind == "save" and float(event.theta) > 0:
 				rescued = true
 				rescue_contact_tick = game.tick - 1
-		if game.state == "supply":
-			break
 	if shoot:
-		_expect(game.wall == 3 and game.weapons.score == 100 and rescued, "fifth falls before due with one +10 and a right-wing save")
-		_expect(game.state == "supply" and game.card_options == ["口水連發", "彈指鼻屎", "大便炸彈"], "100 supplies before next threat")
+		_expect(game.wall == EnemyField.WALL_MAX_HP and game.weapons.score == 100 and rescued, "fifth falls before due with one +10 and a right-wing save")
+		_expect(game.state == "battle" and game.upgrade_available() and game.tick == 20, "manual mode keeps time running after reaching 100")
+		game._activate("upgrade")
+		_expect(game.state == "supply" and game.card_options == ["口水連發", "彈指鼻屎", "大便炸彈"], "side upgrade opens first choices on request")
 		var frozen_tick: int = game.tick
 		var frozen_camera: Vector3 = game.camera.rotation
 		game._pause_on_system_interruption(2)
@@ -112,13 +115,28 @@ func _test_rescue(shoot: bool) -> void:
 			game._point(finger, game.frame.position + center, true)
 			game._point(finger, game.frame.position + center, false)
 		_expect(game.thresholds == [200], "stale same-frame tap cannot spend a second supply")
-		_expect(game.state == "resume" and game.tick == frozen_tick, "card waits for explicit regrip")
-		game._activate("resume")
-		_expect(game.camera.rotation == frozen_camera and not game.fire_held, "resume preserves view and releases fire")
+		_expect(game.state == "battle" and game.tick == frozen_tick, "selecting a card returns immediately without extra input")
+		_expect(game.camera.rotation == frozen_camera and not game.fire_held, "card selection preserves view and releases fire")
 		game.advance()
 		_expect(game.tick == frozen_tick + 1, "resume advances next combat tick")
 	else:
-		_expect(game.wall == 2 and game.weapons.score == 90 and not rescued, "omitting only the shot loses a wall and keeps 90")
+		_expect(game.wall == EnemyField.WALL_MAX_HP - fifth.attack_damage and game.weapons.score == 90 and not rescued, "omitting only the shot incurs a numeric strike and keeps 90")
+
+func _test_auto_supply() -> void:
+	game._activate("supply_mode")
+	_expect(game.profile.data.auto_supply, "player can turn on auto cards")
+	game._start()
+	game.weapons.score = 100
+	game.advance()
+	_expect(game.state == "supply", "auto mode opens cards as soon as threshold is reached")
+	var old_tick: int = game.tick
+	game.advance()
+	_expect(game.tick == old_tick, "auto cards pause the battle")
+	game._activate("card_1")
+	_expect(game.state == "battle" and game.weapons.slot == 1, "auto card selection equips and returns immediately")
+	game.advance()
+	_expect(game.tick == old_tick + 1, "auto card selection restarts the battle clock")
+	game._activate("supply_mode")
 
 func _test_final_wall() -> void:
 	game._start()
@@ -137,17 +155,24 @@ func _test_final_wall() -> void:
 func _test_two_wall_strikes() -> void:
 	game._start()
 	game.encounters._spawn_index = 16
-	_charged("double-left", -45.0, 18)
-	_charged("double-right", 45.0, 18)
-	for i in range(19):
+	var left := _charged("double-left", -45.0, 18)
+	var right := _charged("double-right", 45.0, 18)
+	_aim(right.weak_center)
+	game.advance()
+	var arrows: Dictionary = game.threat_arrows()
+	_expect(arrows.has("left") and arrows.left.charging, "opposite wing warning is visible while aiming right")
+	for i in range(18):
 		game.advance()
-	_expect(game.wall == 1 and game.state == "battle", "both same-tick wing impacts are applied")
+	_expect(game.wall == EnemyField.WALL_MAX_HP - left.attack_damage - right.attack_damage and game.state == "battle", "both same-tick wing impacts are applied")
+	_expect(game.wall_alerts[-1].damage == left.attack_damage and game.wall_alerts[1].damage == right.attack_damage, "same-tick hits are both announced with distinct sides")
 
 func _test_campaign(level: int) -> void:
 	game.level = level
 	game._start()
 	var saves := 0
 	for iteration in range(3200):
+		if level != 2 and game.state == "battle" and game.upgrade_available():
+			game._activate("upgrade")
 		if game.state == "supply":
 			var threshold: int = game.thresholds.front()
 			if threshold == 100:
@@ -155,7 +180,6 @@ func _test_campaign(level: int) -> void:
 				game.weapons.request_switch()
 			else:
 				game._select("彈跳鼻屎")
-			game._activate("resume")
 		if game.state == "result":
 			break
 		var target: Dictionary = {}
@@ -180,7 +204,9 @@ func _test_campaign(level: int) -> void:
 			if event.kind == "save":
 				saves += 1
 	print("C%d tick=%d wall=%d score=%d state=%s saves=%d" % [level, game.tick, game.wall, game.weapons.score, game.state, saves])
-	_expect(game.state == "result" and game.won and game.wall == 3, "C%d clears with full wall through real aimed projectiles" % level)
+	_expect(game.state == "result" and game.won and game.wall == EnemyField.WALL_MAX_HP, "C%d clears with full wall through real aimed projectiles" % level)
+	if level == 2:
+		_expect(game.thresholds == [100, 200] and game.encounters.boss_started, "waiting to spend upgrades cannot block boss arrival or victory")
 	_expect(game.weapons.score == (320 if level == 1 else 240), "C%d scores full enemy roster once" % level)
 	_expect(game.profile.data.highest_unlocked >= mini(3, level + 1), "C%d completes and unlocks next level" % level)
 
@@ -200,7 +226,7 @@ func _test_talents_and_retry() -> void:
 	_expect(game.profile.data.talents == ["stumble", "follow_up"] and game.profile.data.reduced_motion, "control branch and low motion survive reload")
 	game._activate("skip")
 	game._activate("retry")
-	_expect(game.state == "battle" and game.level == 3 and game.wall == 3 and game.weapons.score == 0, "skip and retry starts fresh on the same unlocked level")
+	_expect(game.state == "battle" and game.level == 3 and game.wall == EnemyField.WALL_MAX_HP and game.weapons.score == 0, "skip and retry starts fresh on the same unlocked level")
 	_expect(game.thresholds == [100, 200] and game.weapons.slot == 0 and not game.encounters.flip_available, "new run resets supplies, loadout, and flip authorization")
 	_expect(game.weapons._talents == ["stumble", "follow_up"], "new run snapshots saved allocation")
 

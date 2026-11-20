@@ -10,7 +10,9 @@
 godot --path gross-outpost/game
 ```
 
-桌面可用方向鍵或按住滑鼠右鍵拖曳瞄準。點開火或按空白鍵射擊，R 回正、Q 換用武器、Esc 暫停。iPad 使用體感瞄準與畫面觸控。iPad 匯出使用專案的 iPad 預設，在 Godot 中填入開發團隊 ID。
+桌面可用方向鍵或按住滑鼠右鍵拖曳瞄準。點開火或按空白鍵射擊，R 回正、Q 換用武器、E 開啟強化、Esc 暫停。iPad 使用體感瞄準與畫面觸控。iPad 匯出使用專案的 iPad 預設，在 Godot 中填入開發團隊 ID。
+
+工事有 1000 HP。上方敵情條顯示各方位敵人的位置，紅點代表蓄力中。左右翼受擊時會各自顯示傷害。預設達分後從側邊開啟強化，也可以在設定選擇自動跳卡。選完直接回到戰鬥。
 
 以無頭模式執行首章重播：
 
@@ -18,6 +20,6 @@ godot --path gross-outpost/game
 godot --headless --path gross-outpost/game --script res://tests/campaign_smoke.gd
 ```
 
-[Plan v1.0 · 首章規格及驗收](docs/plan.md) · [審查處置](docs/plan-review.md) · [玩法與開源研究](docs/scouting-report.md)
+[Plan v1.0 · 首次試玩前的首章規格及驗收](docs/plan.md) · [審查處置](docs/plan-review.md) · [玩法與開源研究](docs/scouting-report.md)
 
 早期資料　[v0.4 草案](docs/draft-plan.md) · [戰鬥動效預演](docs/combat-direction.md) · [天賦樹草案](docs/talent-tree.md) · [轉動 iPad](docs/aim.png) · [早期交戰圖](docs/combat.png) · [達分選卡示意](docs/cards.png)

@@ -16,6 +16,7 @@ const INITIAL_DATA := {
 	"right_kill": false,
 	"mini_disarmed": false,
 	"reduced_motion": false,
+	"auto_supply": false,
 	"talents": [],
 }
 
@@ -43,10 +44,15 @@ func load_profile() -> Error:
 	var parse_error := json.parse(contents)
 	if parse_error != OK:
 		return parse_error
-	if not json.data is Dictionary or not _valid_profile(json.data):
+	if not json.data is Dictionary:
+		return ERR_INVALID_DATA
+	var saved: Dictionary = json.data
+	if not saved.has("auto_supply"):
+		saved.auto_supply = INITIAL_DATA.auto_supply
+	if not _valid_profile(saved):
 		return ERR_INVALID_DATA
 
-	data = json.data
+	data = saved
 	data.schema = int(data.schema)
 	data.highest_unlocked = int(data.highest_unlocked)
 	return OK
@@ -115,7 +121,7 @@ func _valid_profile(profile: Dictionary) -> bool:
 	for flag in MILESTONE_FLAGS:
 		if not profile[flag] is bool:
 			return false
-	if not profile.reduced_motion is bool or not profile.talents is Array:
+	if not profile.reduced_motion is bool or not profile.auto_supply is bool or not profile.talents is Array:
 		return false
 	var talents: Array = profile.talents
 	if talents.size() > _earned_points(profile):

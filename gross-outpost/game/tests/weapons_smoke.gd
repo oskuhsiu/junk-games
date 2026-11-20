@@ -10,6 +10,7 @@ var weapons := Weapons.new()
 
 func _initialize() -> void:
 	_basic_spit()
+	_weapon_output()
 	_committed_burst()
 	_piercing_spit()
 	_follow_up()
@@ -17,6 +18,7 @@ func _initialize() -> void:
 	_blast_occlusion()
 	_blast_weak_point()
 	_blast_shieldless_shoulder()
+	_enclosed_wall()
 	_merc_timing()
 	if failures == 0:
 		print("Weapon smoke checks passed")
@@ -52,10 +54,31 @@ func _basic_spit() -> void:
 		elif tick == 3:
 			_check(_events_of(events, "fire").size() == 1 and weapons.projectiles[0].distance == 0, "First sweep follows launch tick")
 		elif tick == 10:
-			_check(enemy.hp == 2 and is_equal_approx(enemy.r, 5.12) and weapons.score == 10, "First body damage awards ten and pushes by 0.12 m")
-		elif tick == 29:
-			_check(enemy.hp == 1 and is_equal_approx(enemy.r, 5.12) and weapons.score == 10, "Repeat body damage preserves first-hit count and push cooldown")
-	_check(not enemy.alive and weapons.score == 20, "Third shot awards only the kill score")
+			_check(not enemy.alive and weapons.score == 20, "One basic body shot overkills an early drum soldier")
+	_check(weapons.score == 20, "Extra shots cannot reward a defeated enemy twice")
+
+func _weapon_output() -> void:
+	for loadout in [
+		[["彈指鼻屎"], [3, 39, 75], 0.0],
+		[["彈指鼻屎", "彈跳鼻屎"], [3, 30, 57], 0.0],
+		[["大便炸彈"], [3, 63, 123], 2.4],
+		[["大便炸彈", "大便重爆"], [3, 48, 93], 3.2],
+	]:
+		_start()
+		for card in loadout[0]:
+			weapons.select_card(card)
+		var launch_ticks: Array[int] = []
+		var blast_radii: Array[float] = []
+		var wall_ray := EYE.direction_to(Vector3(0, 0.8, -4.15))
+		for tick in range(131 if loadout[2] == 2.4 else (101 if loadout[2] else 80)):
+			for event in _step(tick, true, wall_ray):
+				if event.kind == "fire":
+					launch_ticks.append(tick)
+				if event.kind == "blast":
+					blast_radii.append(event.radius)
+		_check(launch_ticks == loadout[1], "Held fire repeats at the new cooldown for " + str(loadout[0]))
+		if loadout[2]:
+			_check(blast_radii.size() >= 2 and blast_radii.all(func(radius: float) -> bool: return radius == loadout[2]), "Blast event carries its actual radius")
 
 func _committed_burst() -> void:
 	_start()
@@ -79,7 +102,7 @@ func _piercing_spit() -> void:
 	_start(["pierce"])
 	var front := _spawn("front", "D", 0, 5.1)
 	var rear := _spawn("rear", "D", 0, 5.65)
-	front.hp = 1
+	rear.hp = 6
 	var impact_ticks: Array[int] = []
 	for tick in range(14):
 		for event in _events_of(_step(tick, tick == 0), "impact"):
@@ -90,6 +113,7 @@ func _piercing_spit() -> void:
 func _follow_up() -> void:
 	_start(["stumble", "follow_up"])
 	var enemy := _spawn("D", "D", 0, 5.3)
+	enemy.hp = 9
 	var controls: Array[String] = []
 	for tick in range(31):
 		for event in _step(tick, tick == 0 or tick == 18):
@@ -98,6 +122,7 @@ func _follow_up() -> void:
 				var duration := 24 if event.kind == "stumble" else 36
 				_check(enemy.stun_until == tick + duration, "Talent control expires at the exact duration")
 	_check(controls == ["stumble", "follow_up"] and enemy.hp == 1 and weapons.score == 10, "Follow-up body hit deals damage and replaces the initial pause")
+	_check(is_equal_approx(enemy.r, 5.42), "Surviving enemy moves back once and does not get double pushed")
 
 func _sticky_bounce() -> void:
 	_start()
@@ -106,6 +131,7 @@ func _sticky_bounce() -> void:
 	weapons.select_card("彈跳鼻屎")
 	var front := _spawn("shield", "H", 0, 5.8)
 	var rear := _spawn("rear", "D", 0, 7.3)
+	rear.hp = 5
 	var jump_tick := -1
 	var sticky_ticks: Array[int] = []
 	for tick in range(20):
@@ -118,7 +144,15 @@ func _sticky_bounce() -> void:
 	_check(sticky_ticks.size() == 2 and jump_tick == sticky_ticks[0] and sticky_ticks[1] > jump_tick, "Bounce starts on attachment and impacts on a later tick")
 	if sticky_ticks.size() == 2:
 		_check(front.sticky_until == sticky_ticks[0] + 90 and rear.sticky_until == sticky_ticks[1] + 60, "First and bounced sticky durations")
-	_check(front.hp == 4 and rear.hp == 3 and weapons.score == 20, "Closed shield permits attachment without physical damage")
+	_check(front.hp == 6 and rear.hp == 2 and weapons.score == 20, "Closed shield takes glue while the bounced nose damages an exposed body")
+	_start()
+	weapons.select_card("彈指鼻屎")
+	weapons.select_card("彈跳鼻屎")
+	front = _spawn("front", "D", 0, 5.8)
+	rear = _spawn("rear", "D", 0, 7.3)
+	for tick in range(20):
+		_step(tick, tick == 0)
+	_check(not front.alive and not rear.alive and weapons.score == 40, "An upgraded nose still bounces once after a lethal first hit")
 
 func _blast_occlusion() -> void:
 	_start()
@@ -154,7 +188,7 @@ func _blast_weak_point() -> void:
 			if event.kind in ["kill", "detach", "save"]:
 				result_events.append(event.kind)
 	_check(result_events == ["kill", "detach", "save"], "Bomb resolves nearby victims in birth order and reports the canceled attack")
-	_check(not nearby.alive and shield.alive and not shield.shielded and shield.hp == 4 and weapons.score == 30, "Direct weak hit detaches the shield and excludes the same target from the blast")
+	_check(not nearby.alive and shield.alive and not shield.shielded and shield.hp == 6 and weapons.score == 30, "Direct weak hit detaches the shield and excludes the same target from the blast")
 
 func _blast_shieldless_shoulder() -> void:
 	_start()
@@ -167,6 +201,21 @@ func _blast_shieldless_shoulder() -> void:
 	for tick in range(12):
 		_step(tick, tick == 0, direction)
 	_check(shield.hp == 1 and shield.blast_until == 28 and shield.impact_tick == 60, "Shieldless shoulder receives ordinary blast recovery and retains attack timing")
+
+func _enclosed_wall() -> void:
+	_start()
+	for angle in [-105.0, -80.0, 80.0, 105.0, 180.0]:
+		var direction := EYE.direction_to(Encounters.world_point(4.15, angle, EYE.y))
+		var contacts: Array[Dictionary] = []
+		for tick in range(12):
+			contacts.append_array(_events_of(_step(tick, tick == 0, direction), "impact"))
+		_check(contacts.size() == 1 and contacts[0].part == "wall" and is_equal_approx(Vector2(contacts[0].position.x, contacts[0].position.z).length(), 4.15), "Closed ring blocks a shoulder-height shot at %s degrees" % angle)
+		weapons.reset()
+	var enemy := _spawn("edge", "D", 55, 5.3)
+	var ray := EYE.direction_to(Encounters.world_point(5.3, 55, 1.45))
+	for tick in range(13):
+		_step(tick, tick == 0, ray)
+	_check(not enemy.alive, "Tall ring still leaves the firing parapet open near its edge")
 
 func _merc_timing() -> void:
 	_start()

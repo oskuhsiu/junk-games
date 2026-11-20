@@ -1,6 +1,7 @@
 extends Node3D
 
 const Art = preload("res://arena_art.gd")
+const Encounters = preload("res://encounters.gd")
 const Sound = preload("res://arena_audio.gd")
 const REACTION_ORDER := {"impact": 0, "hit": 1, "stumble": 2, "follow_up": 2, "blast_recovery": 2, "sticky": 3, "detach": 4, "kill": 5}
 const WEAPON_COLORS := [Art.SPIT, Art.NOSE, Art.BOMB, Art.CREAM]
@@ -13,7 +14,7 @@ var sections: Array
 var camera: Camera3D
 var first_person: Node3D
 var face: Node3D
-var opening: MeshInstance3D
+var upper_lip: Node3D
 var cheeks: Array[MeshInstance3D] = []
 var mouth_anchor: Node3D
 var hands: Array[Dictionary] = []
@@ -28,7 +29,7 @@ var save_lights := {}
 var warning_sections := {}
 var mercenary: Node3D
 var flip_visible := false
-var wall_health := 3
+var wall_health := Encounters.WALL_MAX_HP
 var reduced_motion := false
 var tick_now := 0
 var equipped := 0
@@ -56,14 +57,15 @@ func set_camera(value: Camera3D) -> void:
 	first_person = art.node(camera)
 	first_person.name = "FirstPerson"
 	face = art.node(first_person)
-	mouth_anchor = art.node(face)
-	art.shape(face, "ball", Vector3(0, -0.044, -0.008), Vector3(0.150, 0.058, 0.042), Art.SKIN_SHADE, true)
+	upper_lip = art.node(face)
+	art.shape(upper_lip, "ball", Vector3(0, -0.025, -0.019), Vector3(0.134, 0.054, 0.116), Art.SKIN, true)
+	art.shape(upper_lip, "ball", Vector3(0, -0.023, -0.069), Vector3(0.111, 0.037, 0.055), Color("#a95a50"), true)
+	art.shape(upper_lip, "ball", Vector3(0, -0.012, -0.063), Vector3(0.142, 0.038, 0.062), Color("#e68b74"), true)
+	mouth_anchor = art.node(upper_lip, Vector3(0, -0.020, -0.097))
 	for side in [-1.0, 1.0]:
-		cheeks.append(art.shape(face, "ball", Vector3(side * 0.055, -0.021, -0.004), Vector3(0.093, 0.076, 0.049), Art.SKIN, true))
-		art.shape(face, "ball", Vector3(side * 0.063, -0.009, 0.014), Vector3(0.046, 0.037, 0.012), Art.SKIN_LIGHT, true)
-	art.shape(face, "ball", Vector3(0, -0.004, 0.019), Vector3(0.088, 0.043, 0.027), Color("#e7927c"), true)
-	opening = art.shape(face, "ball", Vector3(0, -0.001, 0.030), Vector3(0.050, 0.027, 0.009), Color("#592c37"), true)
-	art.shape(face, "ball", Vector3(0, -0.021, 0.027), Vector3(0.067, 0.015, 0.015), Color("#ffb199"), true)
+		cheeks.append(art.shape(face, "ball", Vector3(side * 0.055, -0.032, 0.016), Vector3(0.093, 0.066, 0.089), Art.SKIN, true))
+		var crest := art.shape(upper_lip, "ball", Vector3(side * 0.033, 0.003, -0.060), Vector3(0.072, 0.024, 0.058), Color("#f5a28a"), true)
+		crest.rotation.y = -side * 0.32
 	for slot in [1, 2]:
 		var hand := art.node(first_person)
 		var base := art.node(hand)
@@ -155,7 +157,7 @@ func reset() -> void:
 	outcome = ""
 	flip_visible = false
 	set_flip_available(false)
-	set_wall_health(3)
+	set_wall_health(Encounters.WALL_MAX_HP)
 	sound.reset()
 	_update_body()
 
@@ -208,7 +210,7 @@ func present(events: Array, tick: int) -> void:
 				var direction: Vector3 = event.direction
 				var flight: Dictionary = flights.get(event.get("id", -1), {})
 				if not flight.is_empty() and is_instance_valid(flight.trail):
-					art.align_bar(flight.trail, position, position - direction * flight.length, 0.024)
+					_position_trail(flight, position, direction, flight.distance, flight.radius)
 				if slot != 2:
 					var accepted := accepted_contacts.has(event.enemy.get("id", "")) if event.enemy is Dictionary else false
 					_splash(position, direction, slot, slot == 1 and not accepted and not event.enemy.is_empty(), event.get("weak", false))
@@ -238,8 +240,8 @@ func present(events: Array, tick: int) -> void:
 				outcome = kind
 				sound.cue(kind, Vector3.ZERO, true)
 				if kind == "win":
-					for section in mini(wall_health, 3):
-						save_lights[section * 2] = tick + 6 * section
+					for section in sections.size():
+						save_lights[section] = tick + 4 * section
 	for event: Dictionary in selected.values():
 		_react(event)
 
@@ -273,9 +275,9 @@ func _update_body() -> void:
 		cheek_puff += 0.08 * (minf(1.0, float(age + 1) / 3.0) if age < last else maxf(0.0, 1.0 - float(age - last) / 9.0))
 	for cheek in cheeks:
 		cheek.scale.x = 0.093 * cheek_puff
-	face.position = _view_at(Vector2(0.49, lerpf(1.025, 0.951, show_mouth)), 0.56)
-	mouth_anchor.position = Vector3(0.0, 0.0, -0.013)
-	opening.scale = Vector3(0.024, 0.016, 0.009) if preparing else Vector3(0.063, 0.034, 0.009) if shot_age == 0 and prep_slot == 0 else Vector3(0.050, 0.027, 0.009)
+	face.position = _view_at(Vector2(0.50, lerpf(1.13, 0.967, show_mouth)), 0.51)
+	var recoil := 1.0 - clampf(float(shot_age) / 5.0, 0.0, 1.0) if prep_slot == 0 else 0.0
+	upper_lip.scale = Vector3(0.87 if preparing else 1.0 + 0.19 * recoil, 1.0, 1.11 if preparing else 1.0 - 0.14 * recoil)
 	for slot in [1, 2]:
 		var hand: Dictionary = hands[slot - 1]
 		var active: bool = equipped == slot
@@ -524,11 +526,14 @@ func _update_flights(projectiles: Array) -> void:
 		active[id] = true
 		if not flights.has(id):
 			var body := art.projectile(action, slot, projectile.radius)
-			var trail_length := [0.12, 0.08, 0.0][slot] as float
-			var trail: MeshInstance3D
-			if trail_length > 0.0:
-				trail = art.shape(action, "pipe", Vector3.ZERO, Vector3.ONE, Color(WEAPON_COLORS[slot], 0.24), true)
-			flights[id] = {"body": body, "trail": trail, "length": trail_length}
+			var trail: Node3D
+			var streaks: Array[MeshInstance3D] = []
+			if slot != 2:
+				trail = art.node(action)
+				var tints := [Color("#799c32a0"), Color("#e6ffd5d8"), Color("#d3f7b6ca")] if slot == 1 else [Color(Art.SPIT, 0.24)]
+				for tint: Color in tints:
+					streaks.append(art.shape(trail, "ball", Vector3.ZERO, Vector3.ONE, tint, true))
+			flights[id] = {"body": body, "trail": trail, "streaks": streaks, "distance": 0.0, "radius": projectile.radius}
 		var visual: Dictionary = flights[id]
 		var origin: Vector3 = projectile.start
 		var logical: Vector3 = projectile.position
@@ -536,15 +541,14 @@ func _update_flights(projectiles: Array) -> void:
 		var distance: float = projectile.distance
 		var position := logical + (start - origin) * maxf(0.0, 1.0 - distance)
 		visual.body.global_position = position
+		visual.distance = distance
 		if slot == 2:
 			visual.body.rotation.x = deg_to_rad(6.0 * (tick_now - int(projectile.born)))
 		elif is_instance_valid(visual.trail):
 			var direction: Vector3 = projectile.direction
 			if distance < 1.0:
 				direction = (origin + direction - start).normalized()
-			var length := minf(visual.length, distance)
-			art.align_bar(visual.trail, position, position - direction * length, float(projectile.radius) * 0.63)
-			visual.trail.visible = length > 0.0
+			_position_trail(visual, position, direction, distance, projectile.radius)
 	for id: int in flights.keys():
 		if active.has(id):
 			continue
@@ -554,6 +558,22 @@ func _update_flights(projectiles: Array) -> void:
 			effects.append({"kind": "line", "node": visual.trail, "start": tick_now, "duration": 3})
 		flights.erase(id)
 		flight_starts.erase(id)
+
+func _position_trail(visual: Dictionary, position: Vector3, direction: Vector3, distance: float, radius: float) -> void:
+	visual.trail.visible = distance > 0.01
+	var streaks: Array[MeshInstance3D] = visual.streaks
+	if streaks.size() == 1:
+		art.align_bar(streaks[0], position, position - direction * minf(0.12, distance), radius * 0.63)
+		return
+	var length := minf(0.74, distance)
+	var side := direction.cross(Vector3.UP).normalized()
+	var up := side.cross(direction).normalized()
+	art.align_bar(streaks[0], position, position - direction * length, radius * 0.83)
+	for i in 2:
+		var outward := side * (-1.0 if i == 0 else 1.0) + up * (0.43 if i == 0 else -0.58)
+		var near := position - direction * length * 0.08 + outward * radius * 0.94
+		var far := position - direction * length * (0.82 if i == 0 else 0.67) + outward * radius * 1.92
+		art.align_bar(streaks[i + 1], near, far, radius * 0.52)
 
 func _react(event: Dictionary) -> void:
 	var kind: String = event.kind
@@ -591,22 +611,34 @@ func _splash(position: Vector3, direction: Vector3, slot: int, slide := false, w
 func _blast(position: Vector3, radius: float) -> void:
 	var center := Vector3(position.x, 0.027, position.z)
 	var group := art.node(action, center)
-	var ring := art.ring(group, Vector3.ZERO, radius - 0.052, radius, Color("#a65d3290"), true)
+	var ring := art.ring(group, Vector3.ZERO, radius - 0.074, radius, Color("#a65d3290"), true)
 	var crown := art.mud_crown(group, radius)
-	var puddle := art.shape(group, "ball", Vector3(0, 0.006, 0), Vector3(0.25, 0.043, 0.25), Color("#6e3f29"))
+	var puddle := art.shape(group, "ball", Vector3(0, 0.006, 0), Vector3(0.82, 0.055, 0.70), Color("#6e3f29"))
 	var droplets := []
 	var materials := []
-	var alphas := [0.18, 0.15, 0.32]
+	var alphas := [0.27, 0.37, 0.53, 0.47]
 	for mesh in [ring, crown, puddle]:
 		var fade := mesh.material_override.duplicate() as StandardMaterial3D
 		fade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mesh.material_override = fade
 		materials.append(fade)
-	for i in (3 if reduced_motion else 6):
-		var drop := art.shape(group, "ball", Vector3.ZERO, Vector3.ONE * 0.074, Art.BOMB)
-		drop.hide()
-		droplets.append(drop)
-	effects.append({"kind": "blast", "node": group, "start": tick_now, "duration": 36, "ring": ring, "crown": crown, "puddle": puddle, "drops": droplets, "radius": radius, "reduced": reduced_motion, "materials": materials, "alphas": alphas})
+	var splat_fade := art.material(Color("#8a4d2e8f"), true).duplicate() as StandardMaterial3D
+	materials.append(splat_fade)
+	var count := 4 if reduced_motion else 9
+	var impact_height := clampf(position.y - center.y, 0.0, 1.65)
+	for i in count:
+		var angle := TAU * i / count + 0.27
+		var radial := Vector3(cos(angle), 0, sin(angle))
+		var distance := radius * (0.54 + 0.08 * (i % 5))
+		var drop_size := 0.13 + 0.027 * (i % 3)
+		var tint := Art.BOMB if i % 2 == 0 else Color("#ac693f")
+		var drop := art.shape(group, "ball", Vector3.UP * impact_height, Vector3(drop_size * 0.95, drop_size, drop_size * 1.24), tint, true)
+		var splat := art.shape(group, "ball", radial * distance + Vector3.UP * 0.013, Vector3(drop_size * 2.5, 0.030, drop_size * 1.27), tint, true)
+		splat.rotation.y = -angle
+		splat.material_override = splat_fade
+		splat.hide()
+		droplets.append({"drop": drop, "splat": splat, "radial": radial, "distance": distance})
+	effects.append({"kind": "blast", "node": group, "start": tick_now, "duration": 50, "ring": ring, "crown": crown, "puddle": puddle, "drops": droplets, "height": impact_height, "reduced": reduced_motion, "materials": materials, "alphas": alphas})
 	sound.cue("blast", position)
 	var closest := -1
 	var closest_distance := radius
@@ -664,22 +696,25 @@ func _update_effects() -> void:
 				visual.scale = Vector3(0.63 + 1.18 * fraction, 1.0, 0.63 + 1.18 * fraction)
 				_fade_effect(effect, 1.0 - fraction)
 			"blast":
-				var rise := rise_fall(age, 6, 12)
-				var advance := minf(1.0, float(age) / 6.0)
-				var ring_scale := 1.0 - 0.13 * smoothstep(18.0, 36.0, float(age))
-				effect.ring.scale = Vector3(ring_scale, 1.0, ring_scale)
-				effect.crown.visible = age > 0 and age < 19
-				effect.crown.scale = Vector3(0.10 + advance * 0.89, (0.223 if effect.reduced else 0.423) * rise, 0.10 + advance * 0.89)
-				effect.puddle.scale.x = maxf(0.04, 0.25 * (1.0 - smoothstep(18.0, 36.0, float(age))))
-				effect.puddle.scale.z = effect.puddle.scale.x
-				_fade_effect(effect, 1.0 - smoothstep(18.0, 36.0, float(age)))
-				for drop_index in effect.drops.size():
-					var drop: Node3D = effect.drops[drop_index]
-					var ratio := clampf(float(age) / 18.0, 0.0, 1.0)
-					var angle: float = TAU * drop_index / effect.drops.size() + 0.27
-					var travel: float = ratio * float(effect.radius) * (0.67 + 0.075 * (drop_index % 3))
-					drop.visible = age > 0 and age < 19
-					drop.position = Vector3(cos(angle) * travel, sin(PI * ratio) * (0.24 if effect.reduced else 0.42), sin(angle) * travel)
+				var rise := rise_fall(age, 7, 13)
+				var advance := minf(1.0, float(age) / 7.0)
+				var width := 0.14 + advance * 0.86
+				effect.ring.scale = Vector3(width, 1.0, width)
+				effect.ring.visible = age < 22
+				effect.crown.visible = age > 0 and age < 21
+				effect.crown.scale = Vector3(width, (0.31 if effect.reduced else 0.67) * rise, width)
+				var stain_width := lerpf(0.24, 0.82, advance)
+				effect.puddle.scale.x = stain_width
+				effect.puddle.scale.z = stain_width * 0.86
+				_fade_effect(effect, 1.0 - smoothstep(25.0, 50.0, float(age)))
+				for drop_index in range(effect.drops.size()):
+					var drop: Dictionary = effect.drops[drop_index]
+					var air_ticks := 12 + (drop_index % 4) * 2
+					var ratio := clampf(float(age + 1) / air_ticks, 0.0, 1.0)
+					var flight_height := float(effect.height) * (1.0 - ratio) + sin(PI * ratio) * (0.38 if effect.reduced else 0.86)
+					drop.drop.visible = ratio < 1.0
+					drop.drop.position = drop.radial * float(drop.distance) * ratio + Vector3.UP * flight_height
+					drop.splat.visible = ratio >= 1.0
 			"detach":
 				if effect.drum and age <= 12:
 					var intermediate: Vector3 = effect.origin + Vector3(-0.20, -0.20, 0.31)
@@ -743,7 +778,8 @@ func _update_wall() -> void:
 				board_angle = _oscillate(age, 8, 12, 10, 55.0, -4.0, event.reduced)
 		section.board.rotation.x = deg_to_rad(board_angle)
 		section.warning.visible = warning_sections.has(i)
-		var bulb_color := Art.CREAM
+		var health_fraction := float(wall_health) / Encounters.WALL_MAX_HP
+		var bulb_color := Color("#c89061").lerp(Art.CREAM, health_fraction)
 		if save_lights.has(i):
 			var age := tick_now - int(save_lights[i])
 			if age >= 18:

@@ -15,13 +15,22 @@ func _initialize() -> void:
 
 	_check(profile.load_profile() == OK, "missing profile loads")
 	_check(profile.data.highest_unlocked == 1 and profile.available_points() == 0, "initial progress")
+	_check(profile.data.get("auto_supply") == false, "side prompt is the default")
 	_check(not profile.set_talent("pierce", true), "no talent before a milestone")
 	_check(profile.finish(1, false, {"left_kill": true}) == 0, "partial milestone on loss")
 	_check(profile.data.highest_unlocked == 1, "loss keeps level locked")
 	_check(profile.save_profile() == OK, "save partial milestone")
 
+	var legacy_data := profile.data.duplicate(true)
+	legacy_data.erase("auto_supply")
+	var legacy_content := JSON.stringify(legacy_data)
+	var legacy_file := FileAccess.open(path, FileAccess.WRITE)
+	_check(legacy_file.store_string(legacy_content), "write older schema 1 profile")
+	legacy_file.close()
 	profile = Profile.new(path)
-	_check(profile.load_profile() == OK and profile.data.left_kill, "partial milestone survives reload")
+	_check(profile.load_profile() == OK and profile.data.left_kill, "saved progress from an older profile loads")
+	_check(profile.data.get("auto_supply") == false, "older profile defaults to side prompt")
+	_check(FileAccess.get_file_as_string(path) == legacy_content, "loading an older profile preserves its file")
 	_check(profile.finish(1, true, {"right_kill": true}) == 1, "other wing completes milestone")
 	_check(profile.data.highest_unlocked == 2, "win unlocks next level")
 	_check(profile.finish(2, false, {"mini_disarmed": true}) == 1, "boss milestone on loss")
@@ -35,6 +44,7 @@ func _initialize() -> void:
 	_check(profile.set_talent("follow_up", false) and profile.available_points() == 1, "refunded point reused")
 	_check(profile.set_talent("pierce", true), "mixed allocation")
 	profile.data.reduced_motion = true
+	profile.data.auto_supply = true
 
 	var previous_save := FileAccess.get_file_as_string(path)
 	var temporary_path := path + ".tmp"
@@ -49,6 +59,7 @@ func _initialize() -> void:
 	var expected := profile.data.duplicate(true)
 	profile = Profile.new(path)
 	_check(profile.load_profile() == OK and profile.data == expected, "all settings and progress round trip")
+	_check(profile.data.get("auto_supply") == true, "automatic card opening survives reload")
 	_check(profile.data.schema is int and profile.data.highest_unlocked is int, "numeric fields restored as integers")
 
 	var future := expected.duplicate(true)
@@ -56,6 +67,9 @@ func _initialize() -> void:
 	_reject_save(profile, path, JSON.stringify(future), expected)
 	var invalid := expected.duplicate(true)
 	invalid.talents = ["follow_up"]
+	_reject_save(profile, path, JSON.stringify(invalid), expected)
+	invalid = expected.duplicate(true)
+	invalid.auto_supply = "true"
 	_reject_save(profile, path, JSON.stringify(invalid), expected)
 	_reject_save(profile, path, "{\"schema\":", expected)
 

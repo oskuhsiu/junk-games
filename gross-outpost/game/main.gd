@@ -23,13 +23,12 @@ var ui_revision := 0
 var return_state := "battle"
 var tick := 0
 var level := 1
-var wall := 3
+var wall := EnemyField.WALL_MAX_HP
 var won := false
 var gained := 0
 var result_frames := 0
 var profile_error := ""
 var write_pending := false
-var doors_open := false
 var thresholds: Array[int] = [100, 200]
 var card_options: Array[String] = []
 var last_events: Array[Dictionary] = []
@@ -51,6 +50,8 @@ var mouse_aim := false
 var reticle_until := -1
 var reticle_weak := false
 var threat_since: Dictionary = {}
+var wall_hit_at := -100
+var wall_alerts: Dictionary = {}
 
 func _ready() -> void:
 	add_child(frame)
@@ -113,7 +114,7 @@ func _notification(what: int) -> void:
 		_pause_on_system_interruption()
 
 func _pause_on_system_interruption(_orientation: int = 0) -> void:
-	if state in ["battle", "supply", "contract", "resume"]:
+	if state in ["battle", "supply", "contract"]:
 		_pause()
 
 func _sample_gyro() -> void:
@@ -154,7 +155,7 @@ func advance() -> void:
 	queued_aim = Vector2.ZERO
 	_set_view()
 	var boss_was_present: bool = encounters.boss_started
-	encounters.step(tick, doors_open)
+	encounters.step(tick)
 	if level == 3 and not boss_was_present and encounters.boss_started:
 		arena.set_flip_available(true)
 	last_events.clear()
@@ -175,11 +176,18 @@ func advance() -> void:
 	last_events.append_array(weapons.step(tick, camera.position, aim, fire_held or fire_tap, encounters))
 	fire_tap = false
 	for impact in encounters.impacts(tick):
-		wall = maxi(wall - 1, 0)
+		wall = maxi(wall - impact.damage, 0)
+		wall_hit_at = tick
+		var wing := -1 if impact.theta < -14.0 else (1 if impact.theta > 14.0 else 0)
+		var previous: Dictionary = wall_alerts.get(wing, {})
+		var damage: int = impact.damage
+		if previous.get("tick") == tick:
+			damage += previous.damage
+		wall_alerts[wing] = {"tick": tick, "damage": damage}
 		last_events.append({
 			"kind": "wall_hit", "theta": impact.theta, "enemy": impact.enemy,
 			"position": Vector3(sin(deg_to_rad(impact.theta)) * 4.5, 1.05, -cos(deg_to_rad(impact.theta)) * 4.5),
-			"remaining": wall
+			"remaining": wall, "damage": impact.damage
 		})
 	var cleared: bool = encounters.complete and not encounters.enemies.any(func(enemy): return enemy.alive)
 	if wall == 0 or cleared:
@@ -188,7 +196,7 @@ func advance() -> void:
 			last_events = last_events.filter(func(event): return event.kind != "save")
 		last_events.append({"kind": "win" if won else "loss", "remaining": wall})
 		_finish()
-	elif not thresholds.is_empty() and weapons.score >= thresholds.front():
+	elif profile.data.auto_supply and upgrade_available():
 		_supply()
 	for event in last_events:
 		if event.kind in ["hit", "detach", "kill", "sticky"] and event.get("source", "player") == "player":
@@ -205,11 +213,12 @@ func _start() -> void:
 		return
 	encounters.reset(level)
 	weapons.reset(profile.data.talents)
-	wall = 3
+	wall = EnemyField.WALL_MAX_HP
+	wall_hit_at = -100
+	wall_alerts.clear()
 	won = false
 	gained = 0
 	tick = 0
-	doors_open = false
 	thresholds.assign([100, 200])
 	last_events.clear()
 	yaw = 0.0
@@ -226,6 +235,9 @@ func _finish() -> void:
 	_transition("result")
 	_save_profile()
 
+func upgrade_available() -> bool:
+	return not thresholds.is_empty() and weapons.score >= thresholds.front()
+
 func _supply() -> void:
 	card_options = weapons.cards(thresholds.front(), level)
 	_transition("supply")
@@ -234,16 +246,11 @@ func _select(card: String, side: int = 0) -> void:
 	weapons.select_card(card, side)
 	if side != 0:
 		arena.set_mercenary(side)
-	var awarded: int = thresholds.pop_front()
-	if awarded == 100:
-		doors_open = true
-	if not thresholds.is_empty() and weapons.score >= thresholds.front():
-		_supply()
-	else:
-		_transition("resume")
+	thresholds.pop_front()
+	_transition("battle")
 
 func _pause() -> void:
-	return_state = state if state != "battle" else "resume"
+	return_state = state
 	_transition("pause")
 
 func _transition(next: String) -> void:
@@ -262,7 +269,7 @@ func _transition(next: String) -> void:
 	accept_sensor = false
 	if state == "lobby":
 		arena.reset()
-	arena.set_paused(state in ["pause", "supply", "contract", "resume"])
+	arena.set_paused(state in ["pause", "supply", "contract"])
 
 func _load_profile() -> void:
 	profile_error = "" if profile.load_profile() == OK else "進度讀取失敗"
@@ -297,17 +304,17 @@ func _activate(action: String) -> void:
 				profile.data.reduced_motion = not profile.data.reduced_motion
 				arena.set_reduced_motion(profile.data.reduced_motion)
 				_save_profile()
+		"supply_mode":
+			if profile_error.is_empty():
+				profile.data.auto_supply = not profile.data.auto_supply
+				_save_profile()
+		"upgrade":
+			if state == "battle" and upgrade_available():
+				_supply()
 		"pause":
 			_pause()
 		"continue":
 			_transition(return_state)
-		"resume":
-			_transition("battle")
-		"front":
-			yaw = 0.0
-			pitch = 0.0
-			_set_view()
-			_transition("battle")
 		"recenter":
 			recenter = true
 			queued_aim = Vector2.ZERO
@@ -382,6 +389,8 @@ func _input(event: InputEvent) -> void:
 			_activate("recenter")
 		elif event.pressed and event.physical_keycode == KEY_Q and state == "battle":
 			_activate("switch")
+		elif event.pressed and event.physical_keycode == KEY_E and state == "battle":
+			_activate("upgrade")
 
 func threat_arrows() -> Dictionary:
 	var arrows: Dictionary = {}
@@ -407,7 +416,7 @@ func threat_arrows() -> Dictionary:
 		if edge.is_empty():
 			continue
 		var rank := 0 if boss else (1 if charging else 2)
-		var order: float = float(enemy.impact_tick) if charging else distance
+		var order: float = float(enemy.impact_tick) if charging and enemy.impact_tick >= 0 else distance
 		if edge not in arrows or rank < arrows[edge].rank or (rank == arrows[edge].rank and order < arrows[edge].order):
 			arrows[edge] = {"rank": rank, "order": order, "charging": charging, "id": enemy.id}
 	for edge in ["left", "right", "up", "down"]:

@@ -1,5 +1,8 @@
 extends RefCounted
 
+const WALL_MAX_HP := 1000
+const FRONT_WALL_HEIGHT := 1.05
+const BACK_WALL_HEIGHT := 2.2
 const WALL_RADIUS := 4.9
 const FAR_RADIUS := 16.0
 const SPRING_PRESS_TICKS := 30
@@ -41,7 +44,9 @@ const GUARDS := [
 	[720, "H", -50.0, 16.0],
 	[840, "D", 50.0, 16.0],
 ]
-const INITIAL_HP := {"D": 3, "S": 2, "H": 4, "mini": -1, "king": -1}
+const INITIAL_HP := {"D": 3, "S": 2, "H": 6, "mini": -1, "king": -1}
+const WALL_DAMAGE := {"D": 95, "S": 75, "H": 135, "mini": 190, "king": 240}
+const WALL_DAMAGE_PER_LEVEL := 30
 
 var enemies: Array[Dictionary] = []
 var complete := false
@@ -75,7 +80,7 @@ func reset(level: int) -> void:
 	_flip_side = 0
 
 
-func step(tick: int, can_start_boss: bool) -> void:
+func step(tick: int) -> void:
 	var openers: Array = FIRST_LEVEL if _level == 1 else OPENERS
 	while _spawn_index < openers.size() and openers[_spawn_index][0] <= tick:
 		var entry: Array = openers[_spawn_index]
@@ -84,7 +89,7 @@ func step(tick: int, can_start_boss: bool) -> void:
 
 	if _level == 1:
 		complete = _spawn_index == openers.size()
-	elif not boss_started and can_start_boss and _spawn_index == OPENERS.size():
+	elif not boss_started and _spawn_index == OPENERS.size():
 		var opening_cleared := true
 		for enemy in enemies:
 			if enemy.alive:
@@ -125,7 +130,7 @@ func impacts(tick: int) -> Array[Dictionary]:
 	for enemy in enemies:
 		if not enemy.alive or enemy.impact_tick < 0 or enemy.impact_tick > tick or _controlled(enemy, tick):
 			continue
-		strikes.append({"enemy": enemy, "theta": enemy.attack_theta, "kind": enemy.kind})
+		strikes.append({"enemy": enemy, "theta": enemy.attack_theta, "kind": enemy.kind, "damage": enemy.attack_damage})
 		match enemy.kind:
 			"mini":
 				if enemy.state == "slam":
@@ -265,11 +270,13 @@ func flip_step(tick: int) -> Array[Dictionary]:
 
 
 func _spawn(id: String, kind: String, theta: float, radius: float, tick: int) -> void:
+	var hp: int = INITIAL_HP[kind]
 	var enemy := {
-		"id": id, "kind": kind, "r": radius, "theta": theta, "y": 0.0, "hp": INITIAL_HP[kind],
+		"id": id, "kind": kind, "r": radius, "theta": theta, "y": 0.0, "hp": hp + 2 * (_level - 1) if hp > 0 else hp,
 		"alive": true, "spawn_tick": tick, "death_tick": -1,
 		"weak": "", "weak_center": Vector3.ZERO, "weak_radius": 0.0,
 		"impact_tick": -1, "attack_theta": theta, "attack_part": "", "threat_theta": theta,
+		"attack_damage": WALL_DAMAGE[kind] + WALL_DAMAGE_PER_LEVEL * (_level - 1),
 		"threat_charging": false, "tilt": 0.0,
 		"scored_hit": false, "scored_kill": false,
 		"shielded": kind == "H", "shield_closed": kind == "H",

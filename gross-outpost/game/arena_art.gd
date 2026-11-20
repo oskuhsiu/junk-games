@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Encounters = preload("res://encounters.gd")
+
 const INK := Color("#26343c")
 const TEAL := Color("#3a9690")
 const DEEP_TEAL := Color("#265d60")
@@ -163,15 +165,39 @@ func world(parent: Node3D) -> Array:
 		if i % 2 == 0:
 			var plank := shape(crate, "box", Vector3(0, crate_height * 0.5, 0.57), Vector3(1.32, 0.11, 0.045), CREAM.lerp(SAND, 0.35))
 			plank.rotation.z = 0.33
+	enclosure(parent)
 	return wall(parent)
+
+func enclosure(parent: Node3D) -> void:
+	var shell := node(parent)
+	shell.name = "ProtectiveEnclosure"
+	var top := Encounters.BACK_WALL_HEIGHT
+	for i in 6:
+		var angle := 80.0 + 40.0 * i
+		var tint := DEEP_TEAL if i % 2 == 0 else Color("#326b68")
+		arc(shell, Vector3.ZERO, 4.15, 4.5, angle - 20.0, angle + 20.0, 0.0, top, tint)
+		arc(shell, Vector3.ZERO, 4.13, 4.50, angle - 20.0, angle + 20.0, top - 0.14, top, BRASS)
+		arc(shell, Vector3.ZERO, 4.11, 4.43, angle - 20.0, angle + 20.0, 0.12, 0.23, INK)
+		arc(shell, Vector3.ZERO, 4.13, 4.48, angle - 19.3, angle + 19.3, 1.26, 1.34, INK)
+		var brace := node(shell, polar(4.12, angle - 19.0, top * 0.5))
+		brace.rotation.y = -deg_to_rad(angle - 19.0)
+		shape(brace, "box", Vector3.ZERO, Vector3(0.19, top - 0.24, 0.14), INK)
+		for y in [0.41, 1.56, 1.87]:
+			disc(brace, Vector3(0, y - top * 0.5, 0.084), Vector3(0.062, 0.021, 0.062), BRASS)
+	var hatch := node(shell, polar(4.12, 180.0, 0.98))
+	hatch.rotation.y = PI
+	shape(hatch, "box", Vector3.ZERO, Vector3(1.76, 1.80, 0.16), INK)
+	for side in [-1.0, 1.0]:
+		shape(hatch, "box", Vector3(side * 0.412, 0, 0.088), Vector3(0.794, 1.66, 0.06), TEAL)
+		shape(hatch, "box", Vector3(side * 0.16, 0, 0.148), Vector3(0.075, 0.29, 0.054), BRASS)
 
 func wall(parent: Node3D) -> Array:
 	var sections := []
 	for i in 6:
 		var center := -50.0 + i * 20.0
 		var pivot := polar(4.9, center)
-		arc(parent, Vector3.ZERO, 4.15, 4.5, center - 10, center + 10, 0.0, 1.05, [DEEP_TEAL, Color("#326b68")][i % 2])
-		arc(parent, Vector3.ZERO, 4.16, 4.49, center - 10, center + 10, 0.91, 1.05, BRASS)
+		arc(parent, Vector3.ZERO, 4.15, 4.5, center - 10, center + 10, 0.0, Encounters.FRONT_WALL_HEIGHT, [DEEP_TEAL, Color("#326b68")][i % 2])
+		arc(parent, Vector3.ZERO, 4.16, 4.49, center - 10, center + 10, 0.91, Encounters.FRONT_WALL_HEIGHT, BRASS)
 		arc(parent, Vector3.ZERO, 4.13, 4.36, center - 10, center + 10, 0.12, 0.23, INK)
 		var panel := node(parent, polar(4.125, center, 0.52))
 		panel.rotation.y = -deg_to_rad(center)

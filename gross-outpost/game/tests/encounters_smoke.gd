@@ -7,6 +7,7 @@ var _failures := 0
 
 func _initialize() -> void:
 	_check_first_level()
+	_check_wall_damage()
 	_check_control()
 	_check_mini()
 	_check_king()
@@ -27,7 +28,7 @@ func _check_first_level() -> void:
 	encounter.reset(1)
 	var first_impacts := {}
 	for tick in range(2410):
-		encounter.step(tick, false)
+		encounter.step(tick)
 		match tick:
 			0:
 				_check(encounter.enemies[0].r == 16.0, "D preserves its birth pose")
@@ -56,7 +57,7 @@ func _check_first_level() -> void:
 				_check(encounter.enemies[11].weak == "shoulder" and encounter.enemies[11].impact_tick == 2332, "H exposes its shoulder for the 96-tick charge")
 			2332:
 				var shield := encounter.enemies[11]
-				_check(encounter.hit(shield, "shoulder", 1, tick) == "detach" and shield.hp == 4 and not shield.shielded, "last-tick shoulder hit removes shield and preserves HP")
+				_check(encounter.hit(shield, "shoulder", 1, tick) == "detach" and shield.hp == 6 and not shield.shielded, "last-tick shoulder hit removes shield and preserves HP")
 			2368:
 				_check(encounter.enemies[11].state == "walk", "H returns to walking after 36 ticks of stagger")
 		for strike in encounter.impacts(tick):
@@ -65,12 +66,25 @@ func _check_first_level() -> void:
 	_check(not first_impacts.has("C1-01") and not first_impacts.has("C1-12"), "same-tick kill and detach cancel strikes")
 	_check(first_impacts["C1-02"] == 846 and first_impacts["C1-07"] == 1260, "D and S first strikes match the table")
 
+func _check_wall_damage() -> void:
+	var encounter := Encounters.new()
+	_check(Encounters.WALL_MAX_HP == 1000, "The wall has 1000 maximum health")
+	for level in range(1, 4):
+		encounter.reset(level)
+		for kind in ["D", "S", "H"]:
+			encounter._spawn(kind, kind, 0, 4.9, 0)
+			var enemy: Dictionary = encounter.enemies.back()
+			encounter._enter(enemy, "charge", 0, 20)
+			encounter._update_pose(enemy, 20)
+		var damage: Array = encounter.impacts(20).map(func(strike: Dictionary) -> int: return strike.damage)
+		var extra := 30 * (level - 1)
+		_check(damage == [95 + extra, 75 + extra, 135 + extra], "Enemy attacks have distinct damage that increases per level")
 
 func _check_control() -> void:
 	var encounter := Encounters.new()
 	encounter.reset(1)
 	for tick in range(830):
-		encounter.step(tick, false)
+		encounter.step(tick)
 		var enemy := encounter.enemies[0]
 		match tick:
 			10:
@@ -100,14 +114,14 @@ func _check_control() -> void:
 func _start_boss(encounter: RefCounted, level: int) -> void:
 	encounter.reset(level)
 	for tick in range(502):
-		encounter.step(tick, tick >= 501)
+		encounter.step(tick)
 		for enemy in encounter.enemies:
-			if enemy.alive and enemy.kind not in ["mini", "king"]:
+			if enemy.alive and enemy.kind not in ["mini", "king"] and (enemy.id != "C%d-05" % level or tick >= 500):
 				encounter.hit(enemy, "body", 20, tick)
 		encounter.impacts(tick)
 		if tick == 500:
-			_check(not encounter.boss_started and not encounter.complete, "clearing openers still waits for the resume gate")
-	_check(encounter.boss_tick == 501 and encounter.enemies[5].r == 8.0, "Boss starts at the first allowed tick and preserves its birth pose")
+			_check(not encounter.boss_started and not encounter.complete, "Boss appears after the final opener has fallen")
+	_check(encounter.boss_tick == 501 and encounter.enemies[5].r == 8.0, "Boss starts on its own and preserves its birth pose")
 
 
 func _check_mini() -> void:
@@ -117,7 +131,7 @@ func _check_mini() -> void:
 	var boss_strikes: Array[int] = []
 	for offset in range(1, 842):
 		var tick := encounter.boss_tick + offset
-		encounter.step(tick, true)
+		encounter.step(tick)
 		match offset:
 			120:
 				_check(is_equal_approx(mini.r, 6.8) and mini.state == "prep", "mini entrance is 120 ticks")
@@ -138,6 +152,7 @@ func _check_mini() -> void:
 		for strike in encounter.impacts(tick):
 			if strike.kind == "mini":
 				boss_strikes.append(offset)
+				_check(strike.damage == 220, "The second-level boss deals 220 damage")
 	_check(boss_strikes == [384], "second mini slam is canceled at the exact deadline")
 
 
@@ -148,7 +163,7 @@ func _check_king() -> void:
 	var guard_strikes := {}
 	for offset in range(1, 970):
 		var tick := encounter.boss_tick + offset
-		encounter.step(tick, true)
+		encounter.step(tick)
 		match offset:
 			195:
 				_check(king.weak == "left_shoulder" and king.attack_theta == -20.0, "king attacks from the left first")
@@ -190,7 +205,7 @@ func _check_flip(side: int) -> void:
 	var affected := {}
 	for offset in range(1, 151):
 		var tick := start + offset
-		encounter.step(tick, true)
+		encounter.step(tick)
 		for event in encounter.flip_step(tick):
 			if event.age == 0:
 				ignitions.append(event.section)

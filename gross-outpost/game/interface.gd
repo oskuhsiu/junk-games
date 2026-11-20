@@ -1,19 +1,23 @@
 extends Control
 
+const EnemyField = preload("res://encounters.gd")
+
 const RETICLE_POSITION := Vector2(0.50, 0.44)
 const PAPER := Color("#fff0ca")
 const INK := Color("#152627")
 const GOLD := Color("#ffd06a")
 const MINT := Color("#79e2c0")
 const CREAM := Color("#f3e8cc")
+const DANGER := Color("#ff8c73")
+const HUD_FILL := Color(0.07, 0.14, 0.14, 0.92)
 const TALENT_NAMES := ["穿列", "拆件穿列", "絆步", "追扣放倒"]
 const CARD_TEXT := {
 	"口水連發": "嘴吐三顆較粗的口水",
 	"五連吐": "嘴吐五顆更粗的口水",
-	"彈指鼻屎": "用食指彈射，定住一隻",
-	"彈跳鼻屎": "首次黏住後再彈向一隻",
-	"大便炸彈": "用手拋出，碰撞爆開",
-	"大便重爆": "爆炸範圍與傷害增加",
+	"彈指鼻屎": "快速彈射，傷害並定身",
+	"彈跳鼻屎": "彈向附近另一隻敵人",
+	"大便炸彈": "碰撞時濺射附近敵人",
+	"大便重爆": "爆炸更大、能更快再投",
 	"守翼合約": "雇一位傭兵守指定翼"
 }
 
@@ -79,7 +83,7 @@ func _draw() -> void:
 		return
 	var state: String = game.state
 	drawn_revision = game.ui_revision
-	if state in ["battle", "supply", "contract", "resume", "pause", "result"]:
+	if state in ["battle", "supply", "contract", "pause", "result"]:
 		_battle(state == "battle")
 	match state:
 		"lobby":
@@ -98,7 +102,8 @@ func _draw() -> void:
 			_button("back", _rect(0.07, 0.82, 0.22, 0.10), "返回")
 			if state == "settings":
 				_headline("設定")
-				_motion_button(_rect(0.32, 0.46, 0.36, 0.11))
+				_motion_button(_rect(0.30, 0.43, 0.40, 0.10))
+				_supply_mode_button(_rect(0.30, 0.56, 0.40, 0.10))
 			else:
 				_headline("天賦")
 				_label(_rect(0.20, 0.32, 0.60, 0.06), "可用點數 %d" % game.profile.available_points(), 0.030, MINT)
@@ -128,22 +133,20 @@ func _draw() -> void:
 			_button("contract_left", _rect(0.18, 0.48, 0.28, 0.15), "守左翼", true, true)
 			_button("contract_right", _rect(0.54, 0.48, 0.28, 0.15), "守右翼", true, true)
 			_button("contract_back", _rect(0.07, 0.82, 0.22, 0.10), "返回選牌")
-		"resume":
-			_button("resume", _rect(0.21, 0.82, 0.28, 0.10), "接回原視線", true, true)
-			_button("front", _rect(0.51, 0.82, 0.28, 0.10), "回到前方")
 		"pause":
 			_shade(0.62)
 			_headline("暫停", 0.14)
-			_button("continue", _rect(0.33, 0.35, 0.34, 0.11), "繼續", true, true)
-			_motion_button(_rect(0.33, 0.48, 0.34, 0.11))
-			_button("lobby", _rect(0.33, 0.61, 0.34, 0.11), "退出本局", not game.write_pending)
+			_button("continue", _rect(0.30, 0.32, 0.40, 0.09), "繼續", true, true)
+			_motion_button(_rect(0.30, 0.44, 0.40, 0.09))
+			_supply_mode_button(_rect(0.30, 0.56, 0.40, 0.09))
+			_button("lobby", _rect(0.30, 0.68, 0.40, 0.09), "退出本局", not game.write_pending)
 		"result":
 			if game.result_frames < 90:
 				_button("skip", _rect(0.79, 0.84, 0.16, 0.09), "跳過")
 			else:
 				_shade(0.62)
 				_headline("守住" if game.won else "失守")
-				_label(_rect(0.10, 0.36, 0.80, 0.10), "%d 分   ·   工事 %d 格" % [game.weapons.score, game.wall], 0.039, MINT)
+				_label(_rect(0.10, 0.36, 0.80, 0.10), "%d 分   ·   工事 %d / %d" % [game.weapons.score, game.wall, EnemyField.WALL_MAX_HP], 0.039, MINT)
 				_label(_rect(0.10, 0.48, 0.80, 0.08), "天賦點 +%d" % game.gained, 0.032)
 				_button("retry", _rect(0.11, 0.77, 0.23, 0.11), "重試", not game.write_pending, true)
 				_button("lobby", _rect(0.385, 0.77, 0.23, 0.11), "返回關前", not game.write_pending)
@@ -159,6 +162,10 @@ func _shade(opacity: float) -> void:
 
 func _motion_button(at: Rect2) -> void:
 	_button("motion", at, "低動態 · 開" if game.profile.data.reduced_motion else "低動態 · 關", game.profile_error.is_empty())
+
+func _supply_mode_button(at: Rect2) -> void:
+	var mode := "達分自動跳卡" if game.profile.data.auto_supply else "側邊提示"
+	_button("supply_mode", at, "強化方式 · " + mode, game.profile_error.is_empty())
 
 func _card_action(card: String) -> int:
 	if "鼻屎" in card:
@@ -201,20 +208,30 @@ func _battle(interactive: bool) -> void:
 	for direction in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
 		draw_line(reticle + direction * r * 0.5, reticle + direction * r * 1.6, INK, 5.0, true)
 		draw_line(reticle + direction * r * 0.5, reticle + direction * r * 1.6, highlight, 2.2, true)
-	for i in range(3):
-		var light: Color = GOLD if i < game.wall else Color("#4d5143")
-		_panel(_rect(0.09 + i * 0.043, 0.063, 0.036, 0.035), light, INK, 0.006)
+	var taking_damage: bool = game.tick - game.wall_hit_at <= 15
+	var health_color := DANGER if taking_damage else MINT
+	var health_panel := _rect(0.048, 0.043, 0.206, 0.074)
+	_panel(health_panel, HUD_FILL, health_color)
+	_label(_rect(0.048, 0.047, 0.206, 0.048), "%d / %d" % [game.wall, EnemyField.WALL_MAX_HP], 0.030, health_color)
+	var track := _rect(0.063, 0.095, 0.176, 0.008)
+	draw_rect(track, Color("#385150"))
+	var fill := Rect2(track.position, Vector2(track.size.x * float(game.wall) / EnemyField.WALL_MAX_HP, track.size.y))
+	draw_rect(fill, health_color)
 	var score := "%d 分" % game.weapons.score
-	if not game.thresholds.is_empty():
+	if not game.thresholds.is_empty() and not game.upgrade_available():
 		score = "%d／%d" % [game.weapons.score, game.thresholds.front()]
 	var score_panel := _rect(0.429, 0.045, 0.142, 0.061)
-	_panel(score_panel, Color(0.07, 0.14, 0.14, 0.84), INK)
+	_panel(score_panel, HUD_FILL, INK)
 	_label(score_panel, score, 0.030)
+	_front_radar()
 	_threats()
 	if not interactive:
 		return
 	_round("fire", Vector2(0.90, 0.86), 0.18, "開火")
 	_round("pause", Vector2(0.93, 0.08), 0.11, "Ⅱ")
+	if game.upgrade_available():
+		var upgrade_text := "選強化" if OS.has_feature("mobile") else "選強化 [E]"
+		_button("upgrade", _rect(0.79, 0.31, 0.17, 0.075), upgrade_text, true, true)
 	_round("recenter", Vector2(0.08, 0.91), 0.11, "回正")
 	if game.can_switch_weapon():
 		_round("switch", Vector2(0.21, 0.91), 0.11, "待切換" if game.weapons.switch_pending() else "換用")
@@ -226,11 +243,43 @@ func _battle(interactive: bool) -> void:
 	if game.level == 3 and game.encounters.boss_started:
 		_round("flip_left", Vector2(0.08, 0.76), 0.11, "左啟" if game.encounters.flip_available else "已用", game.encounters.flip_available)
 		_round("flip_right", Vector2(0.21, 0.76), 0.11, "右啟" if game.encounters.flip_available else "已用", game.encounters.flip_available)
+
+func _front_radar() -> void:
+	var radar := _rect(0.304, 0.12, 0.392, 0.087)
+	_panel(radar, HUD_FILL, Color("#53756e"))
+	var from := radar.position.x + size.x * 0.045
+	var to := radar.end.x - size.x * 0.045
+	var axis := radar.get_center().y
+	draw_line(Vector2(from, axis), Vector2(to, axis), Color("#718882"), 1.0, true)
+	_label(_rect(0.309, 0.131, 0.034, 0.062), "左", 0.018, PAPER)
+	_label(_rect(0.657, 0.131, 0.034, 0.062), "右", 0.018, PAPER)
+	var look := lerpf(from, to, inverse_lerp(-65.0, 65.0, game.yaw))
+	draw_line(Vector2(look, radar.position.y + size.y * 0.010), Vector2(look, radar.end.y - size.y * 0.010), MINT, 2.0, true)
+	for enemy in game.encounters.enemies:
+		if not enemy.alive:
+			continue
+		var charging: bool = enemy.threat_charging
+		var theta: float = enemy.threat_theta if charging else enemy.theta
+		var x := lerpf(from, to, clampf(inverse_lerp(-60.0, 60.0, theta), 0.0, 1.0))
+		var near := clampf(inverse_lerp(16.0, 4.9, enemy.r), 0.0, 1.0)
+		var point := Vector2(x, axis + lerpf(-0.019, 0.019, near) * size.y)
+		var radius := (0.009 if charging else 0.0056) * size.y
+		draw_circle(point, radius + 1.0, INK, true, -1.0, true)
+		draw_circle(point, radius, DANGER if charging else GOLD, true, -1.0, true)
+	for wing in game.wall_alerts:
+		var hit: Dictionary = game.wall_alerts[wing]
+		if game.tick - hit.tick >= 75:
+			continue
+		var direction := "左翼" if wing < 0 else ("右翼" if wing > 0 else "正面")
+		var alert := _rect(0.136 + 0.254 * (wing + 1), 0.22, 0.22, 0.052)
+		_panel(alert, HUD_FILL, DANGER)
+		_label(alert, "%s受擊 −%d" % [direction, hit.damage], 0.023, DANGER)
+
 func _threats() -> void:
 	var sides := {
 		"left": [Vector2(0.04, 0.45), Vector2.LEFT],
 		"right": [Vector2(0.96, 0.45), Vector2.RIGHT],
-		"up": [Vector2(0.50, 0.18), Vector2.UP],
+		"up": [Vector2(0.50, 0.31), Vector2.UP],
 		"down": [Vector2(0.50, 0.80), Vector2.DOWN]
 	}
 	var threats: Dictionary = game.threat_arrows()
@@ -244,6 +293,7 @@ func _threats() -> void:
 		var arrow := PackedVector2Array([tip, back + cross, back - cross])
 		if not threats[edge].charging:
 			arrow.insert(2, center)
-		var tint := GOLD
-		tint.a = 1.0 if threats[edge].bright else 0.65
+		var tint := DANGER if threats[edge].charging else GOLD
+		tint.a = 1.0 if threats[edge].bright else 0.75
+		draw_circle(center, span * 1.30, HUD_FILL, true, -1.0, true)
 		draw_colored_polygon(arrow, tint)

@@ -15,10 +15,13 @@ const TOLERANCE := 0.00001
 const NO_CONTACT := 2.0
 const WALL_INNER := 4.15
 const WALL_OUTER := 4.5
-const WALL_HEIGHT := 1.05
 const WALL_SIDE := Vector2(0.8660254038, -0.5)
+const REAR_HALFPLANES := [Vector2(0.5, 0.8660254038), Vector2(-0.5, 0.8660254038)]
 const SPIT_OFFSETS := [[3], [3, 9, 15], [3, 8, 13, 18, 23]]
 const SPIT_RADII := [0.035, 0.05, 0.085]
+const SPIT_DAMAGE := 4
+const NOSE_COOLDOWNS := [36, 27]
+const BOMB_COOLDOWNS := [60, 45]
 const MERC_AIM := [Vector3(-0.25, 1.60, 0.15), Vector3(0.25, 1.60, 0.15), Vector3(0, 1.45, 0.28)]
 
 var score := 0
@@ -30,7 +33,7 @@ var merc_side := 0
 var _talents: Array = []
 var _levels: Array[int] = [0, 0, 0]
 var _ready: Array[int] = [0, 0, 0]
-var _cooldowns: Array[int] = [18, 120, 240]
+var _cooldowns: Array[int] = [18, NOSE_COOLDOWNS[0], BOMB_COOLDOWNS[0]]
 var _cycle: Dictionary = {}
 var _pending_slot := -1
 var _first_route := -1
@@ -46,7 +49,7 @@ func reset(talents: Array = []) -> void:
 	_talents = talents.duplicate()
 	_levels = [0, 0, 0]
 	_ready = [0, 0, 0]
-	_cooldowns = [18, 120, 240]
+	_cooldowns = [18, NOSE_COOLDOWNS[0], BOMB_COOLDOWNS[0]]
 	_cycle.clear()
 	_pending_slot = -1
 	_first_route = -1
@@ -113,9 +116,9 @@ func step(tick: int, origin: Vector3, direction: Vector3, fire: bool, encounters
 		var offsets: Array = SPIT_OFFSETS[level] if slot == MOUTH else [3]
 		var cooldown := 18 if level == 0 else 36
 		if slot == NOSE:
-			cooldown = 120 if level == 1 else 90
+			cooldown = NOSE_COOLDOWNS[level - 1]
 		elif slot == BOMB:
-			cooldown = 240 if level == 1 else 210
+			cooldown = BOMB_COOLDOWNS[level - 1]
 		_ready[slot] = tick + cooldown
 		_cooldowns[slot] = cooldown
 		_cycle = {"tick": tick, "release": tick + int(offsets.back()) + 6, "level": level, "offsets": offsets}
@@ -179,13 +182,12 @@ func _advance_projectile(tick: int, projectile: Dictionary, encounters: Encounte
 		events.append(impact)
 		if weapon == BOMB:
 			_explode(tick, projectile, contact, encounters, events)
-		elif weapon == NOSE and not enemy.is_empty():
-			var duration := 60 if projectile["jump"] else 90
-			if _stick(tick, duration, enemy, point, projectile["start"], direction, encounters, events):
-				if projectile["level"] == 2 and not projectile["jump"]:
-					_jump(tick, enemy, point, encounters, events)
+		elif weapon == NOSE and not enemy.is_empty() and _ordinary(enemy):
+			if _nose_hit(tick, projectile, contact, encounters, events) and projectile["level"] == 2 and not projectile["jump"]:
+				_jump(tick, enemy, point, encounters, events)
 		elif weapon == MOUTH and not enemy.is_empty() and part != "shield":
-			var result := _apply_hit(tick, MOUTH, enemy, part, 1, point, projectile["start"], direction, contact["weak"], encounters, events)
+			var damage := SPIT_DAMAGE if _ordinary(enemy) else 1
+			var result := _apply_hit(tick, MOUTH, enemy, part, damage, point, projectile["start"], direction, contact["weak"], encounters, events)
 			if result == "hit" and not contact["weak"] and _ordinary(enemy):
 				_spit_control(tick, enemy, point, projectile["start"], direction, encounters, events)
 			if projectile["ignored"] == "" and ((result == "kill" and "pierce" in _talents) or (result == "detach" and "part_pierce" in _talents)):
@@ -215,10 +217,17 @@ func _spit_control(tick: int, enemy: Dictionary, point: Vector3, origin: Vector3
 		enemy["stun_until"] = tick + 24
 		events.append(_event("stumble", tick, MOUTH, enemy, "body", point, origin, direction))
 
-func _stick(tick: int, duration: int, enemy: Dictionary, point: Vector3, origin: Vector3, direction: Vector3, encounters: Encounters, events: Array[Dictionary]) -> bool:
-	if not encounters.can_glue(enemy, tick):
-		return false
-	enemy["sticky_until"] = tick + duration
+func _nose_hit(tick: int, projectile: Dictionary, contact: Dictionary, encounters: Encounters, events: Array[Dictionary]) -> bool:
+	var enemy: Dictionary = contact.enemy
+	var point: Vector3 = contact.position
+	var origin: Vector3 = projectile.start
+	var direction: Vector3 = projectile.direction
+	var can_glue := encounters.can_glue(enemy, tick)
+	if contact.part != "shield":
+		_apply_hit(tick, NOSE, enemy, "body", projectile.level + 1, point, origin, direction, false, encounters, events)
+	if not enemy.alive or not can_glue:
+		return can_glue
+	enemy["sticky_until"] = tick + (60 if projectile.jump else 90)
 	enemy["sticky_recovery"] = 60
 	_score_enemy(enemy, false)
 	events.append(_event("sticky", tick, NOSE, enemy, "body", point, origin, direction))
@@ -247,8 +256,8 @@ func _explode(tick: int, projectile: Dictionary, contact: Dictionary, encounters
 	var point: Vector3 = contact["position"]
 	var origin: Vector3 = projectile["start"]
 	var direction: Vector3 = projectile["direction"]
-	var damage := 3 if projectile["level"] == 1 else 4
-	var radius := 1.8 if projectile["level"] == 1 else 2.4
+	var damage := 5 if projectile["level"] == 1 else 7
+	var radius := 2.4 if projectile["level"] == 1 else 3.2
 	var blast := _event("blast", tick, BOMB, contact["enemy"], contact["part"], point, origin, direction)
 	blast["radius"] = radius
 	events.append(blast)
@@ -564,21 +573,26 @@ func _rounded_entry(start: Vector3, end: Vector3, radius: float, interval: Vecto
 func _wall_entry(start: Vector3, end: Vector3, inset: float = 0.0) -> float:
 	var delta := end - start
 	var interval := _clip_above(start.y, delta.y, inset, Vector2(0, 1))
-	interval = _clip_above(-start.y, -delta.y, -WALL_HEIGHT + inset, interval)
 	var origin := Vector2(start.x, start.z)
 	var travel := Vector2(delta.x, delta.z)
-	var left := Vector2(0.5, -WALL_SIDE.x)
-	var right := Vector2(-0.5, -WALL_SIDE.x)
-	interval = _clip_above(origin.dot(left), travel.dot(left), inset, interval)
-	interval = _clip_above(origin.dot(right), travel.dot(right), inset, interval)
 	var outer := _circle_interval(origin, travel, WALL_OUTER - inset)
 	interval = Vector2(maxf(interval.x, outer.x), minf(interval.y, outer.y))
 	if interval.x > interval.y:
 		return NO_CONTACT
 	var inner := _circle_interval(origin, travel, WALL_INNER + inset)
-	if interval.x > inner.x and interval.x < inner.y:
-		return inner.y if inner.y <= interval.y else NO_CONTACT
-	return interval.x
+	var low_interval := _clip_above(-start.y, -delta.y, -Encounters.FRONT_WALL_HEIGHT + inset, interval)
+	var time := _ring_entry(low_interval, inner)
+	var high_interval := _clip_above(-start.y, -delta.y, -Encounters.BACK_WALL_HEIGHT + inset, interval)
+	for halfplane: Vector2 in REAR_HALFPLANES:
+		var side := _clip_above(origin.dot(halfplane), travel.dot(halfplane), inset, high_interval)
+		time = minf(time, _ring_entry(side, inner))
+	return time
+
+func _ring_entry(interval: Vector2, inner: Vector2) -> float:
+	if interval.x > interval.y:
+		return NO_CONTACT
+	var entry := inner.y if interval.x > inner.x and interval.x < inner.y else interval.x
+	return entry if entry <= interval.y else NO_CONTACT
 
 func _wall_sweep(start: Vector3, end: Vector3, radius: float) -> float:
 	if radius == 0.0:
@@ -586,7 +600,7 @@ func _wall_sweep(start: Vector3, end: Vector3, radius: float) -> float:
 	var delta := end - start
 	var length := delta.length()
 	var interval := _clip_above(start.y, delta.y, -radius, Vector2(0, 1))
-	interval = _clip_above(-start.y, -delta.y, -WALL_HEIGHT - radius, interval)
+	interval = _clip_above(-start.y, -delta.y, -Encounters.BACK_WALL_HEIGHT - radius, interval)
 	if interval.x > interval.y:
 		return NO_CONTACT
 	var travel := Vector2(delta.x, delta.z)
@@ -609,12 +623,13 @@ func _wall_sweep(start: Vector3, end: Vector3, radius: float) -> float:
 
 func _wall_nearest(point: Vector3) -> Vector3:
 	var horizontal := Vector2(point.x, point.z)
-	var nearest := Vector2.ZERO
-	if -horizontal.y * 1.7320508076 >= absf(horizontal.x) and horizontal != Vector2.ZERO:
-		nearest = horizontal.normalized() * clampf(horizontal.length(), WALL_INNER, WALL_OUTER)
-	else:
-		var opposite := Vector2(-WALL_SIDE.x, WALL_SIDE.y)
-		var right := WALL_SIDE * clampf(horizontal.dot(WALL_SIDE), WALL_INNER, WALL_OUTER)
-		var left := opposite * clampf(horizontal.dot(opposite), WALL_INNER, WALL_OUTER)
-		nearest = left if horizontal.distance_squared_to(left) < horizontal.distance_squared_to(right) else right
-	return Vector3(nearest.x, clampf(point.y, 0.0, WALL_HEIGHT), nearest.y)
+	var radial := horizontal.normalized() * clampf(horizontal.length(), WALL_INNER, WALL_OUTER)
+	if horizontal.is_zero_approx():
+		radial = Vector2(0, WALL_INNER)
+	if horizontal.dot(REAR_HALFPLANES[0]) >= 0 or horizontal.dot(REAR_HALFPLANES[1]) >= 0:
+		return Vector3(radial.x, clampf(point.y, 0.0, Encounters.BACK_WALL_HEIGHT), radial.y)
+	var low_wall := Vector3(radial.x, clampf(point.y, 0.0, Encounters.FRONT_WALL_HEIGHT), radial.y)
+	var edge := Vector2(-WALL_SIDE.x, WALL_SIDE.y) if horizontal.x < 0 else WALL_SIDE
+	var side := edge * clampf(horizontal.dot(edge), WALL_INNER, WALL_OUTER)
+	var high_wall := Vector3(side.x, clampf(point.y, 0.0, Encounters.BACK_WALL_HEIGHT), side.y)
+	return low_wall if point.distance_squared_to(low_wall) <= point.distance_squared_to(high_wall) else high_wall
