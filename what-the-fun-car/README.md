@@ -18,7 +18,7 @@ While airborne in a vehicle, hold **CANNON** on iPad or **G** on desktop to fire
 
 Line up with the Alder Airfield runway in a plane, or look for clear, level ground in a car. Fly low enough for **LANDING** to appear by the right pedal position. Tap it on iPad or press **F** on desktop to start the assisted descent. The button disappears when you fly out of range. Keep steering toward open ground, or climb to cancel the approach. After touchdown, use **GO**, **BRAKE** and tilt steering on iPad. On desktop, use **W / ↑** to drive, **2 / 3** for faster gears, **S / ↓** to reverse and **Space** to brake.
 
-Drive forward until **TAKE OFF** or **BOOST TAKE OFF** becomes available. Press **F** on desktop or tap the button with a second finger while holding **GO** on iPad. You can brake to cancel before liftoff or continue driving as long as you like. Release and press the desktop accelerator again to climb after liftoff. Impact damage stays with the vehicle through landing and takeoff. A severe impact or a crash into the sea sends the same vehicle back into the air repaired. **Pause → Restart** also restores it.
+Drive forward until **TAKE OFF** or **BOOST TAKE OFF** becomes available in the same spot as the attack button, below the horn icon. Press **F** on desktop or tap the button with a second finger while holding **GO** on iPad. You can brake to cancel before liftoff or continue driving as long as you like. Release and press the desktop accelerator again to climb after liftoff. Impact damage stays with the vehicle through landing and takeoff. A severe impact or a crash into the sea sends the same vehicle back into the air repaired. **Pause → Restart** also restores it.
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
@@ -92,11 +92,14 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
 | Toggle emergency siren | Siren | H |
 | Operate equipment, hand off cargo or use a Tailwind ticket | Context button above GO | F |
+| Horn | Horn icon beside BRAKE | B |
 | Siren level / mute | Pause → Siren Volume / Mute Siren | Same pause controls |
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
 Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects and audio. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. Turn **Dynamic music** on to bring in a rhythm part as you gain speed. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
+
+The horn sounds different for passenger cars, light utility vehicles, heavy work vehicles, aircraft and the locomotive. It also works during vehicle flight. On the railway, **HORN** sits above **BRAKE**, and both **B** and **H** sound it.
 
 Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. To drift on the road, build up speed, steer into the turn, then tap and release the brake while holding the accelerator. Counter-steer as the rear steps out and return the wheel toward centre as the tires regain grip. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
 

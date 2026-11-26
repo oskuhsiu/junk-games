@@ -1,6 +1,9 @@
 class_name RaceAudio
 extends Node
 
+const RailStock = preload("res://scripts/alder_rail_stock.gd")
+enum Horn { PASSENGER, LIGHT_UTILITY, HEAVY_UTILITY, AIRCRAFT, LOCOMOTIVE }
+
 const CUE_RATE := 22050
 const SIREN_GAIN := -8.0
 const SILENT_DB := -80.0
@@ -50,6 +53,9 @@ var _curb: AudioStreamPlayer
 var _impacts: Array[AudioStreamPlayer] = []
 var _next_impact := 0
 var _siren: AudioStreamPlayer
+var _horn: AudioStreamPlayer
+var _horn_streams: Dictionary[Horn, AudioStreamWAV]
+var _cannon: AudioStreamPlayer
 var _pump: AudioStreamPlayer
 var _road_vehicle := ""
 var _road_effect: AudioStreamPlayer
@@ -100,6 +106,25 @@ func _ready() -> void:
 	_siren.bus = &"Siren"
 	_siren.volume_db = SIREN_GAIN
 	add_child(_siren)
+	_horn_streams = {
+		Horn.PASSENGER: _render_horn([425.0, 515.0], 0.36, 0.017, 0.36),
+		Horn.LIGHT_UTILITY: _render_horn([325.0, 395.0], 0.52, 0.029, 0.54),
+		Horn.HEAVY_UTILITY: _render_horn([145.0, 187.0], 0.83, 0.078, 0.71),
+		Horn.AIRCRAFT: _render_horn([660.0], 0.47, 0.014, 0.24),
+		Horn.LOCOMOTIVE: RailStock.render_horn(),
+	}
+	_horn = AudioStreamPlayer.new()
+	_horn.name = "Horn"
+	_horn.bus = &"Master"
+	_horn.volume_db = -8.0
+	add_child(_horn)
+	_cannon = AudioStreamPlayer.new()
+	_cannon.name = "Cannon"
+	_cannon.bus = &"Master"
+	_cannon.stream = _render_cannon()
+	_cannon.volume_db = -8.0
+	_cannon.max_polyphony = 3
+	add_child(_cannon)
 	_pump = AudioStreamPlayer.new()
 	_pump.stream = preload("res://assets/audio/fire_pump.wav")
 	_pump.volume_db = -5.0
@@ -123,6 +148,7 @@ func _loop(stream: AudioStream) -> AudioStreamPlayer:
 
 func set_road_vehicle(vehicle_id: String) -> void:
 	_road_vehicle = vehicle_id
+	_horn.stream = _horn_streams[_horn_for(vehicle_id)]
 	_engine.stop()
 	var engine_stream := DrivingSoundscape.engine_for(vehicle_id)
 	_engine.stream = engine_stream if engine_stream != null else ROAD_ENGINES.get(vehicle_id, preload("res://assets/audio/engine.ogg"))
@@ -135,6 +161,8 @@ func set_road_vehicle(vehicle_id: String) -> void:
 
 
 func reset_vehicle_effects() -> void:
+	_horn.stop()
+	_cannon.stop()
 	_road_effect.stop()
 	_van_locked = false
 	_suspension_peak = 0.0
@@ -166,6 +194,10 @@ func update_vehicle_effects(car: ArcadeCar, active: bool, delta: float) -> void:
 
 func update_car(speed_kph: float, load: float, drift: float, active: bool, delta: float, motorized: bool = true, roughness: float = 0.0) -> void:
 	if not active:
+		if _horn.playing:
+			_horn.stop()
+		if _cannon.playing:
+			_cannon.stop()
 		if _wind.playing:
 			_stop_loops()
 		return
@@ -213,6 +245,8 @@ func _stop_loops() -> void:
 
 func stop_driving_feedback() -> void:
 	_stop_loops()
+	_horn.stop()
+	_cannon.stop()
 	_road_effect.stop()
 	for impact in _impacts:
 		impact.stop()
@@ -263,6 +297,59 @@ func play_cue(cue: String) -> void:
 	_cues[cue].play()
 
 
+func play_horn() -> void:
+	_horn.play()
+
+
+func play_cannon() -> void:
+	_cannon.play()
+
+
+func _horn_for(vehicle_id: String) -> Horn:
+	match vehicle_id:
+		"rally_pickup_v1", "offroad_pickup", "passenger_van", "family_suv", "ambulance", "flatbed_tow", "mail_van", "baggage_tug", "forklift":
+			return Horn.LIGHT_UTILITY
+		"fire_engine", "box_truck", "road_roller", "city_bus", "parade_tank", "refuse_truck", "street_sweeper", "snowplow", "bucket_truck", "mobile_crane", "concrete_mixer", "excavator", "farm_tractor", "broadcast_truck":
+			return Horn.HEAVY_UTILITY
+		"airfield_plane", "biplane", "twin_turboprop", "jet_airliner":
+			return Horn.AIRCRAFT
+		"alder_locomotive":
+			return Horn.LOCOMOTIVE
+		_:
+			return Horn.PASSENGER
+
+
+func _render_horn(frequencies: Array[float], duration: float, attack: float, harmonics: float) -> AudioStreamWAV:
+	var sample_count := roundi(duration * CUE_RATE)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	for index in sample_count:
+		var time := float(index) / CUE_RATE
+		var envelope := smoothstep(0.0, attack, time) * smoothstep(0.0, 0.10, duration - time)
+		var tone := 0.0
+		for frequency in frequencies:
+			var phase := TAU * frequency * time + 0.035 * sin(TAU * 17.0 * time)
+			tone += sin(phase) + harmonics * (sin(2.0 * phase) + 0.36 * sin(3.0 * phase) + 0.16 * sin(5.0 * phase))
+		samples.encode_s16(index * 2, roundi(tone * envelope * 15000.0 / frequencies.size()))
+	return _one_shot(samples)
+
+
+func _render_cannon() -> AudioStreamWAV:
+	var duration := 0.12
+	var sample_count := roundi(duration * CUE_RATE)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	var random := RandomNumberGenerator.new()
+	random.seed = 71
+	for index in sample_count:
+		var time := float(index) / CUE_RATE
+		var crack := random.randf_range(-1.0, 1.0) * exp(-115.0 * time)
+		var body := sin(TAU * time * (245.0 - 850.0 * time)) * exp(-47.0 * time)
+		var envelope := smoothstep(0.0, 0.002, time) * smoothstep(0.0, 0.02, duration - time)
+		samples.encode_s16(index * 2, roundi((0.42 * crack + 0.54 * body) * envelope * 32767.0))
+	return _one_shot(samples)
+
+
 func _render_cue(notes: Array) -> AudioStreamWAV:
 	var duration := 0.0
 	for note: Vector3 in notes:
@@ -282,6 +369,10 @@ func _render_cue(notes: Array) -> AudioStreamWAV:
 	samples.resize(buffer.size() * 2)
 	for index in range(buffer.size()):
 		samples.encode_s16(index * 2, roundi(buffer[index] * 32767.0))
+	return _one_shot(samples)
+
+
+func _one_shot(samples: PackedByteArray) -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = CUE_RATE
@@ -290,7 +381,7 @@ func _render_cue(notes: Array) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _pump, _road_effect]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _horn, _cannon, _pump, _road_effect]:
 		player.stop()
 		player.stream = null
 	for player in _impacts:

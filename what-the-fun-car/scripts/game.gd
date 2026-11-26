@@ -168,6 +168,7 @@ func _ready() -> void:
 	hud.vehicle_previous_requested.connect(_cycle_vehicle.bind(-1))
 	hud.event_previous_requested.connect(_cycle_event.bind(-1))
 	hud.siren_requested.connect(_toggle_siren)
+	hud.horn_requested.connect(_honk)
 	hud.work_requested.connect(_operate)
 	hud.flight_attack_changed.connect(func(held: bool) -> void:
 		if flight != null:
@@ -178,7 +179,7 @@ func _ready() -> void:
 	hud.selection_requested.connect(_enter_grid)
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
-	hud.flight_requested.connect(enter_flight)
+	hud.flight_requested.connect(enter_flight.bind(-1))
 	hud.bird_flight_requested.connect(enter_flight)
 	hud.flight_garage_requested.connect(_leave_flight)
 	hud.events_requested.connect(leave_free_drive)
@@ -625,7 +626,7 @@ func _leave_railway() -> void:
 	_return_to_garage()
 
 
-func enter_flight(bird_species: int = -1) -> void:
+func enter_flight(bird_species: int) -> void:
 	if _started or railway != null or flight != null:
 		return
 	_set_road_active(false)
@@ -642,6 +643,7 @@ func enter_flight(bird_species: int = -1) -> void:
 		hud.set_flight_subject(BirdVisual.NAMES[bird_species])
 	flight.ground_impact.connect(audio.play_impact.bind(18.0))
 	flight.attack_impact.connect(audio.play_impact)
+	flight.cannon_fired.connect(audio.play_cannon)
 	var island := PortAlder.new()
 	island.name = "PortAlder"
 	island.for_flight = true
@@ -861,6 +863,11 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 	_update_duty_hud()
 
 
+func _honk() -> void:
+	if hud.can_honk():
+		audio.play_horn()
+
+
 func _toggle_siren() -> void:
 	if running and RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]):
 		siren_on = not siren_on
@@ -911,7 +918,8 @@ func _update_flight_hud(on_road: bool) -> void:
 	hud.set_opposite_bottom(flight.opposite_bottom)
 	hud.set_flight_readout(
 		car.speed_kph if on_road else flight.altitude(), on_road, status,
-		car.damage if flight.vehicle != null else 0.0
+		car.damage if flight.vehicle != null else 0.0,
+		flight.vehicle != null and not flight.paused and not flight.crashed
 	)
 	var landing_available := flight.can_land()
 	var action := "LANDING" if landing_available else flight.takeoff_label()
@@ -1344,6 +1352,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_R: restart_run()
 			KEY_T: _calibrate()
 			KEY_F: _operate()
+			KEY_B: _honk()
 			_: return
 		get_viewport().set_input_as_handled()
 		return
@@ -1367,5 +1376,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_toggle_motion()
 		KEY_H:
 			_toggle_siren()
+		KEY_B:
+			_honk()
 		KEY_F:
 			_operate()

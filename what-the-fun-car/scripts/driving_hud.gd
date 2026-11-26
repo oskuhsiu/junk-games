@@ -27,6 +27,7 @@ signal course_previous_requested
 signal vehicle_previous_requested
 signal event_previous_requested
 signal siren_requested
+signal horn_requested
 signal work_requested
 signal flight_attack_changed(held: bool)
 signal siren_volume_requested
@@ -48,6 +49,7 @@ const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass"]
 const FREE_DRIVE_MAP_DETAILS := ["Island streets, orchard hills and coastal switchbacks.", "Quarry terraces, red rock and haul roads.", "Forested climbs, an alpine pass and a meadow trail."]
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
+const CONTEXT_BUTTON_SIZE := Vector2(220, 57)
 const PREFERENCE_TABS := {
 	&"Controls": {
 		&"steering_sensitivity": ["Steering sensitivity", "%d%%"],
@@ -272,6 +274,8 @@ var _accelerator: TouchScreenButton
 var _gesture := DrivePedalGesture.new()
 var _accelerator_caption: Label
 var _brake: TouchScreenButton
+var _horn_button: Button
+var _flight_horn_available := false
 var _driving_enabled := false
 var _overlay_kind := "start"
 var _opposite_bottom := false
@@ -409,9 +413,18 @@ func _build_controls() -> void:
 	_view_button.focus_mode = Control.FOCUS_NONE
 	pause.focus_mode = Control.FOCUS_NONE
 	_siren_button = _button(self, "", Rect2(25, 0, 174, 57), INK, CREAM, 23, siren_requested.emit)
-	_work_button = _button(self, "", Rect2(0, 0, 220, 57), CORAL, CREAM, 23, work_requested.emit)
+	_work_button = _button(self, "", Rect2(Vector2.ZERO, CONTEXT_BUTTON_SIZE), CORAL, CREAM, 23, work_requested.emit)
 	_siren_button.focus_mode = Control.FOCUS_NONE
 	_work_button.focus_mode = Control.FOCUS_NONE
+	_horn_button = _button(self, "", Rect2(Vector2.ZERO, CONTEXT_BUTTON_SIZE), CREAM, INK, 23, horn_requested.emit)
+	_horn_button.name = "Horn"
+	_horn_button.focus_mode = Control.FOCUS_NONE
+	_horn_button.accessibility_name = "Horn"
+	_horn_button.tooltip_text = "Horn (B)" if not OS.has_feature("mobile") else ""
+	var horn_icon := '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><path d="M3 13h7l11-7v24l-11-7H3z" fill="#%s"/><path d="M25 13q7 5 0 10m4-14q10 9 0 18" fill="none" stroke="#%s" stroke-width="2.5" stroke-linecap="round"/></svg>'
+	var ink := INK.to_html(false)
+	_horn_button.icon = _svg_texture(horn_icon % [ink, ink])
+	_horn_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_brake = _pedal(false)
 	_accelerator = _pedal(true)
 	add_child(_brake)
@@ -439,12 +452,12 @@ func _build_flight_controls() -> void:
 	pause.name = "Pause"
 	pause.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 25)
 	pause.focus_mode = Control.FOCUS_NONE
-	_flight_action = _button(_flight_deck, "", Rect2(Vector2.ZERO, _work_button.size), CORAL, CREAM, 23, work_requested.emit)
+	_flight_action = _button(_flight_deck, "", Rect2(Vector2.ZERO, CONTEXT_BUTTON_SIZE), CORAL, CREAM, 23, work_requested.emit)
 	_flight_action.name = "FlightAction"
 	_flight_action.focus_mode = Control.FOCUS_NONE
 	_flight_action.add_theme_stylebox_override("disabled", _style(INK))
 	_flight_action.add_theme_color_override("font_disabled_color", CREAM.darkened(0.2))
-	_flight_attack = _button(_flight_deck, "", Rect2(Vector2.ZERO, _work_button.size), CORAL, CREAM, 23, func() -> void: pass)
+	_flight_attack = _button(_flight_deck, "", Rect2(Vector2.ZERO, CONTEXT_BUTTON_SIZE), CORAL, CREAM, 23, func() -> void: pass)
 	_flight_attack.name = "FlightAttack"
 	_flight_attack.focus_mode = Control.FOCUS_NONE
 	_flight_attack.hide()
@@ -851,6 +864,9 @@ func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
 	if accelerator:
 		icon = '<path d="m43 38 11-10 11 10M43 49l11-10 11 10M48 82l6 5 6-5" fill="none" stroke="#faedce" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>'
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="108" height="96" viewBox="0 0 108 96"><rect x="2" y="2" width="104" height="92" rx="11" fill="#%s" stroke="#faedce" stroke-opacity="0.85" stroke-width="2"/>%s</svg>' % [fill.to_html(false), icon]
+	return _svg_texture(svg)
+
+func _svg_texture(svg: String) -> ImageTexture:
 	var image := Image.new()
 	var result := image.load_svg_from_string(svg)
 	assert(result == OK)
@@ -885,14 +901,19 @@ func _layout_pedals() -> void:
 	var utility_y := centre.y - maxf(174.0, PEDAL_HIT_SIZE.y * scale_factor / 2.0 + 66.0)
 	_siren_button.position = Vector2(25, utility_y)
 	_work_button.position = Vector2(size.x - _work_button.size.x - 25, utility_y)
+	_flight_attack.position = Vector2(25, utility_y)
+	if _overlay_kind == "flight":
+		_horn_button.position = _flight_attack.position - Vector2(0, _horn_button.size.y + 12.0)
+	else:
+		_horn_button.position = centre + Vector2(PEDAL_HIT_SIZE.x * scale_factor * 0.5 + 10.0, -_horn_button.size.y * 0.5)
 	_layout_flight_action()
 
 func _layout_flight_action() -> void:
-	var y := _work_button.position.y
 	if _flight_action_at_pedal:
-		y = _accelerator.position.y + (PEDAL_TEXTURE_SIZE.y * _accelerator.scale.y - _flight_action.size.y) * 0.5
-	_flight_action.position = Vector2(_work_button.position.x, y)
-	_flight_attack.position = Vector2(25, _work_button.position.y)
+		var y := _accelerator.position.y + (PEDAL_TEXTURE_SIZE.y * _accelerator.scale.y - _flight_action.size.y) * 0.5
+		_flight_action.position = Vector2(_work_button.position.x, y)
+	else:
+		_flight_action.position = _flight_attack.position
 
 func set_opposite_bottom(opposite: bool) -> void:
 	if _opposite_bottom == opposite:
@@ -1260,7 +1281,9 @@ func is_choosing_free_drive_map() -> bool:
 func set_flight_subject(subject: String) -> void:
 	_flight_subject.text = subject.to_upper()
 
-func set_flight_readout(speed_or_altitude: float, driving: bool, status: String, damage: float) -> void:
+func set_flight_readout(speed_or_altitude: float, driving: bool, status: String, damage: float, horn_available: bool) -> void:
+	_flight_horn_available = horn_available
+	_sync_horn()
 	if _driving_enabled != driving:
 		set_driving_enabled(driving)
 	_flight_readout.text = "%d KM/H" % roundi(absf(speed_or_altitude)) if driving else "ALT   %d M" % maxi(0, roundi(speed_or_altitude))
@@ -1347,6 +1370,13 @@ func _sync_pedals() -> void:
 		pedal.visible = enabled or preview
 	_brake.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
 	_accelerator.process_mode = Node.PROCESS_MODE_DISABLED
+	_sync_horn()
+
+func _sync_horn() -> void:
+	_horn_button.visible = (_overlay_kind == "hidden" and _driving_enabled) or (_overlay_kind == "flight" and _flight_horn_available)
+
+func can_honk() -> bool:
+	return _horn_button.is_visible_in_tree()
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():

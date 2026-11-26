@@ -1,6 +1,7 @@
 extends Node3D
 
 signal impact(strength: float, cue: StringName)
+signal cannon_fired
 
 const Crash = preload("res://scripts/flight_crash.gd")
 const Building = preload("res://scripts/breakable_building.gd")
@@ -73,6 +74,8 @@ func fire(pose: Transform3D, motion: Vector3, bomb: bool) -> void:
 	_orient(projectile)
 	_projectiles.append(projectile)
 	_cooldown = BOMB_INTERVAL if bomb else CANNON_INTERVAL
+	if not bomb:
+		cannon_fired.emit()
 
 
 func advance(delta: float) -> void:

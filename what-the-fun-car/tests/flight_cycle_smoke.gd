@@ -752,7 +752,7 @@ func _lift_off(context: String, touchscreen: bool, pause_in_climb := false) -> b
 	var label := "BOOST TAKE OFF" if flight.vehicle.flight_profile.boost else "TAKE OFF"
 	if not _check(button.is_visible_in_tree() and not button.disabled and button.text.begins_with(label), context + " shows its enabled takeoff action"):
 		return false
-	_check(button.position.is_equal_approx(game.hud._work_button.position), context + " keeps takeoff in the ground context position")
+	_check(button.position.is_equal_approx(game.hud._flight_attack.position), context + " puts takeoff in the attack button position")
 	var initial := flight.vehicle.global_position
 	var entering_speed := _forward_speed()
 	if touchscreen:

@@ -57,7 +57,7 @@ func build() -> void:
 	add_child(_coupler)
 	_diesel = _audio(_render_sound(0, 2.0, true), -80.0)
 	_joints = _audio(_render_sound(1, 1.0, true), -80.0)
-	_horn = _audio(_render_sound(2, 1.65, false), -8.0)
+	_horn = _audio(render_horn(), -8.0)
 	_points = _audio(_render_sound(3, 0.32, false), -9.0)
 	_horn.max_polyphony = 2
 	_points.max_polyphony = 2
@@ -392,7 +392,11 @@ func _audio(stream: AudioStreamWAV, gain: float) -> AudioStreamPlayer:
 	return player
 
 
-func _render_sound(kind: int, duration: float, looping: bool) -> AudioStreamWAV:
+static func render_horn() -> AudioStreamWAV:
+	return _render_sound(2, 1.65, false)
+
+
+static func _render_sound(kind: int, duration: float, looping: bool) -> AudioStreamWAV:
 	var random := RandomNumberGenerator.new()
 	random.seed = 2700 + kind
 	var count := roundi(duration * RATE)

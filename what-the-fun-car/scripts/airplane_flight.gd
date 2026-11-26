@@ -2,6 +2,7 @@ extends Node3D
 
 signal ground_impact
 signal attack_impact(strength: float, cue: StringName)
+signal cannon_fired
 
 enum Phase { AIRBORNE, LANDING, DRIVING, TAKEOFF }
 
@@ -113,6 +114,7 @@ func _ready() -> void:
 		_weapons.collision_mask = _flight_mask
 		_weapons.exclusions = _flight_exclusions
 		_weapons.impact.connect(attack_impact.emit)
+		_weapons.cannon_fired.connect(cannon_fired.emit)
 		add_child(_weapons)
 	_burst = Crash.new()
 	_burst.name = "CrashBurst"
@@ -340,7 +342,7 @@ func _fly(stick: Vector2, delta: float) -> void:
 	airspeed = _velocity.length()
 	if phase == Phase.AIRBORNE and not crashed:
 		if _landing_touchdown_pending:
-			var over_terrain := not altitude_surface.is_empty() and altitude_surface.collider.is_in_group(&"driving_terrain")
+			var over_terrain: bool = not altitude_surface.is_empty() and altitude_surface.collider.is_in_group(&"driving_terrain")
 			_landing_touchdown_pending = over_terrain and (
 				_gear_clearance(altitude_surface) <= SWEEP_MARGIN
 				or (_recovering and _velocity.dot(altitude_surface.normal) < 0.0)

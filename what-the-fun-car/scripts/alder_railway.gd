@@ -176,7 +176,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_F: _throw_points()
-		KEY_H: _horn()
+		KEY_H, KEY_B: _horn()
 		KEY_C: _change_view()
 		KEY_ESCAPE, KEY_P: _pause()
 		KEY_R: _restart()
