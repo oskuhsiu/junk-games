@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Model viewer</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.4 Inter, system-ui, sans-serif; background: #20262c; color: #edf2f4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+    header { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; padding: .75rem 1rem; background: #141a1f; border-bottom: 1px solid #38414a; }
+    h1 { flex: 1 1 12rem; margin: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+    #animation { display: flex; gap: .5rem; align-items: center; }
+    select, button { max-width: 100%; font: inherit; color: inherit; background: #242d35; border: 1px solid #46525e; border-radius: .4rem; padding: .4rem .7rem; }
+    select { width: min(12rem, 42vw); }
+    button:enabled, select { cursor: pointer; }
+    button:enabled:hover, select:hover { border-color: #93a4b2; }
+    button:disabled { opacity: .45; }
+    :focus-visible { outline: 2px solid #92dbf1; outline-offset: 2px; }
+    main { position: relative; flex: 1; min-height: 0; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #status { position: absolute; inset: 50% 1rem auto; transform: translateY(-50%); margin: 0; text-align: center; overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+  </script>
+  <script type="module" src="/viewer.mjs"></script>
+</head>
+<body>
+  <header>
+    <h1 id="name">Model viewer</h1>
+    <div id="animation" hidden>
+      <select id="clip" aria-label="Animation clip"></select>
+      <button id="play" type="button">Pause</button>
+    </div>
+    <button id="frame" type="button" disabled>Frame model</button>
+  </header>
+  <main>
+    <canvas aria-label="3D model. Drag to orbit and scroll or pinch to zoom."></canvas>
+    <p id="status" role="status">Loading model…</p>
+  </main>
+</body>
+</html>

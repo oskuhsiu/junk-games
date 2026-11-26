@@ -1,0 +1,4 @@
+interface:
+  display_name: "Procedural Game Models"
+  short_description: "Build, export, and inspect 3D game assets in Three.js"
+  default_prompt: "Use $procedural-game-models to make a counterweighted drawbridge for a puzzle game, with a working pivot and a GLB export."
