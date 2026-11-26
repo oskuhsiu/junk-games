@@ -64,6 +64,7 @@ var _velocity := Vector3.ZERO
 var _altitude := AIR_START.y
 var _recovering := false
 var _landing_ready := false
+var _landing_touchdown_pending := false
 var _dive_time := 0.0
 var _driving := false
 var _road_staged := false
@@ -328,6 +329,7 @@ func _fly(stick: Vector2, delta: float) -> void:
 		_dive_time = _dive_time + delta if stick.y < -0.62 else 0.0
 		if stick.y > 0.22 or _dive_time >= 0.25 or not _approach_supported(surface):
 			phase = Phase.AIRBORNE
+			_landing_touchdown_pending = true
 			_recovering = true
 			_cruise(stick, delta)
 		else:
@@ -337,6 +339,12 @@ func _fly(stick: Vector2, delta: float) -> void:
 	_sweep(previous_basis, delta)
 	airspeed = _velocity.length()
 	if phase == Phase.AIRBORNE and not crashed:
+		if _landing_touchdown_pending:
+			var over_terrain := not altitude_surface.is_empty() and altitude_surface.collider.is_in_group(&"driving_terrain")
+			_landing_touchdown_pending = over_terrain and (
+				_gear_clearance(altitude_surface) <= SWEEP_MARGIN
+				or (_recovering and _velocity.dot(altitude_surface.normal) < 0.0)
+			)
 		_landing_ready = (
 			stick.y <= 0.22
 			and _velocity.y > -8.8 and _velocity.y <= 0.45
@@ -464,7 +472,7 @@ func _sweep(previous_basis: Basis, delta: float) -> void:
 			var closing := _contact_speed(collision, index, previous_basis, delta)
 			if gear and closing <= 0.0 and normal.y >= cos(vehicle.flight_profile.max_slope) and landing_normal.is_zero_approx() and support_normal.is_zero_approx():
 				continue
-			if phase == Phase.AIRBORNE or not gear or not _safe_touchdown(normal, closing):
+			if (phase == Phase.AIRBORNE and not _landing_touchdown_pending) or not gear or not _safe_touchdown(normal, closing):
 				_crash()
 				return
 			terrain = target
@@ -562,6 +570,7 @@ func _land(normal: Vector3) -> void:
 		_apply_tabletop_steering()
 	_driving = true
 	phase = Phase.DRIVING
+	_landing_touchdown_pending = false
 	_support_time = 0.0
 	_road_takeoff_ready = false
 	_altitude = 0.0
@@ -729,6 +738,7 @@ func restart(reset_scenery := false) -> void:
 	_altitude = AIR_START.y
 	_recovering = false
 	_landing_ready = false
+	_landing_touchdown_pending = false
 	_dive_time = 0.0
 	_support_time = 0.0
 	_road_takeoff_ready = false
