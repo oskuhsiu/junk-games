@@ -169,6 +169,10 @@ func _ready() -> void:
 	hud.event_previous_requested.connect(_cycle_event.bind(-1))
 	hud.siren_requested.connect(_toggle_siren)
 	hud.work_requested.connect(_operate)
+	hud.flight_attack_changed.connect(func(held: bool) -> void:
+		if flight != null:
+			flight.set_attack_held(held)
+	)
 	hud.siren_volume_requested.connect(_cycle_siren_volume)
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
 	hud.selection_requested.connect(_enter_grid)
@@ -206,7 +210,7 @@ func _register_actions() -> void:
 		"accelerate": [KEY_W, KEY_UP], "accelerate_fast": [KEY_2], "accelerate_max": [KEY_3],
 		"reverse": [KEY_S, KEY_DOWN], "brake": [KEY_SPACE],
 		"steer_left": [KEY_A, KEY_LEFT], "steer_right": [KEY_D, KEY_RIGHT],
-		"roll_left": [KEY_Q], "roll_right": [KEY_E]
+		"roll_left": [KEY_Q], "roll_right": [KEY_E], "flight_attack": [KEY_G]
 	}
 	for action: String in bindings:
 		if InputMap.has_action(action):
@@ -637,6 +641,7 @@ func enter_flight(bird_species: int = -1) -> void:
 		flight.bird.name = BirdVisual.NAMES[bird_species]
 		hud.set_flight_subject(BirdVisual.NAMES[bird_species])
 	flight.ground_impact.connect(audio.play_impact.bind(18.0))
+	flight.attack_impact.connect(audio.play_impact)
 	var island := PortAlder.new()
 	island.name = "PortAlder"
 	island.for_flight = true
@@ -911,6 +916,7 @@ func _update_flight_hud(on_road: bool) -> void:
 	var landing_available := flight.can_land()
 	var action := "LANDING" if landing_available else flight.takeoff_label()
 	hud.set_flight_action(action, landing_available or flight.can_takeoff(), landing_available)
+	hud.set_flight_attack(flight.attack_label())
 
 
 func _process(delta: float) -> void:
@@ -1142,7 +1148,7 @@ func toggle_pause() -> void:
 func restart_run() -> void:
 	if flight != null:
 		hud.set_driving_enabled(false)
-		flight.restart()
+		flight.restart(true)
 		audio.reset_vehicle_effects()
 		hud.show_overlay("flight")
 		_update_flight_hud(flight.uses_road_controls())

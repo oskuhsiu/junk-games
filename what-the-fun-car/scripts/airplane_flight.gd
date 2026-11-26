@@ -1,13 +1,16 @@
 extends Node3D
 
 signal ground_impact
+signal attack_impact(strength: float, cue: StringName)
 
 enum Phase { AIRBORNE, LANDING, DRIVING, TAKEOFF }
 
 const Crash = preload("res://scripts/flight_crash.gd")
 const Landmarks = preload("res://scripts/flight_landmarks.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
+const PortAlder = preload("res://scripts/port_alder.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
+const Weapons = preload("res://scripts/flight_weapons.gd")
 const AIR_START := Vector3(-32.0, 54.0, 194.0)
 const AIRSPEED := 37.0
 const BIRD_AIRSPEED := 18.0
@@ -23,6 +26,7 @@ const LANDING_SPEED_MARGIN := 3.0
 const THROTTLE_ACTIONS: Array[StringName] = [&"accelerate", &"accelerate_fast", &"accelerate_max"]
 const SWEEP_MARGIN := 0.02
 const OBSTACLE_RELEASE := 0.15
+const HEAVY_VEHICLE_MASS := 2500.0
 
 var controls: MotionControls
 var vehicle: ArcadeCar
@@ -70,6 +74,9 @@ var _climb_time := 0.0
 var _lift_failed := false
 var _blocked_throttle: Array[StringName] = []
 var _obstacle_contacts: Dictionary = {}
+var _weapons: Weapons
+var _attack_held := false
+var _attack_queued := false
 
 
 func _ready() -> void:
@@ -100,6 +107,12 @@ func _ready() -> void:
 		vehicle.model.reparent(plane, false)
 		_visual = vehicle.model
 		_chase_scale = vehicle.chase_scale
+		_weapons = Weapons.new()
+		_weapons.name = "FlightWeapons"
+		_weapons.collision_mask = _flight_mask
+		_weapons.exclusions = _flight_exclusions
+		_weapons.impact.connect(attack_impact.emit)
+		add_child(_weapons)
 	_burst = Crash.new()
 	_burst.name = "CrashBurst"
 	if bird != null:
@@ -138,6 +151,21 @@ func altitude() -> float:
 
 func can_land() -> bool:
 	return phase == Phase.AIRBORNE and not paused and not crashed and _landing_ready
+
+
+func attack_label() -> String:
+	if not _can_attack():
+		return ""
+	return "DROP BOMB" if vehicle.mass >= HEAVY_VEHICLE_MASS else "CANNON"
+
+
+func _can_attack() -> bool:
+	return vehicle != null and phase == Phase.AIRBORNE and not paused and not crashed
+
+
+func set_attack_held(held: bool) -> void:
+	_attack_held = held and _can_attack()
+	_attack_queued = _attack_queued or _attack_held
 
 
 func request_landing() -> void:
@@ -229,6 +257,10 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		_aim_camera()
 		return
+	var attack_pressed := _attack_queued
+	_attack_queued = false
+	if _weapons != null:
+		_weapons.advance(delta)
 	if crashed:
 		_crash_time += delta
 		if _crash_time >= CRASH_DURATION:
@@ -259,6 +291,11 @@ func _physics_process(delta: float) -> void:
 				plane.position.y,
 				wrapf(plane.position.z, bounds.position.y, bounds.end.y)
 			)
+	if _can_attack():
+		var bomb := vehicle.mass >= HEAVY_VEHICLE_MASS
+		var tapped := attack_pressed or Input.is_action_just_pressed(&"flight_attack")
+		if tapped or (not bomb and (_attack_held or Input.is_action_pressed(&"flight_attack"))):
+			_weapons.fire(plane.global_transform, _velocity, bomb)
 	landmarks.update_near(vehicle.position if _driving else plane.position)
 	_chase_camera(true)
 
@@ -654,6 +691,8 @@ func set_paused(value: bool) -> void:
 	if value == paused:
 		return
 	paused = value
+	_attack_held = false
+	_attack_queued = false
 	if _driving and not _road_staged:
 		vehicle.set_flight_drive_paused(value)
 
@@ -670,11 +709,14 @@ func calibrate() -> void:
 	_pilot_input(0.0)
 
 
-func restart() -> void:
+func restart(reset_scenery := false) -> void:
 	if _driving:
 		_leave_ground()
 	if vehicle != null:
 		vehicle.repair_damage()
+		if reset_scenery:
+			_weapons.clear()
+			(get_node("PortAlder") as PortAlder).reset_road_props()
 	paused = false
 	crashed = false
 	phase = Phase.AIRBORNE
@@ -695,6 +737,8 @@ func restart() -> void:
 	_lift_failed = false
 	_blocked_throttle.clear()
 	_obstacle_contacts.clear()
+	_attack_held = false
+	_attack_queued = false
 	plane.collision_mask = _flight_mask
 	plane.transform = Transform3D(Basis.IDENTITY, AIR_START)
 	plane.reset_physics_interpolation()

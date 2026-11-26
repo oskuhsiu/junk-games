@@ -54,7 +54,7 @@ func build(track: Node3D) -> void:
 				paint = CHALK if variant % 2 == 0 else SAGE
 		var body := _building("Building_%02d_%s" % [index, lot.kind], lot.kind, size, paint)
 		body.add_to_group("port_alder_buildings")
-		if point == Layout.CRASHABLE_FARMHOUSE_POINT and not track.for_flight:
+		if point == Layout.CRASHABLE_FARMHOUSE_POINT and (not track.for_flight or track.for_vehicle_flight):
 			body.add_to_group("port_alder_crashable_farmhouse")
 		match lot.kind:
 			"shop":
@@ -91,7 +91,7 @@ func build(track: Node3D) -> void:
 
 func _building(label: String, kind: String, size: Vector3, paint: Color) -> StaticBody3D:
 	var body: StaticBody3D
-	if _track.for_flight:
+	if _track.for_flight and not _track.for_vehicle_flight:
 		body = StaticBody3D.new()
 	else:
 		_drawing_building = BreakableBuilding.new()
@@ -458,7 +458,7 @@ func _orchard() -> void:
 		var height := 5.1 + float(index % 3) * 0.35
 		var trunk: StaticBody3D
 		var draw: Callable
-		if _track.for_flight:
+		if _track.for_flight and not _track.for_vehicle_flight:
 			trunk = StaticBody3D.new()
 			trunk.position = origin
 			_track.add_child(trunk)

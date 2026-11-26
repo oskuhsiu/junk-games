@@ -28,6 +28,7 @@ signal vehicle_previous_requested
 signal event_previous_requested
 signal siren_requested
 signal work_requested
+signal flight_attack_changed(held: bool)
 signal siren_volume_requested
 signal siren_mute_requested
 
@@ -221,6 +222,9 @@ var _flight_readout: Label
 var _flight_status: Label
 var _flight_damage: Label
 var _flight_action: Button
+var _flight_attack: Button
+var _attack_held := false
+var _attack_mouse_held := false
 var _flight_action_at_pedal := false
 var _flight_hint: Label
 var _flight_resume: Button
@@ -440,6 +444,10 @@ func _build_flight_controls() -> void:
 	_flight_action.focus_mode = Control.FOCUS_NONE
 	_flight_action.add_theme_stylebox_override("disabled", _style(INK))
 	_flight_action.add_theme_color_override("font_disabled_color", CREAM.darkened(0.2))
+	_flight_attack = _button(_flight_deck, "", Rect2(Vector2.ZERO, _work_button.size), CORAL, CREAM, 23, func() -> void: pass)
+	_flight_attack.name = "FlightAttack"
+	_flight_attack.focus_mode = Control.FOCUS_NONE
+	_flight_attack.hide()
 	var guide := "TILT BACK TO CLIMB   ·   FORWARD TO DIVE   ·   LEAN TO TURN" if OS.has_feature("mobile") else "W / S   CLIMB & DIVE     ·     A / D   TURN"
 	_flight_hint = _label(_flight_deck, guide, Rect2(0, 0, 600, 42), 21, CREAM, true)
 	_flight_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -884,11 +892,13 @@ func _layout_flight_action() -> void:
 	if _flight_action_at_pedal:
 		y = _accelerator.position.y + (PEDAL_TEXTURE_SIZE.y * _accelerator.scale.y - _flight_action.size.y) * 0.5
 	_flight_action.position = Vector2(_work_button.position.x, y)
+	_flight_attack.position = Vector2(25, _work_button.position.y)
 
 func set_opposite_bottom(opposite: bool) -> void:
 	if _opposite_bottom == opposite:
 		return
 	_opposite_bottom = opposite
+	_clear_flight_attack()
 	_touch_contacts.clear()
 	_selector_mouse_press = null
 	rotation = PI if opposite else 0.0
@@ -1192,6 +1202,7 @@ func show_overlay(kind: String) -> void:
 	assert(kind == "hidden" or kind == "flight" or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
+	_clear_flight_attack()
 	_touch_contacts.clear()
 	_selector_mouse_press = null
 	_overlay.visible = kind != "hidden" and kind != "flight"
@@ -1275,6 +1286,28 @@ func set_flight_action(caption: String, enabled: bool, at_pedal: bool) -> void:
 		_flight_action_at_pedal = at_pedal
 		_layout_flight_action()
 
+func set_flight_attack(caption: String) -> void:
+	var text := caption + ("  /  G" if not caption.is_empty() and not OS.has_feature("mobile") else "")
+	if _flight_attack.text == text:
+		return
+	_clear_flight_attack()
+	_flight_attack.visible = not caption.is_empty()
+	_flight_attack.text = text
+
+func _set_attack_held(held: bool) -> void:
+	if _attack_held == held:
+		return
+	_attack_held = held
+	_flight_attack.set_pressed_no_signal(held)
+	flight_attack_changed.emit(held)
+
+func _clear_flight_attack() -> void:
+	_attack_mouse_held = false
+	for finger: int in _touch_contacts.keys():
+		if _touch_contacts[finger] == _flight_attack:
+			_touch_contacts.erase(finger)
+	_set_attack_held(false)
+
 func set_finish(paint_name: String, fitted: bool) -> void:
 	_garage_paint.text = "PAINT  /  " + paint_name
 	var kit := "BODY KIT  /  FITTED" if fitted else "BODY KIT  /  STOCK"
@@ -1318,6 +1351,18 @@ func _sync_pedals() -> void:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
+		var local: Vector2 = _flight_attack.get_global_transform_with_canvas().affine_inverse() * event.position
+		if event.pressed and _flight_attack.is_visible_in_tree() and Rect2(Vector2.ZERO, _flight_attack.size).has_point(local):
+			_attack_mouse_held = true
+			_set_attack_held(true)
+			get_viewport().set_input_as_handled()
+			return
+		if not event.pressed and _attack_mouse_held:
+			_attack_mouse_held = false
+			_set_attack_held(_touch_contacts.values().has(_flight_attack))
+			get_viewport().set_input_as_handled()
+			return
 	if _pedals_enabled():
 		var hit := Rect2((PEDAL_TEXTURE_SIZE - PEDAL_HIT_SIZE) * 0.5, PEDAL_HIT_SIZE)
 		if _gesture.handle(event, _accelerator.get_global_transform_with_canvas(), hit, PEDAL_TEXTURE_SIZE.y):
@@ -1332,6 +1377,9 @@ func _input(event: InputEvent) -> void:
 		var captured := _touch_contacts[event.index]
 		_touch_contacts.erase(event.index)
 		get_viewport().set_input_as_handled()
+		if captured == _flight_attack:
+			_set_attack_held(_attack_mouse_held or _touch_contacts.values().has(_flight_attack))
+			return
 		var local: Vector2 = captured.get_global_transform_with_canvas().affine_inverse() * event.position
 		if not event.canceled and captured.is_visible_in_tree() and not captured.disabled and Rect2(Vector2.ZERO, captured.size).has_point(local):
 			_touch_actions[captured].call(local)
@@ -1342,6 +1390,8 @@ func _input(event: InputEvent) -> void:
 		var local: Vector2 = button.get_global_transform_with_canvas().affine_inverse() * event.position
 		if Rect2(Vector2.ZERO, button.size).has_point(local):
 			_touch_contacts[event.index] = button
+			if button == _flight_attack:
+				_set_attack_held(true)
 			if button.focus_mode != Control.FOCUS_NONE:
 				button.grab_focus()
 			get_viewport().set_input_as_handled()
@@ -1353,6 +1403,7 @@ func _update_accelerator_caption() -> void:
 
 func _notification(what: int) -> void:
 	if is_node_ready() and (what == NOTIFICATION_APPLICATION_FOCUS_OUT or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree())):
+		_clear_flight_attack()
 		_gesture.clear()
 		_update_accelerator_caption()
 		if _brake.is_pressed():
@@ -1361,6 +1412,7 @@ func _notification(what: int) -> void:
 		_touch_contacts.clear()
 
 func _exit_tree() -> void:
+	_clear_flight_attack()
 	_gesture.clear()
 
 func _process(delta: float) -> void:

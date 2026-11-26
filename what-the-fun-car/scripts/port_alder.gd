@@ -221,7 +221,7 @@ func _ready() -> void:
 	_build_airfield()
 	_build_forecourts()
 	_build_crossings()
-	if not for_flight:
+	if not for_flight or for_vehicle_flight:
 		_build_road_objects()
 	Scenery.new().build(self)
 	Gully.build_landmarks(self)

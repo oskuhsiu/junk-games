@@ -42,6 +42,7 @@ var damage_art: Node3D
 var _ruin_hulls: Array[CollisionShape3D] = []
 var _displayed_stage := 0
 var _wreck_builder: SurfaceTool
+var _cannon_hits := 0
 
 
 func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
@@ -54,6 +55,11 @@ func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> 
 	if kind in OPEN_FRAMES:
 		return &""
 	return &"wall_collapse" if collapse else &"wall_hit"
+
+
+func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
+	_cannon_hits += 1
+	return apply_crash_impact(float(COLLAPSE[kind]) * _cannon_hits / 20.0, direction, point)
 
 
 func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:
@@ -123,6 +129,7 @@ func _clear_damage() -> void:
 
 
 func reset() -> void:
+	_cannon_hits = 0
 	if damage_stage == 0:
 		return
 	damage_stage = 0
