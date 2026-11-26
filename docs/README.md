@@ -1,0 +1,15 @@
+# 專案文件
+
+- [Roblox 開源替代品調查](roblox-open-source-scouting-report.md)：候選專案、授權、維護現況、採用順序與最小驗證範圍。
+- [遊戲來源調查](game-source-scouting-report.md)：完整遊戲、小遊戲集合、可玩起步範例、程式與素材授權，以及平台相依。
+- [遊戲來源擴大調查](game-source-expanded-scouting-report.md)：60 筆專案／模組，包含 BlockCity、Gamespice／zees-games、Godot／Roblox／Luanti 遊戲及實際發布包查核。
+- [Luau Engine 可用性查核](luau-engine-availability.md)：網站、原始碼、下載連結與套件來源的實際存取結果。
+- [共用 3D 素材製作工具](3d-asset-tools.md) 整理 Three.js 程序化建模與 Blender 造型、角色動畫及引擎匯出的適用情境。
+- [iPad 體感賽車構想](../what-the-fun-car/docs/racing-game-concept.md)：地球重力對齊、油門與剎車、封閉賽道、駕駛與事件回饋、擴充範圍及名稱候選。
+- [賽車開源與素材調查](../what-the-fun-car/docs/racing-oss-scouting-report.md)：Godot 車控與賽車候選、完整開源授權條件、NVIDIA／Kenney／Quaternius 等素材來源及最小原型範圍。
+- [What the Fun Car 規格與派工計畫](../what-the-fun-car/docs/PLAN.md)：正式 SPEC、完整延伸路線、aye 任務編號、依賴與 agent 接手入口。
+- [Gross Outpost《噁作劇前哨站》](../gross-outpost/README.md) 是獨立的 iPad 體感定點防守遊戲，收錄開源研究、戰鬥動效預演、敵人與 Boss 設計，以及天賦樹草案。
+
+- [Plane Jump](../plane-jump/README.md) 是第三款獨立遊戲。橫持 iPad 在機翼、浮筒與定時板間跑酷，沿 48 個郵站前進，掉落後從記錄點續跑。[關卡與開源研究](../plane-jump/docs/scouting-report.md)
+
+研究資料的查核日期與驗證限制記錄在各文件內。
