@@ -9,6 +9,8 @@ const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
 const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
 const FLEET_BODYWORK = preload("res://assets/cars/fleet_bodywork.gd")
 const VEHICLE_BODYWORK = preload("res://assets/cars/vehicle_bodywork.gd")
+const OFFROAD_BODYWORK = preload("res://assets/cars/offroad_bodywork.gd")
+const OFFROAD_PICKUP := 31
 const RAIL_STOCK = preload("res://scripts/alder_rail_stock.gd")
 const AIRPLANE = preload("res://scripts/airplane_visual.gd")
 const WRECK_BODYWORK = preload("res://assets/cars/wreck_bodywork.gd")
@@ -21,7 +23,7 @@ const DEFAULT_PAINT: Array[Color] = [
 	Color("f8bb39"), Color("fff0cd"), Color("f8bb39"), Color("25b5ac"),
 	Color("25b5ac"), Color("e45035"), Color("fff0cd"), Color("f8bb39"),
 	Color("e45035"), Color("f8bb39"), Color("f8bb39"), Color("25b5ac"),
-	Color("fff0cd"),
+	Color("fff0cd"), Color("4f6050"),
 ]
 const AIRCRAFT_KINDS := {
 	10: AIRPLANE.Kind.SINGLE, 11: AIRPLANE.Kind.BIPLANE,
@@ -86,6 +88,7 @@ var _paint_color: Color
 var _paint_selected: bool = false
 var _emergency_bodywork: EMERGENCY_BODYWORK
 var _fleet_bodywork: FLEET_BODYWORK
+var _offroad_bodywork: OFFROAD_BODYWORK
 var _rail_stock: RAIL_STOCK
 var _airplane: AIRPLANE
 var _exterior: Node3D
@@ -261,7 +264,11 @@ func _ready() -> void:
 			_wheel_radius = RAIL_STOCK.WHEEL_RADIUS * RAIL_SCALE
 			cockpit_eye = RAIL_STOCK.CAB_EYE * RAIL_SCALE - Vector3.UP * 0.675
 			chase_scale = 1.65
-	if vehicle_index >= VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
+		OFFROAD_PICKUP:
+			size = Vector3(1.35, 1.40, 3.60)
+			_wheel_radius = 0.312
+			cockpit_eye = Vector3(-0.255, 0.43, 0.055)
+	if VEHICLE_BODYWORK.CHASSIS.has(vehicle_index):
 		var spec: Dictionary = VEHICLE_BODYWORK.CHASSIS[vehicle_index]
 		size = spec.size
 		collision_center_z = spec.get("center_z", 0.0)
@@ -324,7 +331,12 @@ func _ready() -> void:
 		_rail_stock.locomotive_paint.albedo_color = _paint_color
 		model = _rail_stock
 		model.scale = Vector3.ONE * RAIL_SCALE
-	elif vehicle_index >= VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
+	elif vehicle_index == OFFROAD_PICKUP:
+		_offroad_bodywork = OFFROAD_BODYWORK.new(_paint_color)
+		model = _offroad_bodywork.model
+		model.scale = Vector3.ONE * 1.25
+		_brake_material = _offroad_bodywork.brake
+	elif VEHICLE_BODYWORK.CHASSIS.has(vehicle_index):
 		_fleet_bodywork = VEHICLE_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
 		model = _fleet_bodywork.model
 		_brake_material = _fleet_bodywork.brake
@@ -483,6 +495,8 @@ func set_paint(color: Color) -> void:
 		_airplane.set_paint(color)
 	elif _rail_stock != null:
 		_rail_stock.locomotive_paint.albedo_color = color
+	elif _offroad_bodywork != null:
+		_offroad_bodywork.set_paint(color)
 	elif _fleet_bodywork != null:
 		_fleet_bodywork.accent.albedo_color = color
 	elif _emergency_bodywork != null:

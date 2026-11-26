@@ -3,6 +3,7 @@
 | Files | Source | License |
 | :--- | :--- | :--- |
 | `assets/cars/vehicle-truck-yellow.glb`, `assets/cars/Textures/colormap.png`, `assets/cars/smoke.png` | [Kenney Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing), revision `2f2e5f2646dda89cb21d4e8539bab60c6e955dc8` | CC0, as stated in the source README |
+| `assets/cars/offroad/` | The supplied procedural Three.js model in `offroad-pickup/index.html`, adapted for driving with four wheel pivots and baked surface wear. | Model supplied for use in What the Fun Car. |
 | `assets/audio/engine.ogg`, `assets/audio/impact.ogg` | Kenney Starter Kit Racing, same revision | CC0 |
 | `assets/audio/impacts/` | What the Fun Car contributors. Original synthesized contact, fracture and collapse sounds. | MIT |
 | `assets/audio/music/` | What the Fun Car contributors. Original instrumental score, garage and driving arrangements, and synchronized driving percussion. | MIT |

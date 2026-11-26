@@ -25,7 +25,8 @@ func dress(course: Node3D, initial_sector := 0) -> void:
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
 	_material.vertex_color_is_srgb = false
-	_material.roughness = 0.88
+	_material.roughness = 0.72
+	_material.metallic_specular = 0.42
 	_environment()
 	show_near(initial_sector)
 
@@ -155,6 +156,8 @@ func _dress_landmark(sector: int, context: Node3D) -> void:
 				_signal_tower(Vector3(-side * 24.0, -9.0, -23.0))
 				_lighthouse(Vector3(side * 36.0, -30.0, -35.0), 0.85)
 				_airship(Vector3(side * 26.0, 10.0, -12.0), 0.56)
+	_cloud_bank(Vector3(side * 34.0, 14.5 + float(sector % 3) * 2.2, -24.0), 1.15)
+	_cloud_bank(Vector3(-side * 31.0, 12.0 + float((sector + 1) % 3) * 2.0, -32.0), 0.92)
 	_finish(anchor, "SectorSilhouette", 250.0, false)
 	if sector == _course.checkpoints.size() - 1:
 		var final_pad: PhysicsBody3D = _course.pads.back()
@@ -187,8 +190,15 @@ func _dress_pad(pad: PhysicsBody3D) -> void:
 		_part("drum", Transform3D(Basis.IDENTITY.scaled(Vector3(diameter, 0.6, diameter)), Vector3(0.0, -0.3, 0.0)), TEAL)
 		_part("drum", Transform3D(Basis.IDENTITY.scaled(Vector3(diameter, 0.08, diameter)), Vector3(0.0, -0.04, 0.0)), top_color)
 		_ring(Vector3(0.0, 0.008, 0.0), Vector2.ONE * (diameter * 0.43), 0.065, BRASS)
+		_ring(Vector3(0.0, 0.011, 0.0), Vector2.ONE * (diameter * 0.28), 0.048, PETROL)
+		_ring(Vector3(0.0, 0.014, 0.0), Vector2.ONE * (diameter * 0.14), 0.036, CORAL)
+		for cardinal in 4:
+			var angle := float(cardinal) * TAU * 0.25
+			var rim_pos := Vector3(cos(angle) * diameter * 0.46, 0.006, sin(angle) * diameter * 0.46)
+			_box(rim_pos, Vector3(0.14, 0.032, 0.14), BRASS)
 		_arrow(Vector3(0.0, 0.025, 0.0), diameter * 0.2, edge_color, arrow_yaw)
 		_cylinder(Vector3(0.0, -0.9, 0.0), diameter * 0.32, diameter * 0.2, 0.9, PETROL)
+		_ring(Vector3(0.0, -0.58, 0.0), Vector2.ONE * (diameter * 0.34), 0.055, BRASS)
 	else:
 		_box(Vector3(0.0, -0.25, 0.0), Vector3(w, 0.4, length), TEAL)
 		_box(Vector3(0.0, -0.035, 0.0), Vector3(w, 0.07, length), top_color)
@@ -198,14 +208,30 @@ func _dress_pad(pad: PhysicsBody3D) -> void:
 			_box(Vector3(side * (w * 0.5 - 0.2), -0.43, 0.0), Vector3(0.16, 0.22, length * 0.86), PETROL)
 		for end in [-1.0, 1.0]:
 			_box(Vector3(0.0, 0.012, end * (length * 0.5 - 0.09)), Vector3(w - rim * 2.0, 0.024, 0.15), edge_color)
+		var corner_span := minf(0.24, minf(w, length) * 0.15)
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_box(Vector3(sx * (w * 0.5 - corner_span * 0.5), 0.015, sz * (length * 0.5 - corner_span * 0.5)), Vector3(corner_span, 0.018, corner_span), BRASS)
+				_box(Vector3(sx * (w * 0.5 - corner_span * 0.52), 0.026, sz * (length * 0.5 - corner_span * 0.52)), Vector3(0.055, 0.012, 0.055), INK)
+		var takeoff_stripes := maxi(3, int(w / 0.55))
+		var stripe_span := (w - corner_span * 2.2) / float(takeoff_stripes)
+		for s in takeoff_stripes:
+			var sx := -(w - corner_span * 2.2) * 0.5 + (float(s) + 0.5) * stripe_span
+			_box(Vector3(sx, 0.019, -(length * 0.5 - 0.19)), Vector3(stripe_span * 0.78, 0.014, 0.075), YELLOW if s % 2 == 0 else INK)
 		if kind == &"beam":
 			_box(Vector3(0.0, 0.013, 0.0), Vector3(minf(0.10, w * 0.15), 0.026, length * 0.78), CREAM)
+			var dash_count := maxi(3, int(length / 0.9))
+			for dash in dash_count:
+				var dz := -length * 0.34 + float(dash) * (length * 0.68) / float(maxi(1, dash_count - 1))
+				_box(Vector3(0.0, 0.022, dz), Vector3(minf(0.14, w * 0.22), 0.014, 0.24), YELLOW if dash % 2 == 0 else CORAL)
 		else:
 			for side in [-1.0, 1.0]:
 				_box(Vector3(side * w * 0.22, 0.014, 0.0), Vector3(0.07, 0.028, length * 0.65), CREAM)
-			for rib in range(1, maxi(2, int(length / 0.8))):
-				var z := -length * 0.5 + float(rib) * length / float(maxi(2, int(length / 0.8)))
+			var rib_steps := maxi(2, int(length / 0.8))
+			for rib in range(1, rib_steps):
+				var z := -length * 0.5 + float(rib) * length / float(rib_steps)
 				_box(Vector3(0.0, 0.003, z), Vector3(w - 0.25, 0.006, 0.018), DECK)
+				_box(Vector3(0.0, 0.016, z - length / float(rib_steps) * 0.5), Vector3(0.09, 0.014, minf(0.28, length / float(rib_steps) * 0.48)), YELLOW if rib % 2 == 0 else CREAM)
 			_arrow(Vector3(0.0, 0.033, -length * 0.12), minf(w * 0.26, 0.65), edge_color, arrow_yaw)
 	if kind == &"checkpoint" or kind == &"finish":
 		_gate(w, length, kind == &"finish", sector)
@@ -223,22 +249,34 @@ func _dress_pad(pad: PhysicsBody3D) -> void:
 			_bar(Vector3(side * w * 0.45, -0.42, -length * 0.36), Vector3(0.0, -2.6, 0.0), 0.07, BRASS)
 		_cylinder(Vector3(0.0, -2.65, 0.0), 0.5, 0.65, 0.24, TEAL)
 	elif kind == &"crumble":
-		for stripe in 4:
-			_box(Vector3(-w * 0.32 + float(stripe) * w * 0.21, 0.02, length * 0.31), Vector3(w * 0.12, 0.035, 0.12), CORAL)
+		for end_dir in [-1.0, 1.0]:
+			for stripe in 5:
+				var sx := -w * 0.34 + float(stripe) * w * 0.17
+				_box(Vector3(sx, 0.022, end_dir * length * 0.31), Vector3(w * 0.11, 0.036, 0.13), YELLOW if stripe % 2 == 0 else CORAL)
 		_box(Vector3(0.0, -0.57, 0.0), Vector3(w * 0.8, 0.4, length * 0.8), BRASS)
-		var crack := [Vector3(-w * 0.47, 0.023, -length * 0.2), Vector3(-w * 0.12, 0.023, length * 0.03), Vector3(w * 0.13, 0.023, -length * 0.08), Vector3(w * 0.47, 0.023, length * 0.16)]
+		var crack := [Vector3(-w * 0.47, 0.024, -length * 0.2), Vector3(-w * 0.12, 0.024, length * 0.03), Vector3(w * 0.13, 0.024, -length * 0.08), Vector3(w * 0.47, 0.024, length * 0.16)]
 		for piece in crack.size() - 1:
-			_bar(crack[piece], crack[piece + 1], 0.045, PETROL)
+			_bar(crack[piece], crack[piece + 1], 0.048, INK)
+		_bar(crack[1], Vector3(-w * 0.24, 0.024, length * 0.26), 0.036, PETROL)
+		_bar(crack[2], Vector3(w * 0.28, 0.024, -length * 0.27), 0.036, PETROL)
 		_box(Vector3(-w * 0.22, -1.0, 0.2), Vector3(w * 0.56, 0.09, length * 0.72), CORAL)
 		_box(Vector3(w * 0.33, -1.3, -0.2), Vector3(w * 0.3, 0.09, length * 0.72), IVORY)
 	elif kind == &"spring":
 		_box(Vector3(0.0, 0.018, 0.0), Vector3(w * 0.72, 0.035, length * 0.76), PETROL)
+		for side in [-1.0, 1.0]:
+			_box(Vector3(side * w * 0.34, 0.038, 0.0), Vector3(0.055, 0.018, length * 0.72), YELLOW)
+			_box(Vector3(0.0, 0.038, side * length * 0.36), Vector3(w * 0.70, 0.018, 0.055), YELLOW)
+			_box(Vector3(side * w * 0.26, 0.041, 0.0), Vector3(0.04, 0.016, length * 0.56), CORAL)
+			_box(Vector3(0.0, 0.041, side * length * 0.28), Vector3(w * 0.54, 0.016, 0.04), CORAL)
 		for marking in [-0.18, 0.18]:
 			_arrow(Vector3(0.0, 0.047, length * marking), minf(w * 0.3, 0.85), YELLOW, arrow_yaw)
 		for side in [-1.0, 1.0]:
+			_bar(Vector3(side * w * 0.28, -0.22, 0.0), Vector3(side * w * 0.28, -1.45, 0.0), 0.09, BRASS)
+			_bar(Vector3(side * w * 0.36, -0.35, -length * 0.26), Vector3(0.0, -1.42, length * 0.26), 0.055, TEAL)
 			for coil in 5:
 				_ring(Vector3(side * w * 0.28, -0.52 - float(coil) * 0.18, 0.0), Vector2.ONE * minf(w * 0.17, 0.42), 0.085, YELLOW)
 		_box(Vector3(0.0, -1.5, 0.0), Vector3(w * 0.8, 0.25, length * 0.8), PETROL)
+		_box(Vector3(0.0, -1.36, 0.0), Vector3(w * 0.66, 0.08, length * 0.66), BRASS)
 	elif kind == &"belt":
 		_box(Vector3(0.0, 0.022, 0.0), Vector3(w * 0.8, 0.04, length * 0.94), PETROL)
 		var direction := 0.0 if float(pad.get_meta("belt_speed")) >= 0.0 else PI
@@ -344,10 +382,19 @@ func _gate(w: float, length: float, finish: bool, sector: int) -> void:
 	for side in [-1.0, 1.0]:
 		_box(Vector3(side * width, 1.7, z), Vector3(0.16, height + 0.3, 0.18), YELLOW)
 		_box(Vector3(side * width, 0.17, z), Vector3(0.45, 0.34, 0.5), PETROL)
+		_bar(Vector3(side * (width - 0.55), 0.04, z), Vector3(side * width, 1.05, z), 0.075, BRASS)
+		_bar(Vector3(side * width, 0.04, z - 0.52), Vector3(side * width, 0.95, z), 0.07, TEAL)
+		_ring(Vector3(side * width, height + 0.22, z), Vector2.ONE * 0.22, 0.045, BRASS)
+		_ellipsoid(Vector3(side * width, height + 0.42, z), Vector3(0.32, 0.38, 0.32), CORAL if finish else YELLOW)
 		for band in 4:
 			_box(Vector3(side * width, 0.6 + float(band) * 0.7, z + 0.1), Vector3(0.18, 0.2, 0.04), IVORY)
 	_box(Vector3(0.0, height, z), Vector3(width * 2.0 + 0.16, 0.26, 0.2), YELLOW)
+	_box(Vector3(0.0, height, z + 0.08), Vector3(1.56, 0.62, 0.06), BRASS)
 	_box(Vector3(0.0, height, z + 0.12), Vector3(1.0, 0.5, 0.08), PETROL)
+	for side in [-1.0, 1.0]:
+		_box(Vector3(side * 1.12, height + 0.05, z + 0.1), Vector3(0.56, 0.11, 0.05), CORAL)
+		_box(Vector3(side * 1.04, height - 0.1, z + 0.1), Vector3(0.42, 0.09, 0.05), CREAM)
+	_ellipsoid(Vector3(0.0, height + 0.44, z + 0.08), Vector3(0.26, 0.32, 0.26), YELLOW if finish else CORAL)
 	for i in 3:
 		_box(Vector3((float(i) - 1.0) * 0.23, height, z + 0.17), Vector3(0.1, 0.22, 0.025), CREAM if finish or i <= sector % 3 else TEAL)
 	if finish:
@@ -385,10 +432,15 @@ func _hangar(at: Vector3) -> void:
 			_bar(at + Vector3(side * 5.8, 6.3, z), at + Vector3(0.0, 9.0, z), 0.16, TEAL)
 		var roof := Transform3D(Basis(Vector3.FORWARD, side * 0.43), at + Vector3(side * 2.8, 7.66, 0.0))
 		_part("box", roof.scaled_local(Vector3(6.3, 0.13, 13.0)), CORAL)
+	_box(at + Vector3(0.0, 9.15, 0.0), Vector3(1.4, 0.45, 11.2), BRASS)
 	_box(at + Vector3(0.0, 3.1, -6.2), Vector3(11.2, 6.2, 0.2), TEAL)
 	_box(at + Vector3(0.0, 5.3, 6.6), Vector3(5.1, 0.8, 0.12), IVORY)
+	for side in [-1.0, 1.0]:
+		_box(at + Vector3(side * 3.2, 5.3, 6.58), Vector3(1.1, 0.24, 0.08), YELLOW)
 	for stripe in 5:
 		_box(at + Vector3(-1.5 + float(stripe) * 0.75, 5.3, 6.68), Vector3(0.26, 0.35, 0.04), PETROL)
+	for tank in 2:
+		_cylinder(at + Vector3(-6.7, 1.6, -2.5 + float(tank) * 3.2), 0.75, 0.75, 3.2, BRASS)
 	for crate in 5:
 		_crate(at + Vector3(-4.0 + float(crate) * 1.8, 0.8, 4.2), Vector3(1.4, 1.5, 1.3))
 	_windsock(at + Vector3(6.5, 1.0, 4.0), 1.0)
@@ -418,15 +470,27 @@ func _cargo_rig(at: Vector3) -> void:
 func _airship(at: Vector3, size: float) -> void:
 	_ellipsoid(at, Vector3(12.0, 9.0, 31.0) * size, IVORY)
 	_ellipsoid(at + Vector3(0.0, -0.13, 0.0) * size, Vector3(12.12, 3.1, 29.2) * size, CORAL)
+	_ellipsoid(at + Vector3(0.0, 0.72, 0.0) * size, Vector3(11.96, 1.15, 27.6) * size, YELLOW)
+	_ellipsoid(at + Vector3(0.0, -1.1, 0.0) * size, Vector3(11.6, 0.95, 26.8) * size, TEAL)
+	_ellipsoid(at + Vector3(0.0, 0.0, -15.3) * size, Vector3(2.4, 2.1, 1.8) * size, BRASS)
 	for x in [-2.0, 2.0]:
 		_bar(at + Vector3(x, -3.5, -3.0) * size, at + Vector3(x * 0.6, -6.2, -2.0) * size, 0.07 * size, PETROL)
 		_bar(at + Vector3(x, -3.5, 3.0) * size, at + Vector3(x * 0.6, -6.2, 2.0) * size, 0.07 * size, PETROL)
 	_box(at + Vector3(0.0, -6.0, 0.0) * size, Vector3(3.4, 1.7, 7.0) * size, TEAL)
+	_box(at + Vector3(0.0, -5.8, -3.55) * size, Vector3(2.7, 0.75, 0.25) * size, CREAM)
 	for window in 6:
 		_box(at + Vector3(-1.73, -5.8, -2.6 + float(window) * 1.0) * size, Vector3(0.06, 0.6, 0.55) * size, CREAM)
+		_box(at + Vector3(1.73, -5.8, -2.6 + float(window) * 1.0) * size, Vector3(0.06, 0.6, 0.55) * size, CREAM)
+	for side in [-1.0, 1.0]:
+		var pod := at + Vector3(side * 3.1, -5.4, 1.6) * size
+		_bar(at + Vector3(side * 1.7, -5.7, 1.6) * size, pod, 0.11 * size, BRASS)
+		_ellipsoid(pod, Vector3(0.85, 0.85, 2.1) * size, PETROL)
+		_box(pod + Vector3(0.0, 0.0, 1.15) * size, Vector3(0.14, 2.3, 0.08) * size, BRASS)
+		_box(pod + Vector3(0.0, 0.0, 1.15) * size, Vector3(2.3, 0.14, 0.08) * size, BRASS)
 	_box(at + Vector3(0.0, 2.8, 12.5) * size, Vector3(0.22, 7.0, 5.8) * size, TEAL)
 	_box(at + Vector3(0.0, 0.0, 12.5) * size, Vector3(12.0, 0.22, 5.8) * size, TEAL)
 	_box(at + Vector3(0.0, 3.9, 13.4) * size, Vector3(0.25, 3.0, 1.3) * size, CORAL)
+	_box(at + Vector3(0.0, 4.5, 12.2) * size, Vector3(0.28, 0.85, 3.4) * size, YELLOW)
 
 func _lighthouse(at: Vector3, size: float) -> void:
 	_ellipsoid(at + Vector3(0.0, -0.7, 0.0), Vector3(22.0, 6.0, 19.0) * size, Color("#617e78"))
@@ -434,12 +498,17 @@ func _lighthouse(at: Vector3, size: float) -> void:
 		var radius := (3.0 - float(level) * 0.19) * size
 		_cylinder(at + Vector3(0.0, (float(level) * 4.0 + 2.0) * size, 0.0), radius, radius - 0.19 * size, 4.0 * size, IVORY if level % 2 == 0 else CORAL)
 	_cylinder(at + Vector3(0.0, 24.2 * size, 0.0), 2.9 * size, 2.9 * size, 0.35 * size, PETROL)
+	_ring(at + Vector3(0.0, 24.75 * size, 0.0), Vector2.ONE * (2.82 * size), 0.12 * size, BRASS)
 	_cylinder(at + Vector3(0.0, 25.5 * size, 0.0), 1.6 * size, 1.6 * size, 2.3 * size, YELLOW)
+	_ellipsoid(at + Vector3(0.0, 25.5 * size, 0.0), Vector3(2.2, 1.8, 2.2) * size, CREAM)
+	_ring(at + Vector3(0.0, 25.5 * size, 0.0), Vector2.ONE * (1.88 * size), 0.10 * size, BRASS)
 	for i in 8:
 		var angle := float(i) * TAU / 8.0
 		_box(at + Vector3(cos(angle) * 1.65, 25.5, sin(angle) * 1.65) * size, Vector3(0.13, 2.6, 0.13) * size, PETROL)
 	_cylinder(at + Vector3(0.0, 27.3 * size, 0.0), 3.0 * size, 0.0, 1.5 * size, PETROL)
+	_ellipsoid(at + Vector3(0.0, 28.2 * size, 0.0), Vector3(0.85, 0.85, 0.85) * size, BRASS)
 	_bar(at + Vector3(0.0, 28.0, 0.0) * size, at + Vector3(0.0, 31.0, 0.0) * size, 0.10 * size, BRASS)
+	_ellipsoid(at + Vector3(0.0, 31.1 * size, 0.0), Vector3(0.45, 0.45, 0.45) * size, YELLOW)
 
 func _crate(at: Vector3, size: Vector3) -> void:
 	_box(at, size, DECK)
@@ -461,19 +530,27 @@ func _windsock(at: Vector3, size: float, yaw := 0.0, crosswind := false) -> void
 
 func _seaplane(at: Vector3) -> void:
 	_ellipsoid(at, Vector3(1.45, 1.5, 8.0), CORAL)
+	_ellipsoid(at + Vector3(0.0, 0.12, 0.1), Vector3(1.52, 0.34, 6.8), YELLOW)
 	_ellipsoid(at + Vector3(0.0, 0.55, 0.25), Vector3(0.95, 0.7, 1.9), PETROL)
+	_box(at + Vector3(0.0, 0.76, -0.65), Vector3(0.88, 0.32, 0.08), CREAM)
 	for y in [-0.7, 1.0]:
 		_box(at + Vector3(0.0, y, -0.35), Vector3(11.5, 0.14, 2.1), IVORY)
 		for side in [-1.0, 1.0]:
 			_box(at + Vector3(side * 4.75, y + 0.015, -0.35), Vector3(0.75, 0.17, 2.11), CORAL)
+			_box(at + Vector3(side * 3.7, y + 0.02, -0.35), Vector3(0.42, 0.16, 1.55), TEAL)
+			_box(at + Vector3(side * 3.7, y + 0.025, -0.35), Vector3(0.18, 0.165, 0.75), YELLOW)
 	for side in [-1.0, 1.0]:
 		for z in [-1.1, 0.4]:
 			_bar(at + Vector3(side * 4.0, -0.7, z), at + Vector3(side * 4.0, 1.0, z), 0.075, PETROL)
 		_bar(at + Vector3(side * 1.2, -1.8, 0.0), at + Vector3(side * 0.4, -0.5, -0.4), 0.085, BRASS)
+		_bar(at + Vector3(side * 1.2, -1.8, -1.4), at + Vector3(side * 0.4, -0.5, -1.1), 0.075, BRASS)
 		_ellipsoid(at + Vector3(side * 1.2, -2.0, -0.35), Vector3(0.65, 0.6, 4.9), PETROL)
+	_bar(at + Vector3(-1.2, -1.9, -0.4), at + Vector3(1.2, -1.9, -0.4), 0.07, BRASS)
 	_box(at + Vector3(0.0, 0.3, 3.1), Vector3(3.5, 0.12, 1.25), IVORY)
 	_box(at + Vector3(0.0, 0.95, 3.0), Vector3(0.12, 1.5, 1.35), TEAL)
+	_box(at + Vector3(0.0, 1.1, 3.35), Vector3(0.15, 1.1, 0.42), YELLOW)
 	_ellipsoid(at + Vector3(0.0, 0.0, -3.7), Vector3(1.2, 1.2, 0.75), PETROL)
+	_ellipsoid(at + Vector3(0.0, 0.0, -4.18), Vector3(0.42, 0.42, 0.42), CORAL)
 	_box(at + Vector3(0.0, 0.0, -4.15), Vector3(0.13, 3.2, 0.08), BRASS)
 	_box(at + Vector3(0.0, 0.0, -4.15), Vector3(3.2, 0.13, 0.08), BRASS)
 
@@ -496,17 +573,30 @@ func _signal_tower(at: Vector3) -> void:
 			var y := float(level) * 3.0
 			var spread := 2.8 - y * 0.09
 			_bar(at + Vector3(side * spread, y, 0.0), at + Vector3(-side * (spread - 0.27), y + 3.0, 0.0), 0.11, BRASS)
+	_box(at + Vector3(0.0, 9.2, 0.0), Vector3(4.2, 0.24, 2.6), TEAL)
+	_ring(at + Vector3(0.0, 9.7, 0.0), Vector2(2.1, 1.35), 0.08, BRASS)
 	_box(at + Vector3(0.0, 16.8, 0.0), Vector3(4.5, 0.3, 3.0), CORAL)
 	var dish := Transform3D(Basis(Vector3.RIGHT, PI * 0.5 - 0.32), at + Vector3(0.0, 18.7, 0.0))
 	_part("drum", dish.scaled_local(Vector3(6.0, 0.3, 6.0)), IVORY)
+	_ring(at + Vector3(0.0, 17.3, 0.0), Vector2(2.3, 1.55), 0.09, BRASS)
 	_bar(at + Vector3(0.0, 18.7, 0.0), at + Vector3(0.0, 19.8, 3.0), 0.12, PETROL)
 	_ellipsoid(at + Vector3(0.0, 19.8, 3.0), Vector3(0.7, 0.7, 0.7), YELLOW)
+	_bar(at + Vector3(0.0, 16.8, -0.8), at + Vector3(0.0, 22.8, -0.8), 0.14, BRASS)
+	_box(at + Vector3(0.0, 21.6, -0.8), Vector3(3.4, 0.1, 0.1), CREAM)
+	_ellipsoid(at + Vector3(0.0, 23.0, -0.8), Vector3(0.52, 0.52, 0.52), CORAL)
 	_windsock(at + Vector3(2.0, 17.0, 0.0), 0.8)
+
+func _cloud_bank(at: Vector3, scale_factor := 1.0) -> void:
+	_ellipsoid(at + Vector3(0.0, -0.45, 0.0) * scale_factor, Vector3(9.5, 2.2, 6.2) * scale_factor, Color("#b8ccc8"))
+	_ellipsoid(at, Vector3(7.6, 3.2, 5.4) * scale_factor, IVORY)
+	_ellipsoid(at + Vector3(-2.6, 0.55, 0.4) * scale_factor, Vector3(5.2, 2.8, 4.4) * scale_factor, CREAM)
+	_ellipsoid(at + Vector3(2.4, 0.75, -0.3) * scale_factor, Vector3(5.6, 3.1, 4.6) * scale_factor, CREAM)
+	_ellipsoid(at + Vector3(0.3, 1.35, 0.1) * scale_factor, Vector3(4.2, 2.5, 3.8) * scale_factor, CREAM)
 
 func _environment() -> void:
 	var sky_material := PanoramaSkyMaterial.new()
 	sky_material.panorama = preload("res://art/world/airmail-bay.jpg")
-	sky_material.energy_multiplier = 1.0
+	sky_material.energy_multiplier = 1.05
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -514,12 +604,12 @@ func _environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#c9dfdf")
-	environment.ambient_light_energy = 0.38
+	environment.ambient_light_color = Color("#d2e6e4")
+	environment.ambient_light_energy = 0.42
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#b6d2cf")
-	environment.fog_light_energy = 0.72
+	environment.fog_light_color = Color("#bdd8d4")
+	environment.fog_light_energy = 0.76
 	environment.fog_density = 0.0016
 	environment.fog_sky_affect = 0.0
 	var world := WorldEnvironment.new()
@@ -529,8 +619,8 @@ func _environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "LateAfternoonSun"
 	sun.rotation_degrees = Vector3(-37.0, -32.0, 0.0)
-	sun.light_color = Color("#fff0d9")
-	sun.light_energy = 0.58
+	sun.light_color = Color("#ffecc8")
+	sun.light_energy = 0.74
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 52.0

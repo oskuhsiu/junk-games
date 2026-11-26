@@ -23,6 +23,9 @@ var _ledge_time := 0.0
 var _finger_aim := -1
 var _mouse_aim := false
 var _screen_right := Vector3.DOWN
+var _auto_centering := false
+var _auto_target: Node3D = null
+var _auto_yaw := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -46,8 +49,21 @@ func _ready() -> void:
 	_below.enabled = false
 	add_child(_below)
 	var ink := Gradient.new()
-	ink.colors = PackedColorArray([Color(0.06, 0.14, 0.16, 0.58), Color(0.06, 0.14, 0.16, 0.0)])
+	ink.offsets = PackedFloat32Array([0.0, 0.14, 0.18, 0.28, 0.32, 0.48, 0.54, 0.78, 1.0])
+	ink.colors = PackedColorArray([
+		Color(1.0, 0.96, 0.86, 0.94),
+		Color(1.0, 0.96, 0.86, 0.92),
+		Color(0.06, 0.14, 0.16, 0.84),
+		Color(0.06, 0.14, 0.16, 0.84),
+		Color(0.96, 0.74, 0.27, 0.92),
+		Color(0.96, 0.74, 0.27, 0.88),
+		Color(0.06, 0.14, 0.16, 0.64),
+		Color(0.06, 0.14, 0.16, 0.26),
+		Color(0.06, 0.14, 0.16, 0.0)
+	])
 	var disk := GradientTexture2D.new()
+	disk.width = 128
+	disk.height = 128
 	disk.gradient = ink
 	disk.fill = GradientTexture2D.FILL_RADIAL
 	disk.fill_from = Vector2(0.5, 0.5)
@@ -84,10 +100,29 @@ func clear_input() -> void:
 	_mouse_aim = false
 
 func center(yaw: float) -> void:
+	_auto_centering = false
+	_auto_target = null
 	rotation.y = yaw
 	camera.rotation.x = EYE_PITCH
 
+func smooth_center_towards(target_pad: Node3D) -> void:
+	if target_pad == null:
+		return
+	_auto_target = target_pad
+	var direction := target_pad.global_position - global_position
+	direction.y = 0.0
+	if direction.length_squared() > 0.0001:
+		_auto_yaw = atan2(-direction.x, -direction.z)
+	_auto_centering = true
+
+func smooth_center(target_yaw: float) -> void:
+	_auto_target = null
+	_auto_yaw = wrapf(target_yaw, -PI, PI)
+	_auto_centering = true
+
 func turn_view(yaw_delta: float, pitch_delta: float) -> void:
+	_auto_centering = false
+	_auto_target = null
 	rotation.y = wrapf(rotation.y + yaw_delta, -PI, PI)
 	camera.rotation.x = clampf(camera.rotation.x + pitch_delta, deg_to_rad(-76.0), deg_to_rad(67.0))
 
@@ -100,10 +135,12 @@ func apply_motion(rate: Vector3, gravity: Vector3, elapsed: float) -> void:
 		_screen_right = horizontal.normalized()
 	var yaw_rate := rate.dot(up)
 	var pitch_rate := rate.dot(_screen_right)
-	turn_view(
-		yaw_rate * elapsed * 1.55 if absf(yaw_rate) > 0.008 else 0.0,
-		pitch_rate * elapsed * 1.1 if absf(pitch_rate) > 0.008 else 0.0
-	)
+	if _auto_centering and absf(yaw_rate) < 0.65 and absf(pitch_rate) < 0.65:
+		return
+	var yaw_step := yaw_rate * elapsed * 1.55 if absf(yaw_rate) > 0.008 else 0.0
+	var pitch_step := pitch_rate * elapsed * 1.1 if absf(pitch_rate) > 0.008 else 0.0
+	if not is_zero_approx(yaw_step) or not is_zero_approx(pitch_step):
+		turn_view(yaw_step, pitch_step)
 
 func press_jump() -> void:
 	if active:
@@ -133,7 +170,26 @@ func _physics_process(delta: float) -> void:
 		return
 	if OS.has_feature("ios"):
 		apply_motion(Input.get_gyroscope(), Input.get_gravity(), delta)
-	turn_view(Input.get_axis("look_right", "look_left") * 2.1 * delta, 0.0)
+	var look_turn := Input.get_axis("look_right", "look_left")
+	if not is_zero_approx(look_turn):
+		turn_view(look_turn * 2.1 * delta, 0.0)
+	if _auto_centering:
+		if is_instance_valid(_auto_target):
+			var toward := _auto_target.global_position - global_position
+			toward.y = 0.0
+			if toward.length_squared() > 0.0001:
+				_auto_yaw = atan2(-toward.x, -toward.z)
+		var yaw_diff := wrapf(_auto_yaw - rotation.y, -PI, PI)
+		var pitch_diff := EYE_PITCH - camera.rotation.x
+		var step_yaw := move_toward(0.0, yaw_diff, maxf(absf(yaw_diff) * 7.0, 2.4) * delta)
+		var step_pitch := move_toward(0.0, pitch_diff, maxf(absf(pitch_diff) * 7.0, 1.8) * delta)
+		rotation.y = wrapf(rotation.y + step_yaw, -PI, PI)
+		camera.rotation.x = clampf(camera.rotation.x + step_pitch, deg_to_rad(-76.0), deg_to_rad(67.0))
+		if absf(wrapf(_auto_yaw - rotation.y, -PI, PI)) <= 0.004 and absf(EYE_PITCH - camera.rotation.x) <= 0.004:
+			rotation.y = wrapf(_auto_yaw, -PI, PI)
+			camera.rotation.x = EYE_PITCH
+			_auto_centering = false
+			_auto_target = null
 	var throttle := clampf(drive + Input.get_axis("run_back", "run_forward"), -1.0, 1.0)
 	var target := -transform.basis.z * (throttle * RUN_SPEED)
 	if floor_index == -1:

@@ -23,9 +23,21 @@ void fragment() {
 	float paint_shade = clamp(palette.g / 0.77, 0.44, 0.90);
 	float trim_shade = mix(0.69, 1.0, clamp(palette.g, 0.0, 1.0));
 	float glass_shade = mix(0.75, 1.11, smoothstep(0.41, 0.84, body_position.y));
-	vec3 finish = mix(palette, paint_color.rgb * paint_shade, paint_mask);
-	finish = mix(finish, metal_tint * trim_shade, metal_mask);
-	ALBEDO = mix(finish, glass_tint * glass_shade, glass_mask);
-	ROUGHNESS = mix(0.82, 0.46, glass_mask);
-	SPECULAR = mix(0.2, 0.38, glass_mask);
+	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fresnel = pow(1.0 - ndv, 3.0);
+	float sky_facing = smoothstep(0.35, 0.88, body_position.y);
+	vec3 clearcoat_sheen = mix(paint_color.rgb, vec3(1.0, 0.97, 0.90), 0.55) * (fresnel * 0.22 + sky_facing * 0.06);
+	vec3 painted = paint_color.rgb * paint_shade + clearcoat_sheen;
+	vec3 metal_finish = metal_tint * trim_shade + vec3(0.14, 0.16, 0.18) * fresnel;
+	vec3 glass_sky = mix(glass_tint * glass_shade, vec3(0.56, 0.77, 0.86), fresnel * 0.36 + smoothstep(0.50, 0.85, body_position.y) * 0.18);
+	vec3 finish = mix(palette, painted, paint_mask);
+	finish = mix(finish, metal_finish, metal_mask);
+	ALBEDO = mix(finish, glass_sky, glass_mask);
+	METALLIC = metal_mask * 0.42;
+	float base_roughness = mix(0.82, 0.34, paint_mask);
+	base_roughness = mix(base_roughness, 0.28, metal_mask);
+	ROUGHNESS = mix(base_roughness, 0.18, glass_mask);
+	float base_specular = mix(0.20, 0.62, paint_mask);
+	base_specular = mix(base_specular, 0.72, metal_mask);
+	SPECULAR = mix(base_specular, 0.78, glass_mask);
 }

@@ -18,7 +18,12 @@ const MENU_DEFAULTS := {
 	"supply": "card_0", "contract": "contract_left", "pause": "continue", "result": "next",
 }
 const LEVELS_PER_PAGE := 4
-const TALENTS := ["pierce", "part_pierce", "stumble", "follow_up"]
+const SUPPLY_THRESHOLDS := [80, 200, 360, 560]
+const TALENTS := ["pierce", "part_pierce", "stumble", "follow_up", "slick_master", "triple_pile", "fast_flip", "clutch_brace"]
+const FEVER_MAX := 100.0
+const FEVER_DURATION_TICKS := 360
+const FEVER_COOLDOWN_TICKS := 180
+const COMBO_TIMEOUT_TICKS := 480
 
 var encounters = EnemyField.new()
 var weapons = Arsenal.new()
@@ -50,21 +55,25 @@ var level := 1
 var level_page := 0
 var level_pages := ceili(float(Campaign.LEVEL_NAMES.size()) / LEVELS_PER_PAGE)
 var wall := EnemyField.WALL_MAX_HP
+var wall_damage_scale := 1.0
 var won := false
 var gained := 0
+var last_stars := 0
 var result_frames := 0
 var profile_error := ""
 var write_pending := false
-var thresholds: Array[int] = [100, 200]
+var thresholds: Array[int] = [80, 200, 360, 560]
 var card_options: Array[String] = []
 var last_events: Array[Dictionary] = []
+var bomb_preview: Dictionary = {"valid": false}
 
 var yaw := 0.0
 var pitch := 0.0
 var queued_aim := Vector2.ZERO
 var motion_ready := false
 var last_tilt := 0.0
-var screen_right := Vector3.RIGHT
+var ios_landscape_sign := 1.0
+var ios_landscape_known := false
 var aim_finger := -1
 var recenter := false
 var pending_flip := 0
@@ -77,9 +86,22 @@ var wait_for_aim_release := false
 var mouse_aim := false
 var reticle_until := -1
 var reticle_weak := false
+var reticle_kick_tick := -99
+var reticle_kick_peak := 0.0
+var reticle_kick_duration := 0
+var reticle_high_value_tick := -99
 var threat_since: Dictionary = {}
 var wall_hit_at := -100
+var wall_brace_ready := 0
 var wall_alerts: Dictionary = {}
+var paint_splats: Array[Dictionary] = []
+var _paint_splat_corner := 0
+var combo := 0
+var fever := 0.0
+var fever_until := -1
+var fever_cooldown_until := -1
+var last_kill_tick := -1
+var skill_events := 0
 
 func _ready() -> void:
 	add_child(frame)
@@ -131,6 +153,8 @@ func _layout() -> void:
 	hud.size = frame.size
 
 func _physics_process(delta: float) -> void:
+	if OS.has_feature("ios"):
+		_sync_ios_landscape(Input.get_gravity())
 	if state == "battle":
 		if OS.has_feature("mobile"):
 			apply_motion_sample(Input.get_gravity(), Input.get_gyroscope(), delta)
@@ -157,21 +181,38 @@ func _pause_on_system_interruption(_orientation: int = 0) -> void:
 	if state in ["battle", "supply", "contract"]:
 		_pause()
 
-func apply_motion_sample(gravity: Vector3, rate: Vector3, elapsed: float) -> void:
+func _sync_ios_landscape(device_gravity: Vector3) -> void:
+	if device_gravity.length_squared() < 1.0:
+		return
+	var threshold := 4.5 if ios_landscape_known else 1.2
+	if absf(device_gravity.x) > threshold and absf(device_gravity.z) < 9.7:
+		var next_sign := -1.0 if device_gravity.x > 0.0 else 1.0
+		if not ios_landscape_known or next_sign != ios_landscape_sign:
+			ios_landscape_sign = next_sign
+			ios_landscape_known = true
+			motion_ready = false
+
+func ipad_screen_vector(device_vector: Vector3) -> Vector3:
+	return Vector3(-ios_landscape_sign * device_vector.y, ios_landscape_sign * device_vector.x, device_vector.z)
+
+func apply_motion_sample(gravity: Vector3, rate: Vector3, elapsed: float, from_ios_sensor: bool = OS.has_feature("ios")) -> void:
 	if gravity.length_squared() < 1.0:
 		motion_ready = false
 		return
+	if from_ios_sensor:
+		_sync_ios_landscape(gravity)
+		gravity = ipad_screen_vector(gravity)
+		rate = ipad_screen_vector(rate)
 	var up := -gravity.normalized()
-	var horizontal := up.cross(Vector3.BACK)
-	if horizontal.length_squared() > 0.04:
-		var right := horizontal.normalized()
-		screen_right = -right if right.dot(screen_right) < 0.0 else right
-	var tilt := atan2(-up.z, horizontal.dot(screen_right))
+	if up.y * up.y + up.z * up.z < 0.04:
+		motion_ready = false
+		return
+	var tilt := atan2(-up.z, up.y)
 	if motion_ready and elapsed > 0.0 and elapsed <= 0.1:
 		var yaw_rate := rate.dot(up)
 		if absf(yaw_rate) > 0.008:
 			queued_aim.x -= rad_to_deg(yaw_rate * elapsed) * 1.55
-		queued_aim.y -= rad_to_deg(angle_difference(last_tilt, tilt)) * 1.1
+		queued_aim.y += rad_to_deg(angle_difference(last_tilt, tilt)) * 1.1
 	last_tilt = tilt
 	motion_ready = true
 
@@ -194,11 +235,24 @@ func advance() -> void:
 		pitch = wrapf(pitch + queued_aim.y, -180.0, 180.0)
 	queued_aim = Vector2.ZERO
 	_set_view()
-	var boss_was_present: bool = encounters.boss_started
-	encounters.step(tick)
-	if not boss_was_present and encounters.boss_started:
-		arena.set_flip_available(false)
 	last_events.clear()
+	if fever_until >= 0 and tick >= fever_until:
+		fever = 0.0
+		fever_until = -1
+		fever_cooldown_until = tick + FEVER_COOLDOWN_TICKS
+		weapons.fever_active = false
+		last_events.append({"kind": "fever_end", "tick": tick})
+	weapons.fever_active = is_fever_active()
+	encounters.step(tick)
+	for landing in encounters.consume_flip_impacts():
+		var target: Dictionary = landing.enemy
+		var res: String = landing.result
+		weapons.record_flip_landing(target, res == "kill")
+		var pos := EnemyField.world_point(target.r, target.theta, 0.0)
+		last_events.append({
+			"kind": res, "tick": landing.tick, "slot": -1, "enemy": target, "part": "body",
+			"position": pos, "origin": pos, "direction": Vector3.DOWN, "weak": false, "source": "flip",
+		})
 	if pending_flip != 0:
 		encounters.activate_flip(pending_flip, tick)
 		pending_flip = 0
@@ -207,29 +261,64 @@ func advance() -> void:
 			continue
 		flip["kind"] = "flip"
 		last_events.append(flip)
+		for catapult in flip.get("catapults", []):
+			weapons.launch_catapult(tick, catapult.origin, catapult.theta, catapult.section, last_events)
 		for saved in flip.get("saved", []):
-			last_events.append({"kind": "save", "theta": saved.theta})
+			last_events.append({"kind": "save", "tick": tick, "theta": saved.theta, "enemy": saved.enemy})
 	for press in range(pending_switch):
 		weapons.request_switch()
 	pending_switch = 0
 	var aim := camera.project_ray_normal(Vector2(viewport.size) * Interface.RETICLE_POSITION)
+	if weapons.requested_slot == Arsenal.BOMB or captured.values().has("fire_bomb"):
+		bomb_preview = weapons.bomb_preview(camera.position, aim, encounters)
+	else:
+		bomb_preview = {"valid": false}
 	last_events.append_array(weapons.step(tick, camera.position, aim, fire_held or fire_tap, encounters))
+	last_events.append_array(encounters.consume_events())
 	fire_tap = false
+	for idx in range(paint_splats.size() - 1, -1, -1):
+		var splat := paint_splats[idx]
+		if tick - int(splat.tick) >= int(splat.duration):
+			paint_splats.remove_at(idx)
 	for impact in encounters.impacts(tick):
-		wall = maxi(wall - impact.damage, 0)
+		var applied_damage := roundi(float(impact.damage) * wall_damage_scale)
+		if applied_damage > 0:
+			combo = 0
+		wall = maxi(wall - applied_damage, 0)
 		wall_hit_at = tick
 		var wing := -1 if impact.theta < -14.0 else (1 if impact.theta > 14.0 else 0)
 		var previous: Dictionary = wall_alerts.get(wing, {})
-		var damage: int = impact.damage
+		var damage: int = applied_damage
 		if previous.get("tick") == tick:
 			damage += previous.damage
 		wall_alerts[wing] = {"tick": tick, "damage": damage}
+		var wall_pos := Vector3(sin(deg_to_rad(impact.theta)) * 4.5, 1.05, -cos(deg_to_rad(impact.theta)) * 4.5)
+		var proj_kind: String = impact.get("projectile_kind", "")
 		last_events.append({
 			"kind": "wall_hit", "theta": impact.theta, "enemy": impact.enemy,
-			"position": Vector3(sin(deg_to_rad(impact.theta)) * 4.5, 1.05, -cos(deg_to_rad(impact.theta)) * 4.5),
-			"remaining": wall, "damage": impact.damage
+			"projectile_kind": proj_kind,
+			"position": wall_pos,
+			"remaining": wall, "damage": applied_damage,
+			"strike_count": impact.get("strike_count", 1), "multiplier": impact.get("multiplier", 1.0),
 		})
-	var cleared: bool = encounters.complete and not encounters.enemies.any(func(enemy): return enemy.alive)
+		if proj_kind == "paintball":
+			var corner := _paint_splat_corner % 4
+			_paint_splat_corner += 1
+			paint_splats.append({"tick": tick, "corner": corner, "duration": 120, "theta": impact.theta})
+			last_events.append({
+				"kind": "paint_splat", "tick": tick, "theta": impact.theta,
+				"damage": applied_damage, "corner": corner, "position": wall_pos,
+			})
+	var cleared: bool = encounters.complete and not encounters.enemies.any(func(enemy): return enemy.alive) and not encounters.has_active_enemy_projectiles()
+	if wall > 0:
+		_settle_combat_events(last_events)
+		if combo > 0 and last_kill_tick >= 0 and tick - last_kill_tick >= COMBO_TIMEOUT_TICKS:
+			combo = 0
+		if not cleared and not is_fever_active() and tick >= fever_cooldown_until and fever >= FEVER_MAX:
+			fever = FEVER_MAX
+			fever_until = tick + FEVER_DURATION_TICKS
+			weapons.fever_active = true
+			last_events.append({"kind": "fever_start", "tick": tick, "duration": FEVER_DURATION_TICKS, "position": Vector3.ZERO})
 	if wall == 0 or cleared:
 		won = wall > 0
 		if not won:
@@ -239,39 +328,161 @@ func advance() -> void:
 	elif profile.data.auto_supply and upgrade_available():
 		_supply()
 	for event in last_events:
-		if event.kind in ["hit", "interrupt", "detach", "kill", "sticky"] and event.get("source", "player") == "player":
-			reticle_weak = bool(event.get("weak", false)) or (reticle_until == tick + 6 and reticle_weak)
+		var kind: String = event.kind
+		var from_player: bool = event.get("source", "player") == "player"
+		if kind == "fire" and not bool(event.get("jump", false)):
+			var slot: int = int(event.slot)
+			if slot == Arsenal.MOUTH:
+				reticle_kick_tick = tick
+				reticle_kick_peak = 2.5
+				reticle_kick_duration = 4
+			elif slot == Arsenal.NOSE:
+				reticle_kick_tick = tick
+				reticle_kick_peak = -2.5
+				reticle_kick_duration = 5
+		if from_player and kind in ["hit", "interrupt", "detach", "kill", "sticky", "boss_nose_extend", "pop", "intercept", "bell_ring", "bugler_backlash", "booger_snap", "barrel_blast"]:
+			var high_value: bool = kind in ["detach", "pop", "intercept", "bell_ring", "bugler_backlash", "booger_snap", "barrel_blast"] or bool(event.get("weak", false))
+			reticle_weak = high_value or (reticle_until == tick + 6 and reticle_weak)
 			reticle_until = tick + 6
+			if high_value:
+				reticle_high_value_tick = tick
 	arena.set_equipped(weapons.slot, weapons.ready(tick))
+	arena.set_bomb_preview(bomb_preview)
 	arena.set_wall_health(wall)
 	arena.present(last_events, tick)
 	arena.sync(encounters, weapons.projectiles, tick)
+	if state == "battle":
+		arena.apply_camera_shake(camera, Vector2(viewport.size), Interface.RETICLE_POSITION)
+	else:
+		arena.camera_roll_deg = 0.0
+		_set_view()
 	tick += 1
+
+
+func _settle_combat_events(events: Array[Dictionary]) -> void:
+	for event in events:
+		var kind: String = event.kind
+		if kind in ["kill", "pop"]:
+			last_kill_tick = tick
+		if kind == "wall_hit":
+			if int(event.get("damage", 0)) > 0:
+				combo = 0
+		elif kind == "save":
+			weapons.add_score(25)
+			encounters.add_flip_charge(20, tick)
+			var healed := 0
+			if wall > 0 and wall < EnemyField.WALL_MAX_HP and tick >= wall_brace_ready:
+				var clutch: bool = profile.data.talents.has("clutch_brace")
+				var heal_amount := 30 if clutch else 15
+				var cooldown := 90 if clutch else 180
+				var before := wall
+				wall = mini(EnemyField.WALL_MAX_HP, wall + heal_amount)
+				healed = wall - before
+				wall_brace_ready = tick + cooldown
+			event["brace_healed"] = healed
+			_record_skill_event(15.0)
+		elif ((kind == "kill" and bool(event.get("weak", false))) or kind == "detach") and event.get("source", "player") == "player":
+			encounters.add_flip_charge(12, tick)
+			_record_skill_event(12.0)
+		elif kind == "goo_blast":
+			encounters.add_flip_charge(15, tick)
+			_record_skill_event(18.0)
+		elif kind == "slip":
+			if bool(event.get("first_slip", false)):
+				encounters.add_flip_charge(10, tick)
+				_record_skill_event(12.0)
+		elif kind == "poop_catapult":
+			_record_skill_event(15.0)
+		elif kind == "intercept" and event.get("source", "player") == "player":
+			encounters.add_flip_charge(15, tick)
+			_record_skill_event(15.0)
+		elif kind == "balloon_drop":
+			encounters.add_flip_charge(15, tick)
+			_record_skill_event(15.0)
+		elif kind == "bugler_backlash":
+			_record_skill_event(15.0)
+		elif kind == "booger_snap":
+			encounters.add_flip_charge(15, tick)
+			_record_skill_event(15.0)
+		elif kind == "barrel_blast":
+			encounters.add_flip_charge(15, tick)
+			_record_skill_event(15.0)
+
+func _record_skill_event(base_fever: float) -> void:
+	skill_events += 1
+	combo += 1
+	if is_fever_active() or tick < fever_cooldown_until:
+		return
+	var gain := base_fever * (1.25 if combo >= 5 else 1.0)
+	fever = minf(FEVER_MAX, fever + gain)
+
+func _reset_fever_state() -> void:
+	combo = 0
+	fever = 0.0
+	fever_until = -1
+	fever_cooldown_until = -1
+	last_kill_tick = -1
+	skill_events = 0
+	weapons.fever_active = false
+
+func is_fever_active() -> bool:
+	return fever_until > tick
+
+func fever_progress() -> float:
+	if is_fever_active():
+		return clampf(float(fever_until - tick) / float(FEVER_DURATION_TICKS), 0.0, 1.0)
+	if fever_until >= 0:
+		return 0.0
+	return clampf(fever / FEVER_MAX, 0.0, 1.0)
 
 func _start() -> void:
 	if not profile_error.is_empty():
 		return
 	encounters.reset(level)
-	weapons.reset(profile.data.talents)
+	var active_talents: Array = profile.data.talents
+	encounters.max_barricades = 3 if active_talents.has("triple_pile") else 2
+	if active_talents.has("slick_master"):
+		encounters.slick_knockback = 1.8
+		encounters.slick_damage = 1
+	if active_talents.has("fast_flip"):
+		encounters.flip_charge_multiplier = 1.35
+	weapons.reset(active_talents)
 	wall = EnemyField.WALL_MAX_HP
+	wall_damage_scale = 1.0
 	wall_hit_at = -100
+	wall_brace_ready = 0
 	wall_alerts.clear()
+	paint_splats.clear()
+	_paint_splat_corner = 0
+	_reset_fever_state()
+	if active_talents.has("fast_flip"):
+		fever = 15.0
 	won = false
 	gained = 0
+	last_stars = 0
 	tick = 0
-	thresholds.assign([100, 200])
+	thresholds.assign(SUPPLY_THRESHOLDS)
 	last_events.clear()
+	bomb_preview = {"valid": false}
 	_center_aim()
 	_set_view()
 	arena.reset()
 	arena.set_level(level)
-	arena.set_flip_available(encounters.flip_available)
+	arena.set_flip_available(level >= Campaign.FLIP_LEVEL)
 	reticle_until = -1
+	reticle_weak = false
+	reticle_kick_tick = -99
+	reticle_kick_peak = 0.0
+	reticle_kick_duration = 0
+	reticle_high_value_tick = -99
 	threat_since.clear()
 	_transition("battle")
 
 func _finish() -> void:
-	gained = profile.finish(level, won, weapons.milestones)
+	bomb_preview = {"valid": false}
+	arena.set_bomb_preview(bomb_preview)
+	last_stars = Profile.compute_stars(level, won, wall, skill_events)
+	gained = profile.finish(level, won, weapons.milestones, wall, skill_events, weapons.score)
 	result_frames = 0
 	_transition("result")
 	_save_profile()
@@ -280,15 +491,25 @@ func upgrade_available() -> bool:
 	return not thresholds.is_empty() and weapons.score >= thresholds.front()
 
 func _supply() -> void:
-	card_options = weapons.cards(thresholds.front(), level)
+	card_options = weapons.cards(thresholds.front(), level, wall)
 	_transition("supply")
 
 func _select(card: String, side: int = 0) -> void:
 	weapons.select_card(card, side)
+	if card == Arsenal.CLOCKWORK_OVERDRIVE:
+		encounters.flip_charge_multiplier += 0.4
+		encounters.flip_landing_damage = 2
+	elif card == Arsenal.EMERGENCY_REPAIR:
+		wall = mini(EnemyField.WALL_MAX_HP, wall + 180)
+		wall_damage_scale = 0.8
+		arena.set_wall_health(wall)
 	if side != 0:
 		arena.set_mercenary(side)
 	thresholds.pop_front()
-	_transition("battle")
+	if profile.data.auto_supply and upgrade_available():
+		_supply()
+	else:
+		_transition("battle")
 
 func _pause() -> void:
 	return_state = state
@@ -312,9 +533,12 @@ func _transition(next: String) -> void:
 	recenter = false
 	queued_aim = Vector2.ZERO
 	motion_ready = false
-	screen_right = Vector3.RIGHT
 	if state == "lobby":
+		_reset_fever_state()
 		arena.reset()
+	if state != "battle":
+		arena.camera_roll_deg = 0.0
+		_set_view()
 	var frozen := state in ["pause", "supply", "contract"]
 	frame.visible = state not in ["lobby", "settings", "talents"]
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if frozen else SubViewport.UPDATE_WHEN_VISIBLE
@@ -557,37 +781,53 @@ func _input(event: InputEvent) -> void:
 				KEY_Z, KEY_X:
 					_activate("flip_left" if event.physical_keycode == KEY_Z else "flip_right")
 
+func _offscreen_edge(point: Vector3) -> String:
+	if camera.is_position_behind(point):
+		var local := camera.to_local(point)
+		if absf(local.y) > absf(local.x):
+			return "up" if local.y > 0.0 else "down"
+		return "right" if local.x > 0.0 else "left"
+	var p := camera.unproject_position(point) / Vector2(viewport.size)
+	if p.x < 0.0 or p.x > 1.0:
+		return "left" if p.x < 0.0 else "right"
+	if p.y < 0.0 or p.y > 1.0:
+		return "up" if p.y < 0.0 else "down"
+	return ""
+
 func threat_arrows() -> Dictionary:
 	var arrows: Dictionary = {}
 	for enemy in encounters.enemies:
 		if not enemy.alive:
 			continue
 		var boss: bool = enemy.kind in ["mini", "king"]
+		var aerial: bool = enemy.kind == "B"
 		var charging: bool = enemy.get("threat_charging", false)
-		if (boss and not charging) or (not boss and enemy.r > 9.0 and not charging):
+		var max_r := 14.0 if aerial else 9.0
+		if (boss and not charging) or (not boss and enemy.r > max_r and not charging):
 			continue
 		var angle := deg_to_rad(float(enemy.get("threat_theta", enemy.theta)))
 		var distance: float = 4.5 if boss else enemy.r
-		var point := Vector3(sin(angle) * distance, 1.05 if boss else 1.45 + float(enemy.y), -cos(angle) * distance)
-		var edge := ""
-		if camera.is_position_behind(point):
-			var local := camera.to_local(point)
-			if absf(local.y) > absf(local.x):
-				edge = "up" if local.y > 0.0 else "down"
-			else:
-				edge = "right" if local.x > 0.0 else "left"
-		else:
-			var p := camera.unproject_position(point) / Vector2(viewport.size)
-			if p.x < 0.0 or p.x > 1.0:
-				edge = "left" if p.x < 0.0 else "right"
-			elif p.y < 0.0 or p.y > 1.0:
-				edge = "up" if p.y < 0.0 else "down"
+		var height := 1.05 if boss else (float(enemy.y) + 1.10 if aerial else (float(enemy.y) + 1.32 if enemy.kind == "C" else 1.45 + float(enemy.y)))
+		var point := Vector3(sin(angle) * distance, height, -cos(angle) * distance)
+		var edge := _offscreen_edge(point)
 		if edge.is_empty():
 			continue
 		var rank := 0 if boss else (1 if charging else 2)
 		var order: float = float(enemy.impact_tick) if charging and enemy.impact_tick >= 0 else distance
 		if edge not in arrows or rank < arrows[edge].rank or (rank == arrows[edge].rank and order < arrows[edge].order):
 			arrows[edge] = {"rank": rank, "order": order, "charging": charging, "id": enemy.id}
+	for proj in encounters.enemy_projectiles:
+		if not proj.alive:
+			continue
+		var point: Vector3 = proj.position
+		var edge := _offscreen_edge(point)
+		if edge.is_empty():
+			continue
+		var rank := 0
+		var order := float(proj.land_tick)
+		var proj_id := "proj_%d" % int(proj.id)
+		if edge not in arrows or rank < arrows[edge].rank or (rank == arrows[edge].rank and order < arrows[edge].order):
+			arrows[edge] = {"rank": rank, "order": order, "charging": true, "id": proj_id}
 	for edge in ["left", "right", "up", "down"]:
 		if edge not in arrows:
 			threat_since.erase(edge)
@@ -598,9 +838,33 @@ func threat_arrows() -> Dictionary:
 	return arrows
 
 func reticle_tint() -> Color:
+	if reticle_high_value_active() or (tick <= reticle_until and reticle_weak):
+		return Color("#ffd06a")
 	if tick <= reticle_until:
-		return Color("#ffd06a") if reticle_weak else Color.WHITE
+		return Color.WHITE
 	return Color(1.0, 1.0, 1.0, 0.65)
+
+func reticle_kick_offset() -> float:
+	if reticle_kick_duration <= 0 or reticle_kick_tick < 0:
+		return 0.0
+	var elapsed := tick - reticle_kick_tick - 1
+	if elapsed < 0 or elapsed >= reticle_kick_duration:
+		return 0.0
+	return reticle_kick_peak * (1.0 - float(elapsed) / float(reticle_kick_duration))
+
+func reticle_high_value_active() -> bool:
+	if reticle_high_value_tick < 0:
+		return false
+	var elapsed := tick - reticle_high_value_tick - 1
+	return elapsed >= 0 and elapsed < 6
+
+func reticle_high_value_expand() -> float:
+	if reticle_high_value_tick < 0:
+		return 0.0
+	var elapsed := tick - reticle_high_value_tick - 1
+	if elapsed < 0 or elapsed >= 6:
+		return 0.0
+	return 6.0 * (1.0 - float(elapsed) / 6.0)
 
 func current_weapon_ready() -> bool:
 	return weapons.ready(tick)

@@ -11,11 +11,14 @@ static func build(vehicle: int) -> Node3D:
 	var kit := Node3D.new()
 	kit.name = "ExteriorKit"
 	match vehicle:
-		0, 2, 3, 6, 9:
+		0, 2, 3, 6, 9, 31:
 			var width := 0.79
 			match vehicle:
 				0:
 					kit.position = Vector3(0, 0.915, -0.02)
+				31:
+					kit.position = Vector3(0, 1.125, 0.08)
+					width = 0.75
 				2:
 					kit.position = Vector3(0, 0.70, 1.67)
 					width = 1.08

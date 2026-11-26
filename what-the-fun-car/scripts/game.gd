@@ -28,7 +28,7 @@ const VEHICLE_NAMES := [
 	"Flatbed Tow", "Mail Van", "Baggage Tug", "Refuse Truck",
 	"Street Sweeper", "Snowplow", "Bucket Truck", "Mobile Crane",
 	"Concrete Mixer", "Excavator", "Forklift", "Farm Tractor",
-	"Broadcast Truck",
+	"Broadcast Truck", "Offroad Pickup",
 ]
 const VEHICLE_IDS := [
 	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
@@ -38,7 +38,7 @@ const VEHICLE_IDS := [
 	"flatbed_tow", "mail_van", "baggage_tug", "refuse_truck",
 	"street_sweeper", "snowplow", "bucket_truck", "mobile_crane",
 	"concrete_mixer", "excavator", "forklift", "farm_tractor",
-	"broadcast_truck",
+	"broadcast_truck", "offroad_pickup",
 ]
 const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
@@ -49,9 +49,9 @@ static var CALLS := {
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
 	"ambulance": ["smooth_transfer_v1", "Smooth Transfer", "Pick up the patient and follow two guides to the clinic. Avoid hard braking and impacts."]
 }
-const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd")]
+const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd"), Color("4f6050")]
 static var _fleet_jobs: Dictionary[String, GDScript] = {}
-const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY"]
+const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY", "OLIVE"]
 const MISS_PENALTY := 5.0
 
 var items_enabled := false
@@ -113,7 +113,7 @@ var _wreck_entry_fov := 0.0
 var _wreck_normal := Vector3.ZERO
 var _wreck_offset := Vector3.ZERO
 var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
-	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3]
+	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3, 4]
 var _race_course := 0
 var _race_event := 0
 var _view_chosen := false
@@ -189,7 +189,8 @@ func _ready() -> void:
 	audio.set_siren_mix(siren_volume, siren_muted)
 	for index in VEHICLE_IDS.size():
 		var saved_paint := int(_record.get_value("paint", VEHICLE_IDS[index], _paint_indices[index]))
-		if saved_paint >= 0 and saved_paint < PAINTS.size():
+		var paint_count := PAINTS.size() if index == ArcadeCar.OFFROAD_PICKUP else 4
+		if saved_paint >= 0 and saved_paint < paint_count:
 			_paint_indices[index] = saved_paint
 	_build_course()
 	_build_car()
@@ -1167,7 +1168,8 @@ func _commit_driving_preferences() -> void:
 
 
 func _cycle_paint() -> void:
-	_paint_indices[vehicle_index] = (_paint_indices[vehicle_index] + 1) % PAINTS.size()
+	var paint_count := PAINTS.size() if vehicle_index == ArcadeCar.OFFROAD_PICKUP else 4
+	_paint_indices[vehicle_index] = (_paint_indices[vehicle_index] + 1) % paint_count
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
 	_record.set_value("paint", VEHICLE_IDS[vehicle_index], _paint_indices[vehicle_index])
 	_save_record()

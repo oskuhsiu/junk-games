@@ -30,6 +30,8 @@ On desktop, **W** drives forward, **2** and **3** select the faster speeds, **S*
 
 Choose a vehicle in the Garage, press **Free Drive**, then pick a map. **Pause → Change Map** lets you start a drive somewhere else with the same vehicle. The map arrow follows your heading and the odometer shows how far you have driven since your last restart.
 
+From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pickup**. It starts in olive with a grey replacement door. **Paint** changes the painted panels while the primer door, scratches and dried mud keep their colours.
+
 - **Port Alder** has a town, an orchard and a working airfield. From Market Street's first major junction, turn left to cross the orchard hill or right for Cannery Row's dry creek bed. Follow the southern coast road to a fork where a paved switchback and a steeper gravel climb meet at the lookout.
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
@@ -65,7 +67,7 @@ Switch **Items** on for a Tailwind race. Drive through a gold gate to collect a 
 | Selection | Options |
 | --- | --- |
 | Course | Breakwater Bay · 1,102 m coastal circuit. Red Mesa · 974 m canyon circuit. |
-| Vehicle | 20 work vehicles, four civilian road cars, Rally Pickup, Comet GT, Alder Vale Locomotive and four aircraft. |
+| Vehicle | 20 work vehicles, four civilian road cars, Rally Pickup, Offroad Pickup, Comet GT, Alder Vale Locomotive and four aircraft. |
 | Event | Time Trial records the driving time. Stamp Run adds five seconds for each of three missed gates. |
 
 Each course, car and event combination keeps its own local best. In Stamp Run the official time includes penalties. Subsequently crossing a sector displays its driving-time difference against the corresponding sector of the stored best. The old rolling-lap record remains in its original `circuit_01` section. The new standing-start sessions use separate entries.

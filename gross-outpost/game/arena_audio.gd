@@ -14,6 +14,14 @@ const CUES := {
 	"detach": [1, 18, 1080.0, 430.0, 0.32, 0.29],
 	"down": [2, 18, 550.0, 124.0, 0.33, 0.27],
 	"blast": [2, 24, 106.0, 43.0, 0.63, 0.34],
+	"goo_blast": [1, 28, 165.0, 58.0, 0.48, 0.42],
+	"slick": [2, 15, 340.0, 880.0, 0.34, 0.30],
+	"catapult": [1, 18, 220.0, 640.0, 0.52, 0.32],
+	"pop": [1, 10, 1180.0, 260.0, 0.72, 0.34],
+	"intercept": [1, 14, 920.0, 1560.0, 0.22, 0.32],
+	"bell": [1, 48, 880.0, 874.0, 0.08, 0.36],
+	"backlash": [1, 30, 620.0, 145.0, 0.56, 0.40],
+	"fever": [1, 30, 523.25, 783.99, 0.08, 0.34],
 	"flip": [2, 12, 170.0, 92.0, 0.57, 0.28],
 	"save": [1, 12, 530.0, 840.0, 0.12, 0.24],
 	"charge": [1, 36, 122.0, 330.0, 0.40, 0.19],
@@ -139,12 +147,40 @@ func _stream(cue_name: String, pan: int) -> AudioStreamWAV:
 			var frequency := lerpf(recipe[2], recipe[3], fraction)
 			if cue_name == "win":
 				frequency = [392.0, 493.88, 587.33, 783.99][mini(3, floori(fraction * 4.0))]
+			elif cue_name == "slick":
+				frequency = lerpf(recipe[2], recipe[3], sin(fraction * PI * 0.85))
+			elif cue_name == "goo_blast":
+				frequency = lerpf(recipe[2], recipe[3], fraction) * (1.0 + 0.22 * sin(fraction * TAU * 6.0))
+			elif cue_name == "backlash":
+				frequency = lerpf(recipe[2], recipe[3], pow(fraction, 0.72)) * (1.0 + 0.14 * sin(fraction * TAU * 9.0))
+			elif cue_name == "fever":
+				if fraction < 0.28:
+					frequency = 523.25
+				elif fraction < 0.56:
+					frequency = 659.25
+				else:
+					frequency = lerpf(783.99, 792.0, (fraction - 0.56) / 0.44)
 			phase += TAU * frequency / SAMPLE_RATE
 			noise = lerpf(rng.randf_range(-1.0, 1.0), noise, 0.65)
 			var envelope := minf(1.0, fraction * 90.0) * pow(1.0 - fraction, 1.8)
 			var partials := 0.63 * sin(phase) + 0.24 * sin(phase * 1.99) + 0.13 * sin(phase * 3.13)
-			var ratchet := 1.0 if cue_name not in ["charge", "detach", "down", "flip"] else 0.47 + 0.53 * pow(maxf(0.0, sin(fraction * TAU * 6.0)), 2.0)
-			mono[i] = envelope * ratchet * (partials * float(recipe[5]) + noise * float(recipe[4]) * 0.38)
+			if cue_name == "bell":
+				envelope = minf(1.0, fraction * 140.0) * pow(1.0 - fraction, 2.2)
+				partials = 0.52 * sin(phase) + 0.24 * sin(phase * 2.0) + 0.15 * sin(phase * 2.76) + 0.09 * sin(phase * 4.07)
+			elif cue_name == "fever":
+				var note_u := fraction / 0.28 if fraction < 0.28 else ((fraction - 0.28) / 0.28 if fraction < 0.56 else (fraction - 0.56) / 0.44)
+				var attack := minf(1.0, note_u * 14.0)
+				var sustain := 1.0 - 0.25 * note_u if fraction < 0.56 else pow(maxf(0.0, 1.0 - note_u), 1.35)
+				envelope = attack * sustain
+				partials = 0.48 * sin(phase) + 0.28 * sin(phase * 2.0) + 0.15 * sin(phase * 3.0) + 0.09 * sin(phase * 4.0)
+			var ratchet := 1.0
+			if cue_name in ["charge", "detach", "down", "flip"]:
+				ratchet = 0.47 + 0.53 * pow(maxf(0.0, sin(fraction * TAU * 6.0)), 2.0)
+			elif cue_name == "goo_blast":
+				ratchet = 0.62 + 0.38 * pow(maxf(0.0, sin(fraction * TAU * 7.0)), 2.0)
+			elif cue_name == "backlash":
+				ratchet = 0.58 + 0.42 * pow(maxf(0.0, sin(fraction * TAU * 10.0)), 2.0)
+			mono[i] = clampf(envelope * ratchet * (partials * float(recipe[5]) + noise * float(recipe[4]) * 0.38), -1.0, 1.0)
 		samples[cue_name] = mono
 	var mono: PackedFloat32Array = samples[cue_name]
 	var data := PackedByteArray()

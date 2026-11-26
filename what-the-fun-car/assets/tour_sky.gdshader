@@ -12,7 +12,7 @@ float sky_hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
-vec2 cloud_bank(float bearing, float altitude, float row) {
+vec3 cloud_bank(float bearing, float altitude, float row) {
 	float sector = bearing * (row == 0.0 ? 10.0 : 7.0) + row * 0.37;
 	float cell = floor(sector);
 	float seed = sky_hash(vec2(mod(cell, row == 0.0 ? 10.0 : 7.0), row + 2.0));
@@ -22,10 +22,14 @@ vec2 cloud_bank(float bearing, float altitude, float row) {
 	float left = 0.70 - length(vec2((x + 0.44) * 1.27, (y - 0.03) * 1.48));
 	float middle = 0.88 - length(vec2((x - 0.03) * 1.80, (y - 0.22) * 0.94));
 	float right = 0.67 - length(vec2((x - 0.47) * 1.55, (y - 0.02) * 1.31));
-	float shape = min(max(left, max(middle, right)), y + 0.06 - 0.032 * x);
+	float puffs = max(left, max(middle, right));
+	float base_cut = y + 0.06 - 0.032 * x;
+	float shape = min(puffs, base_cut);
 	float visible = smoothstep(-0.022, 0.022, shape) * step(0.14, seed);
-	float shade = smoothstep(0.06, 0.36, y - x * 0.14);
-	return vec2(visible, shade);
+	float shade = smoothstep(0.04, 0.38, y - x * 0.14);
+	float top_rim = smoothstep(0.11, 0.005, puffs) * smoothstep(0.02, 0.22, y - x * 0.10);
+	float underbelly = 1.0 - smoothstep(-0.02, 0.11, y);
+	return vec3(visible, clamp(shade - underbelly * 0.28, 0.0, 1.0), top_rim);
 }
 
 void sky() {
@@ -36,13 +40,24 @@ void sky() {
 	vec3 sky_color = mix(low, high, 1.0 - exp(-altitude * 4.8));
 	vec3 towards_sun = normalize(mix(vec3(-0.65, 0.40, -0.37), vec3(0.65, 0.24, 0.45), mesa));
 	float sun_dot = max(dot(dir, towards_sun), 0.0);
-	sky_color += vec3(0.12, 0.067, 0.026) * pow(sun_dot, 14.0);
-	sky_color = mix(sky_color, vec3(1.0, 0.91, 0.69), smoothstep(0.9984, 0.99865, sun_dot));
+	float horizon_band = exp(-altitude * 10.5) * (0.30 + 0.50 * pow(sun_dot, 2.5));
+	vec3 horizon_warmth = mix(vec3(0.98, 0.91, 0.74), vec3(1.00, 0.66, 0.44), mesa);
+	sky_color = mix(sky_color, horizon_warmth, horizon_band * 0.34);
+	sky_color += mix(vec3(0.11, 0.068, 0.028), vec3(0.17, 0.082, 0.035), mesa) * pow(sun_dot, 8.0);
+	sky_color += vec3(0.18, 0.105, 0.042) * pow(sun_dot, 28.0);
+	sky_color = mix(sky_color, vec3(1.0, 0.87, 0.58), smoothstep(0.9968, 0.9983, sun_dot) * 0.38);
+	sky_color = mix(sky_color, vec3(1.0, 0.92, 0.72), smoothstep(0.9984, 0.99865, sun_dot));
 	float bearing = atan(dir.z, dir.x) / 6.2831853 + 0.5;
-	vec2 distant = cloud_bank(bearing, altitude, 0.0);
-	vec2 high_cloud = cloud_bank(bearing, altitude, 1.0);
+	vec3 distant = cloud_bank(bearing, altitude, 0.0);
+	vec3 high_cloud = cloud_bank(bearing, altitude, 1.0);
 	vec3 bright = mix(cloud_light.rgb, vec3(1.0, 0.79, 0.68), mesa * 0.7);
-	vec3 shade = mix(low, bright, 0.48);
-	sky_color = mix(sky_color, mix(shade, bright, distant.y), distant.x * 0.72);
-	COLOR = mix(sky_color, mix(shade, bright, high_cloud.y), high_cloud.x * 0.83);
+	vec3 shade = mix(mix(low, high, 0.22), bright, 0.44);
+	vec3 gold_lining = mix(vec3(1.0, 0.98, 0.88), vec3(1.0, 0.89, 0.68), mesa * 0.65);
+	float sun_lining = 0.38 + 0.62 * pow(sun_dot, 1.8);
+	vec3 distant_color = mix(shade, bright, distant.y);
+	distant_color = mix(distant_color, gold_lining, distant.z * sun_lining * 0.62);
+	vec3 high_color = mix(shade, bright, high_cloud.y);
+	high_color = mix(high_color, gold_lining, high_cloud.z * sun_lining * 0.76);
+	sky_color = mix(sky_color, distant_color, distant.x * 0.74);
+	COLOR = mix(sky_color, high_color, high_cloud.x * 0.85);
 }

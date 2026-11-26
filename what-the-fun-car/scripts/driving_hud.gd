@@ -129,14 +129,42 @@ class CourseMap extends Control:
 
 	func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.055, 0.13, 0.16, 0.88))
-		draw_rect(Rect2(Vector2.ZERO, size), TEAL, false, 1.0)
+		var wave_ink := Color(TEAL, 0.12)
+		for row in range(5):
+			var wy := 22.0 + float(row) * 23.0
+			for col in range(4):
+				var wx := 18.0 + float(col) * 40.0 + float(row % 2) * 14.0
+				if wx + 18.0 < size.x - 10.0 and wy < size.y - 10.0:
+					draw_polyline(PackedVector2Array([Vector2(wx, wy), Vector2(wx + 6.0, wy - 2.0), Vector2(wx + 12.0, wy), Vector2(wx + 18.0, wy - 2.0)]), wave_ink, 1.1, true)
+		draw_line(Vector2(size.x * 0.5, 6.0), Vector2(size.x * 0.5, size.y - 6.0), Color(TEAL, 0.08), 1.0)
+		draw_line(Vector2(6.0, size.y * 0.5), Vector2(size.x - 6.0, size.y * 0.5), Color(TEAL, 0.08), 1.0)
+		draw_rect(Rect2(Vector2.ZERO, size), TEAL, false, 1.4)
+		draw_rect(Rect2(Vector2(4.0, 4.0), size - Vector2(8.0, 8.0)), Color(TEAL, 0.42), false, 1.0)
+		var tick_color := Color(CREAM, 0.55)
+		for corner: Vector2 in [Vector2(1.0, 1.0), Vector2(-1.0, 1.0), Vector2(1.0, -1.0), Vector2(-1.0, -1.0)]:
+			var origin := Vector2(7.0 if corner.x > 0.0 else size.x - 7.0, 7.0 if corner.y > 0.0 else size.y - 7.0)
+			draw_line(origin, origin + Vector2(corner.x * 7.0, 0.0), tick_color, 1.3)
+			draw_line(origin, origin + Vector2(0.0, corner.y * 7.0), tick_color, 1.3)
+		for step in range(1, 5):
+			var tx := size.x * float(step) / 5.0
+			draw_line(Vector2(tx, 1.0), Vector2(tx, 4.0), Color(TEAL, 0.5), 1.0)
+			draw_line(Vector2(tx, size.y - 4.0), Vector2(tx, size.y - 1.0), Color(TEAL, 0.5), 1.0)
+		var compass := Vector2(17.0, 21.0)
+		draw_arc(compass, 5.8, 0.0, TAU, 20, Color(TEAL, 0.45), 1.0, true)
+		draw_line(compass + Vector2(-7.0, 0.0), compass + Vector2(7.0, 0.0), Color(TEAL, 0.45), 1.0)
+		draw_colored_polygon(PackedVector2Array([compass + Vector2(0.0, -7.5), compass + Vector2(2.6, 0.0), compass + Vector2(-2.6, 0.0)]), GOLD)
+		draw_colored_polygon(PackedVector2Array([compass + Vector2(0.0, 7.0), compass + Vector2(2.3, 0.0), compass + Vector2(-2.3, 0.0)]), Color(TEAL, 0.42))
+		draw_polyline(PackedVector2Array([compass + Vector2(-2.2, -9.2), compass + Vector2(-2.2, -13.2), compass + Vector2(2.2, -9.2), compass + Vector2(2.2, -13.2)]), CREAM, 1.2, true)
 		if open_area:
+			if island.size() > 2:
+				draw_polyline(island, Color(TEAL, 0.35), 3.0, true)
 			draw_colored_polygon(island, ground_tint)
 			for line: PackedVector2Array in street_lines:
 				draw_polyline(line, CREAM, 1.7, true)
 		else:
 			if route_line.size() < 2:
 				return
+			draw_polyline(route_line, Color(INK, 0.72), 4.2, true)
 			draw_polyline(route_line, CREAM, 2.4, true)
 			draw_rect(Rect2(route_line[0] - Vector2(3, 3), Vector2(6, 6)), CREAM)
 		if has_stamp:

@@ -126,6 +126,8 @@ func _touch_down(index: int) -> void:
 		_store_post(course.checkpoints.size())
 		return
 	var next_post := course.checkpoints.find(index)
+	if (pad.get_meta(&"kind") == &"checkpoint" or next_post >= 0) and index + 1 < course.pads.size():
+		runner.smooth_center_towards(course.pads[index + 1])
 	if next_post > checkpoint:
 		checkpoint = next_post
 		hud.show_run(checkpoint, course.checkpoints.size(), course.sector_titles[checkpoint])
