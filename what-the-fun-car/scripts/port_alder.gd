@@ -189,6 +189,7 @@ class RoadProp extends RigidBody3D:
 
 
 var for_flight := false
+var for_vehicle_flight := false
 var _orchard_lots: Array[Dictionary] = []
 var _terrain := Terrain.new(_elevation)
 var _route_districts: Array[Dictionary] = []
@@ -299,9 +300,14 @@ func _build_island() -> void:
 	var normals := PackedVector3Array()
 	var ground_body := StaticBody3D.new()
 	ground_body.add_to_group(&"driving_terrain")
-	_terrain.add_flat_ground(shore, Gully.CUT_AREA, ground_body, ISLAND_SURFACE_Y)
-	_terrain.project(shore, ISLAND_SURFACE_Y, vertices, normals, ground_body)
-	_terrain.add_driving_surface(shore, ground_body, ISLAND_SURFACE_Y)
+	if for_vehicle_flight:
+		ground_body.collision_layer |= Layout.FLIGHT_SURFACE_MASK
+		_terrain.project(shore, ISLAND_SURFACE_Y, vertices, normals)
+	else:
+		_terrain.add_flat_ground(shore, Gully.CUT_AREA, ground_body, ISLAND_SURFACE_Y)
+		_terrain.project(shore, ISLAND_SURFACE_Y, vertices, normals, ground_body)
+		_terrain.add_driving_surface(shore, ground_body, ISLAND_SURFACE_Y)
+	var flight_ground_faces := vertices if for_vehicle_flight else PackedVector3Array()
 	var ground := _mesh("PortAlderGround", vertices, normals, _ground_material("alder_sand", SAND, -6))
 	ground.add_child(ground_body)
 	var grass_polygons := Geometry2D.offset_polygon(shore, -18.0, Geometry2D.JOIN_ROUND)
@@ -323,6 +329,14 @@ func _build_island() -> void:
 			var b := Vector3(far.x, ground_height(far) + ISLAND_SURFACE_Y, far.y)
 			_quad(vertices, normals, a, b, Vector3(b.x, Terrain.FLOOR_Y, b.z), Vector3(a.x, Terrain.FLOOR_Y, a.z))
 	_mesh("PortAlderShore", vertices, normals, _material("alder_cliff", Color("b29e77")))
+	if for_vehicle_flight:
+		flight_ground_faces.append_array(vertices)
+		var surface := ConcavePolygonShape3D.new()
+		surface.set_faces(flight_ground_faces)
+		surface.backface_collision = true
+		var collider := CollisionShape3D.new()
+		collider.shape = surface
+		ground_body.add_child(collider)
 	var water := ShaderMaterial.new()
 	water.shader = Water
 	vertices = PackedVector3Array()
@@ -334,7 +348,12 @@ func _build_island() -> void:
 				var point := ocean[vertex]
 				vertices.append(Vector3(point.x, -2.9, point.y))
 				normals.append(Vector3.UP)
-	_mesh("AlderSound", vertices, normals, water, for_flight)
+	var ocean := _mesh("AlderSound", vertices, normals, water, for_flight)
+	if for_flight:
+		var water_body := ocean.get_child(0) as StaticBody3D
+		water_body.add_to_group(&"flight_water")
+		if for_vehicle_flight:
+			water_body.collision_layer |= Layout.FLIGHT_SURFACE_MASK
 
 
 func _flat_polygon(polygon: PackedVector2Array, height: float, vertices: PackedVector3Array, normals: PackedVector3Array) -> void:

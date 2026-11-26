@@ -301,7 +301,7 @@ func _build_car() -> void:
 	car.set_effect_intensity(_effect_intensity)
 	car.collision_event.connect(_on_collision)
 	car.impact_sound.connect(func(impact: float, cue: StringName) -> void:
-		if running:
+		if running or (flight != null and flight.vehicle == car and not flight.paused and not flight.crashed):
 			audio.play_impact(impact, cue))
 	car.free_drive_impact.connect(_on_free_drive_impact)
 	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
@@ -640,14 +640,16 @@ func enter_flight(bird_species: int = -1) -> void:
 	var island := PortAlder.new()
 	island.name = "PortAlder"
 	island.for_flight = true
+	island.for_vehicle_flight = flight.vehicle != null
 	flight.add_child(island)
 	add_child(flight)
-	hud.set_opposite_bottom(flight.opposite_bottom)
-	hud.set_flight_altitude(flight.plane.position.y)
 	hud.show_overlay("flight")
+	_update_flight_hud(flight.uses_road_controls())
 
 
 func _leave_flight() -> void:
+	hud.set_driving_enabled(false)
+	audio.reset_vehicle_effects()
 	flight.release_vehicle()
 	remove_child(flight)
 	flight.queue_free()
@@ -818,6 +820,9 @@ func _update_duty_hud() -> void:
 
 
 func _operate() -> void:
+	if flight != null:
+		flight.request_takeoff()
+		return
 	if running and tailwind != null:
 		tailwind.use(car)
 		return
@@ -890,12 +895,31 @@ func _duty_best_summary() -> String:
 	return "BEST   %s   /   %s" % [metric, clock]
 
 
+func _update_flight_hud(on_road: bool) -> void:
+	var status := ""
+	if not flight.crashed:
+		match flight.phase:
+			Flight.Phase.LANDING: status = "LANDING"
+			Flight.Phase.TAKEOFF: status = "TAKEOFF"
+	hud.set_opposite_bottom(flight.opposite_bottom)
+	hud.set_flight_readout(
+		car.speed_kph if on_road else flight.altitude(), on_road, status,
+		car.damage if flight.vehicle != null else 0.0
+	)
+	hud.set_flight_takeoff(flight.takeoff_label(), flight.can_takeoff())
+
+
 func _process(delta: float) -> void:
 	if flight != null:
-		hud.set_opposite_bottom(flight.opposite_bottom)
-		hud.set_flight_altitude(flight.plane.position.y)
-		audio.update_car(flight.airspeed * 3.6, 0.55, 0.0, not flight.paused and not flight.crashed, delta, flight.vehicle != null)
-		audio.score.update_score(&"paused" if flight.paused else &"drive", smoothstep(28.0, 100.0, flight.airspeed * 3.6), delta)
+		var active := not flight.paused and not flight.crashed
+		var on_road := active and flight.uses_road_controls()
+		_update_flight_hud(on_road)
+		var speed_kph := car.speed_kph if on_road else flight.airspeed * 3.6
+		var load := car.engine_load if on_road else 0.55
+		var drift := car.drift_strength if on_road else 0.0
+		audio.update_vehicle_effects(car, on_road, delta)
+		audio.update_car(speed_kph, load, drift, active, delta, flight.vehicle != null)
+		audio.score.update_score(&"paused" if flight.paused else &"drive", smoothstep(28.0, 100.0, speed_kph), delta)
 		return
 	controls.sample(delta)
 	hud.set_opposite_bottom(controls.opposite_bottom)
@@ -1084,6 +1108,7 @@ func toggle_pause() -> void:
 	if flight != null:
 		flight.set_paused(not flight.paused)
 		hud.show_overlay("flight_pause" if flight.paused else "flight")
+		_update_flight_hud(not flight.paused and not flight.crashed and flight.uses_road_controls())
 		return
 	if not _started or finished:
 		return
@@ -1112,8 +1137,11 @@ func toggle_pause() -> void:
 
 func restart_run() -> void:
 	if flight != null:
+		hud.set_driving_enabled(false)
 		flight.restart()
+		audio.reset_vehicle_effects()
 		hud.show_overlay("flight")
+		_update_flight_hud(flight.uses_road_controls())
 		return
 	_prepare_attempt()
 	start_run()
@@ -1305,6 +1333,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_ESCAPE, KEY_P: toggle_pause()
 			KEY_R: restart_run()
 			KEY_T: _calibrate()
+			KEY_F: _operate()
 			_: return
 		get_viewport().set_input_as_handled()
 		return

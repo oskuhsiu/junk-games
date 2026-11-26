@@ -217,7 +217,10 @@ var _telemetry: Control
 var _top_actions: HBoxContainer
 var _view_button: Button
 var _flight_deck: Control
-var _flight_altitude: Label
+var _flight_readout: Label
+var _flight_status: Label
+var _flight_damage: Label
+var _flight_takeoff: Button
 var _flight_hint: Label
 var _flight_resume: Button
 var _flight_subject: Label
@@ -415,13 +418,27 @@ func _build_flight_controls() -> void:
 	_flight_deck.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_flight_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flight_deck)
-	_flight_altitude = _label(_flight_deck, "", Rect2(25, 24, 156, 48), 28, CREAM, true)
-	_flight_altitude.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_flight_altitude.add_theme_stylebox_override("normal", _style(INK))
+	var telemetry := HBoxContainer.new()
+	telemetry.position = Vector2(25, 24)
+	telemetry.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	telemetry.add_theme_constant_override("separation", 8)
+	_flight_deck.add_child(telemetry)
+	_flight_readout = _label(telemetry, "", Rect2(0, 0, 156, 48), 28, CREAM, true)
+	_flight_status = _label(telemetry, "", Rect2(0, 0, 116, 48), 24, GOLD, true)
+	_flight_damage = _label(telemetry, "", Rect2(0, 0, 144, 48), 22, CREAM, true)
+	for readout: Label in [_flight_readout, _flight_status, _flight_damage]:
+		readout.custom_minimum_size = readout.size
+		readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		readout.add_theme_stylebox_override("normal", _style(INK))
 	var pause := _button(_flight_deck, "PAUSE", Rect2(0, 0, 108, 48), CREAM, INK, 22, pause_requested.emit)
 	pause.name = "Pause"
 	pause.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 25)
 	pause.focus_mode = Control.FOCUS_NONE
+	_flight_takeoff = _button(_flight_deck, "", Rect2(Vector2.ZERO, _work_button.size), CORAL, CREAM, 23, work_requested.emit)
+	_flight_takeoff.name = "Takeoff"
+	_flight_takeoff.focus_mode = Control.FOCUS_NONE
+	_flight_takeoff.add_theme_stylebox_override("disabled", _style(INK))
+	_flight_takeoff.add_theme_color_override("font_disabled_color", CREAM.darkened(0.2))
 	var guide := "TILT BACK TO CLIMB   ·   FORWARD TO DIVE   ·   LEAN TO TURN" if OS.has_feature("mobile") else "W / S   CLIMB & DIVE     ·     A / D   TURN"
 	_flight_hint = _label(_flight_deck, guide, Rect2(0, 0, 600, 42), 21, CREAM, true)
 	_flight_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -859,6 +876,7 @@ func _layout_pedals() -> void:
 	var utility_y := centre.y - maxf(174.0, PEDAL_HIT_SIZE.y * scale_factor / 2.0 + 66.0)
 	_siren_button.position = Vector2(25, utility_y)
 	_work_button.position = Vector2(size.x - _work_button.size.x - 25, utility_y)
+	_flight_takeoff.position = _work_button.position
 
 func set_opposite_bottom(opposite: bool) -> void:
 	if _opposite_bottom == opposite:
@@ -1224,8 +1242,26 @@ func is_choosing_free_drive_map() -> bool:
 func set_flight_subject(subject: String) -> void:
 	_flight_subject.text = subject.to_upper()
 
-func set_flight_altitude(metres: float) -> void:
-	_flight_altitude.text = "ALT   %d M" % maxi(0, roundi(metres))
+func set_flight_readout(speed_or_altitude: float, driving: bool, status: String, damage: float) -> void:
+	if _driving_enabled != driving:
+		set_driving_enabled(driving)
+	_flight_readout.text = "%d KM/H" % roundi(absf(speed_or_altitude)) if driving else "ALT   %d M" % maxi(0, roundi(speed_or_altitude))
+	_flight_status.text = status
+	_flight_status.visible = not status.is_empty()
+	var percent := 100 if damage >= 1.0 else clampi(roundi(damage * 100.0), 1, 99)
+	_flight_damage.text = "DAMAGE   %d%%" % percent
+	_flight_damage.visible = damage > 0.0
+	if driving or not status.is_empty():
+		_flight_hint.hide()
+
+func set_flight_takeoff(caption: String, enabled: bool) -> void:
+	if not enabled and not _flight_takeoff.disabled:
+		for finger: int in _touch_contacts.keys():
+			if _touch_contacts[finger] == _flight_takeoff:
+				_touch_contacts.erase(finger)
+	_flight_takeoff.disabled = not enabled
+	_flight_takeoff.visible = not caption.is_empty()
+	_flight_takeoff.text = "%s  /  F" % caption if _flight_takeoff.visible and not OS.has_feature("mobile") else caption
 
 func set_finish(paint_name: String, fitted: bool) -> void:
 	_garage_paint.text = "PAINT  /  " + paint_name
@@ -1248,8 +1284,11 @@ func set_driving_enabled(enabled: bool) -> void:
 	_sync_pedals()
 	_sync_responder_buttons()
 
+func _pedals_enabled() -> bool:
+	return _driving_enabled and (_overlay_kind == "hidden" or _overlay_kind == "flight")
+
 func _sync_pedals() -> void:
-	var enabled := _driving_enabled and _overlay_kind == "hidden"
+	var enabled := _pedals_enabled()
 	var preview := _overlay_kind == "preferences" and _preference_groups[&"Controls"].visible
 	if not enabled:
 		_gesture.clear()
@@ -1267,7 +1306,7 @@ func _sync_pedals() -> void:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
-	if _driving_enabled and _overlay_kind == "hidden":
+	if _pedals_enabled():
 		var hit := Rect2((PEDAL_TEXTURE_SIZE - PEDAL_HIT_SIZE) * 0.5, PEDAL_HIT_SIZE)
 		if _gesture.handle(event, _accelerator.get_global_transform_with_canvas(), hit, PEDAL_TEXTURE_SIZE.y):
 			_update_accelerator_caption()

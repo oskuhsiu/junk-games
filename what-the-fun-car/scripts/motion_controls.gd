@@ -64,7 +64,10 @@ func update_from_gravity(gravity: Vector3) -> void:
 
 
 func steering_for_tilt(sensitivity: float, deadzone: float) -> float:
-	var relative := angle_difference(_steering_trim, _tilt_from_bottom())
+	return steering_for_angle(angle_difference(_steering_trim, _tilt_from_bottom()), sensitivity, deadzone)
+
+
+func steering_for_angle(relative: float, sensitivity: float, deadzone: float) -> float:
 	var magnitude := maxf(absf(relative) - deadzone, 0.0)
 	return clampf(signf(relative) * magnitude * sensitivity / (max_steering_angle - deadzone), -1.0, 1.0)
 

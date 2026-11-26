@@ -40,6 +40,53 @@ const CRUSH_SPEED_RANGE := 20.0
 const ROLLING_RESISTANCE := 0.3
 const AIR_DRAG := 0.0063
 const FORWARD_TIER_RATIOS := [0.6, 0.8, 1.0]
+const FLIGHT_SPEEDS: Array[Vector2] = [
+	Vector2(16, 18), Vector2(19, 23), Vector2(17, 20), Vector2(14, 16),
+	Vector2(16, 18), Vector2(14, 16), Vector2(11, 13), Vector2(14, 16),
+	Vector2(13, 15), Vector2(12, 14), Vector2(23, 22), Vector2(21, 21),
+	Vector2(24, 24), Vector2(26, 26), Vector2(16, 18), Vector2(17, 19),
+	Vector2(17, 19), Vector2(17, 19), Vector2(14, 16), Vector2(16, 18),
+	Vector2(7.5, 6), Vector2(13, 15), Vector2(7, 5.5), Vector2(14, 16),
+	Vector2(14, 16), Vector2(10.5, 9), Vector2(13, 15), Vector2(4.2, 3),
+	Vector2(5.5, 4), Vector2(10.5, 9), Vector2(13, 15), Vector2(16, 18),
+]
+const BOOST_VEHICLES := [
+	VEHICLE_BODYWORK.Kind.BAGGAGE_TUG, VEHICLE_BODYWORK.Kind.STREET_SWEEPER,
+	VEHICLE_BODYWORK.Kind.MOBILE_CRANE, VEHICLE_BODYWORK.Kind.EXCAVATOR,
+	VEHICLE_BODYWORK.Kind.FORKLIFT, VEHICLE_BODYWORK.Kind.FARM_TRACTOR,
+]
+const AIRCRAFT_LANDING_LIMITS := {
+	AIRPLANE.Kind.SINGLE: Vector4(3.4, 10, 8, 4),
+	AIRPLANE.Kind.BIPLANE: Vector4(3.1, 9, 7, 4),
+	AIRPLANE.Kind.TWIN_TURBOPROP: Vector4(3.0, 8, 6, 3),
+	AIRPLANE.Kind.JET: Vector4(2.8, 7, 6, 3),
+}
+
+
+class FlightProfile:
+	var landing_speed: float
+	var takeoff_speed: float
+	var boost: bool
+	var max_sink: float
+	var max_pitch: float
+	var max_bank: float
+	var max_slope: float
+
+	func _init(index: int, length: float) -> void:
+		landing_speed = FLIGHT_SPEEDS[index].x
+		takeoff_speed = FLIGHT_SPEEDS[index].y
+		boost = index in BOOST_VEHICLES
+		if AIRCRAFT_KINDS.has(index):
+			var limits: Vector4 = AIRCRAFT_LANDING_LIMITS[AIRCRAFT_KINDS[index]]
+			max_sink = limits.x
+			max_pitch = deg_to_rad(limits.y)
+			max_bank = deg_to_rad(limits.z)
+			max_slope = deg_to_rad(limits.w)
+		else:
+			max_sink = 2.8 if boost else 3.3
+			max_pitch = deg_to_rad(clampf(32.0 / length, 4.0, 10.0))
+			max_bank = deg_to_rad(10.0)
+			max_slope = deg_to_rad(7.0)
 
 var vehicle_index: int = 0
 var is_aircraft: bool:
@@ -70,6 +117,14 @@ var _drift_grip_loss: float = 0.0
 var _wheel_spin: float = 0.0
 var _contact_ids: Dictionary = {}
 var free_drive_impacts := false
+var flight_profile: FlightProfile
+var flight_support_points := PackedVector3Array()
+var flight_terrain_support := Vector3.ZERO
+var flight_obstacle_contacts: Dictionary = {}
+var flight_touched_water := false
+var _flight_driving := false
+var _flight_pause_velocity := Vector3.ZERO
+var _flight_pause_spin := Vector3.ZERO
 var _impact_cooldown: float = 0.0
 var _pending_reset: bool = false
 var _reset_transform: Transform3D = Transform3D.IDENTITY
@@ -290,6 +345,7 @@ func _ready() -> void:
 		_speed_limit = spec.get("speed_limit", INF)
 		chase_scale = clampf(size.z / 4.35, 0.96, 1.52)
 		cockpit_eye = Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92)
+	flight_profile = FlightProfile.new(vehicle_index, size.z)
 	if not _paint_selected:
 		_paint_color = DEFAULT_PAINT[vehicle_index]
 	var main_wheel := Vector3(0.91, -1.0, -0.72)
@@ -441,23 +497,126 @@ func _build_aircraft_hulls() -> void:
 		_add_hull(Vector3(8.1, 0.30, 2.04), PLANE_LIFT + Vector3(0.0, -0.12, -0.14))
 		_add_hull(Vector3(2.92, 0.16, 1.34), PLANE_LIFT + Vector3(0.0, 0.30, 2.58))
 		_add_hull(Vector3(0.16, 1.08, 1.1), PLANE_LIFT + Vector3(0.0, 0.80, 2.68))
-		_add_hull(Vector3(2.02, 0.63, 0.66), PLANE_LIFT + Vector3(0.0, -0.785, -0.72))
+		var wheelset := _add_hull(Vector3(2.02, 0.63, 0.66), PLANE_LIFT + Vector3(0.0, -0.785, -0.72))
+		wheelset.set_meta(&"road_wheelset", true)
 		return
 	var world_to_body := global_transform.affine_inverse()
 	for part in _airplane.collision_meshes:
 		var collision := CollisionShape3D.new()
 		collision.shape = part.mesh.create_convex_shape()
 		collision.transform = world_to_body * part.global_transform
+		if part.mesh is CylinderMesh:
+			collision.set_meta(&"gear_radius", (part.mesh as CylinderMesh).bottom_radius)
 		add_child(collision)
 
 
-func _add_hull(size: Vector3, centre: Vector3) -> void:
+func _add_hull(size: Vector3, centre: Vector3) -> CollisionShape3D:
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	collision.position = centre
 	add_child(collision)
+	return collision
+
+
+func make_flight_hulls() -> Array[CollisionShape3D]:
+	var hulls: Array[CollisionShape3D] = []
+	flight_support_points.clear()
+	for child in get_children():
+		if not child is CollisionShape3D or child.has_meta(&"road_wheelset"):
+			continue
+		var hull := CollisionShape3D.new()
+		hull.transform = child.transform
+		hull.shape = child.shape
+		if child.has_meta(&"gear_radius"):
+			hull.set_meta(&"landing_gear", true)
+			flight_support_points.append(hull.position - Vector3.UP * float(child.get_meta(&"gear_radius")))
+		elif not is_aircraft:
+			var chassis := child.shape.duplicate() as BoxShape3D
+			var clearance := minf(0.26, _wheel_radius * 0.66)
+			chassis.size.y -= clearance
+			hull.position.y += clearance * 0.5
+			hull.shape = chassis
+		hulls.append(hull)
+	if is_aircraft and _airplane.kind == AIRPLANE.Kind.SINGLE:
+		for wheel in _airplane.collision_meshes:
+			var tyre := wheel.mesh as CylinderMesh
+			hulls.append(_flight_wheel(to_local(wheel.global_position), tyre.bottom_radius, tyre.height))
+	elif _rail_stock != null:
+		for z: float in [-2.7, 2.7]:
+			for side: float in [-1.0, 1.0]:
+				hulls.append(_flight_wheel(Vector3(side * 0.7175 * RAIL_SCALE, _wheel_radius - 0.675, z), _wheel_radius, 0.135 * RAIL_SCALE))
+	elif not is_aircraft:
+		for wheel in _wheels:
+			var center := model.transform * wheel.position
+			center.y = _wheel_radius - 0.675
+			hulls.append(_flight_wheel(center, _wheel_radius, _wheel_radius * 0.55))
+	return hulls
+
+
+func _flight_wheel(center: Vector3, radius: float, width: float) -> CollisionShape3D:
+	var tire := CylinderShape3D.new()
+	tire.radius = radius
+	tire.height = width
+	var hull := CollisionShape3D.new()
+	hull.shape = tire
+	hull.position = center
+	hull.rotation.z = PI * 0.5
+	hull.set_meta(&"landing_gear", true)
+	flight_support_points.append(center - Vector3.UP * radius)
+	return hull
+
+
+func begin_flight_drive(pose: Transform3D, motion: Vector3, contacts: Dictionary) -> void:
+	_pending_reset = false
+	_flight_driving = true
+	_contact_ids = contacts.duplicate()
+	flight_obstacle_contacts = contacts.duplicate()
+	flight_terrain_support = Vector3.ZERO
+	flight_touched_water = false
+	global_transform = pose
+	reset_physics_interpolation()
+	process_mode = Node.PROCESS_MODE_INHERIT
+	freeze = false
+	linear_velocity = motion
+	angular_velocity = Vector3.ZERO
+	sleeping = false
+	grounded = false
+	reverse_gear = false
+	_brake_hold_time = 0.0
+	_previous_throttle = 0.0
+	_drift_grip_loss = 0.0
+	speed_kph = motion.length() * 3.6
+	show()
+	set_physics_process(true)
+
+
+func end_flight_drive() -> void:
+	_flight_driving = false
+	flight_terrain_support = Vector3.ZERO
+	freeze = true
+	process_mode = Node.PROCESS_MODE_DISABLED
+	set_physics_process(false)
+	set_controls(0.0, 0.0, 0.0)
+	stop_slip_feedback()
+	hide()
+
+
+func set_flight_drive_paused(value: bool) -> void:
+	if value:
+		var pose := global_transform
+		_flight_pause_velocity = linear_velocity
+		_flight_pause_spin = angular_velocity
+		set_controls(0.0, 0.0, 0.0)
+		stop_slip_feedback()
+		freeze = true
+		PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, pose)
+	else:
+		freeze = false
+		linear_velocity = _flight_pause_velocity
+		angular_velocity = _flight_pause_spin
+	set_physics_process(not value)
 
 
 func set_exterior(fitted: bool) -> void:
@@ -562,6 +721,15 @@ func resolve_free_drive_impact(strength: float, target: PhysicsBody3D, normal: V
 	_update_engine_smoke()
 
 
+func apply_flight_impact(relative_normal_speed: float, target: PhysicsBody3D, normal: Vector3, point: Vector3) -> void:
+	_impact_contact = point
+	_impact_cue = target.get_meta(&"impact_sound_cue", &"")
+	resolve_free_drive_impact(mass * relative_normal_speed, target, normal)
+	if damage < 1.0 and relative_normal_speed > 0.2:
+		impact_sound.emit(relative_normal_speed, _impact_cue)
+	_impact_contact = Vector3.INF
+
+
 func _update_engine_smoke() -> void:
 	_engine_smoke.emitting = damage > 0.0 and _effect_intensity > 0.0
 	var soot := Color("aaa69b").lerp(Color("383732"), damage)
@@ -571,10 +739,7 @@ func _update_engine_smoke() -> void:
 	_engine_smoke.scale_amount_max = 0.69 + damage * 0.65
 
 
-func reset_to(spawn: Transform3D) -> void:
-	axis_lock_angular_x = true
-	axis_lock_angular_z = true
-	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
+func repair_damage() -> void:
 	if damage > 0.0:
 		damage = 0.0
 		if _wreck_bodywork != null:
@@ -584,6 +749,13 @@ func reset_to(spawn: Transform3D) -> void:
 		_damage_body.scale = _undamaged_scale
 		_engine_smoke.restart()
 		_engine_smoke.emitting = false
+
+
+func reset_to(spawn: Transform3D) -> void:
+	axis_lock_angular_x = true
+	axis_lock_angular_z = true
+	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
+	repair_damage()
 	set_work_pose(0.0)
 	_reset_transform = spawn
 	_pending_reset = true
@@ -651,36 +823,54 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	grounded = false
 	var support_normal := Vector3.ZERO
 	var current_contacts: Dictionary = {}
+	var obstacles: Dictionary = {}
 	var new_impacts: Dictionary[PhysicsBody3D, Dictionary] = {}
 	var impact_speed: float = 0.0
 	var impact_direction := Vector3.ZERO
 	for index: int in state.get_contact_count():
 		var normal := state.get_contact_local_normal(index).normalized()
 		var target := state.get_contact_collider_object(index) as PhysicsBody3D
+		var terrain := target != null and target.is_in_group(&"driving_terrain")
 		if normal.y > 0.6:
 			grounded = true
-			if free_drive_impacts and target != null and target.is_in_group(&"driving_terrain"):
+			if (free_drive_impacts or _flight_driving) and terrain:
 				support_normal += normal
 			_ground_height = state.get_contact_collider_position(index).y
 		var collider_id := state.get_contact_collider_id(index)
 		current_contacts[collider_id] = true
 		var source_id := collider_id
-		if free_drive_impacts and target != null:
+		var flight_obstacle := _flight_driving and target != null and not (terrain and normal.y > 0.6)
+		if flight_obstacle:
+			if target.is_in_group(&"flight_water"):
+				flight_touched_water = true
+				flight_obstacle = false
+			else:
+				obstacles[collider_id] = true
+		var road_obstacle := not _flight_driving and free_drive_impacts and target != null
+		if road_obstacle:
 			source_id = target.get_meta(&"impact_sound_source_id", collider_id)
 			if _impact_sound_contacts.has(source_id):
 				_impact_sound_contacts[source_id] = PROP_IMPACT_RELEASE if target is RigidBody3D else IMPACT_COOLDOWN
-		if not _contact_ids.has(collider_id):
+		var previous_contact := flight_obstacle_contacts.has(collider_id) if flight_obstacle else _contact_ids.has(collider_id)
+		if not previous_contact:
 			var relative_velocity := state.get_contact_local_velocity_at_position(index) - state.get_contact_collider_velocity_at_position(index)
 			var closing_speed := maxf(0.0, -relative_velocity.dot(normal))
-			if free_drive_impacts and target != null and closing_speed > 0.0:
+			if (road_obstacle or flight_obstacle) and closing_speed > 0.0:
 				if not new_impacts.has(target) or closing_speed > new_impacts[target].speed:
 					new_impacts[target] = {"speed": closing_speed, "contact": index, "source_id": source_id}
 			if closing_speed > impact_speed:
 				impact_speed = closing_speed
 				impact_direction = normal
 	_contact_ids = current_contacts
+	if _flight_driving:
+		flight_obstacle_contacts = obstacles
+		flight_terrain_support = support_normal.normalized()
 	for target in new_impacts:
 		var hit := new_impacts[target]
+		if _flight_driving:
+			if damage < 1.0:
+				apply_flight_impact(hit.speed, target, state.get_contact_local_normal(hit.contact).normalized(), state.get_contact_collider_position(hit.contact))
+			continue
 		_impact_contact = state.get_contact_collider_position(hit.contact)
 		_impact_cue = target.get_meta(&"impact_sound_cue", &"")
 		free_drive_impact.emit(target, mass * hit.speed, state.get_contact_local_normal(hit.contact).normalized())
@@ -691,7 +881,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_impact_contact = Vector3.INF
 	if impact_speed > MIN_IMPACT_SPEED and _impact_cooldown <= 0.0:
 		collision_event.emit(impact_speed, impact_direction)
-		if not free_drive_impacts:
+		if not free_drive_impacts and not _flight_driving:
 			impact_sound.emit(impact_speed, &"")
 		_impact_cooldown = IMPACT_COOLDOWN
 	var road_up := Vector3.UP

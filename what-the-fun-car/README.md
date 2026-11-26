@@ -12,7 +12,11 @@ Tap **Fly** in the Garage, then choose your current vehicle or a **Seagull**, **
 
 Use the Garage’s **Car** selector to choose an aircraft before tapping **Fly**. **Airplane** is the original single-engine model. **Biplane** has two stacked wings, **Twin Turboprop** has a propeller on each wing, and **Jet Airliner** has swept wings and two underwing engines.
 
-Climbing makes the birds flap. Level off or descend to watch them spread their wings and glide. The seagull has long, angled wings, the pigeon beats quickly and the eagle takes slow, deep strokes. Vehicles fly with their selected paint and body kit. All can pass through cloud banks and floating beacons. After a ground impact, the same bird or vehicle reappears in the air.
+Climbing makes the birds flap. Level off or descend to watch them spread their wings and glide. The seagull has long, angled wings, the pigeon beats quickly and the eagle takes slow, deep strokes. Vehicles fly with their selected paint and body kit. All can pass through cloud banks and floating beacons.
+
+Line up with the Alder Airfield runway in a plane, or look for clear, level ground in a car. Descend gently until **LANDING** appears. Keep steering toward open ground, or climb to cancel the approach. After touchdown, continue along the roads with the usual drive controls. On iPad, use **GO**, **BRAKE** and tilt steering. On desktop, use **W / ↑** to drive, **2 / 3** for faster gears, **S / ↓** to reverse and **Space** to brake.
+
+Drive forward until **TAKE OFF** or **BOOST TAKE OFF** becomes available. Press **F** on desktop or tap the button with a second finger while holding **GO** on iPad. You can brake to cancel before liftoff or continue driving as long as you like. Release and press the desktop accelerator again to climb after liftoff. Impact damage stays with the vehicle through landing and takeoff. A severe impact or a crash into the sea sends the same vehicle back into the air repaired. **Pause → Restart** also restores it.
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
@@ -168,6 +172,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/scenery_destructio
 godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
 
 Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.

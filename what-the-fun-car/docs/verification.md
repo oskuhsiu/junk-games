@@ -1,3 +1,58 @@
+# Port Alder vehicle landing and takeoff
+
+The desktop flight cycle passed 827 checks at fixed 60 Hz. Each case starts in Garage → Fly. Approach fixtures place the vehicle near the case location at cruise speed. Control events then drive the approach, contact, taxi, braking and flight. The touch cases inject separate GO, BRAKE and takeoff contacts into the viewport.
+
+- Airplane touched down at 22.58 m/s, took the taxiway into town, stopped, reversed, turned and drove forward again. One touchdown step traveled 0.38 m and the camera traveled 0.38 m. Paint, exterior, audio playback and ground momentum survived the handoff.
+- The hangar tests recorded harmless contact, damage, a fatal strike, repeated contacts after separating on the ground and a hit in the same physics update as landing. A damaged Airplane reached 6.38 m/s after 55 acceleration ticks. The repaired aircraft reached 8.25 m/s with the same input.
+- Rolling takeoff was exercised with Airplane and Rally Pickup, including a brake abort and a hangar hit during liftoff. The pickup landed on open ground and drove onto the airfield access road. Excavator and Forklift landed and took off with boost. The boost cases exercised pause, abort, retry, restart and a Forklift hangar hit.
+- All three birds still flew and respawned after ground impact. The separate Free Drive airfield check taxied into town, and the Free Drive wreck check passed 35 assertions.
+- Injected tabletop gravity preserved the camera roll and HUD edge at touchdown. The check also exercised tilt steering, centring and switching edges after raising the device. A hangar overflight showed altitude above ground. A pitched Rally Pickup touchdown waited for the road body to clear the runway.
+
+CoreDevice installed and launched the signed Release, version 0.5.0 (18), on Pp’s eighth-generation iPad. Loading its bundled game pack on desktop passed the 20-check landing case. Physical iPad handling and audio observations are pending. The flight logs, native build and device receipts are under `build/flight-cycles/`.
+
+Run the flight cycle from this project directory.
+
+```sh
+godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
+```
+
+The fleet run used the same Alder Airfield runway for all 32 vehicles. The landing columns show the target speed, maximum descent rate, and maximum pitch, bank and slope. A qualifying surface has a continuous gear footprint within the slope limit. The speed readings and the distance from rest to established climb are measured with level runway support and full third-tier acceleration. The four aircraft had 246–311 m of runway remaining at established climb.
+
+| Vehicle | Takeoff | Landing target / max descent (m/s) | Pitch / bank / slope (°) | Peak road speed (m/s) | Takeoff threshold (m/s) | Rest to climb (m) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Rally Pickup | Rolling | 16.0 / 3.3 | 8.9/10.0/7.0 | 40.05 | 18.00 | 41.37 |
+| Comet GT | Rolling | 19.0 / 3.3 | 8.9/10.0/7.0 | 45.43 | 23.00 | 53.26 |
+| Patrol Car | Rolling | 17.0 / 3.3 | 8.6/10.0/7.0 | 46.99 | 20.00 | 43.08 |
+| Fire Engine | Rolling | 14.0 / 3.3 | 6.4/10.0/7.0 | 33.07 | 16.00 | 41.58 |
+| Ambulance | Rolling | 16.0 / 3.3 | 7.3/10.0/7.0 | 39.34 | 18.00 | 42.24 |
+| Box Truck | Rolling | 14.0 / 3.3 | 6.1/10.0/7.0 | 34.58 | 16.00 | 39.77 |
+| Road Roller | Rolling | 11.0 / 3.3 | 7.4/10.0/7.0 | 26.60 | 13.00 | 38.10 |
+| City Bus | Rolling | 14.0 / 3.3 | 4.9/10.0/7.0 | 31.98 | 16.00 | 42.92 |
+| Parade Tank | Rolling | 13.0 / 3.3 | 6.9/10.0/7.0 | 30.22 | 15.00 | 41.27 |
+| Alder Vale Locomotive | Rolling | 12.0 / 3.3 | 4.0/10.0/7.0 | 29.16 | 14.00 | 38.66 |
+| Airplane | Rolling | 23.0 / 3.4 | 10.0/8.0/4.0 | 38.12 | 22.00 | 59.30 |
+| Biplane | Rolling | 21.0 / 3.1 | 9.0/7.0/4.0 | 38.14 | 21.00 | 54.61 |
+| Twin Turboprop | Rolling | 24.0 / 3.0 | 8.0/6.0/3.0 | 38.06 | 24.00 | 69.04 |
+| Jet Airliner | Rolling | 26.0 / 2.8 | 7.0/6.0/3.0 | 37.96 | 26.00 | 80.24 |
+| Passenger Van | Rolling | 16.0 / 3.3 | 6.5/10.0/7.0 | 37.82 | 18.00 | 43.44 |
+| Family SUV | Rolling | 17.0 / 3.3 | 7.1/10.0/7.0 | 41.00 | 19.00 | 44.16 |
+| City Hatch | Rolling | 17.0 / 3.3 | 9.8/10.0/7.0 | 42.51 | 19.00 | 42.78 |
+| Family Sedan | Rolling | 17.0 / 3.3 | 7.0/10.0/7.0 | 40.81 | 19.00 | 44.24 |
+| Flatbed Tow | Rolling | 14.0 / 3.3 | 5.3/10.0/7.0 | 34.35 | 16.00 | 40.03 |
+| Mail Van | Rolling | 16.0 / 3.3 | 9.2/10.0/7.0 | 40.04 | 18.00 | 41.37 |
+| Baggage Tug | Boost | 7.5 / 2.8 | 10.0/10.0/7.0 | 9.85 | 6.00 | 12.59 |
+| Refuse Truck | Rolling | 13.0 / 3.3 | 5.4/10.0/7.0 | 30.99 | 15.00 | 40.17 |
+| Street Sweeper | Boost | 7.0 / 2.8 | 9.5/10.0/7.0 | 8.87 | 5.50 | 11.73 |
+| Snowplow | Rolling | 14.0 / 3.3 | 6.2/10.0/7.0 | 32.71 | 16.00 | 42.18 |
+| Bucket Truck | Rolling | 14.0 / 3.3 | 5.9/10.0/7.0 | 33.43 | 16.00 | 40.93 |
+| Mobile Crane | Boost | 10.5 / 2.8 | 5.1/10.0/7.0 | 13.74 | 9.00 | 20.04 |
+| Concrete Mixer | Rolling | 13.0 / 3.3 | 5.6/10.0/7.0 | 31.74 | 15.00 | 39.23 |
+| Excavator | Boost | 4.2 / 2.8 | 9.2/10.0/7.0 | 5.87 | 3.00 | 7.41 |
+| Forklift | Boost | 5.5 / 2.8 | 9.6/10.0/7.0 | 7.68 | 4.00 | 8.99 |
+| Farm Tractor | Boost | 10.5 / 2.8 | 7.9/10.0/7.0 | 13.28 | 9.00 | 19.23 |
+| Broadcast Truck | Rolling | 13.0 / 3.3 | 5.9/10.0/7.0 | 32.48 | 15.00 | 38.47 |
+| Offroad Pickup | Rolling | 16.0 / 3.3 | 8.9/10.0/7.0 | 40.05 | 18.00 | 41.37 |
+
 # Fleet, circuit opponents and Tailwind
 
 Godot 4.7 ran the integrated game at `ec41dd4` on 2026-11-19. The Garage offered 31 vehicles. Each of the 20 working vehicles completed its own assignment with physical steering and pedals. The duty checks also exercised unsuccessful operations, retry, pause and return to the Garage. The four civilian road trials passed 50 checks. The SUV crossed its crest at 50.70 km/h and the sedan braked to a stop in 12.07 m after crossing at 60.93 km/h.

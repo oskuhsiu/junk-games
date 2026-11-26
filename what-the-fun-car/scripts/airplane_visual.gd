@@ -66,9 +66,13 @@ func _single() -> void:
 	var strut := BODYWORK.material(CREAM)
 	for side: float in [-1.0, 1.0]:
 		BODYWORK.rail(_airframe, Vector3(side * 0.46, -0.23, -0.7), Vector3(side * 0.91, -0.8, -0.72), 0.12, strut)
-		BODYWORK.cylinder(_airframe, Vector3(side * 0.91, -0.8, -0.72), 0.30, 0.21, DARK, 12).rotation.z = PI * 0.5
+		var tyre := BODYWORK.cylinder(_airframe, Vector3(side * 0.91, -0.8, -0.72), 0.30, 0.21, DARK, 12)
+		tyre.rotation.z = PI * 0.5
+		collision_meshes.append(tyre)
 		BODYWORK.cylinder(_airframe, Vector3(side * 1.02, -0.8, -0.72), 0.16, 0.026, CREAM, 12).rotation.z = PI * 0.5
-	BODYWORK.cylinder(_airframe, Vector3(0.0, -0.14, 2.67), 0.13, 0.11, DARK, 10).rotation.z = PI * 0.5
+	var tail_wheel := BODYWORK.cylinder(_airframe, Vector3(0.0, -0.14, 2.67), 0.13, 0.11, DARK, 10)
+	tail_wheel.rotation.z = PI * 0.5
+	collision_meshes.append(tail_wheel)
 
 	_propeller(Vector3(0.0, 0.08, -2.79), 2, 1.0, DARK, "Propeller")
 

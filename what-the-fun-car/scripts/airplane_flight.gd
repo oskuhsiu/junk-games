@@ -2,6 +2,8 @@ extends Node3D
 
 signal ground_impact
 
+enum Phase { AIRBORNE, LANDING, DRIVING, TAKEOFF }
+
 const Crash = preload("res://scripts/flight_crash.gd")
 const Landmarks = preload("res://scripts/flight_landmarks.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
@@ -14,10 +16,16 @@ const FULL_PITCH := deg_to_rad(34.0)
 const TURN_RATE := deg_to_rad(42.0)
 const CRASH_DURATION := 1.15
 const TABLETOP_Z := -cos(deg_to_rad(35.0))
+const APPROACH_HEIGHT := 24.0
+const LANDING_DECELERATION := 13.0
+const THROTTLE_ACTIONS: Array[StringName] = [&"accelerate", &"accelerate_fast", &"accelerate_max"]
+const SWEEP_MARGIN := 0.02
+const OBSTACLE_RELEASE := 0.15
 
 var controls: MotionControls
 var vehicle: ArcadeCar
 var bird: BirdVisual
+var phase := Phase.AIRBORNE
 var airspeed := AIRSPEED
 var camera: Camera3D
 var plane: CharacterBody3D
@@ -26,7 +34,7 @@ var paused := false
 var crashed := false
 var opposite_bottom: bool:
 	get:
-		return _tabletop_edge if _tabletop else controls.opposite_bottom
+		return _tabletop_edge if _tabletop and not _driving else controls.opposite_bottom
 
 var _burst: Crash
 var _visual: Node3D
@@ -35,11 +43,32 @@ var _neutral_grip := Vector2.ZERO
 var _has_neutral := false
 var _tabletop := false
 var _tabletop_edge := false
+var _down := Vector3.ZERO
+var _road_tabletop := false
+var _road_tabletop_trim := 0.0
 var _heading := 0.0
 var _pitch := 0.0
 var _bank := 0.0
 var _crash_time := 0.0
 var _camera_target := Vector3.ZERO
+var _garage_pose: Transform3D
+var _flight_mask: int
+var _flight_exclusions: Array[RID] = []
+var _velocity := Vector3.ZERO
+var _altitude := AIR_START.y
+var _recovering := false
+var _approach_time := 0.0
+var _approach_cooldown := 0.0
+var _dive_time := 0.0
+var _driving := false
+var _road_staged := false
+var _support_time := 0.0
+var _road_takeoff_ready := false
+var _takeoff_time := 0.0
+var _climb_time := 0.0
+var _lift_failed := false
+var _blocked_throttle: Array[StringName] = []
+var _obstacle_contacts: Dictionary = {}
 
 
 func _ready() -> void:
@@ -47,6 +76,8 @@ func _ready() -> void:
 	plane.name = "Bird" if bird != null else "Airplane"
 	plane.collision_layer = 0
 	add_child(plane)
+	_flight_mask = plane.collision_mask
+	_flight_exclusions.append(plane.get_rid())
 	if bird != null:
 		plane.add_child(bird)
 		_visual = bird
@@ -60,12 +91,11 @@ func _ready() -> void:
 		hull.rotation.x = PI * 0.5
 		plane.add_child(hull)
 	else:
-		for child in vehicle.get_children():
-			if child is CollisionShape3D:
-				var hull := CollisionShape3D.new()
-				hull.shape = child.shape
-				hull.transform = child.transform
-				plane.add_child(hull)
+		_garage_pose = vehicle.global_transform
+		_flight_exclusions.append(vehicle.get_rid())
+		vehicle.end_flight_drive()
+		for hull in vehicle.make_flight_hulls():
+			plane.add_child(hull)
 		vehicle.model.reparent(plane, false)
 		_visual = vehicle.model
 		_chase_scale = vehicle.chase_scale
@@ -90,8 +120,35 @@ func _ready() -> void:
 
 func release_vehicle() -> void:
 	if vehicle != null:
+		vehicle.end_flight_drive()
+		if vehicle.model.get_parent() == plane:
+			vehicle.model.reparent(vehicle, false)
 		vehicle.model.show()
-		vehicle.model.reparent(vehicle, false)
+		vehicle.reset_to(_garage_pose)
+
+
+func uses_road_controls() -> bool:
+	return _driving
+
+
+func altitude() -> float:
+	return plane.position.y if bird != null else _altitude
+
+
+func takeoff_label() -> String:
+	if phase != Phase.DRIVING or crashed:
+		return ""
+	return "BOOST TAKE OFF" if vehicle.flight_profile.boost else "TAKE OFF"
+
+
+func can_takeoff() -> bool:
+	return phase == Phase.DRIVING and not paused and not crashed and _road_takeoff_ready and not Input.is_action_pressed(&"brake") and not Input.is_action_pressed(&"reverse")
+
+
+func request_takeoff() -> void:
+	if can_takeoff():
+		phase = Phase.TAKEOFF
+		_takeoff_time = 0.0
 
 
 func _pilot_input(delta: float) -> Vector2:
@@ -100,18 +157,27 @@ func _pilot_input(delta: float) -> Vector2:
 	if not controls.device_active:
 		if OS.has_feature("mobile"):
 			return Vector2.ZERO
-		return Vector2(controls.steering, clampf(controls.throttle - controls.brake, -1.0, 1.0))
-	var down := gravity.normalized()
+		for index in range(_blocked_throttle.size() - 1, -1, -1):
+			if not Input.is_action_pressed(_blocked_throttle[index]):
+				_blocked_throttle.remove_at(index)
+		var pitch_input := controls.throttle
+		if pitch_input > 0.0 and not _blocked_throttle.is_empty():
+			pitch_input = 0.0
+			for action in THROTTLE_ACTIONS:
+				if not _blocked_throttle.has(action):
+					pitch_input = maxf(pitch_input, Input.get_action_strength(action))
+		return Vector2(controls.steering, clampf(pitch_input - controls.brake, -1.0, 1.0))
+	_down = gravity.normalized()
 	if not _has_neutral:
-		_tabletop = down.z <= TABLETOP_Z
+		_tabletop = _down.z <= TABLETOP_Z
 		_tabletop_edge = previous_edge
 	var grip: Vector2
 	if _tabletop:
 		var direction := -1.0 if _tabletop_edge else 1.0
-		grip = Vector2(atan2(direction * down.x, -down.z), atan2(-direction * down.y, -down.z))
+		grip = Vector2(_tabletop_tilt(), atan2(-direction * _down.y, -_down.z))
 	else:
 		var bottom_angle := PI if controls.opposite_bottom else 0.0
-		grip = Vector2(angle_difference(bottom_angle, -controls.visual_roll), asin(clampf(down.z, -1.0, 1.0)))
+		grip = Vector2(angle_difference(bottom_angle, -controls.visual_roll), asin(clampf(_down.z, -1.0, 1.0)))
 	if not _has_neutral:
 		_neutral_grip = grip
 		_has_neutral = true
@@ -126,8 +192,28 @@ func _tilt_input(angle: float, full_angle: float) -> float:
 	return signf(angle) * clampf((absf(angle) - dead_zone) / (full_angle - dead_zone), 0.0, 1.0)
 
 
+func _tabletop_tilt() -> float:
+	return atan2(-_down.x if _tabletop_edge else _down.x, -_down.z)
+
+
+func _apply_tabletop_steering() -> void:
+	controls.opposite_bottom = _tabletop_edge
+	controls.visual_roll = PI if _tabletop_edge else 0.0
+	var relative := angle_difference(_road_tabletop_trim, _tabletop_tilt())
+	controls.steering = controls.steering_for_angle(relative, controls.steering_sensitivity, controls.steering_deadzone)
+
+
 func _physics_process(delta: float) -> void:
-	var stick := _pilot_input(delta)
+	var stick := Vector2.ZERO
+	if _driving:
+		var gravity := controls.sample(delta)
+		if controls.device_active:
+			_down = gravity.normalized()
+			_road_tabletop = _road_tabletop and _down.z <= TABLETOP_Z
+			if _road_tabletop:
+				_apply_tabletop_steering()
+	else:
+		stick = _pilot_input(delta)
 	if paused:
 		_aim_camera()
 		return
@@ -139,44 +225,384 @@ func _physics_process(delta: float) -> void:
 			_burst.set_progress(_crash_time / CRASH_DURATION)
 			_aim_camera()
 		return
-	var blend := 1.0 - exp(-4.6 * delta)
-	_bank = lerpf(_bank, -stick.x * FULL_BANK, blend)
-	_pitch = lerpf(_pitch, stick.y * FULL_PITCH, blend)
-	_heading = wrapf(_heading + TURN_RATE * _bank / FULL_BANK * delta, -PI, PI)
-	plane.rotation = Vector3(_pitch, _heading, _bank)
-	var collision := plane.move_and_collide(-plane.basis.z * airspeed * delta, false, 0.02, true)
-	if collision != null:
-		crashed = true
-		plane.rotation = Vector3.ZERO
-		_visual.hide()
-		_burst.set_progress(0.0)
-		_camera_target = plane.global_position + Vector3.UP * 1.1 * _burst.scale.y
-		_aim_camera()
-		ground_impact.emit()
-		return
-	var bounds := Layout.BOUNDS.grow(64.0)
-	if not bounds.has_point(Vector2(plane.position.x, plane.position.z)):
-		plane.position = Vector3(
-			wrapf(plane.position.x, bounds.position.x, bounds.end.x),
-			plane.position.y,
-			wrapf(plane.position.z, bounds.position.y, bounds.end.y)
-		)
-	landmarks.update_near(plane.position)
 	if bird != null:
+		_steer(stick.y * FULL_PITCH, -stick.x * FULL_BANK, delta)
+		if plane.move_and_collide(-plane.basis.z * airspeed * delta, false, SWEEP_MARGIN, true) != null:
+			_crash()
+			return
 		bird.advance_flight(delta, _pitch / FULL_PITCH)
+	elif _driving:
+		_drive(delta)
 	else:
-		vehicle.advance_flight_visual(delta)
+		_fly(stick, delta)
+		if not _driving and not crashed:
+			vehicle.advance_flight_visual(delta)
+	if crashed:
+		return
+	if not _driving:
+		var bounds := Layout.BOUNDS.grow(64.0)
+		if not bounds.has_point(Vector2(plane.position.x, plane.position.z)):
+			plane.position = Vector3(
+				wrapf(plane.position.x, bounds.position.x, bounds.end.x),
+				plane.position.y,
+				wrapf(plane.position.z, bounds.position.y, bounds.end.y)
+			)
+	landmarks.update_near(vehicle.position if _driving else plane.position)
 	_chase_camera(true)
 
 
-func _chase_camera(check_sight: bool) -> void:
-	var forward := -plane.global_basis.z
-	var heading := Vector3(forward.x, 0.0, forward.z).normalized()
+func _steer(pitch: float, bank: float, delta: float) -> void:
+	var blend := 1.0 - exp(-4.6 * delta)
+	_bank = lerpf(_bank, bank, blend)
+	_pitch = lerpf(_pitch, pitch, blend)
+	_heading = wrapf(_heading + TURN_RATE * _bank / FULL_BANK * delta, -PI, PI)
+	plane.rotation = Vector3(_pitch, _heading, _bank)
+
+
+func _fly(stick: Vector2, delta: float) -> void:
+	var previous_basis := plane.global_basis
 	var centre := plane.global_position
+	var below := Vector3(centre.x, -12.0, centre.z)
+	var surface := _ground_ray(centre + Vector3.UP, below, _flight_mask)
+	var altitude_surface := surface
+	if not surface.is_empty() and not surface.collider.is_in_group(&"driving_terrain") and not surface.collider.is_in_group(&"flight_water"):
+		altitude_surface = _ground_ray(centre + Vector3.UP, below, Layout.FLIGHT_SURFACE_MASK)
+	_altitude = maxf(0.0, centre.y - float(altitude_surface.position.y)) if not altitude_surface.is_empty() else maxf(0.0, centre.y)
+	for id in _obstacle_contacts.keys():
+		_obstacle_contacts[id] -= delta
+		if _obstacle_contacts[id] <= 0.0:
+			_obstacle_contacts.erase(id)
+	_approach_cooldown = maxf(0.0, _approach_cooldown - delta)
+	if phase == Phase.TAKEOFF:
+		_lift(stick, delta)
+	elif phase == Phase.LANDING:
+		_dive_time = _dive_time + delta if stick.y < -0.62 else 0.0
+		if stick.y > 0.22 or _dive_time >= 0.25 or not _approach_supported(surface):
+			phase = Phase.AIRBORNE
+			_approach_cooldown = 0.55
+			_recovering = true
+			_cruise(stick, delta)
+		else:
+			_descend(stick, surface.normal, delta)
+	else:
+		_cruise(stick, delta)
+		var shallow := stick.y <= 0.22 and _velocity.y < -0.7 and _velocity.y > -8.8 and absf(_pitch) < deg_to_rad(14.0) and absf(_bank) < 1.65 * vehicle.flight_profile.max_bank
+		_approach_time = _approach_time + delta if shallow and _approach_cooldown == 0.0 else 0.0
+		if _approach_time >= 0.05 and _approach_supported(surface):
+			phase = Phase.LANDING
+			_dive_time = 0.0
+			_approach_time = 0.0
+	_sweep(previous_basis, delta)
+	airspeed = _velocity.length()
+	if phase == Phase.TAKEOFF and not crashed:
+		var climbing := not _lift_failed and _altitude >= 1.55 and _velocity.y > 1.5 and plane.global_position.y > centre.y
+		_climb_time = _climb_time + delta if climbing else 0.0
+		if _climb_time >= 0.22:
+			phase = Phase.AIRBORNE
+			_approach_cooldown = 0.55
+			_recovering = true
+
+
+func _cruise(stick: Vector2, delta: float) -> void:
+	_steer(stick.y * FULL_PITCH, -stick.x * FULL_BANK, delta)
+	var target := -plane.global_basis.z * AIRSPEED
+	_velocity = _velocity.move_toward(target, 13.0 * delta) if _recovering else target
+	_recovering = _velocity != target
+
+
+func _ground_ray(from: Vector3, to: Vector3, mask: int) -> Dictionary:
+	var query := PhysicsRayQueryParameters3D.create(from, to, mask, _flight_exclusions)
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+func _ground_at_gear(pose: Transform3D, cast_depth: float) -> Vector3:
+	var normal := Vector3.ZERO
+	var anchor := Vector3.ZERO
+	var mean := Vector3.ZERO
+	var minimum_normal_y := cos(vehicle.flight_profile.max_slope)
+	for wheel in vehicle.flight_support_points:
+		var point := pose * wheel
+		var hit := _ground_ray(point + Vector3.UP * 1.8, point + Vector3.DOWN * cast_depth, _flight_mask)
+		if hit.is_empty() or not hit.collider.is_in_group(&"driving_terrain") or hit.normal.y < minimum_normal_y:
+			return Vector3.INF
+		var contact: Vector3 = hit.position
+		if normal.is_zero_approx():
+			anchor = contact
+		elif absf((contact - anchor).dot(normal.normalized())) > 0.26:
+			return Vector3.INF
+		normal += hit.normal
+		mean += contact
+	return mean / vehicle.flight_support_points.size()
+
+
+func _approach_supported(surface: Dictionary) -> bool:
+	if _altitude > APPROACH_HEIGHT or surface.is_empty() or not surface.collider.is_in_group(&"driving_terrain") or surface.normal.y < cos(vehicle.flight_profile.max_slope):
+		return false
+	var pose := Transform3D(Basis(Vector3.UP, _heading), plane.global_position)
+	var current := _ground_at_gear(pose, APPROACH_HEIGHT + 3.0)
+	if not current.is_finite():
+		return false
+	var ground_motion := _velocity.slide(Vector3.UP)
+	var distance := clampf(ground_motion.length() * _altitude / maxf(3.0, -_velocity.y), 7.0, 76.0)
+	for offset: Vector3 in [-pose.basis.z * distance * 0.5, ground_motion.normalized() * distance]:
+		var ahead := _ground_at_gear(pose.translated(offset), APPROACH_HEIGHT + 3.0)
+		if not ahead.is_finite() or absf(ahead.y - current.y) > 0.35 + tan(vehicle.flight_profile.max_slope) * offset.length():
+			return false
+	return true
+
+
+func _descend(stick: Vector2, normal: Vector3, delta: float) -> void:
+	var profile := vehicle.flight_profile
+	var course := Basis(Vector3.UP, _heading)
+	var pitch := asin(clampf(course.z.dot(normal), -1.0, 1.0))
+	var bank := -asin(clampf(course.x.dot(normal), -1.0, 1.0))
+	bank -= stick.x * profile.max_bank * lerpf(0.2, 0.78, smoothstep(0.8, 6.0, _altitude))
+	_steer(pitch, bank, delta)
+	var forward := -plane.global_basis.z.slide(Vector3.UP).normalized()
+	var horizontal := _velocity.slide(Vector3.UP)
+	var speed := move_toward(horizontal.length(), profile.landing_speed, LANDING_DECELERATION * delta)
+	horizontal = (horizontal.normalized() * speed).move_toward(forward * speed, 8.0 * delta)
+	var slowdown := maxf(0.0, speed - profile.landing_speed) / LANDING_DECELERATION
+	var sink := clampf((_altitude - 0.65) / (1.0 + slowdown), 0.85, minf(2.7, profile.max_sink * 0.8))
+	_velocity = horizontal.slide(normal) + normal * move_toward(_velocity.dot(normal), -sink, 13.0 * delta)
+
+
+func _sweep(previous_basis: Basis, delta: float) -> void:
+	var remaining := delta
+	var landing_normal := Vector3.ZERO
+	var terrain: PhysicsBody3D
+	for iteration in 3:
+		var motion := _velocity * remaining
+		if motion.length_squared() <= 0.000001:
+			break
+		var collision := plane.move_and_collide(motion, false, SWEEP_MARGIN, true, 16)
+		if collision == null:
+			break
+		_sweep_obstacles(collision, previous_basis, delta)
+		if vehicle.damage >= 1.0:
+			_crash()
+			return
+		var support_normal := Vector3.ZERO
+		for index in collision.get_collision_count():
+			var target := collision.get_collider(index) as PhysicsBody3D
+			if target.is_in_group(&"flight_water"):
+				_crash()
+				return
+			if not target.is_in_group(&"driving_terrain"):
+				continue
+			var normal := collision.get_normal(index)
+			var gear := collision.get_local_shape(index).has_meta(&"landing_gear")
+			var closing := _contact_speed(collision, index, previous_basis, delta)
+			if gear and closing <= 0.0 and normal.y >= cos(vehicle.flight_profile.max_slope) and landing_normal.is_zero_approx() and support_normal.is_zero_approx():
+				continue
+			if not gear or not _safe_touchdown(normal, closing):
+				_crash()
+				return
+			terrain = target
+			support_normal = normal
+		if not support_normal.is_zero_approx():
+			landing_normal = support_normal
+			_velocity = _velocity.slide(landing_normal)
+		var used := clampf(collision.get_travel().dot(motion) / motion.length_squared(), 0.0, 1.0)
+		remaining *= 1.0 - used
+	if not landing_normal.is_zero_approx() and _safe_touchdown(landing_normal, maxf(0.0, -_velocity.dot(landing_normal))):
+		var pose := Transform3D(Basis(Vector3.UP, _heading), plane.global_position)
+		if not _ground_at_gear(pose, 1.8).is_finite():
+			_crash()
+		elif _road_hulls_clear(terrain, landing_normal):
+			_land(landing_normal)
+
+
+func _sweep_obstacles(collision: KinematicCollision3D, previous_basis: Basis, delta: float) -> void:
+	var impacts: Dictionary[int, Dictionary] = {}
+	for index in collision.get_collision_count():
+		var target := collision.get_collider(index) as PhysicsBody3D
+		if target.is_in_group(&"driving_terrain") or target.is_in_group(&"flight_water"):
+			continue
+		var id := target.get_instance_id()
+		var speed := _contact_speed(collision, index, previous_basis, delta)
+		if speed > 0.0 and (not impacts.has(id) or speed > impacts[id].speed):
+			impacts[id] = {"index": index, "speed": speed}
+	for id in impacts:
+		if not _obstacle_contacts.has(id):
+			var hit := impacts[id]
+			var index: int = hit.index
+			vehicle.apply_flight_impact(hit.speed, collision.get_collider(index), collision.get_normal(index), collision.get_position(index))
+			if vehicle.damage >= 1.0:
+				return
+	for index in collision.get_collision_count():
+		var target := collision.get_collider(index) as PhysicsBody3D
+		if target.is_in_group(&"driving_terrain") or target.is_in_group(&"flight_water"):
+			continue
+		_obstacle_contacts[target.get_instance_id()] = OBSTACLE_RELEASE
+		var normal := collision.get_normal(index)
+		var inward := -(_velocity - collision.get_collider_velocity(index)).dot(normal)
+		if inward > 0.0:
+			_velocity += normal * inward * 1.08
+			_recovering = true
+
+
+func _contact_speed(collision: KinematicCollision3D, index: int, previous_basis: Basis, delta: float) -> float:
+	var local := plane.to_local(collision.get_position(index))
+	var rotation_velocity := (plane.global_basis * local - previous_basis * local) / delta
+	return maxf(0.0, -(_velocity + rotation_velocity - collision.get_collider_velocity(index)).dot(collision.get_normal(index)))
+
+
+func _safe_touchdown(normal: Vector3, sink: float) -> bool:
+	var profile := vehicle.flight_profile
+	if normal.y < cos(profile.max_slope) or sink > profile.max_sink:
+		return false
+	var forward := -plane.global_basis.z
+	if absf(forward.dot(normal)) > sin(profile.max_pitch) or absf(plane.global_basis.x.dot(normal)) > sin(profile.max_bank):
+		return false
+	var motion := _velocity.slide(normal)
+	return motion.dot(forward) >= -0.25 and motion.length() <= profile.landing_speed + 3.0
+
+
+func _road_hulls_clear(terrain: PhysicsBody3D, normal: Vector3) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	var obstacle_exclusions := _flight_exclusions.duplicate()
+	obstacle_exclusions.append(terrain.get_rid())
+	var space := get_world_3d().direct_space_state
+	for child in vehicle.get_children():
+		if child is CollisionShape3D:
+			query.shape = child.shape
+			query.transform = plane.global_transform * child.transform
+			query.collision_mask = _flight_mask
+			query.exclude = obstacle_exclusions
+			if not space.intersect_shape(query, 1).is_empty():
+				return false
+			query.transform = query.transform.translated(normal * 0.04)
+			query.collision_mask = Layout.FLIGHT_SURFACE_MASK
+			query.exclude = _flight_exclusions
+			if not space.intersect_shape(query, 1).is_empty():
+				return false
+	return true
+
+
+func _land(normal: Vector3) -> void:
+	var pose := plane.global_transform
+	plane.collision_mask = 0
+	vehicle.model.reparent(vehicle, false)
+	vehicle.begin_flight_drive(pose, _velocity.slide(normal), _obstacle_contacts)
+	vehicle.set_flight_drive_paused(true)
+	_road_staged = true
+	_road_tabletop = controls.device_active and _tabletop and _down.z <= TABLETOP_Z
+	if _road_tabletop:
+		_road_tabletop_trim = _neutral_grip.x
+		_apply_tabletop_steering()
+	_driving = true
+	phase = Phase.DRIVING
+	_support_time = 0.0
+	_road_takeoff_ready = false
+	_altitude = 0.0
+
+
+func _drive(delta: float) -> void:
+	if _road_staged:
+		vehicle.set_flight_drive_paused(false)
+		_road_staged = false
+	if vehicle.damage >= 1.0 or vehicle.flight_touched_water:
+		_crash()
+		return
+	vehicle.set_controls(controls.steering, controls.throttle, controls.brake, controls.drive_tier)
+	var profile := vehicle.flight_profile
+	var normal := vehicle.flight_terrain_support
+	var supported := normal.y >= cos(profile.max_slope)
+	_support_time = _support_time + delta if supported else 0.0
+	var forward := -vehicle.global_basis.z
+	var speed := vehicle.linear_velocity.dot(forward)
+	airspeed = vehicle.linear_velocity.length()
+	var rolling := controls.brake <= 0.0 and controls.throttle >= 0.0 and not vehicle.reverse_gear
+	var fast_enough := speed >= profile.takeoff_speed * (0.86 if phase == Phase.TAKEOFF else 1.0)
+	var clear := false
+	if supported and rolling and fast_enough:
+		var ahead := vehicle.global_transform.translated(forward * clampf(speed * 0.35, 2.5, 11.0))
+		clear = _ground_at_gear(ahead, 1.3).is_finite()
+	_road_takeoff_ready = clear and _support_time >= 0.12
+	if phase != Phase.TAKEOFF:
+		return
+	if not clear:
+		phase = Phase.DRIVING
+		_support_time = 0.0
+		return
+	_takeoff_time += delta
+	if _takeoff_time >= (0.23 if profile.boost else 0.32):
+		_leave_ground()
+		_takeoff_time = 0.0
+		_climb_time = 0.0
+		_lift_failed = false
+		_blocked_throttle.clear()
+		for action in THROTTLE_ACTIONS:
+			if Input.is_action_pressed(action):
+				_blocked_throttle.append(action)
+		_fly(Vector2(controls.steering, 0.0), delta)
+
+
+func _leave_ground() -> void:
+	var pose := vehicle.global_transform
+	_velocity = vehicle.linear_velocity
+	_obstacle_contacts.clear()
+	for id in vehicle.flight_obstacle_contacts:
+		_obstacle_contacts[id] = OBSTACLE_RELEASE
+	vehicle.end_flight_drive()
+	_driving = false
+	_road_staged = false
+	plane.global_transform = pose
+	plane.reset_physics_interpolation()
+	vehicle.model.reparent(plane, false)
+	plane.collision_mask = _flight_mask
+	var angles := plane.rotation
+	_pitch = angles.x
+	_heading = angles.y
+	_bank = angles.z
+	if _road_tabletop:
+		_neutral_grip.x = _road_tabletop_trim
+	elif _tabletop and controls.device_active and _down.z > TABLETOP_Z:
+		_has_neutral = false
+		_tabletop = false
+	_road_tabletop = false
+	_tabletop_edge = controls.opposite_bottom
+
+
+func _lift(stick: Vector2, delta: float) -> void:
+	var profile := vehicle.flight_profile
+	_takeoff_time += delta
+	var forward := -plane.global_basis.z.slide(Vector3.UP).normalized()
+	var speed := _velocity.dot(forward)
+	_lift_failed = _lift_failed or speed < profile.takeoff_speed * 0.72 or _takeoff_time > 1.25
+	if _lift_failed:
+		_climb_time = 0.0
+		_steer(0.0, -stick.x * profile.max_bank * 0.35, delta)
+		_velocity += Vector3.DOWN * 9.8 * delta
+		return
+	var nose := smoothstep(0.77, 1.6, _altitude) * deg_to_rad(12.0)
+	_steer(nose, -stick.x * profile.max_bank * 0.4, delta)
+	var acceleration := forward * (10.0 if profile.boost else 2.4) + Vector3.UP * (8.0 if profile.boost else 6.2)
+	_velocity += acceleration * delta
+
+
+func _crash() -> void:
+	if _driving:
+		_leave_ground()
+	crashed = true
+	plane.collision_mask = 0
+	plane.rotation = Vector3.ZERO
+	_visual.hide()
+	_burst.set_progress(0.0)
+	_camera_target = plane.global_position + Vector3.UP * 1.1 * _burst.scale.y
+	_aim_camera()
+	ground_impact.emit()
+
+
+func _chase_camera(check_sight: bool) -> void:
+	var body: Node3D = vehicle if _driving else plane
+	var forward := -body.global_basis.z
+	var heading := Vector3(forward.x, 0.0, forward.z).normalized()
+	var centre := body.global_position
 	var eye := centre + (-heading * 10.0 + Vector3.UP * (4.0 - 2.5 * forward.y)) * _chase_scale
 	if check_sight:
-		var sight := PhysicsRayQueryParameters3D.create(centre, eye, plane.collision_mask, [plane.get_rid()])
-		var obstruction := get_world_3d().direct_space_state.intersect_ray(sight)
+		var obstruction := _ground_ray(centre, eye, _flight_mask)
 		if not obstruction.is_empty():
 			eye = obstruction.position + obstruction.normal * 0.25
 	camera.global_position = eye
@@ -187,28 +613,60 @@ func _chase_camera(check_sight: bool) -> void:
 func _aim_camera() -> void:
 	camera.look_at(_camera_target, Vector3.UP)
 	var display_roll := controls.visual_roll
-	if _tabletop:
+	if _tabletop and not _driving:
 		display_roll = PI if _tabletop_edge else 0.0
 	camera.rotate_object_local(Vector3.BACK, display_roll)
 
 
 func set_paused(value: bool) -> void:
+	if value == paused:
+		return
 	paused = value
+	if _driving and not _road_staged:
+		vehicle.set_flight_drive_paused(value)
 
 
 func calibrate() -> void:
+	if _driving:
+		if _road_tabletop:
+			_road_tabletop_trim = _tabletop_tilt()
+			_apply_tabletop_steering()
+		else:
+			controls.calibrate()
+		return
 	_has_neutral = false
 	_pilot_input(0.0)
 
 
 func restart() -> void:
+	if _driving:
+		_leave_ground()
+	if vehicle != null:
+		vehicle.repair_damage()
 	paused = false
 	crashed = false
+	phase = Phase.AIRBORNE
 	_crash_time = 0.0
 	_pitch = 0.0
 	_bank = 0.0
 	_heading = 0.0
+	airspeed = AIRSPEED if vehicle != null else BIRD_AIRSPEED
+	_velocity = Vector3.FORWARD * airspeed
+	_altitude = AIR_START.y
+	_recovering = false
+	_approach_time = 0.0
+	_approach_cooldown = 0.0
+	_dive_time = 0.0
+	_support_time = 0.0
+	_road_takeoff_ready = false
+	_takeoff_time = 0.0
+	_climb_time = 0.0
+	_lift_failed = false
+	_blocked_throttle.clear()
+	_obstacle_contacts.clear()
+	plane.collision_mask = _flight_mask
 	plane.transform = Transform3D(Basis.IDENTITY, AIR_START)
+	plane.reset_physics_interpolation()
 	if bird != null:
 		bird.reset_pose()
 	_visual.show()
