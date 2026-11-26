@@ -1,14 +1,15 @@
 # Port Alder vehicle landing and takeoff
 
-The desktop flight cycle passed 827 checks at fixed 60 Hz. Each case starts in Garage → Fly. Approach fixtures place the vehicle near the case location at cruise speed. Control events then drive the approach, contact, taxi, braking and flight. The touch cases inject separate GO, BRAKE and takeoff contacts into the viewport.
+The desktop flight cycle runs at fixed 60 Hz. Each case starts in Garage → Fly. Approach fixtures place the vehicle near the case location at cruise speed. Control events then drive the approach, contact, taxi, braking and flight. The touch cases inject landing, GO, BRAKE and takeoff contacts into the viewport.
 
 - Airplane touched down at 22.58 m/s, took the taxiway into town, stopped, reversed, turned and drove forward again. One touchdown step traveled 0.38 m and the camera traveled 0.38 m. Paint, exterior, audio playback and ground momentum survived the handoff.
 - The hangar tests recorded harmless contact, damage, a fatal strike, repeated contacts after separating on the ground and a hit in the same physics update as landing. A damaged Airplane reached 6.38 m/s after 55 acceleration ticks. The repaired aircraft reached 8.25 m/s with the same input.
 - Rolling takeoff was exercised with Airplane and Rally Pickup, including a brake abort and a hangar hit during liftoff. The pickup landed on open ground and drove onto the airfield access road. Excavator and Forklift landed and took off with boost. The boost cases exercised pause, abort, retry, restart and a Forklift hangar hit.
 - All three birds still flew and respawned after ground impact. The separate Free Drive airfield check taxied into town, and the Free Drive wreck check passed 35 assertions.
 - Injected tabletop gravity preserved the camera roll and HUD edge at touchdown. The check also exercised tilt steering, centring and switching edges after raising the device. A hangar overflight showed altitude above ground. A pitched Rally Pickup touchdown waited for the road body to clear the runway.
+- A low, level approach offered **LANDING** beside GO and stayed airborne until a fresh tap or **F**. The action disappeared above range and over the sea. The next qualifying approach accepted a fresh press after ignoring a held key or an earlier touch release. At 1 m above the runway, the Airplane slowed while keeping its gear clear and then touched down at about 23 m/s. An approach descending faster than it could safely arrest stayed unavailable.
 
-CoreDevice installed and launched the signed Release, version 0.5.0 (18), on Pp’s eighth-generation iPad. Loading its bundled game pack on desktop passed the 20-check landing case. Physical iPad handling and audio observations are pending. The flight logs, native build and device receipts are under `build/flight-cycles/`.
+CoreDevice installed and launched signed Release 0.5.0 (19) on Pp’s eighth-generation iPad running iPadOS 26.7.3. The bundled game pack passed all 58 desktop checks for landing eligibility, input, low approaches and impacts. Physical iPad handling and audio observations are pending. The flight logs, native build and device receipts are under `build/flight-cycles/`.
 
 Run the flight cycle from this project directory.
 

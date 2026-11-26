@@ -18,6 +18,8 @@ const CRASH_DURATION := 1.15
 const TABLETOP_Z := -cos(deg_to_rad(35.0))
 const APPROACH_HEIGHT := 24.0
 const LANDING_DECELERATION := 13.0
+const LANDING_SINK_ACCELERATION := 13.0
+const LANDING_SPEED_MARGIN := 3.0
 const THROTTLE_ACTIONS: Array[StringName] = [&"accelerate", &"accelerate_fast", &"accelerate_max"]
 const SWEEP_MARGIN := 0.02
 const OBSTACLE_RELEASE := 0.15
@@ -57,8 +59,7 @@ var _flight_exclusions: Array[RID] = []
 var _velocity := Vector3.ZERO
 var _altitude := AIR_START.y
 var _recovering := false
-var _approach_time := 0.0
-var _approach_cooldown := 0.0
+var _landing_ready := false
 var _dive_time := 0.0
 var _driving := false
 var _road_staged := false
@@ -133,6 +134,17 @@ func uses_road_controls() -> bool:
 
 func altitude() -> float:
 	return plane.position.y if bird != null else _altitude
+
+
+func can_land() -> bool:
+	return phase == Phase.AIRBORNE and not paused and not crashed and _landing_ready
+
+
+func request_landing() -> void:
+	if can_land():
+		phase = Phase.LANDING
+		_landing_ready = false
+		_dive_time = 0.0
 
 
 func takeoff_label() -> String:
@@ -272,34 +284,35 @@ func _fly(stick: Vector2, delta: float) -> void:
 		_obstacle_contacts[id] -= delta
 		if _obstacle_contacts[id] <= 0.0:
 			_obstacle_contacts.erase(id)
-	_approach_cooldown = maxf(0.0, _approach_cooldown - delta)
+	_landing_ready = false
 	if phase == Phase.TAKEOFF:
 		_lift(stick, delta)
 	elif phase == Phase.LANDING:
 		_dive_time = _dive_time + delta if stick.y < -0.62 else 0.0
 		if stick.y > 0.22 or _dive_time >= 0.25 or not _approach_supported(surface):
 			phase = Phase.AIRBORNE
-			_approach_cooldown = 0.55
 			_recovering = true
 			_cruise(stick, delta)
 		else:
-			_descend(stick, surface.normal, delta)
+			_descend(stick, surface, delta)
 	else:
 		_cruise(stick, delta)
-		var shallow := stick.y <= 0.22 and _velocity.y < -0.7 and _velocity.y > -8.8 and absf(_pitch) < deg_to_rad(14.0) and absf(_bank) < 1.65 * vehicle.flight_profile.max_bank
-		_approach_time = _approach_time + delta if shallow and _approach_cooldown == 0.0 else 0.0
-		if _approach_time >= 0.05 and _approach_supported(surface):
-			phase = Phase.LANDING
-			_dive_time = 0.0
-			_approach_time = 0.0
 	_sweep(previous_basis, delta)
 	airspeed = _velocity.length()
+	if phase == Phase.AIRBORNE and not crashed:
+		_landing_ready = (
+			stick.y <= 0.22
+			and _velocity.y > -8.8 and _velocity.y <= 0.45
+			and _velocity.dot(-plane.global_basis.z) > 0.0 and airspeed <= AIRSPEED + 3.0
+			and absf(_pitch) < deg_to_rad(14.0) and absf(_bank) < 1.65 * vehicle.flight_profile.max_bank
+			and _approach_supported(surface)
+			and _gear_clearance(surface) > _descent_stopping_distance(surface.normal) + SWEEP_MARGIN
+		)
 	if phase == Phase.TAKEOFF and not crashed:
 		var climbing := not _lift_failed and _altitude >= 1.55 and _velocity.y > 1.5 and plane.global_position.y > centre.y
 		_climb_time = _climb_time + delta if climbing else 0.0
 		if _climb_time >= 0.22:
 			phase = Phase.AIRBORNE
-			_approach_cooldown = 0.55
 			_recovering = true
 
 
@@ -351,8 +364,24 @@ func _approach_supported(surface: Dictionary) -> bool:
 	return true
 
 
-func _descend(stick: Vector2, normal: Vector3, delta: float) -> void:
+func _gear_clearance(surface: Dictionary) -> float:
+	var clearance := INF
+	var pose := plane.global_transform
+	var point: Vector3 = surface.position
+	var normal: Vector3 = surface.normal
+	for wheel in vehicle.flight_support_points:
+		clearance = minf(clearance, (pose * wheel - point).dot(normal))
+	return clearance
+
+
+func _descent_stopping_distance(normal: Vector3) -> float:
+	var sink := maxf(0.0, -_velocity.dot(normal))
+	return sink * sink / (2.0 * LANDING_SINK_ACCELERATION)
+
+
+func _descend(stick: Vector2, surface: Dictionary, delta: float) -> void:
 	var profile := vehicle.flight_profile
+	var normal: Vector3 = surface.normal
 	var course := Basis(Vector3.UP, _heading)
 	var pitch := asin(clampf(course.z.dot(normal), -1.0, 1.0))
 	var bank := -asin(clampf(course.x.dot(normal), -1.0, 1.0))
@@ -364,7 +393,10 @@ func _descend(stick: Vector2, normal: Vector3, delta: float) -> void:
 	horizontal = (horizontal.normalized() * speed).move_toward(forward * speed, 8.0 * delta)
 	var slowdown := maxf(0.0, speed - profile.landing_speed) / LANDING_DECELERATION
 	var sink := clampf((_altitude - 0.65) / (1.0 + slowdown), 0.85, minf(2.7, profile.max_sink * 0.8))
-	_velocity = horizontal.slide(normal) + normal * move_toward(_velocity.dot(normal), -sink, 13.0 * delta)
+	if speed > profile.landing_speed + LANDING_SPEED_MARGIN:
+		var clearance := _gear_clearance(surface) - _descent_stopping_distance(normal) - SWEEP_MARGIN
+		sink = minf(sink, maxf(0.0, clearance) / (1.0 + slowdown))
+	_velocity = horizontal.slide(normal) + normal * move_toward(_velocity.dot(normal), -sink, LANDING_SINK_ACCELERATION * delta)
 
 
 func _sweep(previous_basis: Basis, delta: float) -> void:
@@ -395,7 +427,7 @@ func _sweep(previous_basis: Basis, delta: float) -> void:
 			var closing := _contact_speed(collision, index, previous_basis, delta)
 			if gear and closing <= 0.0 and normal.y >= cos(vehicle.flight_profile.max_slope) and landing_normal.is_zero_approx() and support_normal.is_zero_approx():
 				continue
-			if not gear or not _safe_touchdown(normal, closing):
+			if phase == Phase.AIRBORNE or not gear or not _safe_touchdown(normal, closing):
 				_crash()
 				return
 			terrain = target
@@ -456,7 +488,7 @@ func _safe_touchdown(normal: Vector3, sink: float) -> bool:
 	if absf(forward.dot(normal)) > sin(profile.max_pitch) or absf(plane.global_basis.x.dot(normal)) > sin(profile.max_bank):
 		return false
 	var motion := _velocity.slide(normal)
-	return motion.dot(forward) >= -0.25 and motion.length() <= profile.landing_speed + 3.0
+	return motion.dot(forward) >= -0.25 and motion.length() <= profile.landing_speed + LANDING_SPEED_MARGIN
 
 
 func _road_hulls_clear(terrain: PhysicsBody3D, normal: Vector3) -> bool:
@@ -654,8 +686,7 @@ func restart() -> void:
 	_velocity = Vector3.FORWARD * airspeed
 	_altitude = AIR_START.y
 	_recovering = false
-	_approach_time = 0.0
-	_approach_cooldown = 0.0
+	_landing_ready = false
 	_dive_time = 0.0
 	_support_time = 0.0
 	_road_takeoff_ready = false

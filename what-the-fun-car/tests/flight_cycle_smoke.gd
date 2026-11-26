@@ -12,7 +12,7 @@ const RUNWAY_HEADING := -PI * 0.5
 const WEST_THRESHOLD := Vector3(Layout.RUNWAY.position.x, 12.0, Layout.RUNWAY.position.y + Layout.RUNWAY.size.y * 0.5)
 const MEADOW_THRESHOLD := Vector3(-210.0, 12.0, -245.0)
 const GO_FINGER := 3
-const TAKEOFF_FINGER := 7
+const ACTION_FINGER := 7
 
 var game: RacingGame
 var flight: Flight
@@ -134,11 +134,11 @@ func _land(position: Vector3, heading: float, touchdown_contact := false) -> boo
 
 func _descend(heading: float, touchdown_contact := false) -> bool:
 	var start := flight.plane.global_position
-	Input.action_press("brake", 0.25)
+	if flight.phase == Flight.Phase.AIRBORNE and not await _begin_approach():
+		return false
 	var previous := flight.plane.global_position
 	var camera := flight.camera.global_position
-	var approach_speed := 0.0
-	var landing := false
+	var approach_speed := flight.airspeed
 	var landing_readout := false
 	var earlier_impacts := impact_speeds.size()
 	var impact_frame := -1
@@ -150,15 +150,12 @@ func _descend(heading: float, touchdown_contact := false) -> bool:
 			impact_frame = frame
 		var phase := flight.phase
 		if phase == Flight.Phase.LANDING:
-			landing = true
 			landing_readout = landing_readout or game.hud._flight_status.text == "LANDING"
-			Input.action_release("brake")
 		if phase == Flight.Phase.DRIVING:
-			Input.action_release("brake")
 			var motion := flight.vehicle.global_position.distance_to(previous)
 			var camera_step := flight.camera.global_position.distance_to(camera)
 			var forward := -flight.vehicle.global_basis.z
-			_check(landing and landing_readout, "approach shows LANDING before touching down")
+			_check(landing_readout, "approach shows LANDING before touching down")
 			var nominal_step := approach_speed / Engine.physics_ticks_per_second
 			_check(motion < nominal_step * 1.45 + 0.05 and camera_step < 3.0 and forward.dot(-Basis(Vector3.UP, heading).z) > 0.98, "touchdown preserves position, camera and heading")
 			if touchdown_contact:
@@ -175,7 +172,6 @@ func _descend(heading: float, touchdown_contact := false) -> bool:
 		previous = flight.plane.global_position
 		camera = flight.camera.global_position
 		approach_speed = flight.airspeed
-	Input.action_release("brake")
 	return _check(false, "shallow approach failed to touch down at %s (pose %s, phase %s, crashed %s)" % [start, flight.plane.global_position, Flight.Phase.keys()[flight.phase], flight.crashed])
 
 
@@ -227,9 +223,15 @@ func _landing() -> bool:
 func _rejections() -> bool:
 	if not await _launch(AIRCRAFT):
 		return false
-	_place_airborne(Vector3(-210.0, 3.0, -339.0), RUNWAY_HEADING)
-	await _frames(80)
-	_check(not flight.crashed and flight.plane.global_position.x > -170.0 and absf(flight.plane.global_position.y - 3.0) < 0.4 and flight.phase == Flight.Phase.AIRBORNE, "a low level flyby stays airborne")
+	if not await _manual_landing_controls():
+		return false
+	await _very_low_landing()
+	game.hud.restart_requested.emit()
+	_place_airborne(Vector3(-210.0, 1.45, -339.0), RUNWAY_HEADING, deg_to_rad(-12.0))
+	Input.action_press("brake", 0.35)
+	if not await _expect_crash("low rapid descent", 45, true):
+		return false
+	game.hud.restart_requested.emit()
 	_place_airborne(WEST_THRESHOLD, RUNWAY_HEADING)
 	if not await _begin_approach():
 		return false
@@ -263,21 +265,21 @@ func _rejections() -> bool:
 	game.hud.restart_requested.emit()
 	_place_airborne(Vector3(-210.0, 11.0, -339.0), RUNWAY_HEADING, deg_to_rad(-32.0))
 	Input.action_press("brake")
-	var rejected := await _expect_crash("steep runway impact", 100)
+	var rejected := await _expect_crash("steep runway impact", 100, true)
 	Input.action_release("brake")
 	if not rejected:
 		return false
 	game.hud.restart_requested.emit()
 	_place_airborne(Vector3(-210.0, 10.0, -480.0), RUNWAY_HEADING, deg_to_rad(-26.0))
 	Input.action_press("brake", 0.8)
-	rejected = await _expect_crash("open-water impact", 120)
+	rejected = await _expect_crash("open-water impact", 120, true)
 	Input.action_release("brake")
 	if not rejected:
 		return false
 	_place_airborne(Vector3(-212.0, 3.0, -341.0), RUNWAY_HEADING, deg_to_rad(-8.0), deg_to_rad(35.0))
 	Input.action_press("steer_left", 0.85)
 	Input.action_press("brake", 0.25)
-	if not await _expect_crash("wing-first runway impact", 70):
+	if not await _expect_crash("wing-first runway impact", 70, true):
 		return false
 	_place_airborne(Vector3(-93.0, 4.5, 315.0), PI)
 	if not await _expect_crash("coast ridge impact", 95):
@@ -293,14 +295,16 @@ func _rejections() -> bool:
 		return false
 	_place_airborne(hangar.global_position + Vector3(-8.0, 12.3, 0.0), RUNWAY_HEADING, deg_to_rad(-10.0))
 	Input.action_press("brake", 0.3)
-	var used_roof := false
+	var offered_roof := false
 	for frame in 28:
 		await physics_frame
-		used_roof = used_roof or flight.phase in [Flight.Phase.LANDING, Flight.Phase.DRIVING]
-		if flight.crashed:
+		if flight.crashed or flight.plane.global_position.x > hangar.global_position.x + 7.0:
 			break
+		offered_roof = offered_roof or flight.can_land() or game.hud._flight_action.is_visible_in_tree()
+		if frame == 2:
+			_tap_f()
 	Input.action_release("brake")
-	_check(not used_roof, "descending onto the hangar roof never treats it as landing support")
+	_check(not offered_roof and flight.phase == Flight.Phase.AIRBORNE, "descending onto the hangar roof hides landing and refuses F")
 	game.hud.restart_requested.emit()
 	var runway_edge := Vector3(WEST_THRESHOLD.x, WEST_THRESHOLD.y, Layout.RUNWAY.position.y + 1.0)
 	if not await _land(runway_edge, RUNWAY_HEADING):
@@ -311,25 +315,103 @@ func _rejections() -> bool:
 
 func _begin_approach() -> bool:
 	Input.action_press("brake", 0.25)
+	await _frames(4)
+	for frame in 120:
+		if flight.can_land() or flight.phase != Flight.Phase.AIRBORNE or flight.crashed:
+			break
+		await physics_frame
+	var available := flight.can_land() and flight.phase == Flight.Phase.AIRBORNE
+	if available:
+		_tap_f()
+	Input.action_release("brake")
+	return _check(available and flight.phase == Flight.Phase.LANDING and not flight.crashed, "F starts an eligible controlled landing (pose %s)" % flight.plane.global_position)
+
+
+func _very_low_landing() -> void:
+	game.hud.restart_requested.emit()
+	_place_airborne(Vector3(-216.0, 1.0, -339.0), RUNWAY_HEADING)
+	await _frames(5)
+	if not _check(flight.can_land() and flight.phase == Flight.Phase.AIRBORNE and is_equal_approx(flight.airspeed, Flight.AIRSPEED), "level cruise close to the runway offers landing"):
+		return
+	_tap_f()
+	var clearance := INF
+	for frame in 30:
+		await physics_frame
+		if flight.crashed:
+			break
+		for point in flight.vehicle.flight_support_points:
+			clearance = minf(clearance, flight.altitude() + (flight.plane.global_basis * point).y)
+	var speed := flight.airspeed
+	var landing_speed := flight.vehicle.flight_profile.landing_speed
+	if not _check(flight.phase == Flight.Phase.LANDING and not flight.crashed and clearance > 0.0 and speed > landing_speed + 3.0 and speed < Flight.AIRSPEED - 2.0, "low landing preserves gear clearance while slowing (clearance %.2f m, speed %.2f m/s)" % [clearance, speed]):
+		return
+	print("LOW LANDING speed=%.2f m/s minimum_gear_clearance=%.2f m before touchdown" % [speed, clearance])
+	await _descend(RUNWAY_HEADING)
+
+
+func _manual_landing_controls() -> bool:
+	var button := game.hud._flight_action
+	_tap_f()
+	await _frames(3)
+	_check(flight.phase == Flight.Phase.AIRBORNE and not flight.can_land() and not button.is_visible_in_tree(), "high flight hides and refuses landing")
+	_place_airborne(Vector3(-210.0, 3.0, -480.0), RUNWAY_HEADING)
+	await _frames(5)
+	_key_f(true)
+	await _frames(3)
+	_check(flight.phase == Flight.Phase.AIRBORNE and not flight.can_land() and not button.is_visible_in_tree(), "low flight over water hides and refuses landing")
+	_place_airborne(Vector3(-210.0, 3.0, -339.0), RUNWAY_HEADING)
+	await _frames(80)
+	_key_f(true, true)
+	await _frames(3)
+	_key_f(false)
+	var eligible := flight.can_land() and button.is_visible_in_tree() and not button.disabled and button.text.begins_with("LANDING")
+	if not _check(eligible and not flight.crashed and flight.plane.global_position.x > -170.0 and absf(flight.plane.global_position.y - 3.0) < 0.4 and flight.phase == Flight.Phase.AIRBORNE and not game.hud._flight_status.is_visible_in_tree(), "the low level flyby offers landing without descending, even while F repeats"):
+		return false
+	var gas := game.hud._accelerator
+	var go_center := gas.get_global_transform_with_canvas() * (gas.texture_normal.get_size() * 0.5)
+	_check(absf(_action_point().y - go_center.y) < 2.0, "LANDING occupies the airborne pedal position near GO")
+	var stale_point := _action_point()
+	_touch(ACTION_FINGER, stale_point, true)
+	Input.action_press("accelerate")
+	await _frames(20)
+	_tap_f()
+	await _frames(3)
+	_check(flight.phase == Flight.Phase.AIRBORNE and not flight.can_land() and not button.is_visible_in_tree(), "climbing hides landing and rejects a fresh F")
+	Input.action_release("accelerate")
 	for frame in 120:
 		await physics_frame
-		if flight.phase == Flight.Phase.LANDING or flight.crashed:
+		if flight.can_land() or flight.crashed:
 			break
-	Input.action_release("brake")
-	return _check(flight.phase == Flight.Phase.LANDING and not flight.crashed, "controlled descent enters landing")
+	await _frames(2)
+	if not _check(flight.can_land() and button.is_visible_in_tree() and flight.phase == Flight.Phase.AIRBORNE, "landing reappears when the plane levels out"):
+		return false
+	_touch(ACTION_FINGER, stale_point, false)
+	await _frames(2)
+	_check(flight.phase == Flight.Phase.AIRBORNE, "stale touch release cannot request landing")
+	var point := _action_point()
+	_touch(ACTION_FINGER, point, true)
+	_touch(ACTION_FINGER, point, false)
+	await _frames(3)
+	if not _check(flight.phase == Flight.Phase.LANDING and game.hud._flight_status.text == "LANDING" and not button.is_visible_in_tree(), "a fresh landing touch starts descent and shows the landing status"):
+		return false
+	return await _descend(RUNWAY_HEADING)
 
 
-func _expect_crash(context: String, limit: int) -> bool:
+func _expect_crash(context: String, limit: int, check_landing_offer := false) -> bool:
 	var model := flight.vehicle.model
 	var position := flight.plane.global_position
 	var assisted := false
+	var offered := false
 	for frame in limit:
 		await physics_frame
 		assisted = assisted or flight.phase == Flight.Phase.LANDING
+		offered = offered or flight.can_land()
 		if flight.crashed:
 			break
 	if not _check(not assisted and flight.crashed and flight.plane.global_position.distance_to(position) > 1.0, "%s explodes without entering landing (pose %s, crashed %s, assisted %s)" % [context, flight.plane.global_position, flight.crashed, assisted]):
 		return false
+	if check_landing_offer:
+		_check(not offered, context + " does not offer landing")
 	print("CRASH %s at %s" % [context, flight.plane.global_position])
 	Driver.release()
 	await _frames(78)
@@ -457,12 +539,12 @@ func _rolling() -> bool:
 		return false
 	_key_f(true)
 	await _frames(3)
-	_check(game.hud._flight_takeoff.disabled and flight.phase == Flight.Phase.DRIVING, "early takeoff is disabled at rest")
+	_check(game.hud._flight_action.disabled and flight.phase == Flight.Phase.DRIVING, "early takeoff is disabled at rest")
 	if not await _until_takeoff_ready(true):
 		return false
 	_key_f(true, true)
 	await _frames(12)
-	_check(flight.phase == Flight.Phase.DRIVING and flight.can_takeoff() and not game.hud._flight_takeoff.disabled, "a held early key and key repeat leave a ready vehicle driving")
+	_check(flight.phase == Flight.Phase.DRIVING and flight.can_takeoff() and not game.hud._flight_action.disabled, "a held early key and key repeat leave a ready vehicle driving")
 	_key_f(false)
 	Input.action_press("brake")
 	_tap_f()
@@ -526,7 +608,7 @@ func _boost() -> bool:
 		_key_f(true, true)
 		await _frames(18)
 		_key_f(false)
-		_check(flight.phase == Flight.Phase.AIRBORNE and not flight.can_takeoff() and not Input.is_action_pressed("accelerate") and not game.hud._flight_takeoff.is_visible_in_tree(), "repeat F and the previous GO finger cannot boost once airborne")
+		_check(flight.phase == Flight.Phase.AIRBORNE and not flight.can_takeoff() and not Input.is_action_pressed("accelerate") and not game.hud._flight_action.is_visible_in_tree(), "repeat F and the previous GO finger cannot boost once airborne")
 		if vehicle == EXCAVATOR:
 			Input.action_press("accelerate", 0.35)
 			await _frames(46)
@@ -575,7 +657,7 @@ func _birds() -> bool:
 		var name: String = BirdVisual.NAMES[species]
 		if not await _choose_flight(name):
 			return false
-		_check(flight.vehicle == null and flight.bird.species == species and not game.hud._accelerator.is_visible_in_tree() and not game.hud._flight_takeoff.is_visible_in_tree(), name + " enters its usual bird flight")
+		_check(flight.vehicle == null and flight.bird.species == species and not game.hud._accelerator.is_visible_in_tree() and not game.hud._flight_action.is_visible_in_tree(), name + " enters its usual bird flight")
 		var launch := flight.plane.global_position
 		Input.action_press("accelerate")
 		await _frames(65)
@@ -666,16 +748,17 @@ func _abort_takeoff(mode: String) -> bool:
 
 func _lift_off(context: String, touchscreen: bool, pause_in_climb := false) -> bool:
 	await process_frame
-	var button := game.hud._flight_takeoff
+	var button := game.hud._flight_action
 	var label := "BOOST TAKE OFF" if flight.vehicle.flight_profile.boost else "TAKE OFF"
 	if not _check(button.is_visible_in_tree() and not button.disabled and button.text.begins_with(label), context + " shows its enabled takeoff action"):
 		return false
+	_check(button.position.is_equal_approx(game.hud._work_button.position), context + " keeps takeoff in the ground context position")
 	var initial := flight.vehicle.global_position
 	var entering_speed := _forward_speed()
 	if touchscreen:
-		var location := button.get_global_transform_with_canvas() * (button.size * 0.5)
-		_touch(TAKEOFF_FINGER, location, true)
-		_touch(TAKEOFF_FINGER, location, false)
+		var location := _action_point()
+		_touch(ACTION_FINGER, location, true)
+		_touch(ACTION_FINGER, location, false)
 		_check(Input.is_action_pressed("accelerate"), "second finger requests takeoff with GO still held")
 	else:
 		_tap_f()
@@ -717,6 +800,11 @@ func _lift_off(context: String, touchscreen: bool, pause_in_climb := false) -> b
 func _tap_f() -> void:
 	_key_f(true)
 	_key_f(false)
+
+
+func _action_point() -> Vector2:
+	var button := game.hud._flight_action
+	return button.get_global_transform_with_canvas() * (button.size * 0.5)
 
 
 func _key_f(pressed: bool, echo := false) -> void:

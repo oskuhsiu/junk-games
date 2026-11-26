@@ -821,7 +821,9 @@ func _update_duty_hud() -> void:
 
 func _operate() -> void:
 	if flight != null:
-		flight.request_takeoff()
+		match flight.phase:
+			Flight.Phase.AIRBORNE: flight.request_landing()
+			Flight.Phase.DRIVING: flight.request_takeoff()
 		return
 	if running and tailwind != null:
 		tailwind.use(car)
@@ -906,7 +908,9 @@ func _update_flight_hud(on_road: bool) -> void:
 		car.speed_kph if on_road else flight.altitude(), on_road, status,
 		car.damage if flight.vehicle != null else 0.0
 	)
-	hud.set_flight_takeoff(flight.takeoff_label(), flight.can_takeoff())
+	var landing_available := flight.can_land()
+	var action := "LANDING" if landing_available else flight.takeoff_label()
+	hud.set_flight_action(action, landing_available or flight.can_takeoff(), landing_available)
 
 
 func _process(delta: float) -> void:
