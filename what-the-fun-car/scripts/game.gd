@@ -1396,7 +1396,7 @@ func _advance_race(delta: float, progress: float) -> void:
 					var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
 					if reference.size() == 3:
 						split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
-				hud.show_message(split_message, 2.0)
+				hud.show_message(split_message, 2.0, true)
 				audio.play_cue("split")
 				_update_race_hud()
 		if _next_checkpoint < track.checkpoint_offsets.size():

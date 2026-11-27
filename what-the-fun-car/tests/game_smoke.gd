@@ -46,6 +46,9 @@ func _run() -> void:
 	assert(game.course_index == 0 and game.vehicle_index == 0 and game.event_index == 0)
 	assert(not game.running and not game.finished and is_zero_approx(game.best_lap))
 	assert(game.gates == null)
+	if "--large-hud" in OS.get_cmdline_user_args():
+		await _verify_large_hud()
+		return
 	await _verify_pause_and_restart()
 	await _verify_early_finish()
 	for course in range(COURSE_KEYS.size()):
@@ -397,6 +400,125 @@ func _select(course: int, vehicle: int, event: int) -> void:
 
 func _section(course: int, vehicle: int, event: int) -> String:
 	return "%s/%s/%s" % [COURSE_KEYS[course], VEHICLE_KEYS[vehicle], EVENT_KEYS[event]]
+
+
+func _verify_large_hud() -> void:
+	var hud := game.hud
+	var section := game._record_section()
+	hud._garage_preferences.pressed.emit()
+	hud._preference_tabs[&"Comfort"].pressed.emit()
+	hud.find_child("hud_size_increase", true, false).pressed.emit()
+	assert(hud._timing.is_visible_in_tree() and hud._timing.scale.x == 1.25)
+	hud.find_child("Cancel", true, false).pressed.emit()
+	assert(hud._timing.scale.x == 1.0 and not hud._timing.is_visible_in_tree())
+	assert(not game._record.has_section_key("driving", "hud_size"))
+	var captures := ""
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--hud-captures="):
+			captures = argument.trim_prefix("--hud-captures=")
+	for large: bool in [false, true]:
+		if large:
+			hud._garage_preferences.pressed.emit()
+			hud._preference_tabs[&"Comfort"].pressed.emit()
+			hud.find_child("hud_size_increase", true, false).pressed.emit()
+			hud._preference_apply.pressed.emit()
+		var readout_scale := 1.25 if large else 1.0
+		assert(game._record_section() == section and hud._timing.scale.x == readout_scale)
+		Input.set_gravity(Vector3.DOWN * 9.81)
+		hud._drive_button.pressed.emit()
+		await process_frame
+		for view in 2:
+			if hud._view_button.is_visible_in_tree() and game.camera_mode != view:
+				var view_centre := hud._view_button.get_global_rect().get_center()
+				_hud_touch(1, view_centre, true)
+				_hud_touch(1, view_centre, false)
+			assert(game.camera_mode == view)
+			var sector := game.track.track_length / 3.0
+			var crossed := game.track.sample_transform(sector + 1.0)
+			crossed.origin.y += 0.85
+			game.car.reset_to(crossed)
+			await physics_frame
+			await physics_frame
+			var progress := game.track.progress_at(game.car.global_position)
+			game.splits.clear()
+			game._sector_start = 0.0
+			game.lap_time = 10000.0
+			game.best_lap = 9999.0
+			game._record.set_value(section, "sector_seconds", [0.01, 5000.0, 4998.99])
+			game._last_progress = sector - 1.0
+			game._advance_race(0.02, progress)
+			assert(hud._message.text.contains("+9999.9") and hud._message.scale.x == readout_scale, "Long sector delta: " + hud._message.text)
+			game._last_progress = progress
+			game.set_process(false)
+			game._process(0.0)
+			hud.update_state(188.0, game.lap, 10000.0, 9999.0, 0.0, game.car.global_position)
+			await process_frame
+			await process_frame
+			assert(hud._speed.text == "188" and hud._time.text == "166:40.00", "Readout: %s km/h, %s" % [hud._speed.text, hud._time.text])
+			assert(hud._speed_group.scale.x == readout_scale and hud._map.route_line.size() > 2)
+			for label: Label in [hud._speed, hud._time, hud._best, hud._message]:
+				assert(label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x <= label.size.x)
+			assert(not hud._timing.get_global_rect().intersects(hud._top_actions.get_global_rect()))
+			assert(not hud._map.get_global_rect().intersects(hud._top_actions.get_global_rect()))
+			if not captures.is_empty():
+				RenderingServer.force_draw(true)
+				var frame := root.get_texture().get_image()
+				assert(frame.get_size() == root.size)
+				var shot := "%dx%d-%s-%s.png" % [root.size.x, root.size.y, "large" if large else "standard", "chase" if view else "cockpit"]
+				assert(frame.save_png(captures.path_join(shot)) == OK)
+			game.set_process(true)
+		var gas := hud._accelerator.get_global_transform_with_canvas() * Vector2(54, 48)
+		var brake := hud._brake.get_global_transform_with_canvas() * Vector2(54, 48)
+		_hud_touch(3, gas, true)
+		_hud_touch(8, brake, true)
+		assert(Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"))
+		Input.set_gravity(Vector3.UP * 9.81)
+		await process_frame
+		await process_frame
+		assert(hud._opposite_bottom and Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"))
+		_hud_touch(3, gas, false)
+		assert(not Input.is_action_pressed("accelerate") and Input.is_action_pressed("brake"))
+		_hud_touch(8, brake, false)
+		assert(not Input.is_action_pressed("brake"))
+		gas = hud._accelerator.get_global_transform_with_canvas() * Vector2(54, 48)
+		brake = hud._brake.get_global_transform_with_canvas() * Vector2(54, 48)
+		_hud_touch(3, gas, true)
+		_hud_touch(8, brake, true)
+		_hud_touch(8, brake, false)
+		assert(Input.is_action_pressed("accelerate") and not Input.is_action_pressed("brake"))
+		_hud_touch(3, gas, false)
+		Input.set_gravity(Vector3.DOWN * 9.81)
+		await process_frame
+		await process_frame
+		hud.pause_requested.emit()
+		hud.selection_requested.emit()
+	game.queue_free()
+	await process_frame
+	_open_game()
+	await process_frame
+	hud = game.hud
+	assert(game._record_section() == section and hud._timing.scale.x == 1.25)
+	hud._garage_preferences.pressed.emit()
+	hud._preference_tabs[&"Comfort"].pressed.emit()
+	assert(hud._preference_values[&"hud_size"].text == "Large")
+	hud.find_child("Defaults", true, false).pressed.emit()
+	assert(hud._preference_values[&"hud_size"].text == "Standard" and hud._timing.scale.x == 1.0)
+	hud._preference_apply.pressed.emit()
+	assert(game._record.get_value("driving", "hud_size") == 0 and game._record_section() == section)
+	print("PASS Large HUD: %s window, %s canvas, both sizes and cameras, live cancel, persistence, defaults, independent pedals across a flip and same race record section %s" % [root.size, hud.size, section])
+	Input.set_gravity(Vector3.ZERO)
+	DirAccess.remove_absolute(record_path)
+	game.queue_free()
+	await process_frame
+	quit(0)
+
+
+func _hud_touch(index: int, point: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = point
+	event.pressed = pressed
+	root.push_input(event, true)
 
 
 func _verify_pause_and_restart() -> void:

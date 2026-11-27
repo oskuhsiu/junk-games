@@ -10,6 +10,7 @@ const FIELDS := {
 	&"camera_motion": {"default": 100, "min": 0, "max": 100, "step": 100},
 	&"field_of_view": {"default": 0, "min": -15, "max": 20, "step": 5},
 	&"effect_intensity": {"default": 100, "min": 0, "max": 100, "step": 10},
+	&"hud_size": {"default": 0, "min": 0, "max": 1, "step": 1},
 	&"audio_volume": {"default": 100, "min": 0, "max": 100, "step": 10},
 	&"music_volume": {"default": 50, "min": 0, "max": 100, "step": 10},
 	&"dynamic_music": {"default": 100, "min": 0, "max": 100, "step": 100},

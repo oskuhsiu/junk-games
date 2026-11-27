@@ -73,6 +73,7 @@ const PREFERENCE_TABS := {
 		&"camera_motion": ["Camera motion", "%s"],
 		&"field_of_view": ["Field of view offset", "%+d°"],
 		&"effect_intensity": ["Visual effects", "%d%%"],
+		&"hud_size": ["HUD size", "%s"],
 		&"audio_volume": ["Audio volume", "%d%%"],
 		&"music_volume": ["Music volume", "%d%%"],
 		&"dynamic_music": ["Dynamic music", "%s"],
@@ -224,6 +225,7 @@ var _free_drive := false
 var _touch_actions: Dictionary[Button, Callable]
 var _touch_contacts: Dictionary[int, Button]
 
+var _speed_group: Panel
 var _speed: Label
 var _lap: Label
 var _time: Label
@@ -428,19 +430,20 @@ func _build_telemetry() -> void:
 	_map.offset_bottom = 160
 	_telemetry.add_child(_map)
 
-	var speed_group := Panel.new()
-	speed_group.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	speed_group.offset_left = -97
-	speed_group.offset_right = 97
-	speed_group.offset_top = -109
-	speed_group.offset_bottom = -23
-	speed_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speed_group.add_theme_stylebox_override("panel", _style(Color(0.055, 0.13, 0.16, 0.87)))
-	_telemetry.add_child(speed_group)
-	_speed = _label(speed_group, "0", Rect2(8, -3, 103, 85), 65, CREAM, true)
+	_speed_group = Panel.new()
+	_speed_group.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_speed_group.offset_left = -97
+	_speed_group.offset_right = 97
+	_speed_group.offset_top = -109
+	_speed_group.offset_bottom = -23
+	_speed_group.pivot_offset = Vector2(97, 86)
+	_speed_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_speed_group.add_theme_stylebox_override("panel", _style(Color(0.055, 0.13, 0.16, 0.87)))
+	_telemetry.add_child(_speed_group)
+	_speed = _label(_speed_group, "0", Rect2(8, -3, 113, 85), 65, CREAM, true)
 	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_label(speed_group, "KM/H", Rect2(126, 42, 60, 26), 17, CREAM)
-	_drift = _label(speed_group, "DRIFT", Rect2(0, -37, 194, 33), 27, GOLD, true)
+	_label(_speed_group, "KM/H", Rect2(132, 42, 55, 26), 17, CREAM)
+	_drift = _label(_speed_group, "DRIFT", Rect2(0, -37, 194, 33), 27, GOLD, true)
 	_drift.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drift.add_theme_color_override("font_shadow_color", INK)
 	_drift.add_theme_constant_override("shadow_offset_y", 2)
@@ -452,6 +455,7 @@ func _build_telemetry() -> void:
 	_message.offset_right = 260
 	_message.offset_top = 77
 	_message.offset_bottom = 118
+	_message.pivot_offset = Vector2(260, 0)
 	_message.add_theme_color_override("font_shadow_color", INK)
 	_message.add_theme_constant_override("shadow_offset_y", 2)
 
@@ -809,12 +813,12 @@ func _build_preferences() -> void:
 			var decrease := _button(group, "−", Rect2(262, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, -1))
 			decrease.name = String(key) + "_decrease"
 			decrease.accessibility_name = "Decrease " + caption
-			_preference_values[key] = _label(group, "", Rect2(310, row_y, 79, 49), 23, INK)
+			_preference_values[key] = _label(group, "", Rect2(310, row_y, 79, 49), 20 if key == &"hud_size" else 23, INK)
 			_preference_values[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			var increase := _button(group, "+", Rect2(389, row_y, 48, 49), TEAL, INK, 28, _adjust_preference.bind(key, 1))
 			increase.name = String(key) + "_increase"
 			increase.accessibility_name = "Increase " + caption
-			row_y += 60
+			row_y += 53 if tab == &"Comfort" else 60
 		tab_x += 206
 	_steering_track = ColorRect.new()
 	_steering_track.color = TEAL
@@ -837,10 +841,14 @@ func _select_preferences_tab(selected: StringName) -> void:
 	for tab: StringName in _preference_tabs:
 		_preference_tabs[tab].set_pressed_no_signal(tab == selected)
 		_preference_groups[tab].visible = tab == selected
+	if _overlay_kind == "preferences":
+		_telemetry.visible = selected == &"Comfort"
+	_layout_readouts()
 	_sync_pedals()
 
 func set_preferences(preferences: DrivingPreferences) -> void:
 	_preferences = preferences
+	_layout_readouts()
 	_layout_pedals()
 
 func open_preferences(preferences: DrivingPreferences) -> void:
@@ -876,7 +884,10 @@ func _refresh_preferences() -> void:
 				value = "Reduced" if value == 0 else "Full"
 			elif key == &"dynamic_music":
 				value = "Off" if value == 0 else "On"
+			elif key == &"hud_size":
+				value = "Large" if value == 1 else "Standard"
 			_preference_values[key].text = rows[key][1] % value
+	_layout_readouts()
 	_layout_pedals()
 
 func update_steering_preview(controls: MotionControls) -> void:
@@ -1035,7 +1046,18 @@ func _layout() -> void:
 	var ticket_scale := ticket_width / TICKET_SIZE.x
 	_ticket.scale = Vector2(ticket_scale, ticket_scale if settings else size.y / TICKET_SIZE.y)
 	_ticket.position = (size - TICKET_SIZE * _ticket.scale) * 0.5 if settings else Vector2.ZERO
+	_layout_readouts()
 	_layout_pedals()
+
+func _layout_readouts() -> void:
+	var preview := _overlay_kind == "preferences" and _preference_groups[&"Comfort"].visible
+	var prefs := _draft_preferences.values if preview else _preferences.values
+	var readout_scale := 1.25 if prefs[&"hud_size"] == 1 else 1.0
+	_speed_group.scale = Vector2.ONE * readout_scale
+	var speed_left := 25.0 + 97.0 * (readout_scale - 1.0) - size.x * 0.5 if preview else -97.0
+	_speed_group.offset_left = speed_left
+	_speed_group.offset_right = speed_left + 194.0
+	_timing.scale = Vector2.ONE * (1.0 if _free_drive else readout_scale)
 
 func _layout_pedals() -> void:
 	var prefs := _draft_preferences.values if _overlay_kind == "preferences" else _preferences.values
@@ -1099,6 +1121,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_map.show()
 	_duty = false
 	_free_drive = false
+	_layout_readouts()
 	_free_drive_button.show()
 	_events_button.hide()
 	_pause_garage.text = "CHANGE EVENT"
@@ -1293,6 +1316,7 @@ func set_lesson_outcome(failure: String) -> void:
 
 func set_free_drive_selection(at_airfield: bool) -> void:
 	_free_drive = true
+	_layout_readouts()
 	_free_drive_button.hide()
 	_events_button.show()
 	_pause_garage.text = "GARAGE"
@@ -1634,7 +1658,7 @@ func show_overlay(kind: String) -> void:
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"
 	_garage_tune.visible = kind == "start" and _tune_available
-	_telemetry.visible = kind == "hidden"
+	_telemetry.visible = kind == "hidden" or (kind == "preferences" and _preference_groups[&"Comfort"].visible)
 	_top_actions.visible = kind == "hidden"
 	for page: String in _pages:
 		_pages[page].visible = page == kind
@@ -1764,8 +1788,10 @@ func set_finish(paint_name: String, fitted: bool) -> void:
 func set_view_label(caption: String) -> void:
 	_view_button.text = caption
 
-func show_message(message: String, seconds: float = 2.0) -> void:
+func show_message(message: String, seconds: float = 2.0, sector_split := false) -> void:
 	var target := _pause_message if _overlay_kind == "pause" else _message
+	if target == _message:
+		_message.scale = Vector2.ONE * (1.25 if sector_split and _preferences.values[&"hud_size"] == 1 else 1.0)
 	target.text = message
 	_message_remaining = seconds
 	target.visible = not message.is_empty()
