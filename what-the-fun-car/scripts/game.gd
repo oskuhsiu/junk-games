@@ -24,6 +24,8 @@ const Backcountry = preload("res://scripts/backcountry_drive.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
+const LocalRoom = preload("res://scripts/local_race_room.gd")
+const LOCAL_RACE := 19
 const Flight = preload("res://scripts/airplane_flight.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
@@ -100,6 +102,7 @@ var track: RacingTrack
 var coastal_trial: CoastalTrial
 var coastal_fog := true
 var rail_crossing: RailCrossing
+var local_room: LocalRoom
 var railway: Railway
 var flight: Flight
 var car: ArcadeCar
@@ -447,6 +450,8 @@ func _cycle_event(direction: int = 1) -> void:
 			available.append(EXTRA_DUTY)
 	if vehicle_index == 0 and bay_selected:
 		available.append_array([DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL])
+		if not OS.has_feature("mobile") and not OS.has_feature("web"):
+			available.append(LOCAL_RACE)
 	if id == "city_hatch":
 		available.append(SIGNAL_PRACTICE)
 	if bay_selected:
@@ -460,7 +465,7 @@ func _cycle_event(direction: int = 1) -> void:
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index not in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL]:
+	elif event_index not in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE]:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
 		_race_event = event_index
@@ -752,6 +757,10 @@ func _enter_grid() -> void:
 			best_lap = float(_record.get_value(_destination_section(), "best_seconds", 0.0))
 			hud.set_destination_trial(destination_trial.title)
 		_update_free_drive_hud()
+	elif event_index == LOCAL_RACE:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[0], VEHICLE_NAMES[0], "Local Private Race", track.track_length, 0.0)
+		hud.set_local_race_selection()
 	elif event_index == DRIFT_CHALLENGE:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Drift Challenge", track.track_length, 0.0)
@@ -851,11 +860,45 @@ func leave_free_drive() -> void:
 	_destination_trial_selected = false
 	var selected_id: String = VEHICLE_IDS[vehicle_index]
 	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id))
-	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
+	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
 	_enter_grid()
+
+
+func _enter_local_room() -> void:
+	if local_room != null:
+		return
+	hud.hide()
+	hud.process_mode = Node.PROCESS_MODE_DISABLED
+	car.process_mode = Node.PROCESS_MODE_DISABLED
+	car.hide()
+	audio.process_mode = Node.PROCESS_MODE_DISABLED
+	set_process(false)
+	set_physics_process(false)
+	set_process_unhandled_key_input(false)
+	local_room = LocalRoom.new()
+	local_room.name = "LocalRaceRoom"
+	local_room.track = track
+	local_room.garage_requested.connect(_leave_local_room)
+	add_child(local_room)
+
+
+func _leave_local_room() -> void:
+	remove_child(local_room)
+	local_room.queue_free()
+	local_room = null
+	audio.process_mode = Node.PROCESS_MODE_INHERIT
+	car.process_mode = Node.PROCESS_MODE_INHERIT
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	hud.show()
+	set_process(true)
+	set_physics_process(true)
+	set_process_unhandled_key_input(true)
+	camera.make_current()
+	_enter_grid()
+	_update_camera(1.0)
 
 
 func enter_railway() -> void:
@@ -1526,6 +1569,9 @@ func _update_wreck_camera(delta: float) -> void:
 
 
 func start_run() -> void:
+	if event_index == LOCAL_RACE and not free_drive:
+		_enter_local_room()
+		return
 	if running or finished:
 		return
 	car.freeze = _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)

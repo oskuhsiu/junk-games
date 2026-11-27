@@ -1062,6 +1062,14 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 
 	_sync_responder_buttons()
 
+func set_local_race_selection() -> void:
+	_course.disabled = true
+	for arrow: Node in _course.get_children():
+		arrow.hide()
+	_event_detail.text = "Two desktop windows. One lap. Both drivers ready to start."
+	_menu_best.text = "LOCALHOST   /   2 SEATS"
+	_drive_button.text = "ROOM  ››"
+
 func set_drift_selection(best_points: int) -> void:
 	_drift_challenge = true
 	_course.disabled = true
