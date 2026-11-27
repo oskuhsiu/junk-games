@@ -6,6 +6,7 @@ signal pause_requested
 signal restart_requested
 signal view_requested
 signal calibrate_requested
+signal orbit_requested(photo: bool)
 signal paint_requested
 signal exterior_requested
 signal preferences_requested
@@ -241,6 +242,11 @@ var _garage_tune: Button
 var _tune_available := false
 var _garage_items: Button
 var _item_race := false
+var orbit := preload("res://scripts/vehicle_orbit.gd").new()
+var _orbit_entry: Button
+var _orbit_tools: HBoxContainer
+var _orbit_back: Button
+var _orbit_hud_toggle: Button
 var _garage_finish: HBoxContainer
 var _garage_preferences: Button
 var _garage_paint: Button
@@ -522,6 +528,22 @@ func _build_overlay() -> void:
 	_garage_tune.offset_right -= 195
 	_garage_tune.offset_top -= 95
 	_garage_tune.offset_bottom -= 95
+
+	_orbit_entry = _button(_overlay, "INSPECT", Rect2(0, 0, 156, 48), CREAM, INK, 24, func() -> void: orbit_requested.emit(_overlay_kind == "pause"))
+	_orbit_entry.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 28)
+	_overlay.add_child(orbit)
+	orbit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	orbit.offset_top = 82
+	_orbit_tools = HBoxContainer.new()
+	_overlay.add_child(_orbit_tools)
+	_orbit_tools.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_orbit_tools.offset_top = 24
+	_orbit_tools.alignment = BoxContainer.ALIGNMENT_CENTER
+	_orbit_tools.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_orbit_tools.add_theme_constant_override("separation", 12)
+	_orbit_back = _button(_orbit_tools, "BACK", Rect2(0, 0, 134, 48), INK, CREAM, 24, close_orbit)
+	_button(_orbit_tools, "RESET VIEW", Rect2(0, 0, 164, 48), CREAM, INK, 24, orbit.reset_view)
+	_orbit_hud_toggle = _button(_orbit_tools, "SHOW HUD", Rect2(0, 0, 160, 48), TEAL, INK, 24, _toggle_photo_hud)
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
@@ -1271,7 +1293,7 @@ func _record_time(seconds: float) -> String:
 	return format_time(seconds) if seconds > 0.0 else "—"
 
 func show_overlay(kind: String) -> void:
-	assert(kind == "hidden" or kind == "flight" or _pages.has(kind))
+	assert(kind == "hidden" or kind == "flight" or kind in ["inspect", "photo"] or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
 	_clear_flight_attack()
@@ -1280,6 +1302,12 @@ func show_overlay(kind: String) -> void:
 	_overlay.visible = kind != "hidden" and kind != "flight"
 	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
+	orbit.visible = kind in ["inspect", "photo"]
+	_orbit_hud_toggle.visible = kind == "photo"
+	_orbit_hud_toggle.text = "SHOW HUD"
+	_orbit_tools.visible = orbit.visible
+	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map == Destination.PORT_ALDER)
+	_orbit_entry.text = "PHOTO MODE" if kind == "pause" else "INSPECT"
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"
 	_garage_tune.visible = kind == "start" and _tune_available
@@ -1290,16 +1318,23 @@ func show_overlay(kind: String) -> void:
 	match kind:
 		"start":
 			var focused := get_viewport().gui_get_focus_owner()
-			if previous == "flight_select":
+			if previous == "inspect":
+				_orbit_entry.grab_focus()
+			elif previous == "flight_select":
 				_fly_button.grab_focus()
 			elif previous == "free_drive_select":
 				(_course if _free_drive else _free_drive_button).grab_focus()
 			elif not focused or not _pages["start"].is_ancestor_of(focused):
 				_drive_button.grab_focus()
 		"pause":
-			(_pause_maps if previous == "free_drive_select" else _resume_button).grab_focus()
+			if previous == "photo":
+				_orbit_entry.grab_focus()
+			else:
+				(_pause_maps if previous == "free_drive_select" else _resume_button).grab_focus()
 		"result":
 			_retry_button.grab_focus()
+		"inspect", "photo":
+			_orbit_back.grab_focus()
 		"preferences":
 			_preference_apply.grab_focus()
 		"free_drive_select":
@@ -1323,6 +1358,13 @@ func show_overlay(kind: String) -> void:
 	_drift.visible = false
 	_layout()
 	_sync_responder_buttons()
+
+func close_orbit() -> void:
+	show_overlay("pause" if _overlay_kind == "photo" else "start")
+
+func _toggle_photo_hud() -> void:
+	_telemetry.visible = not _telemetry.visible
+	_orbit_hud_toggle.text = "HIDE HUD" if _telemetry.visible else "SHOW HUD"
 
 func is_choosing_flight() -> bool:
 	return _overlay_kind == "flight_select"
@@ -1432,6 +1474,9 @@ func can_honk() -> bool:
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
+		return
+	if orbit.visible and event is InputEventKey and event.is_action("brake"):
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
 		var local: Vector2 = _flight_attack.get_global_transform_with_canvas().affine_inverse() * event.position

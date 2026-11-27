@@ -167,6 +167,10 @@ func _ready() -> void:
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
+	hud.orbit_requested.connect(func(photo: bool) -> void:
+		hud.orbit.frame_vehicle(car, photo)
+		_camera_initialized = false
+		hud.show_overlay("photo" if photo else "inspect"))
 	hud.exterior_requested.connect(_cycle_exterior)
 	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences))
 	hud.preferences_applied.connect(_save_driving_preferences)
@@ -1070,6 +1074,9 @@ func _road_roughness() -> float:
 
 
 func _update_camera(delta: float, roughness: float = 0.0) -> void:
+	if hud.orbit.visible:
+		hud.orbit.place_camera(camera, car, controls.visual_roll)
+		return
 	if _wreck_elapsed >= 0.0:
 		_update_wreck_camera(delta if running else 0.0)
 		return
@@ -1458,6 +1465,11 @@ func _notification(what: int) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if hud.orbit.visible:
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.close_orbit()
+		get_viewport().set_input_as_handled()
 		return
 	if hud.is_editing_preferences():
 		if event.physical_keycode == KEY_ESCAPE:
