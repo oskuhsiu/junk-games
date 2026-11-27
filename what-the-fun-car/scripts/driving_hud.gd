@@ -1179,6 +1179,7 @@ func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
 	_map.set_open_area(streets, shore, bounds)
 
 func set_postcard_selection(seeded: bool) -> void:
+	_set_picker_locked(_course, true)
 	_drive_button.text = "EDIT  ›"
 	_event_detail.text = "Enter a seed to drive its three-gate challenge." if seeded else "Place three gates and test your route."
 	_pause_garage.text = "RETURN TO EDITOR"

@@ -90,6 +90,9 @@ func _open_event(id: int, touch: bool) -> void:
 			break
 		await _press(game.hud._event, touch)
 	assert(game.event_index == id)
+	assert(game.hud._course.disabled)
+	for arrow: Control in game.hud._course.get_children():
+		assert(not arrow.visible)
 	await _press(game.hud._drive_button, touch)
 	assert(game.hud._overlay_kind == ("postcard_seed" if id == game.SEEDED_POSTCARD else "postcard"))
 
