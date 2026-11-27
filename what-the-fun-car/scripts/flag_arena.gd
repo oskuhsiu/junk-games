@@ -1,11 +1,8 @@
-extends "res://scripts/road_trial.gd"
+extends "res://scripts/practice_yard.gd"
 
-const CENTER := Vector3(224, 4, -16)
-const HALF := Vector2(31, 25)
 const STATIONS := [Vector3(-15, 0, -12), Vector3(5, 0, -12), Vector3(15, 0, 6), Vector3(-15, 0, 12)]
 
 var remaining := 90.0
-var perimeter := Curve3D.new()
 var action_label := ""
 var _pennant: Node3D
 var _beacons: Array[MeshInstance3D] = []
@@ -17,14 +14,7 @@ func setup(vehicle_id: String, _course: RacingTrack, _car: ArcadeCar) -> void:
 	brief = route[2]
 	record_section = "road_trial/%s/%s" % [vehicle_id, route[3]]
 	_objectives.assign(["Collect the orange flag below 5 km/h", "Carry the flag through Gate 1", "Carry the flag through Gate 2", "Stop on BASE and deliver the flag"])
-	var pad := Parts.block(self, CENTER - Vector3.UP * 0.25, Vector3(HALF.x * 2, 0.5, HALF.y * 2), Color("55666b"))
-	pad.create_trimesh_collision()
-	for side: float in [-1, 1]:
-		Parts.block(self, CENTER + Vector3(side * HALF.x, 0.7, 0), Vector3(0.6, 1.4, HALF.y * 2), TEAL).create_trimesh_collision()
-		Parts.block(self, CENTER + Vector3(0, 0.7, side * HALF.y), Vector3(HALF.x * 2, 1.4, 0.6), TEAL).create_trimesh_collision()
-	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		perimeter.add_point(CENTER + Vector3(corner.x * HALF.x, 0, corner.y * HALF.y))
-	perimeter.closed = true
+	build_yard()
 	for index in STATIONS.size():
 		var marker := Node3D.new()
 		add_child(marker)
