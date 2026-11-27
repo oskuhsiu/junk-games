@@ -274,6 +274,7 @@ var _retry_button: Button
 var _course: Button
 var _vehicle: Button
 var _event: Button
+var _three_laps := false
 var _opponent_button: Button
 var _ghost_button: Button
 var _pace_button: Button
@@ -1185,10 +1186,10 @@ func _sync_responder_buttons() -> void:
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available
 
-func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: Vector2, has_next_stamp: bool) -> void:
+func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: Vector2, has_next_stamp: bool, lap_number: int = 0) -> void:
 	if _duty or _free_drive:
 		return
-	_lap.text = "SECTOR %d / 3" % sector
+	_lap.text = "LAP %d / 3" % lap_number if lap_number > 0 else "SECTOR %d / 3" % sector
 	if stamp_mode:
 		_lap.text += "   /   STAMPS %d/3" % stamps
 	_map.stamp_position = next_stamp
@@ -1224,13 +1225,14 @@ func set_ghost_selection(available: bool, enabled: bool) -> void:
 	_ghost_button.text = "GHOST   PREVIOUS" if enabled else "GHOST   OFF"
 
 
-func set_opponent_selection(available: bool, count: int, expert: bool) -> void:
+func set_opponent_selection(available: bool, count: int, expert: bool, three_laps: bool = false) -> void:
+	_three_laps = three_laps
 	_opponent_button.visible = available
 	_pace_button.visible = available and count > 0
 	_event_detail.visible = not available
 	if available and count > 0:
-		_event.text = "Circuit Race"
-		_event.accessibility_name = "Event Circuit Race"
+		_event.text = "3-Lap Circuit Race" if three_laps else "Circuit Race"
+		_event.accessibility_name = "Event " + _event.text
 		_drive_button.text = "RACE  ››"
 	_opponent_button.text = "RIVALS   %d" % count
 	_pace_button.text = "PACE   EXPERT" if expert else "PACE   CLUB"
@@ -1245,6 +1247,8 @@ func set_standings(rows: Array[Dictionary], result: bool) -> void:
 			_place.text = "P%d / %d" % [index + 1, rows.size()]
 	if result:
 		_result_stamps.text = "PLACE   " + _place.text
+		if _three_laps:
+			return
 		var line := 0
 		for index in rows.size():
 			var row := rows[index]
@@ -1274,7 +1278,7 @@ func set_result(elapsed: float, best: float, splits: Array[float], stamps: int, 
 	_result_best.text = "NEW BEST   %s" % format_time(best) if record else "BEST   %s" % _record_time(best)
 	for index in range(_result_splits.size()):
 		var split := format_time(splits[index]) if index < splits.size() and splits[index] > 0.0 else "—"
-		_result_splits[index].text = "SECTOR %d     %s" % [index + 1, split]
+		_result_splits[index].text = "%s %d     %s" % ["LAP" if _three_laps else "SECTOR", index + 1, split]
 	_result_stamps.text = "STAMPS   %d / 3" % stamps if stamp_mode else ""
 	for mark: Label in _stamp_marks:
 		mark.visible = stamp_mode

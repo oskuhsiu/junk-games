@@ -59,6 +59,9 @@ func run() -> void:
 	await recover_from_barrier()
 	await pass_obstacle()
 	await collide_with_player()
+	game.hud.pause_requested.emit()
+	game.hud.selection_requested.emit()
+	await three_lap_races()
 	var save_path := game.record_path
 	game.queue_free()
 	await process_frame
@@ -87,6 +90,51 @@ func drive_race() -> float:
 	var player_place := rows.find_custom(func(r): return r.car == game.car) + 1
 	check(game.hud._place.text == "P%d / 4" % player_place and game.hud._result_stamps.text == "PLACE   P%d / 4" % player_place, "HUD and results show place %d" % player_place)
 	return minf(game.opponents[0].finish_time, minf(game.opponents[1].finish_time, game.opponents[2].finish_time))
+
+
+func three_lap_races() -> void:
+	while game.event_index != RacingGame.THREE_LAP:
+		game.hud.event_requested.emit()
+	for course in 2:
+		if game.course_index != course:
+			game.hud.course_requested.emit()
+		var count := 3 if course == 1 else 0
+		while game.opponent_count != count:
+			game.hud._opponent_button.pressed.emit()
+		game.hud.start_requested.emit()
+		var previous := 0
+		var lap_lead := false
+		for frame in 33000:
+			if not game.finished:
+				Driver.drive(game, false, 0.95)
+			await physics_frame
+			if game.completed_laps != previous:
+				previous = game.completed_laps
+				if previous < 3:
+					check(game.running and game.hud._lap.text == "LAP %d / 3" % (previous + 1), "Valid crossing advances to lap %d" % (previous + 1))
+				if previous == 1:
+					Driver.release()
+					game.hud.pause_requested.emit()
+					var paused_time := game.lap_time
+					for tick in 20:
+						await physics_frame
+					check(game.lap_time == paused_time and game.opponents.all(func(r): return r.freeze), "Second-lap pause holds time and field")
+					game.hud.pause_requested.emit()
+			if count > 0 and not lap_lead and frame % 10 == 0:
+				var rows := game.race_standings()
+				if rows[0].completed_laps > rows.back().completed_laps and rows[0].progress < rows.back().progress:
+					lap_lead = true
+			if game.finished and game.opponents.all(func(r): return r.finish_time >= 0.0):
+				break
+		Driver.release()
+		check(game.completed_laps == 3 and game.finished and game.opponents.all(func(r): return r.completed_laps == 3 and r.finish_time > 0.0), "All %d racers finished three laps on %s" % [1 + count, RacingGame.COURSE_NAMES[course]])
+		check(count == 0 or lap_lead, "Completed lap leads higher within-lap progress")
+		check(game.splits.size() == 3 and is_equal_approx(game.splits.reduce(func(a, b): return a + b, 0.0), game.lap_time), "Three laps sum to %.3f seconds: %s" % [game.lap_time, game.splits])
+		for index in game.splits.size():
+			check(game.hud._result_splits[index].text == "LAP %d     %s" % [index + 1, game.hud.format_time(game.splits[index])], "Lap %d result keeps its time" % (index + 1))
+		var place := game.race_standings().find_custom(func(row): return row.car == game.car) + 1
+		check(game.hud._result_time.text == game.hud.format_time(game.lap_time) and game.hud._result_stamps.text == "PLACE   P%d / %d" % [place, 1 + count], "Total and finishing place %d/%d" % [place, 1 + count])
+		game.hud.selection_requested.emit()
 
 
 func recover_from_barrier() -> void:

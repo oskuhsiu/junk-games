@@ -49,6 +49,7 @@ const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
 const ROAD_TRIAL := 3
 const REVERSE_TRIAL := 4
+const THREE_LAP := 5
 const SIGNAL_PRACTICE := 13
 const DRIFT_CHALLENGE := 12
 const DRIFT_DURATION := 45.0
@@ -95,7 +96,12 @@ var free_drive := false
 var distance_driven := 0.0
 var running := false
 var finished := false
-var lap := 1
+var laps_required: int:
+	get:
+		return 3 if event_index == THREE_LAP else 1
+var lap: int:
+	get:
+		return mini(completed_laps + 1, laps_required)
 var lap_time := 0.0
 var best_lap := 0.0
 var completed_laps := 0
@@ -345,7 +351,7 @@ func _cycle_course(direction: int = 1) -> void:
 	if free_drive:
 		hud.open_free_drive_maps()
 		return
-	if event_index >= DISPATCH and event_index != REVERSE_TRIAL:
+	if event_index >= DISPATCH and event_index not in [REVERSE_TRIAL, THREE_LAP]:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
 	_race_course = course_index
@@ -388,6 +394,7 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(DISPATCH)
 	if course_index == 0:
 		available.append(REVERSE_TRIAL)
+	available.append(THREE_LAP)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
 	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
@@ -404,15 +411,19 @@ func _cycle_event(direction: int = 1) -> void:
 	_enter_grid()
 
 
+func _allows_rivals() -> bool:
+	return not free_drive and event_index in [0, THREE_LAP]
+
+
 func _cycle_opponents() -> void:
-	if _started or free_drive or event_index != 0:
+	if _started or not _allows_rivals():
 		return
 	opponent_count = (opponent_count + 1) % 4
 	_enter_grid()
 
 
 func _cycle_pace() -> void:
-	if _started or free_drive or event_index != 0:
+	if _started or not _allows_rivals():
 		return
 	expert_opponents = not expert_opponents
 	_enter_grid()
@@ -426,7 +437,7 @@ func _grid_opponents() -> void:
 	_remaining_opponents = 0
 	_field_elapsed = 0.0
 	_field_hud_in = 0.0
-	if free_drive or event_index != 0:
+	if not _allows_rivals():
 		return
 	for index in opponent_count:
 		var rival := CircuitOpponent.new()
@@ -458,7 +469,8 @@ func race_standings() -> Array[Dictionary]:
 		var rival := racer as CircuitOpponent
 		var checkpoint := rival.checkpoint if rival else _next_checkpoint
 		var offset := rival.progress if rival else track.progress_at(car.global_position)
-		var finish_time := rival.finish_time if rival else (lap_time if completed_laps == 1 else -1.0)
+		var laps := rival.completed_laps if rival else completed_laps
+		var finish_time := rival.finish_time if rival else (lap_time if laps == laps_required else -1.0)
 		var lower := track.checkpoint_offsets[checkpoint - 1] if checkpoint > 0 else 0.0
 		var upper := track.checkpoint_offsets[checkpoint] if checkpoint < track.checkpoint_offsets.size() else track.track_length
 		var distance := clampf(offset, lower, upper)
@@ -466,12 +478,14 @@ func race_standings() -> Array[Dictionary]:
 			distance = offset - track.track_length if checkpoint == 0 else lower
 		if finish_time >= 0.0:
 			distance = track.track_length
-		rows.append({"car": racer, "name": str(racer.name) if rival else "YOU", "checkpoint": checkpoint, "progress": distance, "finish_time": finish_time})
+		rows.append({"car": racer, "name": str(racer.name) if rival else "YOU", "completed_laps": laps, "checkpoint": checkpoint, "progress": distance, "finish_time": finish_time})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.finish_time >= 0.0 and b.finish_time >= 0.0:
 			return a.finish_time < b.finish_time
 		if a.finish_time >= 0.0 or b.finish_time >= 0.0:
 			return a.finish_time >= 0.0
+		if a.completed_laps != b.completed_laps:
+			return a.completed_laps > b.completed_laps
 		return a.progress > b.progress
 	)
 	return rows
@@ -635,11 +649,13 @@ func _enter_grid() -> void:
 		var event_title: String
 		if duty != null:
 			event_title = CALLS[VEHICLE_IDS[vehicle_index]][1]
+		elif event_index == THREE_LAP:
+			event_title = "3-Lap Time Trial"
 		elif event_index == REVERSE_TRIAL:
 			event_title = "Reverse Time Trial"
 		else:
 			event_title = EVENT_NAMES[event_index]
-		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length, best_lap)
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length * laps_required, best_lap)
 		if duty != null:
 			var call: Array = CALLS[VEHICLE_IDS[vehicle_index]]
 			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary())
@@ -649,7 +665,7 @@ func _enter_grid() -> void:
 	hud.set_ghost_selection(_ghost_eligible(), ghost_enabled)
 	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
 	hud.set_tune_selection(_can_tune_pickup(), grip_tune)
-	hud.set_opponent_selection(not free_drive and event_index == 0, opponent_count, expert_opponents)
+	hud.set_opponent_selection(_allows_rivals(), opponent_count, expert_opponents, event_index == THREE_LAP)
 	if not _view_chosen:
 		camera_mode = 1 if free_drive or duty != null or trial != null else 0
 	_sync_responder()
@@ -777,14 +793,16 @@ func _record_section() -> String:
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
 	var rule: String
-	if event_index == REVERSE_TRIAL:
+	if event_index == THREE_LAP:
+		rule = "time_trial_3lap_v1"
+	elif event_index == REVERSE_TRIAL:
 		rule = "time_trial_reverse_1lap_v1"
 	elif event_index == 0 and items_enabled:
 		rule = "tailwind_1lap_v1"
 	else:
 		rule = EVENT_IDS[event_index]
 	var section := "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], rule]
-	if event_index == 0 and opponent_count > 0:
+	if _allows_rivals() and opponent_count > 0:
 		section += "/%d_rivals_%s" % [opponent_count, "expert" if expert_opponents else "club"]
 	if grip_tune:
 		section += "/grip_v1"
@@ -798,7 +816,7 @@ func _physics_process(delta: float) -> void:
 		for rival in opponents:
 			if rival.finish_time >= 0.0:
 				continue
-			rival.advance(track, delta, _field_elapsed)
+			rival.advance(track, delta, _field_elapsed, laps_required)
 			if rival.finish_time >= 0.0:
 				if tailwind != null:
 					tailwind.remove_racer(rival)
@@ -917,7 +935,7 @@ func _advance_race(delta: float, progress: float) -> void:
 				hud.show_message("STAMP %d  /  COLLECTED" % _next_stamp if hit else "MISSED STAMP  /  +5 s", 2.0)
 				audio.play_cue("stamp" if hit else "miss")
 				_update_race_hud()
-		if splits.size() < 2:
+		if event_index != THREE_LAP and splits.size() < 2:
 			var split_offset := track.track_length * (splits.size() + 1) / 3.0
 			var split_step := fposmod(split_offset - _last_progress, track.track_length)
 			if split_step <= step:
@@ -937,16 +955,28 @@ func _advance_race(delta: float, progress: float) -> void:
 				_next_checkpoint += 1
 				if track.reversed:
 					_update_race_hud()
-		elif splits.size() == 2 and progress < _last_progress:
+			elif event_index == THREE_LAP and progress < _last_progress:
+				_next_checkpoint = 0
+		elif progress < _last_progress and (event_index == THREE_LAP or splits.size() == 2):
 			var finish_fraction := (track.track_length - _last_progress) / step
-			lap_time -= delta * (1.0 - finish_fraction)
-			if _ghost_visual != null:
-				_ghost_visual.global_transform = previous_lap.pose_at(lap_time)
-			if _recording_lap != null:
-				_recording_lap.record_tick(lap_time, car.global_transform, finish_fraction, true)
-				previous_lap = _recording_lap
-				_recording_lap = null
-			_complete_lap()
+			var crossing_time := lap_time - delta * (1.0 - finish_fraction)
+			if completed_laps + 1 < laps_required:
+				completed_laps += 1
+				splits.append(crossing_time - _sector_start)
+				_sector_start = crossing_time
+				_next_checkpoint = 0
+				hud.show_message("LAP %d   /   %s" % [completed_laps, hud.format_time(splits.back())], 2.0)
+				audio.play_cue("split")
+				_update_race_hud()
+			else:
+				lap_time = crossing_time
+				if _ghost_visual != null:
+					_ghost_visual.global_transform = previous_lap.pose_at(lap_time)
+				if _recording_lap != null:
+					_recording_lap.record_tick(lap_time, car.global_transform, finish_fraction, true)
+					previous_lap = _recording_lap
+					_recording_lap = null
+				_complete_lap()
 
 
 func _update_race_hud() -> void:
@@ -959,7 +989,7 @@ func _update_race_hud() -> void:
 		var offset := track.checkpoint_offsets[_next_checkpoint] if _next_checkpoint < track.checkpoint_offsets.size() else 0.0
 		var point := track.sample_transform(offset).origin
 		next_stamp = Vector2(point.x, point.z)
-	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed)
+	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed, lap if event_index == THREE_LAP else 0)
 
 
 func _update_trial_hud() -> void:
@@ -1430,7 +1460,7 @@ func _stop_driving_feedback() -> void:
 
 
 func _complete_lap() -> void:
-	completed_laps = 1
+	completed_laps += 1
 	splits.append(lap_time - _sector_start)
 	score_time = lap_time + ((gates.offsets.size() - stamps) * MISS_PENALTY if gates != null else 0.0)
 	var new_record := best_lap <= 0.0 or score_time < best_lap
@@ -1439,14 +1469,14 @@ func _complete_lap() -> void:
 		var section := _record_section()
 		_record.set_value(section, "best_lap_seconds", score_time)
 		_record.set_value(section, "raw_seconds", lap_time)
-		_record.set_value(section, "sector_seconds", splits.duplicate())
+		_record.set_value(section, "lap_seconds" if event_index == THREE_LAP else "sector_seconds", splits.duplicate())
 		_record.set_value(section, "stamps", stamps)
 		_save_record()
 	hud.set_stamp_marks(_stamp_marks)
 	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
 	if _can_tune_pickup():
 		hud.set_tune_result(grip_tune)
-	if not opponents.is_empty():
+	if event_index == THREE_LAP or not opponents.is_empty():
 		for rival in opponents:
 			rival.add_collision_exception_with(car)
 		hud.set_standings(race_standings(), true)
@@ -1504,7 +1534,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if running and (free_drive or event_index in [0, REVERSE_TRIAL]):
+	if running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP]):
 		toggle_pause()
 
 

@@ -2,6 +2,7 @@ extends ArcadeCar
 
 var lane := 0.0
 var pace := 1.0
+var completed_laps := 0
 var checkpoint := 0
 var progress := 0.0
 var finish_time := -1.0
@@ -52,7 +53,7 @@ func set_racing(active: bool) -> void:
 		angular_velocity = _saved_spin
 
 
-func advance(track: RacingTrack, delta: float, elapsed: float) -> void:
+func advance(track: RacingTrack, delta: float, elapsed: float, laps_required: int) -> void:
 	if finish_time >= 0.0:
 		return
 	var previous := progress
@@ -64,10 +65,15 @@ func advance(track: RacingTrack, delta: float, elapsed: float) -> void:
 		if checkpoint < track.checkpoint_offsets.size():
 			if fposmod(track.checkpoint_offsets[checkpoint] - previous, track.track_length) <= step:
 				checkpoint += 1
+			elif laps_required > 1 and progress < previous:
+				checkpoint = 0
 		elif progress < previous:
-			finish_time = elapsed - delta * progress / step
-			set_controls(0.0, 0.0, 0.7)
-			return
+			completed_laps += 1
+			if completed_laps == laps_required:
+				finish_time = elapsed - delta * progress / step
+				set_controls(0.0, 0.0, 0.7)
+				return
+			checkpoint = 0
 
 	var speed := speed_kph / 3.6
 	_avoid_seconds -= delta
