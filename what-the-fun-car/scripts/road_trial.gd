@@ -57,15 +57,8 @@ func setup(vehicle_id: String, track: RacingTrack, car: ArcadeCar) -> void:
 	brief = route[2]
 	record_section = "road_trial/%s/%s" % [vehicle_id, route[3]]
 	spawn = track.get_spawn_transform()
-	for collider: Node in car.get_children():
-		if collider is CollisionShape3D and collider.shape is BoxShape3D:
-			var half: Vector3 = collider.shape.size * 0.5
-			for x: float in [-half.x, half.x]:
-				for z: float in [-half.z, half.z]:
-					_footprint.append(collider.transform * Vector3(x, 0, z))
-	_hull_bounds = Rect2(Vector2(_footprint[0].x, _footprint[0].z), Vector2.ZERO)
-	for corner in _footprint:
-		_hull_bounds = _hull_bounds.expand(Vector2(corner.x, corner.z))
+	_footprint = car.hull_footprint()
+	_hull_bounds = ArcadeCar.footprint_bounds(_footprint, Transform3D.IDENTITY)
 	for wheel in car._wheels:
 		_footprint.append(car.to_local(wheel.global_position))
 
@@ -197,14 +190,7 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 	var step := car.position.distance_to(_previous_position)
 	_previous_position = car.position
 	var local_car := marker.global_transform.affine_inverse() * car.global_transform
-	var bounds := Rect2()
-	for index in _footprint.size():
-		var corner := local_car * _footprint[index]
-		var point := Vector2(corner.x, corner.z)
-		if index == 0:
-			bounds = Rect2(point, Vector2.ZERO)
-		else:
-			bounds = bounds.expand(point)
+	var bounds := ArcadeCar.footprint_bounds(_footprint, local_car)
 	var width := _widths[stage]
 	var depth := _depths[stage]
 	var aligned := (-marker.basis.z).dot(-car.basis.z)

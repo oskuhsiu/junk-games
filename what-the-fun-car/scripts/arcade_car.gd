@@ -512,6 +512,26 @@ func _build_aircraft_hulls() -> void:
 		add_child(collision)
 
 
+func hull_footprint() -> PackedVector3Array:
+	var corners := PackedVector3Array()
+	for collider in get_children():
+		if collider is CollisionShape3D and collider.shape is BoxShape3D:
+			var half: Vector3 = collider.shape.size * 0.5
+			for x: float in [-half.x, half.x]:
+				for z: float in [-half.z, half.z]:
+					corners.append(collider.transform * Vector3(x, 0, z))
+	return corners
+
+
+static func footprint_bounds(corners: PackedVector3Array, pose: Transform3D) -> Rect2:
+	var first := pose * corners[0]
+	var bounds := Rect2(Vector2(first.x, first.z), Vector2.ZERO)
+	for corner in corners:
+		var point := pose * corner
+		bounds = bounds.expand(Vector2(point.x, point.z))
+	return bounds
+
+
 func _add_hull(size: Vector3, centre: Vector3) -> CollisionShape3D:
 	var shape := BoxShape3D.new()
 	shape.size = size

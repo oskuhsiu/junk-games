@@ -20,6 +20,7 @@ signal ghost_requested
 signal pace_requested
 signal event_requested
 signal selection_requested
+signal destination_trial_requested
 signal free_drive_requested
 signal railway_requested
 signal flight_requested
@@ -255,6 +256,7 @@ var _pause_kit: Button
 var _pages: Dictionary[String, Control]
 var _art: Dictionary[String, Control]
 var _drive_button: Button
+var _result_return: Button
 var _free_drive_button: Button
 var selected_free_drive_map := Destination.PORT_ALDER
 var _destination_buttons: Array[Button] = []
@@ -595,6 +597,8 @@ func _build_overlay() -> void:
 		here.focus_neighbor_bottom = here.get_path_to(below)
 		below.focus_neighbor_top = below.get_path_to(here)
 
+	_add_destination_challenge(destinations, Destination.PORT_ALDER, "RIDGE ASCENT")
+
 	var flight_select := _page("flight_select")
 	flight_select.name = "FlightSelection"
 	_label(flight_select, "FLY", Rect2(33, 154, 406, 110), 103, INK, true)
@@ -660,7 +664,12 @@ func _build_overlay() -> void:
 		mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_stamp_marks.append(mark)
 	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
-	_button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, selection_requested.emit)
+	_result_return = _button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, func() -> void:
+		if _free_drive:
+			free_drive_requested.emit()
+		else:
+			selection_requested.emit()
+	)
 	_build_preferences()
 
 func _build_preferences() -> void:
@@ -1001,6 +1010,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_drive_button.text = "DRIVE  ››"
 	_drive_button.add_theme_font_size_override("font_size", 36)
 	_result_title.text = "FINISH"
+	_result_return.text = "CHANGE EVENT"
 	_course.text = course
 	_course.accessibility_name = "Course " + course
 	_vehicle.text = vehicle
@@ -1070,6 +1080,39 @@ func set_free_drive_selection(at_airfield: bool) -> void:
 		art.mesa = selected_free_drive_map == Destination.COPPER_BASIN
 		art.pine = selected_free_drive_map == Destination.PINE_PASS
 		art.queue_redraw()
+
+func _add_destination_challenge(page: Control, destination: Destination, title: String) -> void:
+	var explore := _destination_buttons[destination]
+	explore.custom_minimum_size.x = 195
+	explore.size.x = 195
+	var challenge := _button(page, title, Rect2(240, explore.position.y, 197, 62), INK, CREAM, 26, func() -> void:
+		selected_free_drive_map = destination
+		destination_trial_requested.emit()
+	)
+	challenge.accessibility_description = "Pickup challenge at " + FREE_DRIVE_MAP_NAMES[destination]
+	challenge.focus_neighbor_left = challenge.get_path_to(explore)
+	explore.focus_neighbor_right = explore.get_path_to(challenge)
+
+
+func set_destination_trial(title: String) -> void:
+	_duty = true
+	_map.duty_marker = true
+	_timing.hide()
+	_duty_panel.show()
+	_result_heading.text = title.to_upper()
+	_result_return.text = "EXPLORE MAP"
+
+
+func set_destination_progress(objective: String, detail: String, gates: String, best: float, target: Vector3, forward: Vector3) -> void:
+	set_duty_progress(objective, detail, gates, "Best " + _record_time(best), "", target)
+	_map.heading = Vector2(forward.x, forward.z).normalized()
+
+
+func set_destination_result(elapsed: float, best: float, sectors: Array[float], failure: String, record: bool) -> void:
+	set_result(elapsed, best, sectors, 0, false, record, elapsed)
+	_result_title.text = "FINISH" if failure.is_empty() else "TRY AGAIN"
+	_result_penalty.text = failure
+
 
 func open_free_drive_maps() -> void:
 	_map_picker_return = _overlay_kind
