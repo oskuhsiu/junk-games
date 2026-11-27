@@ -15,6 +15,7 @@ signal vehicle_requested
 signal tune_requested
 signal items_requested
 signal opponents_requested
+signal ghost_requested
 signal pace_requested
 signal event_requested
 signal selection_requested
@@ -262,6 +263,7 @@ var _course: Button
 var _vehicle: Button
 var _event: Button
 var _opponent_button: Button
+var _ghost_button: Button
 var _pace_button: Button
 var _place: Label
 var _event_detail: Label
@@ -537,6 +539,8 @@ func _build_overlay() -> void:
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
 	_opponent_button = _button(start, "", Rect2(35, 557, 196, 43), TEAL, INK, 23, opponents_requested.emit)
 	_pace_button = _button(start, "", Rect2(241, 557, 196, 43), CREAM, INK, 23, pace_requested.emit)
+	_ghost_button = _button(start, "", Rect2(241, 557, 196, 43), CREAM, INK, 21, ghost_requested.emit)
+	_ghost_button.name = "GhostComparison"
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
 	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested.emit)
@@ -1184,6 +1188,11 @@ func set_tailwind_status(enabled: bool, held: bool, active: bool) -> void:
 	else:
 		_work_button.text = ""
 	_sync_responder_buttons()
+
+
+func set_ghost_selection(available: bool, enabled: bool) -> void:
+	_ghost_button.visible = available
+	_ghost_button.text = "GHOST   PREVIOUS" if enabled else "GHOST   OFF"
 
 
 func set_opponent_selection(available: bool, count: int, expert: bool) -> void:
