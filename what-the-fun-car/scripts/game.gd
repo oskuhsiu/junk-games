@@ -6,6 +6,7 @@ const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
 const PracticeYard = preload("res://scripts/practice_yard.gd")
 const SignalPractice = preload("res://scripts/signal_practice.gd")
 const FlagArena = preload("res://scripts/flag_arena.gd")
+const DestinationTrial = preload("res://scripts/destination_trial.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
 const LapTrace = preload("res://scripts/lap_trace.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
@@ -87,6 +88,8 @@ var controls := MotionControls.new()
 var hud: DrivingHud
 var audio: RaceAudio
 var gates: Gates
+var destination_trial: DestinationTrial
+var _destination_trial_selected := false
 var trial: RoadTrial
 var duty: Duty
 var course_index := 0
@@ -209,7 +212,11 @@ func _ready() -> void:
 	)
 	hud.siren_volume_requested.connect(_cycle_siren_volume)
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
-	hud.selection_requested.connect(_enter_grid)
+	hud.selection_requested.connect(func() -> void:
+		_destination_trial_selected = false
+		_enter_grid()
+	)
+	hud.destination_trial_requested.connect(enter_free_drive.bind(true))
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
 	hud.flight_requested.connect(enter_flight.bind(-1))
@@ -284,6 +291,7 @@ func _build_course() -> void:
 		remove_child(track)
 		track.queue_free()
 		gates = null
+		destination_trial = null
 		duty = null
 		trial = null
 	if free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
@@ -554,7 +562,16 @@ func _prepare_attempt() -> void:
 	var spawn := track.get_spawn_transform()
 	if free_drive and car.is_aircraft:
 		spawn = (track as PortAlder).get_airfield_spawn_transform()
-	car.reset_to(spawn)
+	if destination_trial != null:
+		track.remove_child(destination_trial)
+		destination_trial.queue_free()
+		destination_trial = null
+	if _destination_trial_selected:
+		destination_trial = DestinationTrial.new()
+		track.add_child(destination_trial)
+		destination_trial.setup(track, car)
+	else:
+		car.reset_to(spawn)
 	track.reset_road_props()
 	_grid_opponents()
 	if free_drive:
@@ -633,6 +650,9 @@ func _enter_grid() -> void:
 		best_lap = 0.0
 		hud.set_selection(DrivingHud.FREE_DRIVE_MAP_NAMES[hud.selected_free_drive_map], VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
 		hud.set_free_drive_selection(car.is_aircraft and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER)
+		if destination_trial != null:
+			best_lap = float(_record.get_value(_destination_section(), "best_seconds", 0.0))
+			hud.set_destination_trial(destination_trial.title)
 		_update_free_drive_hud()
 	elif event_index == DRIFT_CHALLENGE:
 		best_lap = 0.0
@@ -674,16 +694,33 @@ func _enter_grid() -> void:
 	hud.set_view_label("FIRST PERSON" if camera_mode == 0 else "CHASE CAM")
 
 
-func enter_free_drive() -> void:
+func enter_free_drive(challenge := false) -> void:
 	if running:
 		return
+	_destination_trial_selected = challenge
+	if challenge and vehicle_index != 0 and vehicle_index != ArcadeCar.OFFROAD_PICKUP:
+		vehicle_index = 0
+		_build_car()
 	free_drive = true
 	_build_course()
 	_enter_grid()
 	start_run()
 
 
+func _destination_section() -> String:
+	return "destination_trial/%s/%s" % [VEHICLE_IDS[vehicle_index], destination_trial.route_id]
+
+
 func _update_free_drive_hud() -> void:
+	if destination_trial != null:
+		var run := destination_trial
+		var objective := "Gate %d" % (run.stage + 1) if run.stage < run.gates.size() else "Park inside the lines"
+		var target := run.target()
+		var detail := "%d m" % roundi(car.position.distance_to(target)) if run.stage < run.gates.size() else "Under 2 km/h for 1 second"
+		if run.countdown > 0.0:
+			objective = "Start in %d" % ceili(run.countdown)
+		hud.set_destination_progress(objective, detail, "%d / %d gates" % [run.stage, run.gates.size()], best_lap, target, -car.global_basis.z)
+		return
 	var area := track as PortAlder
 	hud.set_free_drive_progress(area.district_at(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
 
@@ -692,6 +729,7 @@ func leave_free_drive() -> void:
 	if not free_drive:
 		return
 	free_drive = false
+	_destination_trial_selected = false
 	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE]:
 		event_index = _race_event
 		course_index = _race_course
@@ -833,6 +871,11 @@ func _physics_process(delta: float) -> void:
 			hud.set_standings(race_standings(), finished)
 	if not running:
 		return
+	if destination_trial != null and destination_trial.countdown > 0.0:
+		destination_trial.countdown = maxf(0.0, destination_trial.countdown - delta)
+		if destination_trial.countdown == 0.0:
+			car.freeze = false
+		return
 	if duty != null:
 		duty.throttle_input = maxf(controls.throttle, 0.0)
 	if _wreck_elapsed >= 0.0 or (duty != null and duty.locked):
@@ -842,12 +885,20 @@ func _physics_process(delta: float) -> void:
 	if free_drive:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
-	else:
+	if not free_drive or destination_trial != null:
 		lap_time += delta
 	if tailwind != null:
 		tailwind.advance(track, delta)
 	var progress := 0.0 if free_drive else track.progress_at(car.global_position)
-	if duty != null:
+	if destination_trial != null:
+		var stage := destination_trial.stage
+		if car.damage >= 1.0 or car.position.y < -8.0:
+			_finish_destination_trial("Vehicle wrecked" if car.damage >= 1.0 else "Off the course")
+		elif destination_trial.advance(delta, lap_time, car, _last_position):
+			_finish_destination_trial("")
+		elif stage != destination_trial.stage:
+			audio.play_cue("stamp")
+	elif duty != null:
 		var previous_siren := duty.wants_siren
 		var previous_stage := duty.stage
 		var was_locked := duty.locked
@@ -1271,7 +1322,7 @@ func _update_wreck_camera(delta: float) -> void:
 func start_run() -> void:
 	if running or finished:
 		return
-	car.freeze = duty != null and duty.locked
+	car.freeze = (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
@@ -1457,6 +1508,25 @@ func _stop_driving_feedback() -> void:
 	hud.set_impact_feedback(0.0, 0.0)
 	car.stop_slip_feedback()
 	audio.stop_driving_feedback()
+
+
+func _finish_destination_trial(failure: String) -> void:
+	var new_record := failure.is_empty() and (best_lap <= 0.0 or lap_time < best_lap)
+	var sectors := destination_trial.sector_times
+	if not failure.is_empty():
+		destination_trial.stage = 0
+		destination_trial.hold = 0.0
+		sectors.clear()
+	elif not sectors.is_empty():
+		sectors.append(lap_time - sectors[0] - sectors[1])
+	if new_record:
+		best_lap = lap_time
+		_record.set_value(_destination_section(), "best_seconds", lap_time)
+		if not sectors.is_empty():
+			_record.set_value(_destination_section(), "sector_seconds", sectors)
+		_save_record()
+	hud.set_destination_result(lap_time, best_lap, sectors, failure, new_record, destination_trial.stage, destination_trial.gates.size())
+	_show_result(new_record)
 
 
 func _complete_lap() -> void:

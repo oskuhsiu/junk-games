@@ -18,6 +18,7 @@ const PAVED := [
 	Vector2(-119, 377), Vector2(-107, 379), Vector2(-90, 381), Vector2(-72, 384),
 	Vector2(-55, 389), LOOKOUT
 ]
+const ASCENT_GATES := [2, 6, 11]
 const ROCK_CUT := [
 	FORK, Vector2(-61, 341), Vector2(-61, 352), Vector2(-61, 365),
 	Vector2(-61, 375), Vector2(-59, 383), Vector2(-53, 389), LOOKOUT
