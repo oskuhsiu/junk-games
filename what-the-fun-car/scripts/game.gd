@@ -17,6 +17,8 @@ const CivicDuty = preload("res://scripts/civic_duty.gd")
 const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
+const CoastalTrial := preload("res://scripts/coastal_trial.gd")
+const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
@@ -55,6 +57,8 @@ const SIGNAL_PRACTICE := 13
 const DRIFT_CHALLENGE := 12
 const DRIFT_DURATION := 45.0
 const DRIFT_RECORD := "breakwater_bay_v1/rally_pickup_v1/drift_45s_v1"
+const RAIL_CROSSING := 14
+const FOG_TRIAL := 15
 static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -84,6 +88,9 @@ var _field_hud_in := 0.0
 var _remaining_opponents := 0
 
 var track: RacingTrack
+var coastal_trial: CoastalTrial
+var coastal_fog := true
+var rail_crossing: RailCrossing
 var railway: Railway
 var flight: Flight
 var car: ArcadeCar
@@ -194,6 +201,9 @@ func _ready() -> void:
 	hud.preferences_applied.connect(_save_driving_preferences)
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
+	hud.coastal_weather_requested.connect(func() -> void:
+		coastal_fog = not coastal_fog
+		_enter_grid())
 	hud.items_requested.connect(_toggle_items)
 	hud.tune_requested.connect(_toggle_tune)
 	hud.ghost_requested.connect(func() -> void:
@@ -296,6 +306,8 @@ func _build_course() -> void:
 		track.queue_free()
 		gates = null
 		destination_trial = null
+		rail_crossing = null
+		coastal_trial = null
 		duty = null
 		trial = null
 	if free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
@@ -326,6 +338,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 	_environment.ambient_light_sky_contribution = 0.12 if open_landscape else 1.0
 	_environment.tonemap_exposure = 0.86 if open_landscape else 1.0
 	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
+	_environment.fog_sky_affect = 0.0
 	_environment.fog_density = 0.00135 if mesa else 0.0011
 	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else Vector3(-39.0, -85.0, 0.0)
 	_sun.light_color = Color("ffd8ad") if mesa else Color("fff2d9")
@@ -334,6 +347,10 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_environment.fog_light_color = Color("93b5b5")
 		_environment.fog_density = 0.0007
 		_sun.rotation_degrees = Vector3(-30.0, -67.0, 0.0)
+	elif not free_drive and event_index == FOG_TRIAL and coastal_fog:
+		_environment.fog_density = 0.008
+		_environment.fog_light_color = Color("c0d3d1")
+		_environment.fog_sky_affect = 0.32
 
 
 func _build_car() -> void:
@@ -363,6 +380,8 @@ func _cycle_course(direction: int = 1) -> void:
 	if free_drive:
 		hud.open_free_drive_maps()
 		return
+	if event_index in [RAIL_CROSSING, FOG_TRIAL]:
+		event_index = _race_event
 	if event_index >= DISPATCH and event_index not in [REVERSE_TRIAL, THREE_LAP]:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
@@ -397,23 +416,23 @@ func _cycle_event(direction: int = 1) -> void:
 	var id: String = VEHICLE_IDS[vehicle_index]
 	var available := [0, 1]
 	if vehicle_index == 0 and course_index == 0:
-		available.append(DRIFT_CHALLENGE)
+		available.append_array([DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL])
 	if id == "city_hatch":
 		available.append(SIGNAL_PRACTICE)
+	if course_index == 0:
+		available.append(REVERSE_TRIAL)
+	available.append(THREE_LAP)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	elif course_index == 0 and CALLS.has(id):
 		available.append(DISPATCH)
-	if course_index == 0:
-		available.append(REVERSE_TRIAL)
-	available.append(THREE_LAP)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
 	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index != DISPATCH and event_index != DRIFT_CHALLENGE:
+	elif event_index not in [DISPATCH, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL]:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
 		_race_event = event_index
@@ -628,6 +647,26 @@ func _prepare_attempt() -> void:
 		trial.get_parent().remove_child(trial)
 		trial.queue_free()
 		trial = null
+	_set_course_light(_is_desert())
+	if coastal_trial != null:
+		track.remove_child(coastal_trial)
+		coastal_trial.queue_free()
+		coastal_trial = null
+	if not free_drive and event_index == FOG_TRIAL:
+		coastal_trial = CoastalTrial.new()
+		track.add_child(coastal_trial)
+		coastal_trial.setup(track)
+	if rail_crossing != null:
+		track.remove_child(rail_crossing)
+		rail_crossing.queue_free()
+		rail_crossing = null
+	if not free_drive and course_index == 0:
+		track.set_crossing_opening(event_index == RAIL_CROSSING)
+		if event_index == RAIL_CROSSING:
+			rail_crossing = RailCrossing.new()
+			track.add_child(rail_crossing)
+			rail_crossing.setup(track)
+			rail_crossing.bell.connect(audio.play_cue.bind("crossing_bell"))
 	if not free_drive and event_index == 1:
 		gates = Gates.new()
 		track.add_child(gates)
@@ -685,6 +724,10 @@ func _enter_grid() -> void:
 		var event_title: String
 		if duty != null:
 			event_title = CALLS[VEHICLE_IDS[vehicle_index]][1]
+		elif coastal_trial != null:
+			event_title = "Coastal Time Trial"
+		elif rail_crossing != null:
+			event_title = "Rail Crossing"
 		elif event_index == THREE_LAP:
 			event_title = "3-Lap Time Trial"
 		elif event_index == REVERSE_TRIAL:
@@ -703,6 +746,7 @@ func _enter_grid() -> void:
 	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
 	hud.set_tune_selection(_can_tune_pickup(), grip_tune)
 	hud.set_opponent_selection(_allows_rivals(), opponent_count, expert_opponents, event_index == THREE_LAP)
+	hud.set_coastal_selection(coastal_trial != null, coastal_fog)
 	if not _view_chosen:
 		camera_mode = 1 if free_drive or duty != null or trial != null else 0
 	_sync_responder()
@@ -747,7 +791,7 @@ func leave_free_drive() -> void:
 		return
 	free_drive = false
 	_destination_trial_selected = false
-	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE]:
+	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -848,7 +892,11 @@ func _record_section() -> String:
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
 	var rule: String
-	if event_index == THREE_LAP:
+	if coastal_trial != null:
+		rule = "coastal_%s_1lap_v1" % ("fog" if coastal_fog else "clear")
+	elif rail_crossing != null:
+		rule = "railway_crossing_1lap_v1"
+	elif event_index == THREE_LAP:
 		rule = "time_trial_3lap_v1"
 	elif event_index == REVERSE_TRIAL:
 		rule = "time_trial_reverse_1lap_v1"
@@ -907,6 +955,14 @@ func _physics_process(delta: float) -> void:
 	if tailwind != null:
 		tailwind.advance(track, delta)
 	var progress := 0.0 if free_drive else track.progress_at(car.global_position)
+	if rail_crossing != null:
+		var previous := rail_crossing.phase
+		rail_crossing.advance(delta, progress, car)
+		if previous != rail_crossing.phase:
+			match rail_crossing.phase:
+				RailCrossing.Phase.WARNING: hud.show_message("RAIL CROSSING  /  PREPARE TO STOP", RailCrossing.WARNING_SECONDS)
+				RailCrossing.Phase.PASSING: hud.show_message("TRAIN CROSSING  /  WAIT", RailCrossing.PASS_SECONDS)
+				RailCrossing.Phase.CLEAR: hud.show_message("CROSSING CLEAR")
 	if destination_trial != null:
 		var stage := destination_trial.stage
 		if car.damage >= 1.0 or car.position.y < -8.0:
@@ -1021,7 +1077,7 @@ func _advance_race(delta: float, progress: float) -> void:
 		if _next_checkpoint < track.checkpoint_offsets.size():
 			if fposmod(track.checkpoint_offsets[_next_checkpoint] - _last_progress, track.track_length) <= step:
 				_next_checkpoint += 1
-				if track.reversed:
+				if track.reversed or coastal_trial != null:
 					_update_race_hud()
 			elif event_index == THREE_LAP and progress < _last_progress:
 				_next_checkpoint = 0
@@ -1053,11 +1109,13 @@ func _update_race_hud() -> void:
 	if has_stamp:
 		var point := gates.centres[_next_stamp]
 		next_stamp = Vector2(point.x, point.z)
-	if track.reversed:
+	if track.reversed or coastal_trial != null:
 		var offset := track.checkpoint_offsets[_next_checkpoint] if _next_checkpoint < track.checkpoint_offsets.size() else 0.0
 		var point := track.sample_transform(offset).origin
 		next_stamp = Vector2(point.x, point.z)
-	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed, lap if event_index == THREE_LAP else 0)
+	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed or coastal_trial != null, lap if event_index == THREE_LAP else 0)
+	if coastal_trial != null:
+		hud.set_coastal_progress(_next_checkpoint, track.checkpoint_offsets.size())
 
 
 func _update_trial_hud() -> void:
@@ -1632,7 +1690,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP]):
+	if running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
 		toggle_pause()
 
 

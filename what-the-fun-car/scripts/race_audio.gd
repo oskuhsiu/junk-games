@@ -36,6 +36,7 @@ const ROAD_ENGINES := {
 	"family_sedan": preload("res://assets/audio/family_sedan_motor.wav"),
 }
 const CUE_NOTES := {
+	"crossing_bell": [Vector3(0.0, 83, 0.38), Vector3(0.0, 95.3, 0.19)],
 	"stamp": [Vector3(0.00, 72, 0.20), Vector3(0.085, 79, 0.26)],
 	"miss": [Vector3(0.00, 67, 0.14), Vector3(0.075, 63, 0.20)],
 	"split": [Vector3(0.00, 76, 0.17), Vector3(0.07, 72, 0.24)],

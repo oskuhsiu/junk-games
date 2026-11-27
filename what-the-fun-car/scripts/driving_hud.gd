@@ -14,6 +14,7 @@ signal preferences_applied(preferences: DrivingPreferences)
 signal course_requested
 signal vehicle_requested
 signal tune_requested
+signal coastal_weather_requested
 signal items_requested
 signal opponents_requested
 signal ghost_requested
@@ -279,6 +280,7 @@ var _course: Button
 var _vehicle: Button
 var _event: Button
 var _three_laps := false
+var _coastal_weather: Button
 var _opponent_button: Button
 var _ghost_button: Button
 var _pace_button: Button
@@ -571,6 +573,7 @@ func _build_overlay() -> void:
 	_rule(start, 550, INK)
 	_event_detail = _label(start, "", Rect2(36, 560, 400, 43), 18, INK)
 	_opponent_button = _button(start, "", Rect2(35, 557, 196, 43), TEAL, INK, 23, opponents_requested.emit)
+	_coastal_weather = _button(start, "", Rect2(35, 557, 402, 43), TEAL, INK, 23, coastal_weather_requested.emit)
 	_pace_button = _button(start, "", Rect2(241, 557, 196, 43), CREAM, INK, 23, pace_requested.emit)
 	_ghost_button = _button(start, "", Rect2(241, 557, 196, 43), CREAM, INK, 21, ghost_requested.emit)
 	_ghost_button.name = "GhostComparison"
@@ -1030,6 +1033,8 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_event.text = event_name
 	_event.accessibility_name = "Event " + event_name
 	_event_detail.text = "Steer through all three stamp gates. +5 s per miss." if event_name == "Stamp Run" else "One timed lap across three sectors."
+	if event_name == "Rail Crossing":
+		_event_detail.text = "Stop at the flashing lights. Cross once the gates rise."
 	_menu_best.text = "%.1f KM    /    BEST   %s" % [distance_m / 1000.0, _record_time(best)]
 	_result_heading.text = "%s   /   %s" % [course.to_upper(), vehicle.to_upper()]
 	for art: Control in _art.values():
@@ -1289,6 +1294,19 @@ func set_opponent_selection(available: bool, count: int, expert: bool, three_lap
 	_pace_button.text = "PACE   EXPERT" if expert else "PACE   CLUB"
 	_place.text = ""
 	_place.visible = available and count > 0
+
+
+func set_coastal_selection(available: bool, fog: bool) -> void:
+	_coastal_weather.visible = available
+	if available:
+		_event_detail.hide()
+		var weather := "LIGHT FOG" if fog else "CLEAR"
+		_coastal_weather.text = "WEATHER   ‹   %s   ›" % weather
+		_result_heading.text = "%s   /   %s" % [_course.text.to_upper(), weather]
+
+
+func set_coastal_progress(next_gate: int, count: int) -> void:
+	_lap.text = "GATE %02d / %02d" % [next_gate + 1, count] if next_gate < count else "FINISH"
 
 
 func set_standings(rows: Array[Dictionary], result: bool) -> void:
