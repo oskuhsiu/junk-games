@@ -622,6 +622,28 @@ func set_flight_drive_paused(value: bool) -> void:
 	set_physics_process(not value)
 
 
+func create_ghost_visual() -> Node3D:
+	var ghost := Node3D.new()
+	ghost.name = "LapGhost"
+	var material := StandardMaterial3D.new()
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(0.34, 0.92, 1.0, 0.32)
+	for source: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var part: Node3D = source
+		while part != self and part.visible:
+			part = part.get_parent_node_3d()
+		if part != self or source.mesh == null:
+			continue
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = source.mesh
+		mesh.material_override = material
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.transform = global_transform.affine_inverse() * source.global_transform
+		ghost.add_child(mesh)
+	return ghost
+
+
 func set_exterior(fitted: bool) -> void:
 	_exterior_fitted = fitted
 	if model == null:

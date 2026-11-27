@@ -4,6 +4,7 @@ extends Node3D
 const Tailwind = preload("res://scripts/tailwind_race.gd")
 const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
+const LapTrace = preload("res://scripts/lap_trace.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
@@ -58,6 +59,10 @@ const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY", "OLIVE"]
 const MISS_PENALTY := 5.0
 
 var grip_tune := false
+var ghost_enabled := false
+var previous_lap: LapTrace
+var _recording_lap: LapTrace
+var _ghost_visual: Node3D
 var items_enabled := false
 var tailwind: Tailwind
 var opponent_count := 0
@@ -169,6 +174,11 @@ func _ready() -> void:
 	hud.vehicle_requested.connect(_cycle_vehicle)
 	hud.items_requested.connect(_toggle_items)
 	hud.tune_requested.connect(_toggle_tune)
+	hud.ghost_requested.connect(func() -> void:
+		if not _started and _ghost_eligible():
+			ghost_enabled = not ghost_enabled
+			hud.set_ghost_selection(true, ghost_enabled)
+	)
 	hud.opponents_requested.connect(_cycle_opponents)
 	hud.pace_requested.connect(_cycle_pace)
 	hud.event_requested.connect(_cycle_event)
@@ -483,9 +493,19 @@ func _tailwind_changed(racer: ArcadeCar) -> void:
 		hud.set_tailwind_status(true, slot.held, slot.seconds > 0.0)
 
 
+func _ghost_eligible() -> bool:
+	return not free_drive and event_index == 0 and opponent_count == 0 and not items_enabled and not grip_tune
+
+
 func _prepare_attempt() -> void:
 	grip_tune = grip_tune and _can_tune_pickup()
 	car.lateral_grip_multiplier = 1.9 if grip_tune else 1.0
+	_recording_lap = null
+	if _ghost_visual != null:
+		_ghost_visual.free()
+		_ghost_visual = null
+	if previous_lap != null and (free_drive or previous_lap.route_id != COURSE_IDS[course_index] or previous_lap.vehicle_id != VEHICLE_IDS[vehicle_index]):
+		previous_lap = null
 	hud.set_driving_enabled(false)
 	controls.clear_gamepad()
 	controls.sample(0.0)
@@ -592,6 +612,7 @@ func _enter_grid() -> void:
 			_update_duty_hud()
 		else:
 			_update_race_hud()
+	hud.set_ghost_selection(_ghost_eligible(), ghost_enabled)
 	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
 	hud.set_tune_selection(_can_tune_pickup(), grip_tune)
 	hud.set_opponent_selection(not free_drive and event_index == 0, opponent_count, expert_opponents)
@@ -796,6 +817,10 @@ func _physics_process(delta: float) -> void:
 		_advance_race(delta, progress)
 	if not running:
 		return
+	if _recording_lap != null:
+		_recording_lap.record_tick(lap_time, car.global_transform)
+	if _ghost_visual != null:
+		_ghost_visual.global_transform = previous_lap.pose_at(lap_time)
 	_last_progress = progress
 	_last_position = car.global_position
 	var speed := car.speed_kph / 3.6
@@ -871,7 +896,14 @@ func _advance_race(delta: float, progress: float) -> void:
 			if fposmod(track.checkpoint_offsets[_next_checkpoint] - _last_progress, track.track_length) <= step:
 				_next_checkpoint += 1
 		elif splits.size() == 2 and progress < _last_progress:
-			lap_time -= delta * (1.0 - (track.track_length - _last_progress) / step)
+			var finish_fraction := (track.track_length - _last_progress) / step
+			lap_time -= delta * (1.0 - finish_fraction)
+			if _ghost_visual != null:
+				_ghost_visual.global_transform = previous_lap.pose_at(lap_time)
+			if _recording_lap != null:
+				_recording_lap.record_tick(lap_time, car.global_transform, finish_fraction, true)
+				previous_lap = _recording_lap
+				_recording_lap = null
 			_complete_lap()
 
 
@@ -1171,6 +1203,12 @@ func start_run() -> void:
 		duty.process_mode = Node.PROCESS_MODE_INHERIT
 		if duty is FleetDuty:
 			duty.pause_tool(false)
+	if not _started and _ghost_eligible():
+		_recording_lap = LapTrace.new(COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[event_index], car.global_transform)
+		if ghost_enabled and previous_lap != null:
+			_ghost_visual = car.create_ghost_visual()
+			add_child(_ghost_visual)
+			_ghost_visual.global_transform = previous_lap.pose_at(0.0)
 	if not _started and items_enabled and not free_drive and event_index == 0:
 		tailwind = Tailwind.new()
 		track.add_child(tailwind)
