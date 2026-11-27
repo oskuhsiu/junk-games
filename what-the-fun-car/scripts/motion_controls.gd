@@ -3,6 +3,8 @@ extends RefCounted
 
 const BOTTOM_SWITCH_ANGLE := deg_to_rad(120.0)
 const GRAVITY_ANGLE_PRECISION := 0.0000001
+const GAMEPAD_STICK_DEADZONE := 0.16
+const GAMEPAD_TRIGGER_DEADZONE := 0.05
 
 var steering: float = 0.0
 var throttle: float = 0.0
@@ -16,9 +18,13 @@ var steering_deadzone: float = deg_to_rad(2.0)
 var steering_sensitivity := 1.0
 
 var _steering_trim := 0.0
+var _gamepad_device := -1
+var _gamepad_steering := 0.0
+var _gamepad_throttle := 0.0
+var _gamepad_brake := 0.0
 
 
-func sample(delta: float) -> Vector3:
+func sample(delta: float, use_gamepad := false) -> Vector3:
 	var gravity := Input.get_gravity()
 	device_active = gravity.length_squared() > 1.0
 	if device_active:
@@ -43,7 +49,41 @@ func sample(delta: float) -> Vector3:
 	else:
 		throttle = Input.get_action_strength("accelerate")
 	brake = Input.get_action_strength("brake")
+	if use_gamepad:
+		if not device_active and is_zero_approx(steering):
+			steering = _gamepad_steering
+		if is_zero_approx(throttle):
+			throttle = _gamepad_throttle
+		brake = maxf(brake, _gamepad_brake)
 	return gravity
+
+
+func set_gamepad_axis(event: InputEventJoypadMotion) -> void:
+	if _gamepad_device != -1 and _gamepad_device != event.device:
+		return
+	match event.axis:
+		JOY_AXIS_LEFT_X:
+			var magnitude := maxf(absf(event.axis_value) - GAMEPAD_STICK_DEADZONE, 0.0)
+			_gamepad_steering = signf(event.axis_value) * magnitude / (1.0 - GAMEPAD_STICK_DEADZONE)
+		JOY_AXIS_TRIGGER_RIGHT:
+			_gamepad_throttle = event.axis_value if event.axis_value > GAMEPAD_TRIGGER_DEADZONE else 0.0
+		JOY_AXIS_TRIGGER_LEFT:
+			_gamepad_brake = event.axis_value if event.axis_value > GAMEPAD_TRIGGER_DEADZONE else 0.0
+		_:
+			return
+	_gamepad_device = -1 if Vector3(_gamepad_steering, _gamepad_throttle, _gamepad_brake).is_zero_approx() else event.device
+
+
+func clear_gamepad() -> void:
+	_gamepad_device = -1
+	_gamepad_steering = 0.0
+	_gamepad_throttle = 0.0
+	_gamepad_brake = 0.0
+
+
+func gamepad_connection_changed(device: int, connected: bool) -> void:
+	if not connected and device == _gamepad_device:
+		clear_gamepad()
 
 
 static func ipad_screen_vector(device_vector: Vector3) -> Vector3:

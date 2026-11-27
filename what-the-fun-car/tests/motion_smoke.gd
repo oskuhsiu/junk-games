@@ -12,9 +12,10 @@ func _run() -> void:
 	_check_bottom_edges()
 	_check_ipad_sensor_basis()
 	await _check_race_input()
+	await _check_road_gamepad()
 	await _check_face_up_flight()
 	if _failures == 0:
-		print("PASS motion: projected gravity, continuous turns, bottom-edge hysteresis, calibration, inverted pedal input and face-up flight")
+		print("PASS motion: gravity, bottom-edge hysteresis, calibration, inverted pedals, road gamepad and face-up flight")
 	quit(0 if _failures == 0 else 1)
 
 
@@ -150,6 +151,85 @@ func _check_race_input() -> void:
 	await process_frame
 	OS.delay_msec(100)
 	await process_frame
+
+
+func _check_road_gamepad() -> void:
+	var game := preload("res://scenes/main.tscn").instantiate() as RacingGame
+	game.record_path = "res://build/gamepad-motion-%d.cfg" % OS.get_process_id()
+	root.add_child(game)
+	game.hud._free_drive_button.pressed.emit()
+	game.hud._destination_buttons[DrivingHud.Destination.PORT_ALDER].pressed.emit()
+	await _ticks(45)
+	_check(game.free_drive and game.running and game.track.name == "PortAlder" and game.car.grounded, "Garage opens a grounded Port Alder drive")
+	var spawn := game.car.global_position
+	_joy_axis(JOY_AXIS_LEFT_X, 0.12)
+	_joy_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _ticks(3)
+	_check(is_zero_approx(game.controls.steering) and is_zero_approx(game.controls.throttle), "A centered stick and released trigger produce neutral input")
+	_joy_axis(JOY_AXIS_TRIGGER_RIGHT, 0.5)
+	await _ticks(65)
+	var half_speed := game.car.speed_kph
+	_check(is_equal_approx(game.controls.throttle, 0.5) and half_speed > 5.0, "Half trigger drives through the standard analog throttle")
+	_joy_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _ticks(55)
+	var full_speed := game.car.speed_kph
+	_check(is_equal_approx(game.controls.throttle, 1.0) and full_speed > half_speed + 10.0 and game.car.position.distance_to(spawn) > 7.0, "Full trigger accelerates and leaves the Garage spawn")
+	var facing := -game.car.basis.z
+	_joy_axis(JOY_AXIS_LEFT_X, 0.5)
+	await _ticks(18)
+	var right_turn := -game.car.basis.z
+	_check(game.controls.steering > 0.0 and game.controls.steering < 1.0 and right_turn.x > facing.x + 0.04, "Half stick steers the moving car right")
+	_joy_axis(JOY_AXIS_LEFT_X, -1.0)
+	await _ticks(20)
+	_check(is_equal_approx(game.controls.steering, -1.0) and -game.car.basis.z.x < right_turn.x - 0.04, "Full left stick steers the moving car left")
+	_joy_axis(JOY_AXIS_LEFT_X, 0.0)
+	_joy_axis(JOY_AXIS_TRIGGER_LEFT, 0.5)
+	var before_brake := game.car.speed_kph
+	await _ticks(14)
+	_check(is_equal_approx(game.controls.brake, 0.5) and game.car.speed_kph < before_brake, "Half brake trigger slows the car with full throttle held")
+	_joy_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _ticks(100)
+	_check(game.car.speed_kph < 1.0 and is_equal_approx(game.controls.brake, 1.0), "Full brake takes priority and stops the car")
+	_joy_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	_joy_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	await _ticks(3)
+	_check(is_zero_approx(game.controls.throttle) and is_zero_approx(game.controls.brake), "Released triggers clear independently")
+	_joy_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _ticks(3)
+	Input.joy_connection_changed.emit(7, false)
+	await _ticks(3)
+	_check(is_zero_approx(game.controls.throttle), "Disconnect clears a held gamepad trigger")
+	_joy_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _ticks(3)
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _ticks(3)
+	if not game.running:
+		game.hud._resume_button.pressed.emit()
+	await _ticks(3)
+	_check(is_zero_approx(game.controls.throttle), "Focus loss clears a held gamepad trigger")
+	_key(KEY_W, true)
+	await _ticks(30)
+	_check(is_equal_approx(game.controls.throttle, 1.0) and game.car.speed_kph > 5.0, "Keyboard drives after the controller releases")
+	_key(KEY_W, false)
+	print("GAMEPAD right trigger 0.50 → %.2f km/h; 1.00 → %.2f km/h; left stick ±; both triggers → stopped; physical devices=%s" % [half_speed, full_speed, Input.get_connected_joypads()])
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(100)
+	await process_frame
+
+
+func _joy_axis(axis: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.device = 7
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _ticks(count: int) -> void:
+	for tick in count:
+		await physics_frame
 
 
 func _check_face_up_flight() -> void:

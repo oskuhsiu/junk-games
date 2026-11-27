@@ -138,6 +138,7 @@ static func _static_init() -> void:
 
 func _ready() -> void:
 	_register_actions()
+	Input.joy_connection_changed.connect(controls.gamepad_connection_changed)
 	_build_environment()
 	camera = Camera3D.new()
 	camera.name = "RaceCamera"
@@ -465,6 +466,7 @@ func _tailwind_changed(racer: ArcadeCar) -> void:
 
 func _prepare_attempt() -> void:
 	hud.set_driving_enabled(false)
+	controls.clear_gamepad()
 	controls.sample(0.0)
 	audio.reset_vehicle_effects()
 	_clear_tailwind()
@@ -939,7 +941,7 @@ func _process(delta: float) -> void:
 		audio.update_car(speed_kph, load, drift, active, delta, flight.vehicle != null)
 		audio.score.update_score(&"paused" if flight.paused else &"drive", smoothstep(28.0, 100.0, speed_kph), delta)
 		return
-	controls.sample(delta)
+	controls.sample(delta, _uses_road_gamepad())
 	hud.set_opposite_bottom(controls.opposite_bottom)
 	hud.update_steering_preview(controls)
 	_phase += delta
@@ -1150,6 +1152,7 @@ func toggle_pause() -> void:
 	_stop_driving_feedback()
 	hud.set_driving_enabled(false)
 	hud.show_overlay("pause")
+	controls.clear_gamepad()
 	car.set_controls(0.0, 0.0, 0.0)
 
 
@@ -1326,6 +1329,20 @@ func _save_record() -> void:
 	var error := _record.save(record_path)
 	if error != OK:
 		push_error("Could not save race records: %s" % error_string(error))
+
+
+func _uses_road_gamepad() -> bool:
+	return running and free_drive and track is PortAlder and not OS.has_feature("mobile")
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion and _uses_road_gamepad():
+		controls.set_gamepad_axis(event)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		controls.clear_gamepad()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
