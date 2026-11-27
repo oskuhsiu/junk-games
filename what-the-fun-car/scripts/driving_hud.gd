@@ -277,6 +277,7 @@ var _brake: TouchScreenButton
 var _horn_button: Button
 var _flight_horn_available := false
 var _driving_enabled := false
+var _drift_challenge := false
 var _overlay_kind := "start"
 var _opposite_bottom := false
 var _preferences := DrivingPreferences.new()
@@ -932,6 +933,7 @@ func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
 	_map.set_open_area(streets, shore, bounds)
 
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
+	_drift_challenge = false
 	_duty = false
 	_free_drive = false
 	_free_drive_button.show()
@@ -980,6 +982,27 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 		art.queue_redraw()
 
 	_sync_responder_buttons()
+
+func set_drift_selection(best_points: int) -> void:
+	_drift_challenge = true
+	_course.disabled = true
+	for arrow: Node in _course.get_children():
+		arrow.hide()
+	_event_detail.text = "Tap the brake into a turn. Score on the road for 45 seconds."
+	_menu_best.text = "BEST   %d PTS" % best_points if best_points >= 0 else "BEST   —"
+	_lap.text = "DRIFT   /   TIME LEFT"
+	_map.has_stamp = false
+
+func set_drift_progress(remaining: float, points: int, valid_seconds: float) -> void:
+	_time.text = format_time(remaining)
+	_best.text = "%d PTS    /    %.2f s" % [points, valid_seconds]
+
+func set_drift_result(points: int, valid_seconds: float, failed: bool, best_points: int, new_best: bool) -> void:
+	var best := "BEST   %d PTS" % best_points if best_points >= 0 else "BEST   —"
+	set_duty_result("Breakwater Bay   /   Drift Challenge", 0.0, "VALID DRIFT   %.2f s" % valid_seconds, "", best, new_best)
+	_result_title.text = "TRY AGAIN" if failed else "TIME UP"
+	_result_time.text = "%d PTS" % points
+	_result_penalty.text = "FELL OFF COURSE" if failed else ""
 
 func set_free_drive_selection(at_airfield: bool) -> void:
 	_free_drive = true
@@ -1203,7 +1226,7 @@ func update_state(speed_kph: float, _lap_number: int, elapsed: float, best: floa
 	_speed.text = str(roundi(absf(speed_kph)))
 	if _duty:
 		_duty_clock.text = "ELAPSED  " + format_time(elapsed)
-	elif not _free_drive:
+	elif not _free_drive and not _drift_challenge:
 		_time.text = format_time(elapsed)
 		_best.text = "BEST   %s" % _record_time(best)
 	_drift.visible = drift > 0.18 and _overlay_kind == "hidden"

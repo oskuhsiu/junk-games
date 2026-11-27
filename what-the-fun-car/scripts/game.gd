@@ -44,6 +44,9 @@ const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
 const ROAD_TRIAL := 3
+const DRIFT_CHALLENGE := 12
+const DRIFT_DURATION := 45.0
+const DRIFT_RECORD := "breakwater_bay_v1/rally_pickup_v1/drift_45s_v1"
 static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -86,6 +89,8 @@ var lap_time := 0.0
 var best_lap := 0.0
 var completed_laps := 0
 var score_time := 0.0
+var drift_points := 0.0
+var drift_seconds := 0.0
 var stamps := 0
 var splits: Array[float] = []
 var _stamp_marks: Array[bool] = [false, false, false]
@@ -349,6 +354,8 @@ func _cycle_event(direction: int = 1) -> void:
 		return
 	var id: String = VEHICLE_IDS[vehicle_index]
 	var available := [0, 1]
+	if vehicle_index == 0 and course_index == 0:
+		available.append(DRIFT_CHALLENGE)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	elif course_index == 0 and CALLS.has(id):
@@ -359,7 +366,7 @@ func _cycle_event(direction: int = 1) -> void:
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index != DISPATCH:
+	elif event_index != DISPATCH and event_index != DRIFT_CHALLENGE:
 		_race_event = event_index
 		if course_index != _race_course:
 			course_index = _race_course
@@ -493,6 +500,8 @@ func _prepare_attempt() -> void:
 	score_time = 0.0
 	completed_laps = 0
 	stamps = 0
+	drift_points = 0.0
+	drift_seconds = 0.0
 	_stamp_marks.fill(false)
 	splits.clear()
 	_sector_start = 0.0
@@ -535,6 +544,8 @@ func _prepare_attempt() -> void:
 		car.reset_to(trial.spawn)
 		_last_position = car.position
 		_last_progress = track.progress_at(car.position)
+	elif not free_drive and event_index == DRIFT_CHALLENGE:
+		hud.set_drift_progress(DRIFT_DURATION, 0, 0.0)
 	elif not free_drive:
 		_update_race_hud()
 	_sync_responder()
@@ -547,6 +558,10 @@ func _enter_grid() -> void:
 		hud.set_selection(DrivingHud.FREE_DRIVE_MAP_NAMES[hud.selected_free_drive_map], VEHICLE_NAMES[vehicle_index], "Free Drive", 0.0, 0.0)
 		hud.set_free_drive_selection(car.is_aircraft and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER)
 		_update_free_drive_hud()
+	elif event_index == DRIFT_CHALLENGE:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Drift Challenge", track.track_length, 0.0)
+		hud.set_drift_selection(int(_record.get_value(DRIFT_RECORD, "best_points", -1)))
 	elif trial != null:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], trial.title, 0.0, 0.0)
@@ -591,7 +606,7 @@ func leave_free_drive() -> void:
 	if not free_drive:
 		return
 	free_drive = false
-	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index == ROAD_TRIAL:
+	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, DRIFT_CHALLENGE]:
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -755,6 +770,8 @@ func _physics_process(delta: float) -> void:
 			if previous_stage != trial.stage:
 				audio.play_cue("stamp")
 			_update_trial_hud()
+	elif not free_drive and event_index == DRIFT_CHALLENGE:
+		_advance_drift(delta, progress)
 	elif not free_drive and not car.reverse_gear:
 		_advance_race(delta, progress)
 	if not running:
@@ -766,6 +783,33 @@ func _physics_process(delta: float) -> void:
 	_last_speed = speed
 	if car.global_position.y < -8.0:
 		restart_run()
+
+
+func _advance_drift(delta: float, progress: float) -> void:
+	var failed := car.position.y < -8.0
+	var slip := absf(car.slip_angle)
+	if not failed and car.grounded and not car.obstacle_contact and not car.reverse_gear and car.speed_kph >= 30.0 and slip >= 0.15 and slip <= 0.8:
+		var road := track.sample_transform(progress)
+		var offset := (car.global_position - road.origin).dot(road.basis.x)
+		var travel := car.global_position - _last_position
+		if absf(offset) <= track.road_width * 0.5 and travel.dot(-road.basis.z) > 0.0 and car.linear_velocity.dot(-car.global_basis.z) > 0.0:
+			var valid_step := minf(delta, DRIFT_DURATION - (lap_time - delta))
+			drift_points += 100.0 * car.drift_strength * valid_step
+			drift_seconds += valid_step
+	var points := roundi(drift_points)
+	var remaining := maxf(DRIFT_DURATION - lap_time, 0.0)
+	hud.set_drift_progress(remaining, points, drift_seconds)
+	if remaining > 0.000001 and not failed:
+		return
+	var best := int(_record.get_value(DRIFT_RECORD, "best_points", -1))
+	var new_best := not failed and points > best
+	if new_best:
+		best = points
+		_record.set_value(DRIFT_RECORD, "best_points", best)
+		_record.set_value(DRIFT_RECORD, "valid_seconds", drift_seconds)
+		_save_record()
+	hud.set_drift_result(points, drift_seconds, failed, best, new_best)
+	_show_result(new_best)
 
 
 func _advance_race(delta: float, progress: float) -> void:

@@ -104,6 +104,7 @@ var drift_strength: float = 0.0
 var slip_angle: float = 0.0
 var engine_load: float = 0.0
 var grounded: bool = false
+var obstacle_contact := false
 var damage := 0.0
 var wreck_corner_direction := Vector3.ZERO
 
@@ -583,6 +584,7 @@ func begin_flight_drive(pose: Transform3D, motion: Vector3, contacts: Dictionary
 	angular_velocity = Vector3.ZERO
 	sleeping = false
 	grounded = false
+	obstacle_contact = false
 	reverse_gear = false
 	_brake_hold_time = 0.0
 	_previous_throttle = 0.0
@@ -780,6 +782,7 @@ func reset_to(spawn: Transform3D) -> void:
 	slip_angle = 0.0
 	engine_load = 0.0
 	grounded = false
+	obstacle_contact = false
 	suspension_compression = 0.0
 	_suspension_velocity = 0.0
 	_previous_vertical_speed = 0.0
@@ -821,6 +824,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if _impact_sound_contacts[source_id] <= 0.0:
 			_impact_sound_contacts.erase(source_id)
 	grounded = false
+	obstacle_contact = false
 	var support_normal := Vector3.ZERO
 	var current_contacts: Dictionary = {}
 	var obstacles: Dictionary = {}
@@ -836,6 +840,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if (free_drive_impacts or _flight_driving) and terrain:
 				support_normal += normal
 			_ground_height = state.get_contact_collider_position(index).y
+		if normal.y <= 0.6 or target is RigidBody3D:
+			obstacle_contact = true
 		var collider_id := state.get_contact_collider_id(index)
 		current_contacts[collider_id] = true
 		var source_id := collider_id
