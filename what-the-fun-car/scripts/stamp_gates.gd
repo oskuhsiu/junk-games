@@ -18,13 +18,13 @@ var _accent: Array[StandardMaterial3D] = []
 var _postmarks: Array[Node3D] = []
 
 
-func setup(track: RacingTrack) -> void:
+func setup(track: RacingTrack, placements := PackedVector2Array()) -> void:
 	var ivory := _material(IVORY)
 	var petrol := _material(PETROL)
 	var vermilion := _material(VERMILION)
 	for index in range(FRACTIONS.size()):
-		var distance: float = track.track_length * FRACTIONS[index]
-		var lane: float = LANES[index]
+		var distance: float = track.track_length * FRACTIONS[index] if placements.is_empty() else placements[index].x
+		var lane: float = LANES[index] if placements.is_empty() else placements[index].y
 		var frame := track.sample_transform(distance)
 		frame.origin += frame.basis.x * lane
 		offsets.append(distance)

@@ -10,6 +10,8 @@ const DestinationTrial = preload("res://scripts/destination_trial.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
 const LapTrace = preload("res://scripts/lap_trace.gd")
 const DrivingLesson = preload("res://scripts/driving_lesson.gd")
+const PostcardEditor := preload("res://scripts/postcard_editor.gd")
+const POSTCARD_EDITOR := 20
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
@@ -121,6 +123,7 @@ var camera: Camera3D
 var controls := MotionControls.new()
 var hud: DrivingHud
 var audio: RaceAudio
+var postcard := PostcardEditor.new()
 var gates: Gates
 var destination_trial: DestinationTrial
 var _destination_trial_selected := false
@@ -268,6 +271,8 @@ func _ready() -> void:
 	hud.siren_volume_requested.connect(_cycle_siren_volume)
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
 	hud.selection_requested.connect(_change_event)
+	postcard.setup(hud, record_path.get_basename() + "_postcard.cfg")
+	postcard.trial_requested.connect(_start_postcard_attempt)
 	hud.destination_trial_requested.connect(enter_free_drive.bind(true))
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
@@ -485,6 +490,8 @@ func _cycle_event(direction: int = 1) -> void:
 	available.append_array([THREE_LAP, CUP, HOT_SEAT])
 	if vehicle_index == 0:
 		available.append(DRIVING_LESSON)
+	if OS.is_debug_build() and vehicle_index == 0 and bay_selected:
+		available.append(POSTCARD_EDITOR)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
@@ -500,7 +507,7 @@ func _cycle_event(direction: int = 1) -> void:
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON]:
+	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR]:
 		if course_index != 0:
 			course_index = 0
 			_build_course()
@@ -576,6 +583,7 @@ func _cup_best() -> float:
 
 
 func _change_event() -> void:
+	var return_to_editor := not free_drive and event_index == POSTCARD_EDITOR and _started
 	_destination_trial_selected = false
 	if lesson != null:
 		event_index = _race_event
@@ -583,6 +591,8 @@ func _change_event() -> void:
 			course_index = _race_course
 			_build_course()
 	_enter_grid()
+	if return_to_editor:
+		postcard.open(track)
 
 
 func _allows_rivals() -> bool:
@@ -896,6 +906,10 @@ func _enter_grid() -> void:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Drift Challenge", track.track_length, 0.0)
 		hud.set_drift_selection(int(_record.get_value(DRIFT_RECORD, "best_points", -1)))
+	elif event_index == POSTCARD_EDITOR:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[0], VEHICLE_NAMES[0], "Postcard Editor", track.track_length, 0.0)
+		hud.set_postcard_selection()
 	elif trial != null:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], trial.title, 0.0, 0.0)
@@ -1375,7 +1389,7 @@ func _advance_race(delta: float, progress: float) -> void:
 				splits.append(sector_time)
 				_sector_start = crossing_time
 				var split_message := "SECTOR %d  /  %.2f s" % [splits.size(), sector_time]
-				if event_index not in [CUP, HOT_SEAT]:
+				if event_index not in [CUP, HOT_SEAT, POSTCARD_EDITOR]:
 					var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
 					if reference.size() == 3:
 						split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
@@ -1421,7 +1435,7 @@ func _update_race_hud() -> void:
 		var offset := track.checkpoint_offsets[_next_checkpoint] if _next_checkpoint < track.checkpoint_offsets.size() else 0.0
 		var point := track.sample_transform(offset).origin
 		next_stamp = Vector2(point.x, point.z)
-	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed or coastal_trial != null, lap if event_index == THREE_LAP else 0)
+	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, gates != null, next_stamp, has_stamp or track.reversed or coastal_trial != null, lap if event_index == THREE_LAP else 0)
 	if coastal_trial != null:
 		hud.set_coastal_progress(_next_checkpoint, track.checkpoint_offsets.size())
 	if event_index == CUP:
@@ -1746,6 +1760,15 @@ func _update_wreck_camera(delta: float) -> void:
 	car.visible = camera_mode != 0 or blend >= 0.5 or eye.distance_to(subject) > 1.8 * car.chase_scale
 
 
+func _start_postcard_attempt() -> void:
+	_prepare_attempt()
+	gates = Gates.new()
+	track.add_child(gates)
+	gates.setup(track, postcard.placements)
+	_update_race_hud()
+	start_run()
+
+
 func start_run() -> void:
 	if event_index == LOCAL_RACE and not free_drive:
 		_enter_local_room()
@@ -1754,6 +1777,9 @@ func start_run() -> void:
 		return
 	if not free_drive and event_index == CUP and course_index == 1 and not _record.has_section(CUP_PROGRESS):
 		_store_cup_progress()
+	if not free_drive and event_index == POSTCARD_EDITOR and gates == null:
+		postcard.open(track)
+		return
 	car.freeze = _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_INHERIT
@@ -1836,6 +1862,9 @@ func toggle_pause() -> void:
 
 
 func restart_run() -> void:
+	if not free_drive and event_index == POSTCARD_EDITOR and flight == null:
+		_start_postcard_attempt()
+		return
 	if flight != null:
 		hud.set_driving_enabled(false)
 		flight.restart(true)
@@ -1991,7 +2020,7 @@ func _complete_lap() -> void:
 	if event_index == HOT_SEAT:
 		_complete_hot_seat_turn()
 		return
-	var new_record := best_lap <= 0.0 or score_time < best_lap
+	var new_record := event_index != POSTCARD_EDITOR and (best_lap <= 0.0 or score_time < best_lap)
 	if new_record:
 		best_lap = score_time
 		var section := _record_section()
@@ -2008,7 +2037,7 @@ func _complete_lap() -> void:
 				best_trace = null
 				push_warning("Could not save best lap ghost: %s" % error_string(error))
 	hud.set_stamp_marks(_stamp_marks)
-	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
+	hud.set_result(lap_time, best_lap, splits, stamps, gates != null, new_record, score_time)
 	if _can_tune_pickup():
 		hud.set_tune_result(grip_tune)
 	if event_index == THREE_LAP or not opponents.is_empty():
@@ -2180,6 +2209,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if hud.orbit.visible:
 		if event.physical_keycode == KEY_ESCAPE:
 			hud.close_orbit()
+		get_viewport().set_input_as_handled()
+		return
+	if hud._overlay_kind == "postcard":
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.show_overlay("start")
 		get_viewport().set_input_as_handled()
 		return
 	if hud.is_editing_preferences():

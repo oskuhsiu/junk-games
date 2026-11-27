@@ -1087,6 +1087,12 @@ func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
 	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50")][selected_free_drive_map]
 	_map.set_open_area(streets, shore, bounds)
 
+func set_postcard_selection() -> void:
+	_drive_button.text = "EDIT  ›"
+	_event_detail.text = "Place three gates and test your route."
+	_pause_garage.text = "RETURN TO EDITOR"
+	_result_return.text = "RETURN TO EDITOR"
+
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
 	_drift_challenge = false
 	_lesson_panel.hide()
