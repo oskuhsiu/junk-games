@@ -86,6 +86,9 @@ var grip_tune := false
 var ghost_target := GhostTarget.OFF
 var best_trace: LapTrace
 var _playback_lap: LapTrace
+var _replay_subject: Node3D
+var _replay_time := 0.0
+var _replay_playing := false
 var previous_lap: LapTrace
 var _recording_lap: LapTrace
 var _ghost_visual: Node3D
@@ -202,6 +205,14 @@ func _ready() -> void:
 	hud = DrivingHud.new()
 	layer.add_child(hud)
 	hud.start_requested.connect(start_run)
+	hud.replay_requested.connect(_open_replay)
+	hud.replay_closed.connect(_close_replay)
+	hud.replay_toggled.connect(func() -> void:
+		_replay_playing = not _replay_playing
+		_set_replay_time(0.0 if _replay_playing and _replay_time == best_trace.times[-1] else _replay_time))
+	hud.replay_scrubbed.connect(func(fraction: float) -> void:
+		_replay_playing = false
+		_set_replay_time(fraction * best_trace.times[-1]))
 	hud.pause_requested.connect(toggle_pause)
 	hud.restart_requested.connect(restart_run)
 	hud.view_requested.connect(switch_view)
@@ -597,6 +608,10 @@ func _best_trace_path() -> String:
 	return "%s.%s.json" % [record_path.get_basename(), _record_section().replace("/", ".")]
 
 
+func _load_best_trace() -> LapTrace:
+	return LapTrace.load_best(_best_trace_path(), COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[0], best_lap) if _ghost_eligible() else null
+
+
 func _update_ghost_selection() -> void:
 	var labels := ["GHOST   OFF", "GHOST   PREVIOUS", "GHOST   BEST"]
 	if ghost_target == GhostTarget.BEST and best_trace == null:
@@ -793,7 +808,7 @@ func _enter_grid() -> void:
 			_update_duty_hud()
 		else:
 			_update_race_hud()
-	best_trace = LapTrace.load_best(_best_trace_path(), COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[0], best_lap) if _ghost_eligible() else null
+	best_trace = _load_best_trace()
 	_update_ghost_selection()
 	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
 	hud.set_tune_selection(_can_tune_pickup(), grip_tune)
@@ -1399,6 +1414,10 @@ func _update_flight_hud(on_road: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if _replay_subject != null:
+		if _replay_playing:
+			_set_replay_time(_replay_time + delta)
+		return
 	if flight != null:
 		var active := not flight.paused and not flight.crashed
 		var on_road := active and flight.uses_road_controls()
@@ -1853,8 +1872,51 @@ func _show_result(new_record: bool) -> void:
 	_stop_driving_feedback()
 	hud.set_driving_enabled(false)
 	_sync_responder()
+	best_trace = _load_best_trace()
+	hud.set_replay_available(_ghost_eligible(), best_trace != null)
 	hud.show_overlay("result")
 	audio.play_cue("record" if new_record else "finish")
+
+
+func _open_replay() -> void:
+	best_trace = _load_best_trace()
+	if best_trace == null:
+		hud.set_replay_available(_ghost_eligible(), false)
+		return
+	_replay_subject = Node3D.new()
+	_replay_subject.name = "BestLapReplay"
+	add_child(_replay_subject)
+	_replay_subject.add_child(car.model.duplicate(0))
+	car.hide()
+	if _ghost_visual != null:
+		_ghost_visual.hide()
+	_replay_playing = true
+	hud.show_overlay("replay")
+	_set_replay_time(0.0)
+
+
+func _set_replay_time(time: float) -> void:
+	var duration := best_trace.times[-1]
+	_replay_time = clampf(time, 0.0, duration)
+	if _replay_time == duration:
+		_replay_playing = false
+	var pose := best_trace.pose_at(_replay_time)
+	_replay_subject.global_transform = pose
+	var forward := -pose.basis.z
+	camera.fov = 60.0
+	camera.global_position = pose.origin + (Vector3.UP * 3.05 - forward * 6.55) * car.chase_scale
+	camera.look_at(pose.origin + (Vector3.UP * 0.6 + forward * 2.0) * car.chase_scale)
+	hud.set_replay_time(_replay_time, duration, _replay_playing)
+
+
+func _close_replay() -> void:
+	_replay_subject.free()
+	_replay_subject = null
+	car.show()
+	if _ghost_visual != null:
+		_ghost_visual.show()
+	hud.show_overlay("result")
+	_update_camera(1.0)
 
 
 func _save_record() -> void:
@@ -1882,6 +1944,11 @@ func _notification(what: int) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if _replay_subject != null:
+		if event.physical_keycode == KEY_ESCAPE:
+			_close_replay()
+		get_viewport().set_input_as_handled()
 		return
 	if hud.orbit.visible:
 		if event.physical_keycode == KEY_ESCAPE:

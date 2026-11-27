@@ -17,6 +17,10 @@ signal tune_requested
 signal coastal_weather_requested
 signal items_requested
 signal opponents_requested
+signal replay_requested
+signal replay_closed
+signal replay_toggled
+signal replay_scrubbed(fraction: float)
 signal ghost_requested
 signal pace_requested
 signal event_requested
@@ -284,6 +288,13 @@ var _three_laps := false
 var _coastal_weather: Button
 var _opponent_button: Button
 var _ghost_button: Button
+var _replay_button: Button
+var _replay_bar: Panel
+var _replay_pause: Button
+var _replay_back: Button
+var _replay_slider: HSlider
+var _replay_clock: Label
+var _replay_finger := -1
 var _pace_button: Button
 var _place: Label
 var _event_detail: Label
@@ -692,6 +703,9 @@ func _build_overlay() -> void:
 		var mark := _label(result, "", Rect2(207 + index * 79, 557, 70, 33), 21, INK)
 		mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_stamp_marks.append(mark)
+	_replay_button = _button(result, "REPLAY BEST LAP", Rect2(35, 552, 402, 41), INK, CREAM, 24, replay_requested.emit)
+	_replay_button.add_theme_color_override("font_disabled_color", INK)
+	_replay_button.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
 	_result_return = _button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, func() -> void:
 		if _free_drive:
@@ -700,6 +714,35 @@ func _build_overlay() -> void:
 			selection_requested.emit()
 	)
 	_build_preferences()
+	_replay_bar = Panel.new()
+	_replay_bar.add_theme_stylebox_override("panel", _style(INK))
+	_replay_bar.size = Vector2(770, 72)
+	_overlay.add_child(_replay_bar)
+	_replay_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_KEEP_SIZE, 24)
+	_replay_pause = _button(_replay_bar, "PAUSE", Rect2(10, 10, 99, 52), TEAL, INK, 24, replay_toggled.emit)
+	_replay_clock = _label(_replay_bar, "", Rect2(125, 10, 185, 52), 23, CREAM)
+	_replay_slider = HSlider.new()
+	_replay_slider.position = Vector2(315, 10)
+	_replay_slider.size = Vector2(330, 52)
+	_replay_slider.accessibility_name = "Best lap timeline"
+	_replay_slider.max_value = 1.0
+	_replay_slider.step = 0.001
+	_replay_bar.add_child(_replay_slider)
+	_replay_slider.value_changed.connect(replay_scrubbed.emit)
+	_replay_back = _button(_replay_bar, "RESULT", Rect2(660, 10, 100, 52), CREAM, INK, 24, replay_closed.emit)
+
+
+func set_replay_available(eligible: bool, available: bool) -> void:
+	_replay_button.visible = eligible
+	_replay_button.disabled = not available
+	_replay_button.text = "REPLAY BEST LAP" if available else "REPLAY UNAVAILABLE"
+
+
+func set_replay_time(time: float, duration: float, playing: bool) -> void:
+	_replay_slider.set_value_no_signal(time / duration)
+	_replay_clock.text = "%s / %s" % [format_time(time), format_time(duration)]
+	_replay_pause.text = "PAUSE" if playing else "PLAY"
+
 
 func _build_preferences() -> void:
 	var page := Panel.new()
@@ -1414,13 +1457,15 @@ func _record_time(seconds: float) -> String:
 	return format_time(seconds) if seconds > 0.0 else "—"
 
 func show_overlay(kind: String) -> void:
-	assert(kind == "hidden" or kind == "flight" or kind in ["inspect", "photo"] or _pages.has(kind))
+	assert(kind == "hidden" or kind == "flight" or kind in ["inspect", "photo", "replay"] or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
 	_clear_flight_attack()
 	_touch_contacts.clear()
 	_selector_mouse_press = null
 	_overlay.visible = kind != "hidden" and kind != "flight"
+	_replay_bar.visible = kind == "replay"
+	_replay_finger = -1
 	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
 	orbit.visible = kind in ["inspect", "photo"]
@@ -1452,8 +1497,10 @@ func show_overlay(kind: String) -> void:
 				_orbit_entry.grab_focus()
 			else:
 				(_pause_maps if previous == "free_drive_select" else _resume_button).grab_focus()
+		"replay":
+			_replay_pause.grab_focus()
 		"result":
-			_retry_button.grab_focus()
+			(_replay_button if previous == "replay" else _retry_button).grab_focus()
 		"inspect", "photo":
 			_orbit_back.grab_focus()
 		"preferences":
@@ -1596,6 +1643,16 @@ func can_honk() -> bool:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
+	if _replay_bar.visible and event.device != InputEvent.DEVICE_ID_EMULATION and (event is InputEventScreenTouch or event is InputEventScreenDrag):
+		var point: Vector2 = _replay_slider.get_global_transform_with_canvas().affine_inverse() * event.position
+		if event is InputEventScreenTouch and event.pressed and _replay_finger < 0 and Rect2(Vector2.ZERO, _replay_slider.size).has_point(point):
+			_replay_finger = event.index
+		if _replay_finger == event.index:
+			replay_scrubbed.emit(clampf(point.x / _replay_slider.size.x, 0.0, 1.0))
+			if event is InputEventScreenTouch and not event.pressed:
+				_replay_finger = -1
+			get_viewport().set_input_as_handled()
+			return
 	if orbit.visible and event is InputEventKey and event.is_action("brake"):
 		get_viewport().set_input_as_handled()
 		return
