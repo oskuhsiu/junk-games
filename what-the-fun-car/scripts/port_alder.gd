@@ -188,6 +188,7 @@ class RoadProp extends RigidBody3D:
 		render_batch.restore(self)
 
 
+var repair_bay_open := false
 var for_flight := false
 var for_vehicle_flight := false
 var _orchard_lots: Array[Dictionary] = []
@@ -221,6 +222,8 @@ func _ready() -> void:
 	_build_airfield()
 	_build_forecourts()
 	_build_crossings()
+	if repair_bay_open:
+		_build_repair_bay()
 	if not for_flight or for_vehicle_flight:
 		_build_road_objects()
 	Scenery.new().build(self)
@@ -607,6 +610,25 @@ func _build_forecourts() -> void:
 		_mesh("PortAlderForecourt_" + key, batch.vertices, batch.normals, _ground_material("alder_forecourt_" + key, batch.tint, -3))
 	_mesh("PortAlderLoadingBays", loading_vertices, loading_normals, _ground_material("alder_loading_paint", Color("b9c5b7"), -2))
 	_mesh("PortAlderPavingJoints", paving_vertices, paving_normals, _ground_material("alder_paving_joints", Color("b9a688"), -2))
+
+
+func _build_repair_bay() -> void:
+	var bay := Layout.REPAIR_BAY
+	var apron := Rect2(bay.position - Vector2(1.0, 2.5), bay.size + Vector2(2.0, 8.0))
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	_flat_polygon(PackedVector2Array([
+		apron.position, Vector2(apron.end.x, apron.position.y),
+		apron.end, Vector2(apron.position.x, apron.end.y)
+	]), 0.006, vertices, normals)
+	_mesh("RepairBayPavement", vertices, normals, _ground_material("alder_repair_pavement", Color("546b69"), -1))
+	vertices = PackedVector3Array()
+	normals = PackedVector3Array()
+	for x: float in [bay.position.x, bay.end.x]:
+		_line_mark(Vector2(x, bay.get_center().y), Vector2.DOWN, bay.size.y, 0.19, vertices, normals)
+	for z: float in [bay.position.y, bay.end.y]:
+		_line_mark(Vector2(bay.get_center().x, z), Vector2.RIGHT, bay.size.x, 0.19, vertices, normals)
+	_mesh("RepairBayMarkings", vertices, normals, _ground_material("alder_gold_paint", GOLD, 1))
 
 
 func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:

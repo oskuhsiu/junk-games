@@ -42,6 +42,7 @@ func _run() -> void:
 		panels[panel] = panel.mesh
 	for wheel: Node3D in game.car._wheels:
 		wheel_positions[wheel] = wheel.position
+	await _verify_repair_bay()
 	await _wreck_from_view(1, 100)
 	await _wreck_from_view(0, 0)
 	if await _disable_car():
@@ -55,6 +56,129 @@ func _run() -> void:
 	await process_frame
 	print("Free Drive wreck view: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+
+func _verify_repair_bay() -> void:
+	var bay := Layout.REPAIR_BAY
+	var center := bay.get_center()
+	await _park(center)
+	await _work_key()
+	_check(game._repair_remaining == 0.0 and not game.hud._work_button.visible, "An undamaged Sedan cannot start repairs")
+	var tree := get_first_node_in_group(&"free_drive_trees") as FellableTree
+	if tree == null:
+		_check(false, "Port Alder has an orchard tree to fell")
+		return
+	var tree_point := Vector2(tree.position.x, tree.position.z)
+	var standing := tree.transform
+	await _park(tree_point + Vector2(0.0, 7.0), 0.0)
+	game.car.linear_velocity = Vector3(0.0, 0.0, -18.5)
+	await _frames(65)
+	var damage := game.car.damage
+	var fallen := tree.transform
+	_check(tree.stage == FellableTree.Stage.FALLEN and damage > 0.0 and damage < 1.0, "A real orchard collision fells the tree and causes repairable damage %.3f" % damage)
+	if not (damage > 0.0 and damage < 1.0):
+		await _restart_and_check(1, "Repair test setup restart")
+		return
+	await _park(Vector2(bay.position.x + 0.45, center.y))
+	await _work_key()
+	_check(game._repair_remaining == 0.0 and not game.hud._work_button.visible, "A Sedan crossing the painted edge cannot start repairs")
+	await _park(center)
+	Input.action_press("accelerate")
+	await _frames(10)
+	_check(game.car.speed_kph > 1.0 and bay.encloses(game.car.road_footprint()), "The moving repair attempt starts fully within the painted bay")
+	await _work_key()
+	Input.action_release("accelerate")
+	_check(game._repair_remaining == 0.0 and not game.hud._work_button.visible, "A moving Sedan cannot start repairs")
+	await _park(center)
+	Input.action_press("accelerate")
+	await _frames(55)
+	Input.action_release("accelerate")
+	var damaged_speed := game.car.speed_kph
+
+	await _park(center)
+	_check(game.hud._work_button.visible, "The work button offers repair when a damaged Sedan stops fully inside")
+	await _work_key()
+	await _frames(30)
+	var repair_time := game._repair_remaining
+	var repair_pose := game.car.global_transform
+	var trip := game.distance_driven
+	Input.action_press("accelerate")
+	await _frames(25)
+	_check(game.car.freeze and game.car.global_transform.is_equal_approx(repair_pose) and game.car.damage == damage, "Repair locks the parked vehicle under throttle")
+	Input.action_release("accelerate")
+	game.hud.pause_requested.emit()
+	var paused_time := game._repair_remaining
+	await _frames(40)
+	_check(not game.running and game._repair_remaining == paused_time and game.car.damage == damage, "Pause freezes the repair clock and damage")
+	game.hud.start_requested.emit()
+	await _frames(10)
+	_check(game.car.freeze and game._repair_remaining < paused_time and paused_time < repair_time, "Resume continues the same repair clock")
+	game.hud._work_button.pressed.emit()
+	_check(not game.car.freeze and game._repair_remaining == 0.0 and game.car.damage == damage, "The work button cancels without fixing the damage")
+	Input.action_press("accelerate")
+	await _frames(28)
+	Input.action_release("accelerate")
+	_check(game.car.speed_kph > 1.0 and game.distance_driven > trip, "Cancellation restores normal driving")
+
+	await _park(Vector2(center.x, bay.end.y + 3.3), 0.0)
+	Input.action_press("accelerate")
+	for frame in 200:
+		if game.car.position.z < center.y + 1.0:
+			break
+		await physics_frame
+	Input.action_release("accelerate")
+	Input.action_press("brake")
+	await _frames(55)
+	Input.action_release("brake")
+	_check(bay.encloses(game.car.road_footprint()) and game.car.speed_kph < 1.0, "The damaged Sedan drives in from Market Square and stops fully in the repair bay")
+	var parked := game.car.global_transform
+	var odometer := game.distance_driven
+	var model := game.car.model
+	await _work_key()
+	await _frames(165)
+	_check(game.car.freeze and game.car.damage == damage, "The repair stays locked before three driving seconds")
+	await _frames(18)
+	_check(game.car.damage == 0.0 and not game.car.freeze and game.car.model == model and not game.car._engine_smoke.emitting, "Repair restores the existing model and stops engine smoke")
+	_check(game.car._damage_body.scale.is_equal_approx(game.car._undamaged_scale) and game.car.global_transform.origin.distance_to(parked.origin) < 0.01 and game.car.global_basis.is_equal_approx(parked.basis), "Repair restores the body while keeping the parked pose")
+	_check(is_equal_approx(game.distance_driven, odometer) and tree.stage == FellableTree.Stage.FALLEN and tree.transform.is_equal_approx(fallen), "Repair preserves the odometer and the fallen tree pose")
+	await _park(center)
+	Input.action_press("accelerate")
+	await _frames(55)
+	Input.action_release("accelerate")
+	var repaired_speed := game.car.speed_kph
+	print("Repair: damage %.3f -> %.3f, speed after 55 throttle ticks %.2f -> %.2f km/h, odometer retained %.1f m" % [damage, game.car.damage, damaged_speed, repaired_speed, odometer])
+	_check(repaired_speed > damaged_speed * 1.05 and game.distance_driven > odometer, "The same throttle restores acceleration and adds to the ongoing trip")
+
+	_check(await _disable_car(), "Additional real collisions fully wreck the repaired Sedan")
+	await _park(center)
+	await _work_key()
+	_check(game.car.damage == 1.0 and game._repair_remaining == 0.0 and not game.hud._work_button.visible, "A fully wrecked Sedan cannot start repairs")
+	await _restart_and_check(1, "Post-repair wreck restart")
+	_check(is_zero_approx(game.distance_driven) and tree.stage == FellableTree.Stage.UPRIGHT and tree.transform.is_equal_approx(standing), "Restart resets the trip and restores the orchard tree")
+
+
+func _park(point: Vector2, yaw: float = PI) -> void:
+	game.car.global_transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(point.x, game.track.ground_height(point) + 0.76, point.y))
+	game.car.linear_velocity = Vector3.ZERO
+	game.car.angular_velocity = Vector3.ZERO
+	game.car.sleeping = false
+	game.car.reset_physics_interpolation()
+	Input.action_press("brake")
+	await _frames(36)
+	Input.action_release("brake")
+
+
+func _work_key() -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_F
+	key.physical_keycode = KEY_F
+	key.pressed = true
+	Input.parse_input_event(key)
+	await process_frame
+	key = key.duplicate()
+	key.pressed = false
+	Input.parse_input_event(key)
+	await process_frame
 
 
 func _wreck_from_view(view: int, effects: int) -> void:

@@ -54,7 +54,11 @@ Buildings crack where you hit them. Harder impacts can bring down part of a wall
 
 At low speed, a fruit crate knocks, an oil drum rings and the two faces of a folding sign clap together. Breaking them makes a different sound. A solid trunk gives a dull thud. A collapsing building ends with a tumble of rubble.
 
+Passing the Market Square direction sign in Port Alder plays the Alder Market Radio jingle and shows a lost-and-found notice once per drive. The notice also appears with audio muted.
+
 Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Explore**. **Events** returns to the racing garage.
+
+In Port Alder, stop a damaged Family Sedan fully inside the painted **Repair Bay** by Market Square. Press **F** or tap **Repair** to fix partial damage in three seconds. **Pause** holds the repair and **Cancel** lets you continue driving. Repairs keep the current map and odometer.
 
 For a tight turn, slow to about 10 km/h and apply full steering. The pickup follows a 7.85 m diameter circle at its body centre. The fire engine needs 11.44 m. The same maneuver works in reverse. From 12.6 to 36 km/h each car blends into its normal road steering. [Five-car turning measurements](docs/port-alder.html#steering)
 

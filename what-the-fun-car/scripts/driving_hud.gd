@@ -225,6 +225,7 @@ var _best: Label
 var _drift: Label
 var _message: Label
 var _pause_message: Label
+var _market_caption: Panel
 var _grid_controls: Label
 var _message_remaining := 0.0
 var _map: CourseMap
@@ -420,6 +421,21 @@ func _build_telemetry() -> void:
 	_message.offset_bottom = 118
 	_message.add_theme_color_override("font_shadow_color", INK)
 	_message.add_theme_constant_override("shadow_offset_y", 2)
+
+	_market_caption = Panel.new()
+	_market_caption.name = "MarketRadioCaption"
+	_market_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_market_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_market_caption.offset_left = -198
+	_market_caption.offset_right = 198
+	_market_caption.offset_top = 122
+	_market_caption.offset_bottom = 182
+	_market_caption.add_theme_stylebox_override("panel", _style(Color(INK, 0.94)))
+	_market_caption.hide()
+	_telemetry.add_child(_market_caption)
+	var caption := _label(_market_caption, "ALDER MARKET RADIO\nFound one boot. Claim at the fish stall.", Rect2(10, 2, 376, 56), 21, CREAM)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func _build_controls() -> void:
 	_top_actions = HBoxContainer.new()
@@ -1152,6 +1168,18 @@ func set_free_drive_progress(district: String, distance_m: float, forward: Vecto
 	_time.text = "%.2f KM" % (distance_m / 1000.0)
 	_map.heading = Vector2(forward.x, forward.z).normalized()
 
+func set_market_caption(active: bool) -> void:
+	_market_caption.visible = active
+
+func set_repair_action(action: String) -> void:
+	var caption := action
+	if not action.is_empty() and not OS.has_feature("mobile"):
+		caption += "  /  F"
+	if _work_button.text == caption:
+		return
+	_work_button.text = caption
+	_sync_responder_buttons()
+
 func set_free_drive_damage(damage: float) -> void:
 	_best.visible = damage > 0.0
 	_timing.size.y = 123 if _best.visible else 100
@@ -1238,7 +1266,7 @@ func set_responder_controls(available: bool, siren_on: bool, volume: float, mute
 func _sync_responder_buttons() -> void:
 	var on_road := _overlay_kind == "hidden"
 	_siren_button.visible = on_road and _responder_available
-	_work_button.visible = on_road and (_duty or _item_race) and not _work_button.text.is_empty()
+	_work_button.visible = on_road and (_duty or _item_race or _free_drive) and not _work_button.text.is_empty()
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available
 

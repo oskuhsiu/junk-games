@@ -35,6 +35,10 @@ const ROAD_ENGINES := {
 	"city_hatch": preload("res://assets/audio/city_hatch_motor.wav"),
 	"family_sedan": preload("res://assets/audio/family_sedan_motor.wav"),
 }
+const MARKET_IDENT_NOTES := [
+	Vector3(0.00, 65, 0.31), Vector3(0.16, 69, 0.30), Vector3(0.32, 74, 0.42),
+	Vector3(0.61, 72, 0.71), Vector3(0.61, 65, 0.68), Vector3(0.66, 77, 0.68),
+]
 const CUE_NOTES := {
 	"crossing_bell": [Vector3(0.0, 83, 0.38), Vector3(0.0, 95.3, 0.19)],
 	"stamp": [Vector3(0.00, 72, 0.20), Vector3(0.085, 79, 0.26)],
@@ -65,6 +69,7 @@ var _van_locked := false
 var _suspension_peak := 0.0
 var _rebound_delay := 0.0
 var _cues: Dictionary[String, AudioStreamPlayer] = {}
+var market_radio := AudioStreamPlayer.new()
 var score := DrivingScore.new()
 var soundscape := DrivingSoundscape.new()
 
@@ -72,6 +77,11 @@ var soundscape := DrivingSoundscape.new()
 func _ready() -> void:
 	add_child(score)
 	add_child(soundscape)
+	market_radio.name = "MarketRadio"
+	market_radio.bus = &"Master"
+	market_radio.stream = _render_cue(MARKET_IDENT_NOTES)
+	market_radio.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+	add_child(market_radio)
 	_engine = _loop(preload("res://assets/audio/engine.ogg"))
 	_skid = _loop(preload("res://assets/audio/skid.ogg"))
 	var noise := AudioStreamWAV.new()
@@ -382,7 +392,7 @@ func _one_shot(samples: PackedByteArray) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _horn, _cannon, _pump, _road_effect]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _horn, _cannon, _pump, _road_effect, market_radio]:
 		player.stop()
 		player.stream = null
 	for player in _impacts:

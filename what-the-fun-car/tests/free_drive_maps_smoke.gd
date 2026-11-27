@@ -54,7 +54,7 @@ func _run() -> void:
 	game.record_path = record_path
 	root.add_child(game)
 	await process_frame
-	for scenario: Callable in [_verify_picker_and_port, _verify_new_destinations, _verify_race, _verify_aircraft, _verify_trial]:
+	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_race, _verify_aircraft, _verify_trial]:
 		if await scenario.call() != true:
 			_check(false, "Scenario did not complete: " + scenario.get_method())
 			break
@@ -70,7 +70,9 @@ func _run() -> void:
 
 
 func _verify_picker_and_port() -> bool:
+	await _frames(4)
 	_check(not game.free_drive and not game.running and game.hud._overlay_kind == "start", "The game opens in the Events Garage")
+	_check(game.audio.score._garage.playing and game.audio.score._garage.bus == &"Music", "The original Garage score plays on Music")
 	game.hud.course_requested.emit()
 	game.hud.event_requested.emit()
 	_check(game.course_index == 1 and game.event_index == 1 and game.gates != null and is_equal_approx(game.best_lap, RACE_BEST), "Red Mesa Stamp Run and its saved time are available")
@@ -112,6 +114,98 @@ func _verify_picker_and_port() -> bool:
 	for route: Array in TownLayout.AIRFIELD_MAP_LINES:
 		_check(game.hud._map.streets.has(route), "Port Alder retains airfield map line %s" % [route])
 	return true
+
+
+func _verify_market_radio() -> bool:
+	var market := _point(TownLayout.MARKET_SIGN)
+	var radio := game.audio.market_radio
+	var caption := game.hud._market_caption
+	var master := AudioServer.get_bus_index(&"Master")
+	_check(game.audio.score._drive.playing and game.audio.score._drive.bus == &"Music", "The original road score plays on Music")
+	_check(not AudioServer.is_bus_mute(master) and not game._market_radio_played and not radio.playing and not caption.is_visible_in_tree(), "The unmuted run starts outside the market broadcast")
+	await _place(Vector2(-2.0, 56.0))
+	if not _check(await _drive_to_market(), "Driving across the sign's 25 m radius starts the broadcast"):
+		return false
+	_check(_point(game.car.position).distance_to(market) <= 25.0 and game._market_caption_remaining > 7.9 and radio.playing and caption.is_visible_in_tree(), "Entering the radius plays the one-shot ident and displays the eight-second caption")
+	var label := caption.get_child(0) as Label
+	_check(label.get_line_count() == 2 and label.text.contains("fish stall"), "The caption contains the station and the lost-and-found notice on two lines")
+	var bounds := caption.get_global_rect()
+	var telemetry_clear := not bounds.intersects(game.hud._map.get_global_rect()) and not bounds.intersects(game.hud._timing.get_global_rect())
+	var pedals_clear := true
+	for pedal: TouchScreenButton in [game.hud._brake, game.hud._accelerator]:
+		pedals_clear = pedals_clear and pedal.is_visible_in_tree() and not bounds.intersects(Rect2(pedal.position, pedal.texture_normal.get_size() * pedal.scale))
+	var road_ahead := game.car.global_position - game.car.global_basis.z * 10.0
+	_check(telemetry_clear and pedals_clear and not bounds.has_point(game.camera.unproject_position(road_ahead)) and caption.mouse_filter == Control.MOUSE_FILTER_IGNORE, "The caption leaves the map, road ahead, telemetry and pedals clear")
+	OS.delay_msec(150)
+	await process_frame
+	_check(radio.get_playback_position() > 0.0, "The unmuted radio stream advances on the Master bus")
+	if not await _pause():
+		return false
+	var remaining := game._market_caption_remaining
+	OS.delay_msec(80)
+	await process_frame
+	var position := radio.get_playback_position()
+	OS.delay_msec(200)
+	await _frames(20)
+	var paused_position := radio.get_playback_position()
+	_check(radio.stream_paused and absf(paused_position - position) < 0.04, "Pausing freezes the radio playback position", {"before": position, "after": paused_position})
+	_check(game._market_caption_remaining == remaining and not caption.is_visible_in_tree(), "Pausing freezes the caption clock behind the pause menu")
+	await _key(KEY_P)
+	OS.delay_msec(130)
+	await _frames(8)
+	_check(not radio.stream_paused and radio.get_playback_position() > position and game._market_caption_remaining < remaining and caption.is_visible_in_tree(), "Resuming continues both the ident and the caption")
+	var motion := game.car.global_position
+	await _accelerate(12)
+	_check(game.car.global_position.distance_to(motion) > 0.2 and caption.is_visible_in_tree(), "Driving continues while the caption is visible")
+
+	await _place(Vector2(-2.0, 43.0))
+	_check(game._market_radio_played and _point(game.car.position).distance_to(market) > 25.0, "The car can leave the broadcast radius")
+	var deadline := game._market_caption_remaining
+	await _accelerate(135)
+	_check(_point(game.car.position).distance_to(market) <= 25.0 and game._market_caption_remaining < deadline - 1.5, "Same-run reentry keeps the original caption deadline", {"distance_m": _point(game.car.position).distance_to(market), "before_s": deadline, "after_s": game._market_caption_remaining})
+	await _frames(maxi(1, floori(game._market_caption_remaining * 60.0) - 12))
+	_check(caption.is_visible_in_tree(), "The caption remains until its original deadline")
+	await _frames(20)
+	_check(game._market_caption_remaining == 0.0 and not caption.is_visible_in_tree(), "The caption clears after eight seconds of driving")
+
+	await _key(KEY_R)
+	_check(not game._market_radio_played and not radio.playing and not caption.is_visible_in_tree(), "Restart clears the previous broadcast")
+	game.audio.set_volume(0.0)
+	await _place(Vector2(-2.0, 56.0))
+	_check(await _drive_to_market() and AudioServer.is_bus_mute(master) and caption.is_visible_in_tree(), "Restart permits another trigger and muted audio still shows the caption")
+	game.audio.set_volume(1.0)
+	if not await _pause():
+		return false
+	var picker := await _open_picker(true)
+	if picker == null or not await _choose(picker, "CopperBasin"):
+		return false
+	_check(not game._market_radio_played and not radio.playing and not caption.is_visible_in_tree(), "Changing maps clears the audio and caption")
+	if not await _pause():
+		return false
+	picker = await _open_picker(true)
+	if picker == null or not await _choose(picker, "PortAlder"):
+		return false
+	await _place(Vector2(-2.0, 56.0))
+	if not await _drive_to_market() or not await _pause() or not _open_destination_garage():
+		return false
+	_check(not game._market_radio_played and not radio.playing and not caption.is_visible_in_tree(), "Returning to the destination Garage immediately clears the broadcast")
+	await _frames(30)
+	_check(game.audio.score._garage.playing, "Garage music still plays after the market broadcast")
+	if not _press(game.hud._drive_button, "Destination Drive"):
+		return false
+	await _frames(35)
+	return true
+
+
+func _drive_to_market() -> bool:
+	Input.action_press("accelerate")
+	for frame in 200:
+		if game._market_radio_played:
+			break
+		await physics_frame
+	Input.action_release("accelerate")
+	await process_frame
+	return game._market_radio_played
 
 
 func _verify_new_destinations() -> bool:
