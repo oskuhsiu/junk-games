@@ -63,6 +63,10 @@ const DRIFT_DURATION := 45.0
 const DRIFT_RECORD := "breakwater_bay_v1/rally_pickup_v1/drift_45s_v1"
 const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
+const EXTRA_DUTY := 24
+const EXTRA_CALLS := {
+	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
+}
 static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -368,21 +372,30 @@ func _build_car() -> void:
 	if car != null:
 		remove_child(car)
 		car.queue_free()
-	car = ArcadeCar.new()
-	car.name = "PlayerCar"
-	car.vehicle_index = vehicle_index
-	audio.set_road_vehicle(VEHICLE_IDS[vehicle_index])
+	_take_wheel(_make_car(vehicle_index, self))
 	var fitted := bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false))
-	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
-	car.set_exterior(fitted)
-	add_child(car)
-	car.set_effect_intensity(_effect_intensity)
+	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
+
+
+func _make_car(index: int, parent: Node3D) -> ArcadeCar:
+	var road_car := ArcadeCar.new()
+	road_car.vehicle_index = index
+	road_car.set_paint(PAINTS[_paint_indices[index]])
+	road_car.set_exterior(bool(_record.get_value("exterior", VEHICLE_IDS[index], false)))
+	parent.add_child(road_car)
+	road_car.set_effect_intensity(_effect_intensity)
+	return road_car
+
+
+func _take_wheel(road_car: ArcadeCar) -> void:
+	car = road_car
+	car.name = "PlayerCar"
+	audio.set_road_vehicle(VEHICLE_IDS[car.vehicle_index])
 	car.collision_event.connect(_on_collision)
 	car.impact_sound.connect(func(impact: float, cue: StringName) -> void:
 		if running or (flight != null and flight.vehicle == car and not flight.paused and not flight.crashed):
 			audio.play_impact(impact, cue))
 	car.free_drive_impact.connect(_on_free_drive_impact)
-	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
 
 
 func _cycle_course(direction: int = 1) -> void:
@@ -426,24 +439,27 @@ func _cycle_event(direction: int = 1) -> void:
 		return
 	var id: String = VEHICLE_IDS[vehicle_index]
 	var available := [0, 1]
-	if vehicle_index == 0 and course_index == 0:
+	var bay_selected := _race_course == 0
+	if CALLS.has(id) and (bay_selected or event_index in [DISPATCH, EXTRA_DUTY]):
+		available.append(DISPATCH)
+		if EXTRA_CALLS.has(id):
+			available.append(EXTRA_DUTY)
+	if vehicle_index == 0 and bay_selected:
 		available.append_array([DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL])
 	if id == "city_hatch":
 		available.append(SIGNAL_PRACTICE)
-	if course_index == 0:
+	if bay_selected:
 		available.append(REVERSE_TRIAL)
 	available.append(THREE_LAP)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
-	elif course_index == 0 and CALLS.has(id):
-		available.append(DISPATCH)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
 	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index not in [DISPATCH, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL]:
+	elif event_index not in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL]:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
 		_race_event = event_index
@@ -583,6 +599,8 @@ func _update_ghost_selection() -> void:
 
 
 func _prepare_attempt() -> void:
+	if car.vehicle_index != vehicle_index:
+		_build_car()
 	grip_tune = grip_tune and _can_tune_pickup()
 	car.lateral_grip_multiplier = 1.9 if grip_tune else 1.0
 	_recording_lap = null
@@ -689,11 +707,17 @@ func _prepare_attempt() -> void:
 		gates = Gates.new()
 		track.add_child(gates)
 		gates.setup(track)
-	if not free_drive and event_index == DISPATCH:
+	if not free_drive and event_index in [DISPATCH, EXTRA_DUTY]:
 		var job: GDScript = _fleet_jobs.get(VEHICLE_IDS[vehicle_index], Duty)
 		duty = job.new()
 		track.add_child(duty)
-		duty.setup(VEHICLE_IDS[vehicle_index], track)
+		duty.setup(_selected_call()[0] if event_index == EXTRA_DUTY else VEHICLE_IDS[vehicle_index], track)
+		if event_index == EXTRA_DUTY and duty is WorksDuty:
+			var truck := _make_car(VEHICLE_IDS.find("box_truck"), duty)
+			truck.freeze = true
+			truck.reset_to(duty.bays[1].global_transform.translated(Vector3.UP * 0.75))
+			truck.set_physics_process(false)
+			duty.handoff_requested.connect(_change_relay_vehicle.bind(truck), CONNECT_ONE_SHOT)
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 		_update_duty_hud()
 	elif not free_drive and event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
@@ -741,7 +765,7 @@ func _enter_grid() -> void:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
 		var event_title: String
 		if duty != null:
-			event_title = CALLS[VEHICLE_IDS[vehicle_index]][1]
+			event_title = _selected_call()[1]
 		elif coastal_trial != null:
 			event_title = "Coastal Time Trial"
 		elif rail_crossing != null:
@@ -754,7 +778,7 @@ func _enter_grid() -> void:
 			event_title = EVENT_NAMES[event_index]
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length * laps_required, best_lap)
 		if duty != null:
-			var call: Array = CALLS[VEHICLE_IDS[vehicle_index]]
+			var call := _selected_call()
 			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary())
 			_update_duty_hud()
 		else:
@@ -824,7 +848,9 @@ func leave_free_drive() -> void:
 		return
 	free_drive = false
 	_destination_trial_selected = false
-	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
+	var selected_id: String = VEHICLE_IDS[vehicle_index]
+	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id))
+	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -920,10 +946,36 @@ func _return_to_garage() -> void:
 	_update_camera(1.0)
 
 
+func _selected_call() -> Array:
+	var id: String = VEHICLE_IDS[vehicle_index]
+	return EXTRA_CALLS[id] if event_index == EXTRA_DUTY else CALLS[id]
+
+
+func _change_relay_vehicle(truck: ArcadeCar) -> void:
+	hud.set_driving_enabled(false)
+	for pedal: StringName in [&"accelerate", &"accelerate_fast", &"accelerate_max", &"reverse", &"brake"]:
+		Input.action_release(pedal)
+	controls.sample(0.0)
+	car.freeze = true
+	car.set_controls(0.0, 0.0, 0.0)
+	car.set_physics_process(false)
+	car.show()
+	car.reparent(duty)
+	truck.reparent(self)
+	_take_wheel(truck)
+	car.freeze = false
+	car.set_physics_process(true)
+	splits.append(lap_time)
+	_last_position = car.global_position
+	_last_speed = 0.0
+	_camera_initialized = false
+	hud.set_driving_enabled(true)
+
+
 func _record_section() -> String:
 	assert(not free_drive)
 	if duty != null:
-		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
+		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], _selected_call()[0]]
 	var rule: String
 	if coastal_trial != null:
 		rule = "coastal_%s_1lap_v1" % ("fog" if coastal_fog else "clear")
@@ -1715,6 +1767,9 @@ func _complete_lap() -> void:
 
 
 func _complete_duty() -> void:
+	var relay := duty is WorksDuty and event_index == EXTRA_DUTY
+	if relay:
+		splits.append(lap_time - splits[0])
 	var section := _record_section()
 	var quality := roundi(duty.quality * duty.quality_scale())
 	var best_quality := int(_record.get_value(section, "quality", -1))
@@ -1722,12 +1777,16 @@ func _complete_duty() -> void:
 	if new_record:
 		_record.set_value(section, "quality", quality)
 		_record.set_value(section, "elapsed_seconds", lap_time)
+		if relay:
+			_record.set_value(section, "leg_seconds", splits.duplicate())
 		_save_record()
 	duty.process_mode = Node.PROCESS_MODE_DISABLED
 	if duty is FleetDuty:
 		duty.stop_tool()
 	var best := _duty_best_summary()
-	hud.set_duty_result(CALLS[VEHICLE_IDS[vehicle_index]][1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record)
+	hud.set_duty_result(_selected_call()[1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record)
+	if relay:
+		hud.set_relay_splits(splits, duty.quality_label)
 	_show_result(new_record)
 
 
