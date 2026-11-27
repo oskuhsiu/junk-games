@@ -12,6 +12,7 @@ signal preferences_requested
 signal preferences_applied(preferences: DrivingPreferences)
 signal course_requested
 signal vehicle_requested
+signal tune_requested
 signal items_requested
 signal opponents_requested
 signal pace_requested
@@ -235,6 +236,8 @@ var _fly_button: Button
 var _vehicle_flight_button: Button
 var _overlay: Control
 var _ticket: Control
+var _garage_tune: Button
+var _tune_available := false
 var _garage_items: Button
 var _item_race := false
 var _garage_finish: HBoxContainer
@@ -509,6 +512,14 @@ func _build_overlay() -> void:
 	_garage_preferences.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 28)
 	_garage_preferences.offset_top -= 95
 	_garage_preferences.offset_bottom -= 95
+
+	_garage_tune = _button(_overlay, "", Rect2(0, 0, 195, 48), TEAL, INK, 22, tune_requested.emit)
+	_garage_tune.name = "PickupTune"
+	_garage_tune.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 28)
+	_garage_tune.offset_left -= 195
+	_garage_tune.offset_right -= 195
+	_garage_tune.offset_top -= 95
+	_garage_tune.offset_bottom -= 95
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
@@ -1150,6 +1161,14 @@ func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: V
 	_map.stamp_position = next_stamp
 	_map.has_stamp = stamp_mode and has_next_stamp
 
+func set_tune_selection(available: bool, grip: bool) -> void:
+	_tune_available = available
+	_garage_tune.visible = available and _overlay_kind == "start"
+	_garage_tune.text = "TUNE   GRIP" if grip else "TUNE   STOCK"
+
+func set_tune_result(grip: bool) -> void:
+	_result_penalty.text = "GRIP TUNE" if grip else "STOCK TUNE"
+
 func set_items_selection(available: bool, enabled: bool) -> void:
 	_garage_items.visible = available
 	_garage_items.text = "ITEMS   ON" if enabled else "ITEMS   OFF"
@@ -1254,6 +1273,7 @@ func show_overlay(kind: String) -> void:
 	_grid_controls.visible = kind == "start"
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"
+	_garage_tune.visible = kind == "start" and _tune_available
 	_telemetry.visible = kind == "hidden"
 	_top_actions.visible = kind == "hidden"
 	for page: String in _pages:

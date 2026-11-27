@@ -57,6 +57,7 @@ static var _fleet_jobs: Dictionary[String, GDScript] = {}
 const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY", "OLIVE"]
 const MISS_PENALTY := 5.0
 
+var grip_tune := false
 var items_enabled := false
 var tailwind: Tailwind
 var opponent_count := 0
@@ -167,6 +168,7 @@ func _ready() -> void:
 	hud.course_requested.connect(_cycle_course)
 	hud.vehicle_requested.connect(_cycle_vehicle)
 	hud.items_requested.connect(_toggle_items)
+	hud.tune_requested.connect(_toggle_tune)
 	hud.opponents_requested.connect(_cycle_opponents)
 	hud.pace_requested.connect(_cycle_pace)
 	hud.event_requested.connect(_cycle_event)
@@ -447,6 +449,16 @@ func race_standings() -> Array[Dictionary]:
 	return rows
 
 
+func _can_tune_pickup() -> bool:
+	return not free_drive and vehicle_index == 0 and event_index == 0 and opponent_count == 0 and not items_enabled
+
+
+func _toggle_tune() -> void:
+	if not _started and _can_tune_pickup():
+		grip_tune = not grip_tune
+		_enter_grid()
+
+
 func _toggle_items() -> void:
 	if _started or free_drive or event_index != 0:
 		return
@@ -472,6 +484,8 @@ func _tailwind_changed(racer: ArcadeCar) -> void:
 
 
 func _prepare_attempt() -> void:
+	grip_tune = grip_tune and _can_tune_pickup()
+	car.lateral_grip_multiplier = 1.9 if grip_tune else 1.0
 	hud.set_driving_enabled(false)
 	controls.clear_gamepad()
 	controls.sample(0.0)
@@ -579,6 +593,7 @@ func _enter_grid() -> void:
 		else:
 			_update_race_hud()
 	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
+	hud.set_tune_selection(_can_tune_pickup(), grip_tune)
 	hud.set_opponent_selection(not free_drive and event_index == 0, opponent_count, expert_opponents)
 	if not _view_chosen:
 		camera_mode = 1 if free_drive or duty != null or trial != null else 0
@@ -682,6 +697,9 @@ func _leave_flight() -> void:
 
 
 func _set_road_active(active: bool) -> void:
+	if not active and grip_tune:
+		grip_tune = false
+		_enter_grid()
 	track.visible = active
 	track.process_mode = Node.PROCESS_MODE_INHERIT if active and not free_drive else Node.PROCESS_MODE_DISABLED
 	car.visible = active
@@ -707,6 +725,8 @@ func _record_section() -> String:
 	var section := "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], rule]
 	if event_index == 0 and opponent_count > 0:
 		section += "/%d_rivals_%s" % [opponent_count, "expert" if expert_opponents else "club"]
+	if grip_tune:
+		section += "/grip_v1"
 	return section
 
 
@@ -1330,6 +1350,8 @@ func _complete_lap() -> void:
 		_save_record()
 	hud.set_stamp_marks(_stamp_marks)
 	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
+	if _can_tune_pickup():
+		hud.set_tune_result(grip_tune)
 	if not opponents.is_empty():
 		for rival in opponents:
 			rival.add_collision_exception_with(car)
