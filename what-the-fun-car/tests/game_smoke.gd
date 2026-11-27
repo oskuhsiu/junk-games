@@ -57,6 +57,9 @@ func _run() -> void:
 				runs[section] = result
 				game.hud.selection_requested.emit()
 
+	_select(0, 0, RacingGame.REVERSE_TRIAL)
+	var reverse_section := "breakwater_bay_v1/rally_pickup_v1/time_trial_reverse_1lap_v1"
+	runs[reverse_section] = await _race(reverse_section, false)
 	var saved := ConfigFile.new()
 	assert(saved.load(record_path) == OK)
 	assert(saved.get_section_keys("circuit_01").size() == 2)
@@ -82,6 +85,9 @@ func _run() -> void:
 				_select(course, vehicle, event)
 				var section := _section(course, vehicle, event)
 				assert(is_equal_approx(game.best_lap, runs[section].score_seconds), "Incorrect reloaded record for " + section)
+
+	_select(0, 0, RacingGame.REVERSE_TRIAL)
+	assert(is_equal_approx(game.best_lap, runs[reverse_section].score_seconds))
 
 	var file := FileAccess.open("res://build/game-smoke.json", FileAccess.WRITE)
 	assert(file != null)
@@ -110,14 +116,12 @@ func _select(course: int, vehicle: int, event: int) -> void:
 	else:
 		for step in range(backward):
 			game.hud.vehicle_previous_requested.emit()
-	if game.event_index == EVENT_KEYS.size():
-		game.hud.event_requested.emit()
 	if game.course_index != course:
+		while game.event_index != 0:
+			game.hud.event_requested.emit()
 		game.hud.course_requested.emit()
-	if game.event_index < event:
+	while game.event_index != event:
 		game.hud.event_requested.emit()
-	elif game.event_index > event:
-		game.hud.event_previous_requested.emit()
 	assert(game.course_index == course and game.vehicle_index == vehicle and game.event_index == event)
 
 

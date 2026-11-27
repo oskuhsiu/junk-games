@@ -77,6 +77,7 @@ class CourseMap extends Control:
 	var car_position := Vector2.ZERO
 	var stamp_position := Vector2.ZERO
 	var has_stamp := false
+	var reverse_route := false
 	var duty_marker := false
 	var course_bounds := Rect2()
 	var streets: Array = []
@@ -172,6 +173,11 @@ class CourseMap extends Control:
 				return
 			draw_polyline(route_line, Color(INK, 0.72), 4.2, true)
 			draw_polyline(route_line, CREAM, 2.4, true)
+			if reverse_route:
+				for index in range(8, route_line.size() - 1, 28):
+					var direction := (route_line[index - 1] - route_line[index + 1]).normalized()
+					var tip := route_line[index] + direction * 3.0
+					draw_polyline(PackedVector2Array([tip - direction * 5.0 + direction.orthogonal() * 3.0, tip, tip - direction * 5.0 - direction.orthogonal() * 3.0]), GOLD, 1.6, true)
 			draw_rect(Rect2(route_line[0] - Vector2(3, 3), Vector2(6, 6)), CREAM)
 		if has_stamp:
 			var stamp := _map_point(stamp_position)
@@ -991,6 +997,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_duty_clock.text = "ELAPSED  0:00.00"
 	_map.has_stamp = false
 	_map.duty_marker = false
+	_map.reverse_route = event_name == "Reverse Time Trial"
 	_course.disabled = false
 	_course_caption.text = "COURSE"
 	for arrow: Node in _course.get_children():
@@ -1185,7 +1192,7 @@ func set_race_progress(sector: int, stamps: int, stamp_mode: bool, next_stamp: V
 	if stamp_mode:
 		_lap.text += "   /   STAMPS %d/3" % stamps
 	_map.stamp_position = next_stamp
-	_map.has_stamp = stamp_mode and has_next_stamp
+	_map.has_stamp = has_next_stamp
 
 func set_tune_selection(available: bool, grip: bool) -> void:
 	_tune_available = available

@@ -5,6 +5,7 @@ const CourseScenery = preload("res://scripts/course_scenery.gd")
 const Asphalt = preload("res://scripts/course_asphalt.gdshader")
 
 var course_index: int = 0
+var reversed := false
 var curve: Curve3D
 var track_length: float
 var road_width: float = 14.0
@@ -25,7 +26,10 @@ func _ready() -> void:
 
 
 func sample_transform(distance: float) -> Transform3D:
-	return global_transform * _local_transform(distance)
+	var frame := _local_transform(-distance if reversed else distance)
+	if reversed:
+		frame = frame.rotated_local(Vector3.UP, PI)
+	return global_transform * frame
 
 
 func _local_transform(distance: float) -> Transform3D:
@@ -42,7 +46,8 @@ func get_spawn_transform() -> Transform3D:
 
 
 func progress_at(position: Vector3) -> float:
-	return fposmod(curve.get_closest_offset(to_local(position)), track_length)
+	var offset := curve.get_closest_offset(to_local(position))
+	return fposmod(-offset if reversed else offset, track_length)
 
 
 func _build_curve() -> void:

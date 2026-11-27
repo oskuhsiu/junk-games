@@ -48,6 +48,7 @@ const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
 const ROAD_TRIAL := 3
+const REVERSE_TRIAL := 4
 const SIGNAL_PRACTICE := 13
 const DRIFT_CHALLENGE := 12
 const DRIFT_DURATION := 45.0
@@ -344,10 +345,13 @@ func _cycle_course(direction: int = 1) -> void:
 	if free_drive:
 		hud.open_free_drive_maps()
 		return
-	if event_index >= DISPATCH:
+	if event_index >= DISPATCH and event_index != REVERSE_TRIAL:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
 	_race_course = course_index
+	if event_index == REVERSE_TRIAL:
+		event_index = 0
+		_race_event = 0
 	_build_course()
 	_enter_grid()
 
@@ -382,6 +386,8 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(ROAD_TRIAL)
 	elif course_index == 0 and CALLS.has(id):
 		available.append(DISPATCH)
+	if course_index == 0:
+		available.append(REVERSE_TRIAL)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
 	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
@@ -389,6 +395,8 @@ func _cycle_event(direction: int = 1) -> void:
 			course_index = route_course
 			_build_course()
 	elif event_index != DISPATCH and event_index != DRIFT_CHALLENGE:
+		if event_index == REVERSE_TRIAL:
+			_race_course = 0
 		_race_event = event_index
 		if course_index != _race_course:
 			course_index = _race_course
@@ -528,6 +536,7 @@ func _prepare_attempt() -> void:
 	car.free_drive_impacts = free_drive
 	siren_on = false
 	car.set_physics_process(false)
+	track.reversed = not free_drive and event_index == REVERSE_TRIAL
 	var spawn := track.get_spawn_transform()
 	if free_drive and car.is_aircraft:
 		spawn = (track as PortAlder).get_airfield_spawn_transform()
@@ -623,7 +632,13 @@ func _enter_grid() -> void:
 		_update_trial_hud()
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
-		var event_title: String = CALLS[VEHICLE_IDS[vehicle_index]][1] if duty != null else EVENT_NAMES[event_index]
+		var event_title: String
+		if duty != null:
+			event_title = CALLS[VEHICLE_IDS[vehicle_index]][1]
+		elif event_index == REVERSE_TRIAL:
+			event_title = "Reverse Time Trial"
+		else:
+			event_title = EVENT_NAMES[event_index]
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length, best_lap)
 		if duty != null:
 			var call: Array = CALLS[VEHICLE_IDS[vehicle_index]]
@@ -761,7 +776,13 @@ func _record_section() -> String:
 	assert(not free_drive)
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
-	var rule: String = "tailwind_1lap_v1" if event_index == 0 and items_enabled else EVENT_IDS[event_index]
+	var rule: String
+	if event_index == REVERSE_TRIAL:
+		rule = "time_trial_reverse_1lap_v1"
+	elif event_index == 0 and items_enabled:
+		rule = "tailwind_1lap_v1"
+	else:
+		rule = EVENT_IDS[event_index]
 	var section := "%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], rule]
 	if event_index == 0 and opponent_count > 0:
 		section += "/%d_rivals_%s" % [opponent_count, "expert" if expert_opponents else "club"]
@@ -878,8 +899,8 @@ func _advance_drift(delta: float, progress: float) -> void:
 
 func _advance_race(delta: float, progress: float) -> void:
 	var step := fposmod(progress - _last_progress, track.track_length)
-	var nearest := track.curve.sample_baked(progress, true)
-	var lateral := Vector2(car.position.x - nearest.x, car.position.z - nearest.z).length()
+	var nearest := track.sample_transform(progress).origin
+	var lateral := Vector2(car.global_position.x - nearest.x, car.global_position.z - nearest.z).length()
 	if step > 0.0 and step < 25.0 and lateral < track.road_width * 0.5 + 2.0:
 		if gates != null and _next_stamp < gates.offsets.size():
 			var gate_step := fposmod(gates.offsets[_next_stamp] - _last_progress, track.track_length)
@@ -914,6 +935,8 @@ func _advance_race(delta: float, progress: float) -> void:
 		if _next_checkpoint < track.checkpoint_offsets.size():
 			if fposmod(track.checkpoint_offsets[_next_checkpoint] - _last_progress, track.track_length) <= step:
 				_next_checkpoint += 1
+				if track.reversed:
+					_update_race_hud()
 		elif splits.size() == 2 and progress < _last_progress:
 			var finish_fraction := (track.track_length - _last_progress) / step
 			lap_time -= delta * (1.0 - finish_fraction)
@@ -932,7 +955,11 @@ func _update_race_hud() -> void:
 	if has_stamp:
 		var point := gates.centres[_next_stamp]
 		next_stamp = Vector2(point.x, point.z)
-	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp)
+	if track.reversed:
+		var offset := track.checkpoint_offsets[_next_checkpoint] if _next_checkpoint < track.checkpoint_offsets.size() else 0.0
+		var point := track.sample_transform(offset).origin
+		next_stamp = Vector2(point.x, point.z)
+	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed)
 
 
 func _update_trial_hud() -> void:
@@ -1477,7 +1504,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if running and (free_drive or event_index == 0):
+	if running and (free_drive or event_index in [0, REVERSE_TRIAL]):
 		toggle_pause()
 
 
