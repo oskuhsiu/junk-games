@@ -53,7 +53,7 @@ func set_racing(active: bool) -> void:
 		angular_velocity = _saved_spin
 
 
-func advance(track: RacingTrack, delta: float, elapsed: float, laps_required: int) -> void:
+func advance_checkpoint(track: RacingTrack, delta: float, elapsed: float, laps_required: int) -> void:
 	if finish_time >= 0.0:
 		return
 	var previous := progress
@@ -75,6 +75,11 @@ func advance(track: RacingTrack, delta: float, elapsed: float, laps_required: in
 				return
 			checkpoint = 0
 
+
+func advance(track: RacingTrack, delta: float, elapsed: float, laps_required: int) -> void:
+	advance_checkpoint(track, delta, elapsed, laps_required)
+	if finish_time >= 0.0:
+		return
 	var speed := speed_kph / 3.6
 	_avoid_seconds -= delta
 	_think_in -= delta
