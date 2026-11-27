@@ -25,13 +25,8 @@ var _gamepad_brake := 0.0
 
 
 func sample(delta: float, use_gamepad := false) -> Vector3:
-	var gravity := Input.get_gravity()
-	device_active = gravity.length_squared() > 1.0
-	if device_active:
-		if OS.has_feature("ios"):
-			gravity = ipad_screen_vector(gravity)
-		update_from_gravity(gravity)
-	elif not OS.has_feature("mobile"):
+	var gravity := sample_gravity(Input.get_gravity(), OS.has_feature("ios"))
+	if not device_active and not OS.has_feature("mobile"):
 		_set_device_angle(-visual_roll + Input.get_axis("roll_left", "roll_right") * delta * 1.2)
 		steering = Input.get_axis("steer_left", "steer_right")
 	var reverse := Input.get_action_strength("reverse")
@@ -88,6 +83,15 @@ func gamepad_connection_changed(device: int, connected: bool) -> void:
 
 static func ipad_screen_vector(device_vector: Vector3) -> Vector3:
 	return Vector3(-device_vector.y, device_vector.x, device_vector.z)
+
+
+func sample_gravity(gravity: Vector3, ipad_basis: bool) -> Vector3:
+	device_active = gravity.length_squared() > 1.0
+	if device_active:
+		if ipad_basis:
+			gravity = ipad_screen_vector(gravity)
+		update_from_gravity(gravity)
+	return gravity
 
 
 func update_from_ipad_gravity(device_gravity: Vector3) -> void:

@@ -1,13 +1,28 @@
 extends SceneTree
 
+const MOTION_TRACE := preload("res://tests/motion_trace.gd")
+const FLIP_TRACE := "res://tests/fixtures/motion_flip_calibration.jsonl"
+
 var _failures := 0
 
 
 func _initialize() -> void:
-	_run.call_deferred()
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty():
+		_run.call_deferred()
+	elif args.size() == 2 and args[0] == "--replay-motion":
+		quit(0 if MOTION_TRACE.replay(args[1]) else 1)
+	elif args.size() == 2 and args[0] == "--record-motion":
+		_record_motion.call_deferred(args[1])
+	else:
+		printerr("Usage: motion_smoke.gd [-- --replay-motion PATH | --record-motion PATH]")
+		quit(1)
 
 
 func _run() -> void:
+	if not MOTION_TRACE.replay(FLIP_TRACE):
+		quit(1)
+		return
 	await _check_camera()
 	_check_bottom_edges()
 	_check_ipad_sensor_basis()
@@ -17,6 +32,11 @@ func _run() -> void:
 	if _failures == 0:
 		print("PASS motion: gravity, bottom-edge hysteresis, calibration, inverted pedals, road gamepad and face-up flight")
 	quit(0 if _failures == 0 else 1)
+
+
+func _record_motion(path: String) -> void:
+	var recorded: bool = await MOTION_TRACE.record(self, path)
+	quit(0 if recorded else 1)
 
 
 func _check_camera() -> void:

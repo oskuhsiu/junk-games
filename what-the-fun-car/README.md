@@ -199,6 +199,17 @@ Normal play saves `circuit_record.cfg` under Godot’s per-application user-data
 
 The race smoke checks complete sessions, penalty scoring, ordered sector progression, pause momentum and a fresh reload of the isolated records. The dispatch smoke drives three calls and checks early actions, reversing, siren and pump state, retries and quality-ranked records. `tools/capture_preview.gd` uses the same driving inputs to capture both courses under `build/postcard-preview/`.
 
+### Motion traces
+
+Run the motion smoke in record mode on a device with a gravity sensor. Rotate or lay the device flat during the five-second capture. Press Space or Enter to calibrate.
+
+```bash
+godot --path . --script res://tests/motion_smoke.gd -- --record-motion motion.jsonl
+godot --headless --path . --script res://tests/motion_smoke.gd -- --replay-motion motion.jsonl
+```
+
+The local JSONL file starts with `{"version": 1}`. Each line after that records elapsed microseconds, the gravity vector and its coordinate basis, a calibration flag, and the expected roll in radians, steering and bottom edge. Replay reports the first invalid or mismatched sample and exits with status 1. The default motion smoke also replays the fixed flip and calibration fixture under `tests/fixtures/`.
+
 ## Project files
 
 | Path | Contents |
