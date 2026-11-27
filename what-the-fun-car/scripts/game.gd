@@ -547,8 +547,8 @@ func _prepare_attempt() -> void:
 		destination_trial = DestinationTrial.new()
 		track.add_child(destination_trial)
 		destination_trial.setup(track, car)
-		spawn = destination_trial.spawn
-	car.reset_to(spawn)
+	else:
+		car.reset_to(spawn)
 	track.reset_road_props()
 	_grid_opponents()
 	if free_drive:
@@ -1456,18 +1456,19 @@ func _stop_driving_feedback() -> void:
 func _finish_destination_trial(failure: String) -> void:
 	var new_record := failure.is_empty() and (best_lap <= 0.0 or lap_time < best_lap)
 	var sectors := destination_trial.sector_times
-	if failure.is_empty():
-		sectors.append(lap_time - sectors[0] - sectors[1])
-	else:
+	if not failure.is_empty():
 		destination_trial.stage = 0
 		destination_trial.hold = 0.0
 		sectors.clear()
+	elif not sectors.is_empty():
+		sectors.append(lap_time - sectors[0] - sectors[1])
 	if new_record:
 		best_lap = lap_time
 		_record.set_value(_destination_section(), "best_seconds", lap_time)
-		_record.set_value(_destination_section(), "sector_seconds", sectors)
+		if not sectors.is_empty():
+			_record.set_value(_destination_section(), "sector_seconds", sectors)
 		_save_record()
-	hud.set_destination_result(lap_time, best_lap, sectors, failure, new_record)
+	hud.set_destination_result(lap_time, best_lap, sectors, failure, new_record, destination_trial.stage, destination_trial.gates.size())
 	_show_result(new_record)
 
 

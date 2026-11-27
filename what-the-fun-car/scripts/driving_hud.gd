@@ -182,6 +182,8 @@ class CourseMap extends Control:
 			var side := heading.orthogonal()
 			draw_circle(marker, 6.4, INK, true, -1.0, true)
 			draw_colored_polygon(PackedVector2Array([marker + heading * 8, marker - heading * 4 + side * 4, marker - heading * 2, marker - heading * 4 - side * 4]), Color("ff875c"))
+			if has_stamp:
+				draw_arc(_map_point(stamp_position), 7.0, 0, TAU, 24, GOLD, 2.0, true)
 			return
 		draw_circle(marker, 6.0, INK, true, -1.0, true)
 		draw_circle(marker, 4.2, Color("ff694a"), true, -1.0, true)
@@ -598,6 +600,7 @@ func _build_overlay() -> void:
 		below.focus_neighbor_top = below.get_path_to(here)
 
 	_add_destination_challenge(destinations, Destination.PORT_ALDER, "RIDGE ASCENT")
+	_add_destination_challenge(destinations, Destination.PINE_PASS, "MEADOW RUN")
 
 	var flight_select := _page("flight_select")
 	flight_select.name = "FlightSelection"
@@ -1108,10 +1111,15 @@ func set_destination_progress(objective: String, detail: String, gates: String, 
 	_map.heading = Vector2(forward.x, forward.z).normalized()
 
 
-func set_destination_result(elapsed: float, best: float, sectors: Array[float], failure: String, record: bool) -> void:
+func set_destination_result(elapsed: float, best: float, sectors: Array[float], failure: String, record: bool, gates: int, total: int) -> void:
 	set_result(elapsed, best, sectors, 0, false, record, elapsed)
 	_result_title.text = "FINISH" if failure.is_empty() else "TRY AGAIN"
 	_result_penalty.text = failure
+	if sectors.is_empty():
+		for label in _result_splits:
+			label.text = ""
+		if failure.is_empty():
+			_result_splits[0].text = "%d / %d GATES" % [gates, total]
 
 
 func open_free_drive_maps() -> void:

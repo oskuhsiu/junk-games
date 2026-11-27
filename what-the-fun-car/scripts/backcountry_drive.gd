@@ -36,6 +36,8 @@ const PINE_MEADOW := [
 	Vector2(232, -144)
 ]
 
+const MEADOW_FLAGS := {1: -4.9, 3: 4.4, 5: -4.8, 7: 5.1}
+
 var pine := false
 var _paths: Array = []
 var _segments_near: Dictionary = {}
