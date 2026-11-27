@@ -3,6 +3,7 @@ extends Node3D
 
 const Tailwind = preload("res://scripts/tailwind_race.gd")
 const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
+const FlagArena = preload("res://scripts/flag_arena.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
 const LapTrace = preload("res://scripts/lap_trace.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
@@ -557,6 +558,8 @@ func _prepare_attempt() -> void:
 		duty.queue_free()
 		duty = null
 	if trial != null:
+		if trial is FlagArena:
+			hud.setup_course(track.curve)
 		trial.get_parent().remove_child(trial)
 		trial.queue_free()
 		trial = null
@@ -572,9 +575,11 @@ func _prepare_attempt() -> void:
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 		_update_duty_hud()
 	elif not free_drive and event_index == ROAD_TRIAL:
-		trial = RoadTrial.new()
+		trial = FlagArena.new() if VEHICLE_IDS[vehicle_index] == "comet_gt_v1" else RoadTrial.new()
 		track.add_child(trial)
 		trial.setup(VEHICLE_IDS[vehicle_index], track, car)
+		if trial is FlagArena:
+			hud.setup_course(trial.perimeter)
 		car.reset_to(trial.spawn)
 		_last_position = car.position
 		_last_progress = track.progress_at(car.position)
@@ -917,7 +922,7 @@ func _update_race_hud() -> void:
 
 
 func _update_trial_hud() -> void:
-	hud.set_duty_progress(trial.objective, trial.detail, trial.work_label, trial.summary, "", trial.target_position)
+	hud.set_duty_progress(trial.objective, trial.detail, trial.work_label, trial.summary, trial.action_label if trial is FlagArena else "", trial.target_position)
 
 
 func _update_duty_hud() -> void:
@@ -929,6 +934,9 @@ func _operate() -> void:
 		match flight.phase:
 			Flight.Phase.AIRBORNE: flight.request_landing()
 			Flight.Phase.DRIVING: flight.request_takeoff()
+		return
+	if running and trial is FlagArena:
+		trial.deliver(car)
 		return
 	if running and tailwind != null:
 		tailwind.use(car)

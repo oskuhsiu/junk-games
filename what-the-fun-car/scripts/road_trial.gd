@@ -2,6 +2,7 @@ extends Node3D
 
 const Parts = preload("res://assets/cars/rally_bodywork.gd")
 const ROUTES := {
+	"comet_gt_v1": ["Flag Return", 0, "Collect the flag, pass both numbered gates, then deliver it at BASE within 90 seconds.", "flag_return_v1"],
 	"rally_pickup_v1": ["Pier Jump", 0, "Take the ramp at 30 km/h. Land between the flags and brake inside the box.", "pier_jump_v1"],
 	"passenger_van": ["Harbor Slalom", 0, "Weave slowly, clear the narrow gate, then park the entire van.", "harbor_slalom_v1"],
 	"family_suv": ["Canyon Crest", 1, "Cross the crest at 50 km/h, lift for the hairpin, then take the exit.", "canyon_crest_v1"],
