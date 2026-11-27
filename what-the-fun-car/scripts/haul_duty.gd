@@ -11,6 +11,9 @@ const CALLS := {
 	"refuse_truck": ["alley_collection_v1", "Alley Collection", "Lift three bins and empty them at the transfer hopper. Capacity is two. Full-load pickup attempts count."],
 }
 
+var reversing_trial := false
+var failure := ""
+var _reversed_into_bay := false
 var _bays: Array[Node3D] = []
 var _items: Array[Node3D] = []
 var _exiting: Array[Node3D] = []
@@ -35,6 +38,9 @@ var _unloaded_mode := RigidBody3D.CENTER_OF_MASS_MODE_AUTO
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
+	reversing_trial = vehicle_id == "apron_reverse_v1"
+	if reversing_trial:
+		vehicle_id = "baggage_tug"
 	super.setup(vehicle_id, track)
 	match vehicle_id:
 		"city_bus":
@@ -79,6 +85,19 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			_echo_player = AudioStreamPlayer.new()
 			add_child(_echo_player)
 			_echo_player.volume_db = -22
+			if reversing_trial:
+				metric_unit = "max hitch angle"
+				var origin := track.sample_transform(0)
+				var line := make_bay(0, "PULL-UP LINE", 0, Vector2(4, 0.18))
+				line.global_transform = origin.translated_local(Vector3(0, 0, -19))
+				var bay := make_bay(0, "REVERSE BAY", 0, Vector2(3, 5))
+				bay.global_transform = origin.translated_local(Vector3(0, 0, -12))
+				_bays.append_array([line, bay])
+				var wagon := Yard.cart(self, Vector3.ZERO)
+				wagon.global_transform = origin.translated_local(Vector3(0, 0.02, 7))
+				_items.append(wagon)
+				_show_order()
+				return
 			_bays.append(make_bay(143, "BAGGAGE", 0.6, Vector2(4.5, 16)))
 			_bays.append(make_bay(228, "GATE 4", 0.6, Vector2(6.2, 16)))
 			for i in 2:
@@ -102,9 +121,15 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 
 
 func describe_quality(value: float) -> String:
+	if reversing_trial:
+		return "%.1f° max hitch angle" % value
 	if value == 1:
 		return "1 %s" % metric_unit.trim_suffix("s")
 	return super.describe_quality(value)
+
+
+func quality_scale() -> float:
+	return 10.0 if reversing_trial else super.quality_scale()
 
 
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
@@ -122,7 +147,11 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			_echo_delay -= delta
 			if _echo_delay <= 0:
 				_echo_player.play()
+		var previous := _items[0].global_position
 		_follow_carts(car)
+		if reversing_trial:
+			_advance_reverse(delta, car, previous)
+			return
 		if _coupled < 2:
 			target_position = _items[_coupled].to_global(Vector3(0, 0, -3.05 if _coupled == 0 else -6.0))
 	if _phase != "":
@@ -236,7 +265,7 @@ func register_impact(impact: float) -> void:
 		_cargo_hits += 1
 		quality += 1
 		_feedback("%d cargo hits" % _cargo_hits)
-	if _vehicle_id == "baggage_tug" and _phase == "" and _coupled > 0 and impact > 4.0:
+	if _vehicle_id == "baggage_tug" and not reversing_trial and _phase == "" and _coupled > 0 and impact > 4.0:
 		_uncouple()
 
 
@@ -401,6 +430,16 @@ func _show_order() -> void:
 			if stage < 3:
 				set_target(_bays[stage], "Post the " + Yard.MARKS[stage] + " card", "POST CARD")
 		"baggage_tug":
+			if reversing_trial:
+				work_text = "%d/1 cart parked" % work_done
+				match stage:
+					0:
+						set_target(_items[0], "Reverse the hitch to the empty cart", "COUPLE")
+					1:
+						set_target(_bays[0], "Pull the cart straight over the line", "UNCOUPLE")
+					2:
+						set_target(_bays[1], "Reverse the cart fully into the bay and stop", "UNCOUPLE")
+				return
 			work_text = "%d/2 carts at gate" % work_done
 			if work_done < 2:
 				if _coupled < 2:
@@ -435,8 +474,19 @@ func _follow_carts(car: ArcadeCar) -> void:
 
 
 func _operate_cart(car: ArcadeCar) -> void:
-	if car.speed_kph > 2.5:
+	if (reversing_trial and car.speed_kph >= 1.0) or car.speed_kph > 2.5:
 		_feedback("Stop before operating the hitch")
+		return
+	if reversing_trial and _coupled == 1:
+		if stage == 2 and _reversed_into_bay and _cart_in_bay():
+			_coupled = 0
+			_coupling_sound(false)
+			car.set_work_pose(0.0)
+			completed = true
+			work_done = 1
+			work_text = "1/1 cart parked"
+		else:
+			_feedback("Pull straight over the line first" if stage == 1 else "Reverse all four corners inside the bay")
 		return
 	if _coupled < 2:
 		var wagon := _items[_coupled]
@@ -444,7 +494,9 @@ func _operate_cart(car: ArcadeCar) -> void:
 		var hitch := car.work_tip_world() if _coupled == 0 else leader.to_global(Vector3(0, 0, 1.25))
 		var eye := wagon.to_global(Vector3(0, 0, -1.7))
 		var gap := Vector2(hitch.x - eye.x, hitch.z - eye.z).length()
-		if gap > 1.28 or wagon.global_basis.z.dot(leader.global_basis.z) < 0.78:
+		var max_gap := 0.18 if reversing_trial else 1.28
+		var min_alignment := 0.98 if reversing_trial else 0.78
+		if gap > max_gap or wagon.global_basis.z.dot(leader.global_basis.z) < min_alignment:
 			_feedback("Line the rear coupling up with the cart drawbar")
 			return
 		_coupled += 1
@@ -465,6 +517,48 @@ func _operate_cart(car: ArcadeCar) -> void:
 		_coupling_sound(false)
 	else:
 		_uncouple()
+
+
+func _advance_reverse(delta: float, car: ArcadeCar, previous: Vector3) -> void:
+	var wagon := _items[0]
+	_hint_time = maxf(_hint_time - delta, 0.0)
+	if _coupled == 0:
+		if _hint_time == 0.0:
+			var eye := wagon.to_global(Vector3(0, 0, -1.70))
+			var gap := (car.work_tip_world() - eye).slide(Vector3.UP).length()
+			detail = "Hitch gap %.2f m · align and stop" % gap
+		target_position = wagon.to_global(Vector3(0, 0, -3.05))
+		return
+	var heading := wagon.global_basis.z.slide(Vector3.UP).normalized()
+	var angle := rad_to_deg(heading.angle_to(car.global_basis.z.slide(Vector3.UP).normalized()))
+	quality = maxf(quality, angle)
+	if angle > 60.0:
+		failure = "Hitch folded past 60°"
+		return
+	if stage == 1:
+		var line := _bays[0]
+		var at := line.to_local(wagon.global_position)
+		if line.to_local(previous).z > 0.0 and at.z <= 0.0 and absf(at.x) < 1.2 and heading.dot(line.global_basis.z) > 0.97 and angle < 10.0:
+			stage = 2
+			_show_order()
+	elif stage == 2:
+		var bay := _bays[1]
+		var at := bay.to_local(wagon.global_position)
+		if car.reverse_gear and bay.to_local(previous).z < -2.5 and at.z >= -2.5 and absf(at.x) < 1.5 and heading.dot(bay.global_basis.z) > 0.8:
+			_reversed_into_bay = true
+		elif absf(at.x) > 1.5 or absf(at.z) > 2.5:
+			_reversed_into_bay = false
+	if _hint_time == 0.0:
+		detail = "Hitch %.1f° · limit 60°" % angle
+
+
+func _cart_in_bay() -> bool:
+	for x: float in [-0.84, 0.84]:
+		for z: float in [-1.82, 1.125]:
+			var corner := _bays[1].to_local(_items[0].to_global(Vector3(x, 0, z)))
+			if absf(corner.x) > 1.5 or absf(corner.z) > 2.5:
+				return false
+	return true
 
 
 func _uncouple() -> void:

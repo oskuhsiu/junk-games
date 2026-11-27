@@ -10,6 +10,8 @@ var id := ""
 var travelled := 0.0
 var cart_angle := 0.0
 var problem := false
+var cart_step := 0.0
+var deck_clearance := INF
 
 
 func _initialize() -> void:
@@ -145,10 +147,109 @@ func _run() -> void:
 		while RacingGame.VEHICLE_IDS[game.vehicle_index] != id:
 			game.hud.vehicle_requested.emit()
 		check(game._record.get_value(section, "quality", -1) == quality and is_equal_approx(game._record.get_value(section, "elapsed_seconds", -1.0), elapsed) and game.hud._menu_best.text.begins_with("BEST"), "Unfinished retry preserves record after reload")
+		if id == "baggage_tug":
+			await _reverse_trial()
 	game.queue_free()
+	await process_frame
+	OS.delay_msec(150)
 	await process_frame
 	DirAccess.remove_absolute(record_path)
 	quit(1 if problem else 0)
+
+
+func _reverse_trial() -> void:
+	game.hud.event_requested.emit()
+	game.hud.start_requested.emit()
+	for attempt in 3:
+		duty = game.duty
+		var cart := duty._items[0]
+		var original := cart.global_transform
+		check(duty.reversing_trial and duty.stage == 0 and duty._coupled == 0 and duty.quality == 0, "New reversing attempt starts with empty uncoupled cart")
+		press()
+		check(duty.stage == 0, "Misaligned hitch rejected")
+		var eye := cart.to_global(Vector3(0, 0, -1.70))
+		await _drive_axle(game.car, game.car.global_position + eye - game.car.work_tip_world(), true, 0)
+		press()
+		check(duty.stage == 1 and duty._coupled == 1, "Stopped aligned hitch coupled")
+		var before := cart.global_position
+		await frames(2)
+		cart_step = before.distance_to(cart.global_position)
+		deck_clearance = INF
+		await _drive_axle(cart, duty._bays[1].global_position, false, 0)
+		press()
+		check(duty.stage == 1 and not game.finished, "Forward parking before pull-up line rejected")
+		await _drive_axle(cart, duty._bays[0].to_global(Vector3(0, 0, -0.5)), false, 0)
+		check(duty.stage == 2, "Cart crosses pull-up line straight")
+		if attempt == 0:
+			Input.action_press("reverse")
+			Input.action_press("steer_right")
+			for f in 500:
+				if game.finished:
+					break
+				await physics_frame
+			Input.action_release("reverse")
+			Driver.release()
+			check(game.finished and not duty.completed and duty.quality > 60 and game.hud._result_title.text == "TRY AGAIN", "Over 60 degrees stops run and offers retry")
+			check(not game._record.has_section(game._record_section()), "Failed attempt does not set a record")
+			print("APRON jackknife ", duty.quality, " degrees, result ", game.hud._result_title.text)
+		else:
+			await _drive_axle(cart, duty._bays[1].to_global(Vector3(0, 0, -2.0)), true, 0)
+			press()
+			check(duty._coupled == 1 and not game.finished and not duty._cart_in_bay(), "Straddling cart cannot be released")
+			await _drive_axle(cart, duty._bays[1].global_position, true, attempt - 1)
+			press()
+			check(game.finished and duty.completed and duty._coupled == 0 and game.car.speed_kph < 1 and duty._cart_in_bay(), "Stopped cart fully reversed inside and uncoupled")
+			check(game.hud._result_splits[1].text.contains("max hitch angle") and game.hud._result_time.text == game.hud.format_time(game.lap_time), "Result reports elapsed time and maximum angle")
+			check(cart_step < 0.22 and deck_clearance > 0, "Continuous cart position and separated vehicle bodies")
+			if attempt == 2:
+				check(duty.quality > 0.5, "Countersteer run exercises articulation")
+			print("APRON ", ["fold", "straight", "countersteer"][attempt], " time ", game.lap_time, " max angle ", duty.quality, " max step m ", cart_step, " minimum tug/deck clearance m ", deck_clearance)
+		if attempt < 2:
+			game.hud.restart_requested.emit()
+			duty = game.duty
+			check(duty._items[0].global_transform.is_equal_approx(original), "Retry restores parked empty trailer")
+	game.hud.selection_requested.emit()
+
+
+func _drive_axle(body: Node3D, target: Vector3, reverse: bool, correction: int) -> void:
+	var pedal := "reverse" if reverse else "accelerate"
+	var frame := duty._bays[1].global_basis
+	var cart := duty._items[0]
+	var previous := cart.global_position
+	var moving_check := false
+	for tick in 1200:
+		var remaining := (target - body.global_position).dot(frame.z) * (1.0 if reverse else -1.0)
+		var speed := game.car.speed_kph / 3.6
+		if remaining < 0.10 and speed < 0.12:
+			if reverse and target == duty._bays[1].global_position:
+				check(moving_check, "Attempted moving release with all cart corners inside")
+			Input.action_release(pedal)
+			Driver.release()
+			return
+		if duty._coupled == 1:
+			cart_step = maxf(cart_step, previous.distance_to(cart.global_position))
+			previous = cart.global_position
+			for side: float in [-0.775, 0.775]:
+				var corner := game.car.to_local(cart.to_global(Vector3(side, 0.38, -1.125)))
+				deck_clearance = minf(deck_clearance, corner.z - 1.39)
+		if not moving_check and speed > 0.3 and duty.stage == 2 and duty._cart_in_bay():
+			press()
+			check(not game.finished and duty._coupled == 1, "Moving cart inside bay rejected")
+			moving_check = true
+		var steer := 0.0
+		if correction > 0:
+			steer = 0.26 if tick < 35 else (-0.35 if tick < 73 else 0.0)
+		Input.action_press("steer_right", maxf(0.0, steer))
+		Input.action_press("steer_left", maxf(0.0, -steer))
+		var pace := clampf(remaining * 1.1, 0, 1.6)
+		Input.action_press(pedal, clampf((pace - speed) * 1.4, 0, 1))
+		Input.action_press("brake", clampf((speed - pace) * 1.1, 0.4 if remaining < 0.10 else 0.0, 1.0))
+		await physics_frame
+		if game.finished:
+			break
+	Input.action_release(pedal)
+	Driver.release()
+	check(false, "Axle missed target %s at %s with %.2f degree hitch" % [target, body.global_position, duty.quality])
 
 
 func _open() -> void:

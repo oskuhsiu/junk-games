@@ -65,6 +65,7 @@ const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
 const EXTRA_CALLS := {
+	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
 }
 static var CALLS := {
@@ -1267,6 +1268,11 @@ func _operate() -> void:
 
 
 func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: bool) -> void:
+	if duty is HaulDuty and not duty.failure.is_empty():
+		hud.set_duty_result(_selected_call()[1], lap_time, duty.work_label, duty.quality_label, "", false)
+		hud.set_trial_result(duty.failure)
+		_show_result(false)
+		return
 	if duty.completed:
 		_complete_duty()
 		return
