@@ -42,6 +42,8 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
 
+In Port Alder, pause and choose **Photo Mode** to compose a shot around your vehicle. Drag to orbit, then pinch or use the mouse wheel to zoom. **Show HUD** toggles the instruments. **Back** returns to the pause menu.
+
 On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On the other two maps, all vehicles start at the trailhead. The **Alder Vale Railway** button in the Garage boards the train on its tracks.
 
 All 803 loose objects on Port Alder can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. A heavier vehicle delivers a stronger hit at the same closing speed.

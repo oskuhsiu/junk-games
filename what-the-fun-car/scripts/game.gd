@@ -167,9 +167,10 @@ func _ready() -> void:
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
-	hud.inspect_requested.connect(func() -> void:
-		hud.orbit.frame_vehicle(car)
-		hud.show_overlay("inspect"))
+	hud.orbit_requested.connect(func(photo: bool) -> void:
+		hud.orbit.frame_vehicle(car, photo)
+		_camera_initialized = false
+		hud.show_overlay("photo" if photo else "inspect"))
 	hud.exterior_requested.connect(_cycle_exterior)
 	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences))
 	hud.preferences_applied.connect(_save_driving_preferences)

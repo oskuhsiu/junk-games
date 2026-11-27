@@ -21,12 +21,12 @@ func _run() -> void:
 	var record := game._record.encode_to_text()
 	for vehicle in RacingGame.VEHICLE_IDS.size():
 		var spawn := game.car.global_transform
-		_tap(hud._garage_inspect)
+		_tap(hud._orbit_entry)
 		await process_frame
 		_check(hud.orbit.is_visible_in_tree(), "Garage opens inspection")
 		var center := hud.size * 0.5
 		var yaw := hud.orbit.yaw
-		_touch(3, Vector2(500, 30), true)
+		_touch(3, Vector2(40, 30), true)
 		_drag(3, center, Vector2(150, 0))
 		_touch(3, center, false)
 		_check(is_equal_approx(hud.orbit.yaw, yaw), "Gesture started in toolbar cannot orbit")
@@ -66,13 +66,125 @@ func _run() -> void:
 	_tap(hud._view_button)
 	game._update_camera(1.0)
 	_check(not first.is_equal_approx(game.camera.global_transform) and game.car.visible, "Start and change driving view")
+	await _verify_photo()
 	DirAccess.remove_absolute(game.record_path)
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(150)
 	await process_frame
-	print("%s vehicle orbit: %d models, four bearings, input ownership, finish and driving views (%d failures)" % ["PASS" if failures == 0 else "FAIL", RacingGame.VEHICLE_IDS.size(), failures])
+	print("%s vehicle orbit: %d models, four bearings, garage finish, four moving photo sessions, gravity, mouse, touch and driving views (%d failures)" % ["PASS" if failures == 0 else "FAIL", RacingGame.VEHICLE_IDS.size(), failures])
 	quit(1 if failures > 0 else 0)
+
+
+func _verify_photo() -> void:
+	var hud := game.hud
+	await process_frame
+	await process_frame
+	_tap(hud._top_actions.get_child(1))
+	_check(not hud._orbit_entry.is_visible_in_tree(), "Photo mode is exclusive to Port Alder")
+	_tap(hud._pause_garage)
+	_tap(hud._free_drive_button)
+	_tap(hud._destination_buttons[DrivingHud.Destination.PORT_ALDER])
+	Input.action_press("accelerate")
+	for frame in 105:
+		await physics_frame
+	Input.action_release("accelerate")
+	for mode in 2:
+		if game.camera_mode != mode:
+			_tap(hud._view_button)
+		for visit in 2:
+			await process_frame
+			var view := "cockpit" if mode == 0 else "chase"
+			if visit == 0:
+				await _capture(view + "-before")
+			var direction := -game.car.global_basis.z
+			var velocity := game.car.linear_velocity
+			var pose := game.car.global_transform
+			var travelled := game.distance_driven
+			var prop_poses: Array[Transform3D] = []
+			for prop in game.track.road_props:
+				prop_poses.append(prop.global_transform)
+			_tap(hud._top_actions.get_child(1))
+			_tap(hud._orbit_entry)
+			_check(hud._overlay_kind == "photo" and not game.running and not hud._telemetry.visible, "Photo mode opens paused with instruments hidden")
+			await process_frame
+			_key(KEY_SPACE)
+			_check(hud._overlay_kind == "photo", "Desktop brake leaves photo composition open")
+			_tap(hud._orbit_hud_toggle)
+			_check(hud._telemetry.visible, "Show driving instruments while composing")
+			_tap(hud._orbit_hud_toggle)
+			var center := hud.size * 0.5
+			_touch(3, center, true)
+			_drag(3, center + Vector2(120, 14), Vector2(120, 14))
+			_check(not is_equal_approx(hud.orbit.yaw, hud.orbit.INITIAL_YAW) and hud.orbit.elevation > hud.orbit.INITIAL_ELEVATION, "Photo drag changes bearing and height")
+			_touch(4, center - Vector2(100, 0), true)
+			_drag(4, center - Vector2(230, 0), Vector2(-130, 0))
+			_check(hud.orbit.zoom < 0.9, "Pinch changes camera distance")
+			_touch(4, center, false)
+			_touch(3, center, false)
+			var zoomed := hud.orbit.zoom
+			_mouse_button(center, MOUSE_BUTTON_WHEEL_DOWN, true)
+			_check(hud.orbit.zoom > zoomed, "Mouse wheel changes camera distance")
+			var before_drag := hud.orbit.yaw
+			_mouse_button(center, MOUSE_BUTTON_LEFT, true)
+			var motion := InputEventMouseMotion.new()
+			motion.position = center + Vector2(70, 0)
+			motion.relative = Vector2(70, 0)
+			motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+			root.push_input(motion, true)
+			_mouse_button(motion.position, MOUSE_BUTTON_LEFT, false)
+			_check(not is_equal_approx(before_drag, hud.orbit.yaw), "Mouse drag orbits vehicle")
+			var released := hud.orbit.yaw
+			_drag(3, center, Vector2(180, 0))
+			root.push_input(motion, true)
+			_check(is_equal_approx(released, hud.orbit.yaw), "Releasing mouse and fingers ends orbit")
+			if visit == 0:
+				await _capture(view + "-photo")
+			Input.action_press("accelerate_max")
+			Input.action_press("brake")
+			Input.set_gravity(Vector3(2.5, -9.2, 0.0))
+			for frame in 121:
+				await physics_frame
+			_check(game.car.global_transform.is_equal_approx(pose) and is_equal_approx(travelled, game.distance_driven), "Two seconds of photo mode with pedals holds vehicle and odometer")
+			_check(absf(game.controls.visual_roll) > 0.2 and is_equal_approx(game.camera.global_basis.x.y, cos(hud.orbit.elevation) * sin(game.controls.visual_roll)), "Photo horizon follows gravity")
+			_check(game._paused_velocity.is_equal_approx(velocity) and velocity.length() > 2.0, "Photo retains moving entry velocity")
+			for index in prop_poses.size():
+				_check(prop_poses[index].is_equal_approx(game.track.road_props[index].global_transform), "Road prop stays in place while composing")
+			Input.action_release("accelerate_max")
+			Input.action_release("brake")
+			Input.set_gravity(Vector3.DOWN * 9.81)
+			_touch(3, center, true)
+			if visit == 0:
+				_tap(hud._orbit_back, 2)
+			else:
+				_key(KEY_ESCAPE)
+			_check(hud._overlay_kind == "pause" and not game.running and not hud.orbit.is_visible_in_tree() and hud.orbit._contacts.is_empty(), "Back cancels active composition and returns to pause")
+			_touch(3, center, false)
+			_tap(hud._resume_button)
+			_check(game.camera_mode == mode and game.car.linear_velocity.is_equal_approx(velocity) and direction.is_equal_approx(-game.car.global_basis.z), "Resume keeps original driving view, heading and momentum")
+			for frame in 4:
+				await physics_frame
+			_check(game.running and game.distance_driven > travelled and game.car.visible == (mode == 1), "Original view and movement resume")
+			if visit == 0:
+				await _capture(view + "-after")
+	Input.set_gravity(Vector3.ZERO)
+
+
+func _key(code: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _mouse_button(position: Vector2, button: MouseButton, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = position
+	event.button_index = button
+	event.pressed = pressed
+	root.push_input(event, true)
 
 
 func _tap(button: Button, index := 0) -> void:
