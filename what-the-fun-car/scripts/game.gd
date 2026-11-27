@@ -3,6 +3,9 @@ extends Node3D
 
 const Tailwind = preload("res://scripts/tailwind_race.gd")
 const CircuitOpponent = preload("res://scripts/circuit_opponent.gd")
+const PracticeYard = preload("res://scripts/practice_yard.gd")
+const SignalPractice = preload("res://scripts/signal_practice.gd")
+const FlagArena = preload("res://scripts/flag_arena.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
 const LapTrace = preload("res://scripts/lap_trace.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
@@ -45,6 +48,7 @@ const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const DISPATCH := 2
 const ROAD_TRIAL := 3
+const SIGNAL_PRACTICE := 13
 const DRIFT_CHALLENGE := 12
 const DRIFT_DURATION := 45.0
 const DRIFT_RECORD := "breakwater_bay_v1/rally_pickup_v1/drift_45s_v1"
@@ -372,12 +376,14 @@ func _cycle_event(direction: int = 1) -> void:
 	var available := [0, 1]
 	if vehicle_index == 0 and course_index == 0:
 		available.append(DRIFT_CHALLENGE)
+	if id == "city_hatch":
+		available.append(SIGNAL_PRACTICE)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	elif course_index == 0 and CALLS.has(id):
 		available.append(DISPATCH)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
-	if event_index == ROAD_TRIAL:
+	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
 		if course_index != route_course:
 			course_index = route_course
@@ -561,6 +567,8 @@ func _prepare_attempt() -> void:
 		duty.queue_free()
 		duty = null
 	if trial != null:
+		if trial is PracticeYard:
+			hud.setup_course(track.curve)
 		trial.get_parent().remove_child(trial)
 		trial.queue_free()
 		trial = null
@@ -575,10 +583,17 @@ func _prepare_attempt() -> void:
 		duty.setup(VEHICLE_IDS[vehicle_index], track)
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 		_update_duty_hud()
-	elif not free_drive and event_index == ROAD_TRIAL:
-		trial = RoadTrial.new()
+	elif not free_drive and event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
+		if event_index == SIGNAL_PRACTICE:
+			trial = SignalPractice.new()
+		elif VEHICLE_IDS[vehicle_index] == "comet_gt_v1":
+			trial = FlagArena.new()
+		else:
+			trial = RoadTrial.new()
 		track.add_child(trial)
 		trial.setup(VEHICLE_IDS[vehicle_index], track, car)
+		if trial is PracticeYard:
+			hud.setup_course(trial.perimeter)
 		car.reset_to(trial.spawn)
 		_last_position = car.position
 		_last_progress = track.progress_at(car.position)
@@ -646,7 +661,7 @@ func leave_free_drive() -> void:
 	if not free_drive:
 		return
 	free_drive = false
-	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, DRIFT_CHALLENGE]:
+	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE]:
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -921,7 +936,7 @@ func _update_race_hud() -> void:
 
 
 func _update_trial_hud() -> void:
-	hud.set_duty_progress(trial.objective, trial.detail, trial.work_label, trial.summary, "", trial.target_position)
+	hud.set_duty_progress(trial.objective, trial.detail, trial.work_label, trial.summary, trial.action_label if trial is FlagArena else "", trial.target_position)
 
 
 func _update_duty_hud() -> void:
@@ -933,6 +948,9 @@ func _operate() -> void:
 		match flight.phase:
 			Flight.Phase.AIRBORNE: flight.request_landing()
 			Flight.Phase.DRIVING: flight.request_takeoff()
+		return
+	if running and trial is FlagArena:
+		trial.deliver(car)
 		return
 	if running and tailwind != null:
 		tailwind.use(car)

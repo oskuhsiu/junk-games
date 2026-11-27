@@ -2,6 +2,8 @@ extends Node3D
 
 const Parts = preload("res://assets/cars/rally_bodywork.gd")
 const ROUTES := {
+	"comet_gt_v1": ["Flag Return", 0, "Collect the flag, pass both numbered gates, then deliver it at BASE within 90 seconds.", "flag_return_v1"],
+	"rally_pickup_v1": ["Pier Jump", 0, "Take the ramp at 30 km/h. Land between the flags and brake inside the box.", "pier_jump_v1"],
 	"passenger_van": ["Harbor Slalom", 0, "Weave slowly, clear the narrow gate, then park the entire van.", "harbor_slalom_v1"],
 	"family_suv": ["Canyon Crest", 1, "Cross the crest at 50 km/h, lift for the hairpin, then take the exit.", "canyon_crest_v1"],
 	"city_hatch": ["Market Alley", 0, "Weave through the alley and turn around inside the painted box.", "market_alley_v1"],
@@ -43,6 +45,8 @@ var _braking := false
 var _brake_distance := 0.0
 var _lifted := false
 var _turn_entry := Vector3.ZERO
+var _supported_at_lip := false
+var _settled_seconds := 0.0
 
 
 func setup(vehicle_id: String, track: RacingTrack, car: ArcadeCar) -> void:
@@ -66,6 +70,29 @@ func setup(vehicle_id: String, track: RacingTrack, car: ArcadeCar) -> void:
 		_footprint.append(car.to_local(wheel.global_position))
 
 	match vehicle_id:
+		"rally_pickup_v1":
+			_station(36, 0, 3.0, "Approach the ramp at 30 km/h")
+			_station(45, 0, 3.0, "Drive off the striped lip")
+			var lip := _markers[1]
+			lip.position.y += 1.65
+			var deck := SurfaceTool.new()
+			deck.begin(Mesh.PRIMITIVE_TRIANGLES)
+			var entry := _markers[0].transform
+			var crest := lip.transform
+			Parts.add_quad(deck, entry * Vector3(-3, 0, 0), entry * Vector3(3, 0, 0), crest * Vector3(3, 0, 0), crest * Vector3(-3, 0, 0), Vector3.UP)
+			var ramp := Parts.part(self, Vector3.ZERO, deck.commit(), Parts.material(CORAL))
+			ramp.create_trimesh_collision()
+			_station(57, 0, 3.5, "Land between the flags", 7.0)
+			var box := _markers[2]
+			Parts.block(box, Vector3(0, 0.033, 0), Vector3(6.95, 0.015, 13.95), TEAL)
+			for side: float in [-1, 1]:
+				for end: float in [-1, 1]:
+					Parts.cylinder(box, Vector3(side * 3.7, 1.5, end * 7), 0.075, 3.0, TEAL, 8)
+					Parts.block(box, Vector3(side * 4.15, 2.7, end * 7), Vector3(0.9, 0.52, 0.06), CORAL)
+			_markers.append(box)
+			_objectives.append("Brake and settle inside the box")
+			_widths.append(3.5)
+			_depths.append(7.0)
 		"passenger_van":
 			_station(20, -2.6, 2.5, "Left of the first pillar")
 			_station(38, 2.6, 2.5, "Right of the second pillar")
@@ -183,6 +210,9 @@ func advance(car: ArcadeCar, controls: MotionControls) -> void:
 	var aligned := (-marker.basis.z).dot(-car.basis.z)
 	detail = "%d m to marker" % roundi(Vector2(local.x, local.z).length())
 	match _id:
+		"rally_pickup_v1":
+			_advance_jump(car, local, previous, bounds)
+			return
 		"city_hatch":
 			_touch_cones(car)
 		"family_suv":
@@ -290,3 +320,46 @@ func _next() -> void:
 	stage += 1
 	_crossed = false
 	completed = stage == _markers.size()
+
+
+func _advance_jump(car: ArcadeCar, local: Vector3, previous: Vector3, bounds: Rect2) -> void:
+	if local.y < -2.0:
+		failure = "The pickup fell off the course."
+		return
+	match stage:
+		0:
+			if previous.z > -_hull_bounds.position.y and local.z <= -_hull_bounds.position.y:
+				if absf(local.x) > _widths[0] or car.reverse_gear:
+					failure = "Enter the ramp between the posts."
+					return
+				measurements.entry_kph = car.speed_kph
+				_next()
+		1:
+			if car.grounded and absf(local.z) < 2.0 and absf(local.x) < _widths[1] and local.y > 0.4:
+				_supported_at_lip = true
+			if _supported_at_lip and not car.grounded and local.z < -_hull_bounds.end.y:
+				measurements.takeoff_m = -local.z
+				_next()
+			elif local.z < -3.0:
+				failure = "The pickup must leave the ramp in the air."
+		2:
+			if car.grounded:
+				var from_lip := _markers[1].to_local(car.position)
+				measurements.first_landing_m = -from_lip.z
+				measurements.first_landing_lateral_m = local.x
+				summary = "%.1f km/h entry · %.1f m jump from lip" % [measurements.entry_kph, -from_lip.z]
+				if absf(local.x) > _widths[2] or absf(local.z) > _depths[2]:
+					failure = "First touchdown missed the landing box."
+					return
+				_next()
+		3:
+			if absf(local.x) > _widths[3] or absf(local.z) > _depths[3]:
+				failure = "The pickup left the landing box."
+				return
+			var box := Rect2(-_widths[3], -_depths[3], _widths[3] * 2.0, _depths[3] * 2.0)
+			if car.grounded and car.speed_kph < 1.0 and box.encloses(bounds):
+				_settled_seconds += get_physics_process_delta_time()
+				if _settled_seconds >= 0.5:
+					_next()
+			else:
+				_settled_seconds = 0.0
