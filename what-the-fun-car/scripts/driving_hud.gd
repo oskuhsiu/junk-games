@@ -1243,6 +1243,11 @@ func set_duty_result(title: String, elapsed: float, work_label: String, quality_
 	for mark: Label in _stamp_marks:
 		mark.hide()
 
+func set_relay_splits(times: Array[float], quality_label: String) -> void:
+	_result_splits[0].text = "Excavator    " + format_time(times[0])
+	_result_splits[1].text = "Box Truck    " + format_time(times[1])
+	_result_splits[2].text = quality_label
+
 func set_trial_result(failure: String) -> void:
 	_result_title.text = "PASSED" if failure.is_empty() else "TRY AGAIN"
 	_result_best.text = failure

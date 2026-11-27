@@ -23,6 +23,10 @@ func _run() -> void:
 	AudioServer.set_bus_name(bus_index, "Work smoke capture")
 	bus.buffer_length = 24.0
 	AudioServer.add_bus_effect(bus_index, bus)
+	var prior := ConfigFile.new()
+	prior.set_value("dispatch/breakwater_bay_v1/box_truck/dock_manifest_v1", "quality", 3)
+	prior.set_value("dispatch/breakwater_bay_v1/box_truck/dock_manifest_v1", "elapsed_seconds", 76.2)
+	prior.save(save_path)
 	game = GAME.instantiate()
 	game.record_path = save_path
 	root.add_child(game)
@@ -97,6 +101,8 @@ func _run() -> void:
 		game.hud.pause_requested.emit()
 		game.hud.selection_requested.emit()
 		_check(game._record.get_value(section, "quality", -1) == expected, id + " cancelling retry leaves record intact")
+		if id == "excavator":
+			await _relay()
 	game.queue_free()
 	await process_frame
 	if not failed:
@@ -107,6 +113,13 @@ func _run() -> void:
 			await _select(id)
 			var quality: float = float(game._record.get_value(game._record_section(), "quality")) / game.duty.quality_scale()
 			_check(game.hud._menu_best.text.contains(game.duty.describe_quality(quality)) and game._record.has_section_key("paint", id), id + " garage restores personal paint and best quality after restart")
+		if selected_ids.is_empty() or selected_ids.has("excavator"):
+			await _select("box_truck")
+			_check(game.hud._menu_best.text.contains("3 cargo faults"), "Legacy box truck record restored")
+			await _select("excavator")
+			game.hud.event_requested.emit()
+			var legs: Array = game._record.get_value(game._record_section(), "leg_seconds", [])
+			_check(legs.size() == 2 and game.hud._menu_best.text.contains("operation errors"), "Relay and both independent duties restored on restart")
 		game.queue_free()
 		await process_frame
 	OS.delay_msec(150)
@@ -153,6 +166,60 @@ func _excavate() -> void:
 		game.hud.work_requested.emit()
 		_check(job.work_done == i + 1 and job._bins[i].visible, "Hopper stores dumped soil")
 	_check(job._tool_samples.size() >= 3, "Dig, swing and spill voices")
+
+
+func _relay() -> void:
+	game.hud.event_requested.emit()
+	game.hud.start_requested.emit()
+	job = game.duty as Works
+	var excavator := game.car
+	var truck := job.find_children("*", "RigidBody3D", false, false)[0] as ArcadeCar
+	var parked := truck.global_transform
+	game.hud.work_requested.emit()
+	_check(job.relay and job.quality == 1 and game.car == excavator, "Empty scoop rejected in relay")
+	await _drive_to(job.bays[0].global_position, 0.7)
+	game.hud.work_requested.emit()
+	game.hud.work_requested.emit()
+	_check(job.quality == 2 and job._pieces[0].visible and game.car == excavator, "Early tip leaves blockage and driver in place")
+	game.hud.work_requested.emit()
+	for f in 240:
+		if job._over_bin(excavator):
+			break
+		await physics_frame
+	game.hud.work_requested.emit()
+	_check(job._bins[0].visible and game.car == excavator and not game.finished, "First delivery waits for stowing")
+	game.hud.work_requested.emit()
+	game.hud.work_requested.emit()
+	_check(game.car == excavator and job.quality == 3, "Unstowed handover rejected")
+	await _frames(45)
+	Input.action_press("accelerate")
+	await _frames(15)
+	game.hud.work_requested.emit()
+	_check(game.car == excavator and job.quality == 4, "Moving handover rejected")
+	Driver.release()
+	Input.action_press("brake")
+	await _frames(45)
+	_check(truck.global_transform.is_equal_approx(parked), "Waiting truck stays stationary")
+	Input.action_press("accelerate_fast")
+	game.hud.work_requested.emit()
+	_check(game.car == truck and not Input.is_action_pressed("accelerate_fast") and not Input.is_action_pressed("brake"), "Handover clears held pedals and selects waiting truck")
+	var released := excavator.global_transform
+	game.hud.work_requested.emit()
+	game.hud.work_requested.emit()
+	_check(job.quality == 5 and not game.finished and job.relay_step == Works.RelayStep.DELIVER, "Loaded truck cannot unload outside delivery bay")
+	await _drive_to(job.bays[2].global_position, 0.5)
+	game.hud.work_requested.emit()
+	_check(game.finished and job.completed and game.splits.size() == 2 and is_equal_approx(game.splits[0] + game.splits[1], game.lap_time), "Truck delivery ends the one session with both legs")
+	_check(excavator.global_transform.is_equal_approx(released), "Parked excavator stayed put while truck drove")
+	_check(game.hud._result_splits[0].text.begins_with("Excavator") and game.hud._result_splits[1].text.begins_with("Box Truck") and game.hud._result_splits[2].text == "5 operation errors", "Both times and all errors on results")
+	print("RELAY ", game.splits, " total ", game.lap_time, " quality ", job.quality)
+	game.hud.restart_requested.emit()
+	job = game.duty as Works
+	var fresh_truck := job.find_children("*", "RigidBody3D", false, false)[0] as ArcadeCar
+	_check(game.car.vehicle_index == RacingGame.VEHICLE_IDS.find("excavator") and fresh_truck.global_transform.is_equal_approx(parked) and fresh_truck.freeze and job.stage == 0 and job.quality == 0 and job._pieces[0].visible and not job._load.visible and not job._bins[0].visible, "Retry restores both vehicles, hopper and blockage")
+	game.hud.pause_requested.emit()
+	game.hud.selection_requested.emit()
+	_check(game.hud._overlay_kind == "start" and job != game.duty, "Garage accessible after retry")
 
 
 func _stack() -> void:

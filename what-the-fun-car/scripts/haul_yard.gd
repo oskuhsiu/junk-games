@@ -89,13 +89,15 @@ static func postcard(parent: Node3D, index: int) -> Node3D:
 	return item
 
 
-static func cart(parent: Node3D, pos: Vector3, number: int) -> Node3D:
+static func cart(parent: Node3D, pos: Vector3, number: int = -1) -> Node3D:
 	var wagon := group(parent, pos)
 	Parts.block(wagon, Vector3(0, 0.38, 0), Vector3(1.55, 0.22, 2.25), TEAL)
 	Parts.block(wagon, Vector3(0, 0.35, -1.46), Vector3(0.15, 0.14, 0.72), INK)
 	for x: float in [-0.75, 0.75]:
 		for z: float in [-0.73, 0.73]:
 			Parts.cylinder(wagon, Vector3(x, 0.24, z), 0.24, 0.18, INK, 12).rotation.z = PI / 2
+	if number < 0:
+		return wagon
 	for z: float in [-0.58, 0.42]:
 		Parts.block(wagon, Vector3(-0.14, 0.80, z), Vector3(0.97, 0.64, 0.69), COLORS[number])
 		Parts.block(wagon, Vector3(-0.14, 1.14, z), Vector3(0.31, 0.07, 0.12), IVORY)

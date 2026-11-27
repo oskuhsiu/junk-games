@@ -1,5 +1,7 @@
 extends "res://scripts/fleet_duty.gd"
 
+signal handoff_requested
+
 const WORKS_SCENERY = preload("res://scripts/works_scenery.gd")
 const CALLS := {
 	"excavator": ["drain_clearance_v1", "Drain Clearance", "Dig two blockages. Tip each scoop over its yellow hopper. Spilled scoops count against you."],
@@ -11,6 +13,9 @@ const CALLS := {
 const PHOTO_STAGE := [2, 4]
 const PARK_SPEED := 2.0
 
+enum RelayStep { DIG, STOW, STOWING, HANDOFF, LOAD, DELIVER }
+var relay := false
+var relay_step := RelayStep.DIG
 var bays: Array[Node3D] = []
 var _props := WORKS_SCENERY.new()
 var _pieces: Array[Node3D] = []
@@ -37,18 +42,24 @@ var _cone_stands: Dictionary[RigidBody3D, Vector3] = {}
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
+	relay = vehicle_id == "soil_relay_v1"
+	if relay:
+		vehicle_id = "excavator"
 	super.setup(vehicle_id, track)
 	add_child(_props)
 	_props.set_process(false)
 	match vehicle_id:
 		"excavator":
-			metric_unit = "spilled scoops"
-			for i in 2:
+			metric_unit = "operation errors" if relay else "spilled scoops"
+			for i in (1 if relay else 2):
 				var bay := make_bay(21 + i * 28, "DRAIN %d" % (i + 1))
 				bays.append(bay)
 				var parts := _props.drain(bay)
 				_pieces.append(parts[0])
 				_bins.append(parts[1])
+			if relay:
+				bays.append(make_bay(26, "LOAD SOIL", 3.2, Vector2(5.2, 8)))
+				bays.append(make_bay(64, "SOIL DELIVERY", 1.6, Vector2(5.2, 8)))
 			_load = _props.bucket_load(self)
 			_load.hide()
 		"forklift":
@@ -106,7 +117,7 @@ func describe_quality(value: float) -> String:
 func _show_work() -> void:
 	match _vehicle_id:
 		"excavator":
-			work_text = "%d / 2 drains" % work_done
+			work_text = "Excavator · clear the drain" if relay else "%d / 2 drains" % work_done
 			if not completed:
 				set_target(bays[stage], "Park facing the soil in drain %d" % (stage + 1), "DIG")
 		"forklift":
@@ -133,6 +144,9 @@ func _show_work() -> void:
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	if completed:
 		return
+	if relay and relay_step != RelayStep.DIG:
+		_advance_relay(delta, car)
+		return
 	match _vehicle_id:
 		"excavator":
 			if _load.visible:
@@ -158,16 +172,26 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 func operate(car: ArcadeCar) -> void:
 	if completed:
 		return
+	if relay and relay_step != RelayStep.DIG:
+		_operate_relay(car)
+		return
 	match _vehicle_id:
 		"excavator":
 			if _load.visible:
 				var caught := _over_bin(car)
 				park_lock = false
 				_load.hide()
-				car.set_work_pose(0.0)
+				if not relay or not caught:
+					car.set_work_pose(0.0)
 				play_tool("soil_tipping", 142, 61, 0.46, 0.89)
 				if caught:
 					_bins[stage].show()
+					if relay:
+						relay_step = RelayStep.STOW
+						work_done = 1
+						park_lock = true
+						set_target(bays[0], "Stow the empty bucket before changing vehicles", "STOW")
+						return
 					work_done += 1
 					stage += 1
 					completed = work_done == 2
@@ -191,6 +215,8 @@ func operate(car: ArcadeCar) -> void:
 				objective = "Tip the loaded bucket over the yellow hopper"
 				action_label = "TIP"
 				play_tool("digging_teeth", 177, 50, 0.43, 0.72)
+			elif relay:
+				quality += 1
 		"forklift":
 			_operate_forks(car)
 		"farm_tractor":
@@ -218,6 +244,70 @@ func operate(car: ArcadeCar) -> void:
 				action_label = "STOW DISH"
 				objective = "Hold the signal until the segment is on tape"
 				_sound_due = 0.0
+
+
+func _advance_relay(delta: float, car: ArcadeCar) -> void:
+	match relay_step:
+		RelayStep.STOW:
+			detail = "Soil caught in the hopper"
+		RelayStep.STOWING:
+			_phase_time = move_toward(_phase_time, 0.0, delta / 0.7)
+			car.set_work_pose(_phase_time, _swing * _phase_time, _phase_time)
+			if _phase_time == 0.0:
+				park_lock = false
+				relay_step = RelayStep.HANDOFF
+				set_target(bays[0], "Stop at the drain and take the waiting truck", "HAND OVER")
+		RelayStep.HANDOFF:
+			detail = "Return to the drain and stop" if not _near(bays[0], car, 4.5) else "Excavator parked at the drain"
+		RelayStep.LOAD:
+			detail = "Stop inside the loading bay"
+		RelayStep.DELIVER:
+			detail = "Park all four wheels inside the delivery lines"
+
+
+func _operate_relay(car: ArcadeCar) -> void:
+	match relay_step:
+		RelayStep.STOW:
+			relay_step = RelayStep.STOWING
+			_phase_time = 1.0
+			action_label = "HAND OVER"
+			detail = "Bucket retracting"
+		RelayStep.HANDOFF:
+			if car.speed_kph < 1.0 and _near(bays[0], car, 4.5):
+				relay_step = RelayStep.LOAD
+				stage = 1
+				work_text = "Box Truck · collect the soil"
+				set_target(bays[1], "Load the soil from the hopper", "LOAD")
+				handoff_requested.emit()
+				return
+			quality += 1
+		RelayStep.LOAD, RelayStep.DELIVER:
+			var bay := bays[1 if relay_step == RelayStep.LOAD else 2]
+			if car.speed_kph >= 1.0:
+				quality += 1
+				return
+			for wheel in car._wheels:
+				var point := bay.to_local(wheel.global_position)
+				if absf(point.x) > 2.6 or absf(point.z) > 4.0:
+					quality += 1
+					return
+			play_tool("soil_tipping", 142, 61, 0.46, 0.89)
+			if relay_step == RelayStep.LOAD:
+				_bins[0].hide()
+				_load.reparent(car)
+				_load.position = Vector3(0, 0.5, 1.0)
+				_load.show()
+				relay_step = RelayStep.DELIVER
+				work_text = "Box Truck · soil aboard"
+				drive_factor = 0.74
+				set_target(bays[2], "Deliver the soil inside the outlined bay", "UNLOAD")
+			else:
+				_load.reparent(bay)
+				_load.position = Vector3(1.8, 0.3, 2.0)
+				work_done = 2
+				completed = true
+		RelayStep.STOWING:
+			quality += 1
 
 
 func _near(station: Node3D, car: ArcadeCar, metres: float) -> bool:
