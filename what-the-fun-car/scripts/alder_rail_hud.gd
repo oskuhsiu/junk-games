@@ -7,6 +7,8 @@ signal view_requested
 signal pause_requested
 signal restart_requested
 signal center_requested
+signal notch_requested(notch: int)
+signal door_requested
 signal garage_requested
 
 const INK := Color("152d35")
@@ -16,13 +18,34 @@ const TEAL := Color("a6d7c4")
 const GOLD := Color("ffd38a")
 const DISPLAY := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY := preload("res://assets/type/Barlow-SemiBold.ttf")
-const DrivePedalGesture = preload("res://scripts/drive_pedal_gesture.gd")
+class Throttle extends Control:
+	var selected_notch := 0
+
+	func _draw() -> void:
+		var panel := StyleBoxFlat.new()
+		panel.bg_color = Color(0.055, 0.13, 0.16, 0.9)
+		panel.border_color = CREAM
+		panel.set_border_width_all(1)
+		panel.set_corner_radius_all(6)
+		draw_style_box(panel, Rect2(Vector2.ZERO, size))
+		draw_string(BODY, Vector2(8, -9), "Throttle", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, CREAM)
+		for notch in range(-3, 9):
+			var y := 14.0 + (8 - notch) * (size.y - 28.0) / 11.0
+			var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
+			var selected := notch == selected_notch
+			if selected:
+				draw_style_box(panel, Rect2(4, y - 11, size.x - 8, 22))
+				draw_rect(Rect2(52, y - 8, 47, 16), CORAL)
+			draw_string(BODY, Vector2(13, y + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, GOLD if selected else CREAM)
+			draw_line(Vector2(58, y), Vector2(92, y), CREAM, 2.0)
+
 
 class RailMap extends Control:
 	var network: RefCounted
 	var world_lines: Array[PackedVector2Array] = []
 	var projected_lines: Array[PackedVector2Array] = []
 	var point_positions := PackedVector2Array()
+	var station_positions := PackedVector2Array()
 	var bounds := Rect2()
 	var projection_scale := 1.0
 	var projection_origin := Vector2.ZERO
@@ -73,6 +96,10 @@ class RailMap extends Control:
 		for index in 4:
 			var world: Vector3 = network.junction_position(index)
 			point_positions.append(map_point(Vector2(world.x, world.z)))
+		station_positions.clear()
+		for station in network.stations:
+			var frame: Transform3D = network.edge_frame(station.edge, station.stop_m)
+			station_positions.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
 		queue_redraw()
 
 	func map_point(point: Vector2) -> Vector2:
@@ -89,6 +116,9 @@ class RailMap extends Control:
 			var point := point_positions[index]
 			draw_circle(point, 5.8 if index == point_id else 3.0, INK, true, -1.0, true)
 			draw_circle(point, 3.7 if index == point_id else 1.8, GOLD if index == point_id else CREAM, true, -1.0, true)
+		for station: Vector2 in station_positions:
+			draw_rect(Rect2(station - Vector2(4, 4), Vector2(8, 8)), INK)
+			draw_rect(Rect2(station - Vector2(2.5, 2.5), Vector2(5, 5)), CREAM)
 		var marker := map_point(train_position)
 		var side := train_forward.orthogonal()
 		draw_circle(marker, 7.0, INK, true, -1.0, true)
@@ -107,7 +137,21 @@ var _points: Button
 var _view: Button
 var _pause: Button
 var _horn: Button
-var _accelerator: Button
+var _throttle: Throttle
+var _door: Button
+var _target: Label
+var _service_board: Panel
+var _station: Label
+var _service_status: Label
+var _passengers: Label
+var _fare: Label
+var _earned: Label
+var _earned_remaining := 0.0
+var _throttle_pointer := -1
+var _throttle_touch := false
+var _throttle_captured := false
+var _throttle_inverse := Transform2D.IDENTITY
+var _pointer_notch := 100
 var _brake: Button
 var _pause_layer: Control
 var _pause_card: Panel
@@ -115,7 +159,6 @@ var _resume: Button
 var _message: Label
 var _pause_message: Label
 var _actions: Dictionary[Button, Signal] = {}
-var _drive_pedal := DrivePedalGesture.new()
 var _touches: Dictionary[int, bool] = {}
 var _paused := false
 var _opposite_bottom := false
@@ -150,14 +193,36 @@ func _ready() -> void:
 	_pause = _button(_deck, "Pause", "PAUSE", Vector2(97, 48), CREAM, INK, 22, pause_requested)
 	_points = _button(_deck, "Points", "POINTS  ⇄", Vector2(220, 65), GOLD, INK, 33, points_requested)
 	_horn = _button(_deck, "Horn", "HORN", Vector2(128, 52), CREAM, INK, 25, horn_requested)
-	_accelerator = _pedal("Accelerator", "GO", CORAL)
-	_accelerator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_throttle = Throttle.new()
+	_throttle.name = "Throttle"
+	_throttle.size = Vector2(112, 320)
+	_throttle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deck.add_child(_throttle)
+	_door = _button(_deck, "Door", "OPEN DOOR", Vector2(128, 52), TEAL, INK, 23, door_requested)
+	_service_board = Panel.new()
+	_service_board.name = "ServiceBoard"
+	_service_board.size = Vector2(292, 210)
+	_service_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_service_board.add_theme_stylebox_override("panel", _style(Color(0.055, 0.13, 0.16, 0.9)))
+	_deck.add_child(_service_board)
+	_station = _label(_service_board, "", Rect2(14, 7, 264, 31), 24, CREAM)
+	_station.name = "Station"
+	_service_status = _label(_service_board, "", Rect2(14, 40, 264, 25), 18, GOLD)
+	_service_status.name = "ServiceStatus"
+	_passengers = _label(_service_board, "", Rect2(14, 69, 264, 101), 17, CREAM)
+	_passengers.name = "Passengers"
+	_passengers.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_fare = _label(_service_board, "$0", Rect2(14, 170, 160, 33), 29, GOLD, true)
+	_fare.name = "Fare"
+	_earned = _label(_service_board, "+1", Rect2(179, 170, 90, 33), 27, TEAL, true)
+	_earned.name = "Earned"
+	_earned.hide()
 	_brake = _pedal("Brake", "BRAKE", INK)
 	_brake.button_down.connect(func() -> void: Input.action_press("brake"))
 	_brake.button_up.connect(func() -> void: Input.action_release("brake"))
 	var speed_board := Panel.new()
 	speed_board.name = "SpeedBoard"
-	speed_board.size = Vector2(170, 78)
+	speed_board.size = Vector2(170, 107)
 	speed_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	speed_board.add_theme_stylebox_override("panel", _style(Color(0.055, 0.13, 0.16, 0.86)))
 	_deck.add_child(speed_board)
@@ -165,6 +230,9 @@ func _ready() -> void:
 	_speed.name = "Speed"
 	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_label(speed_board, "KM/H", Rect2(112, 36, 51, 29), 16, CREAM)
+	_target = _label(speed_board, "0 · 0 km/h", Rect2(8, 75, 154, 27), 19, GOLD)
+	_target.name = "DriveTarget"
+	_target.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message = _label(_deck, "", Rect2(0, 0, 650, 48), 24, CREAM, true)
 	_message.name = "RailMessage"
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -274,15 +342,17 @@ func _layout() -> void:
 	_deck.scale = Vector2.ONE * _interface_scale
 	_deck.size = view
 	_board.position = Vector2(24, 23)
+	_service_board.position = Vector2(24, 143)
 	_map.position = Vector2(view.x - _map.size.x - 24, 23)
 	_view.position = Vector2(view.x * 0.5 - 117, 23)
 	_pause.position = Vector2(view.x * 0.5 + 21, 23)
 	var pedal_y := view.y * 0.61 - 59
 	_brake.position = Vector2(34, pedal_y)
-	_accelerator.position = Vector2(view.x - 162, pedal_y)
-	_points.position = Vector2(view.x - 244, pedal_y - 85)
+	_throttle.position = Vector2(view.x - 152, view.y - 350)
+	_door.position = _brake.position + Vector2(0, _brake.size.y + 8)
+	_points.position = Vector2(view.x - 244, view.y - 455)
 	_horn.position = Vector2(34, pedal_y - 72)
-	_deck.get_node("SpeedBoard").position = Vector2(view.x * 0.5 - 85, view.y - 101)
+	_deck.get_node("SpeedBoard").position = Vector2(view.x * 0.5 - 85, view.y - 130)
 	_message.position = Vector2(view.x * 0.5 - 325, 190)
 	_pause_layer.size = size
 	_pause_card.scale = Vector2.ONE * _interface_scale
@@ -338,9 +408,11 @@ func toast(text: String) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if not _paused and _drive_pedal.handle(event, _accelerator.get_global_transform_with_canvas(), Rect2(Vector2.ZERO, _accelerator.size), _accelerator.size.y):
-		_accelerator.text = _drive_pedal.caption()
-		_accelerator.set_pressed_no_signal(not _drive_pedal.action.is_empty())
+	if event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			get_viewport().set_input_as_handled()
+			return
+	if _handle_throttle(event):
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION:
@@ -375,24 +447,97 @@ func _contains_touch(button: Button, point: Vector2) -> bool:
 	var local := button.get_global_transform_with_canvas().affine_inverse() * point
 	return Rect2(Vector2.ZERO, button.size).has_point(local)
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
-		_clear_inputs()
-
 func _exit_tree() -> void:
 	_clear_inputs()
 
 func _clear_inputs() -> void:
-	_drive_pedal.clear()
-	_accelerator.text = _drive_pedal.caption()
-	_accelerator.set_pressed_no_signal(false)
+	_throttle_captured = false
+	_throttle_pointer = -1
+	_pointer_notch = 100
 	_touches.clear()
 	Input.action_release("brake")
 	_brake.set_pressed_no_signal(false)
 
 func _process(delta: float) -> void:
+	if _earned_remaining > 0.0:
+		_earned_remaining -= delta
+		_earned.visible = _earned_remaining > 0.0
 	if _message_remaining > 0.0:
 		_message_remaining -= delta
 		if _message_remaining <= 0.0:
 			_message.hide()
 			_pause_message.hide()
+
+func set_drive_notch(notch: int, target_kph: float) -> void:
+	_throttle.selected_notch = notch
+	_throttle.queue_redraw()
+	var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
+	_target.text = "%s · %s km/h" % [caption, str(absf(target_kph))]
+
+func update_service(station_text: String, status_text: String, passenger_text: String, fare_total: int, doors_open: bool, earned: int = 0) -> void:
+	_station.text = station_text
+	_service_status.text = status_text
+	_passengers.text = passenger_text
+	_fare.text = "$%d" % fare_total
+	_door.text = "CLOSE DOOR" if doors_open else "OPEN DOOR"
+	if earned > 0:
+		_earned.text = "+%d" % earned
+		_earned_remaining = 1.6
+		_earned.show()
+	elif fare_total == 0:
+		_earned_remaining = 0.0
+		_earned.hide()
+
+func _handle_throttle(event: InputEvent) -> bool:
+	if _paused:
+		return false
+	var point := Vector2.ZERO
+	var pointer := -1
+	var touch := false
+	var pressed := false
+	var released := false
+	if event is InputEventScreenTouch:
+		point = event.position
+		pointer = event.index
+		touch = true
+		pressed = event.pressed and not event.canceled
+		released = not event.pressed or event.canceled
+	elif event is InputEventScreenDrag:
+		point = event.position
+		pointer = event.index
+		touch = true
+	elif event is InputEventMouseButton:
+		if event.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+	elif event is InputEventMouseMotion:
+		point = event.position
+	else:
+		return false
+	if _throttle_captured:
+		if pointer != _throttle_pointer or touch != _throttle_touch:
+			return false
+		if released:
+			_throttle_captured = false
+			_throttle_pointer = -1
+			return true
+	elif pressed:
+		var inverse := _throttle.get_global_transform_with_canvas().affine_inverse()
+		if not Rect2(Vector2.ZERO, _throttle.size).has_point(inverse * point):
+			return false
+		_throttle_inverse = inverse
+		_throttle_pointer = pointer
+		_throttle_touch = touch
+		_throttle_captured = true
+		_pointer_notch = 100
+	else:
+		return false
+	var local := _throttle_inverse * point
+	var t := clampf((local.y - 14.0) / (_throttle.size.y - 28.0), 0.0, 1.0)
+	var notch := roundi(8.0 - 11.0 * t)
+	if notch != _pointer_notch:
+		_pointer_notch = notch
+		notch_requested.emit(notch)
+	return true

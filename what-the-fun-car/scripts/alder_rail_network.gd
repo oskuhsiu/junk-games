@@ -9,6 +9,24 @@ const JUNCTIONS := [Vector3(-234, 0.32, 92), Vector3(234, 0.32, 92), Vector3(234
 const REAR_EXTENT := 18.0
 const FRONT_EXTENT := 6.0
 
+class Station:
+	var id: String
+	var label: String
+	var edge: int
+	var stop_m: float
+	var initial_destinations: Array[String]
+	var refill_destinations: Array[String]
+
+	func _init(station_id: String, station_label: String, station_edge: int, station_stop_m: float, initial: Array[String], refill: Array[String]) -> void:
+		id = station_id
+		label = station_label
+		edge = station_edge
+		stop_m = station_stop_m
+		initial_destinations = initial
+		refill_destinations = refill
+
+
+var stations: Array[Station] = []
 var curves: Array[Curve3D] = []
 var lengths: Array[float] = []
 var selected: Array[bool] = [false, false, false, false]
@@ -48,6 +66,12 @@ func _init() -> void:
 			curve.add_point(Vector3(point.x, 0.32, point.y), -handle, handle)
 		curves.append(curve)
 		lengths.append(curve.get_baked_length())
+	stations.assign([
+		Station.new("alder", "Alder Vale", 0, lengths[0] - 62.0, ["orchard", "east", "orchard"], ["kiln", "east", "orchard"]),
+		Station.new("orchard", "Orchard", 1, lengths[1] * 0.5, ["east", "alder", "east"], ["east", "alder", "east"]),
+		Station.new("kiln", "Kiln", 2, lengths[2] * 0.5, ["east", "alder", "east"], ["east", "alder", "east"]),
+		Station.new("east", "East Return", 3, lengths[3] * 0.5, ["alder", "alder", "alder"], ["alder", "alder", "alder"])
+	])
 	reset()
 
 
@@ -79,9 +103,16 @@ func move_train(signed_metres: float) -> void:
 
 
 func pose_at(offset_from_loco_m: float = 0.0) -> Transform3D:
-	var location := _locate(offset_from_loco_m)
-	var edge: int = location.x
-	var distance: float = location.y
+	var location := location_at(offset_from_loco_m)
+	return edge_frame(int(location.x), location.y)
+
+
+func location_at(offset: float = 0.0) -> Vector2:
+	return _locate(offset)
+
+
+func edge_frame(edge: int, distance: float) -> Transform3D:
+	distance = clampf(distance, 0.0, lengths[edge])
 	var curve := curves[edge]
 	var position := curve.sample_baked(distance)
 	var tangent := curve.sample_baked(minf(distance + 0.3, lengths[edge])) - curve.sample_baked(maxf(distance - 0.3, 0.0))
@@ -109,6 +140,29 @@ func upcoming(reverse: bool) -> Dictionary:
 			edge = _backward_edge(edge) if reverse else _forward_edge(edge)
 		distance += lengths[edge]
 	assert(false, "The railway must have an unoccupied facing turnout")
+	return {}
+
+
+func next_station(reverse: bool) -> Dictionary:
+	var edge := _route[_index]
+	var route_index := _index
+	var distance := 0.0
+	var position := _distance
+	for step in 5:
+		for station in stations:
+			if station.edge != edge:
+				continue
+			var ahead := position - station.stop_m if reverse else station.stop_m - position
+			if ahead > 0.0:
+				return {"station_id": station.id, "distance_m": distance + ahead}
+		distance += position if reverse else lengths[edge] - position
+		route_index += -1 if reverse else 1
+		if route_index >= 0 and route_index < _route.size():
+			edge = _route[route_index]
+		else:
+			edge = _backward_edge(edge) if reverse else _forward_edge(edge)
+		position = lengths[edge] if reverse else 0.0
+	assert(false, "The railway must have a station within one circuit")
 	return {}
 
 

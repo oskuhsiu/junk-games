@@ -24,13 +24,15 @@ On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **�
 
 ### Railway
 
-Press **Alder Vale Railway** in the Garage to board diesel No. 27 and its observation coach. The first turnout is 62 m from the locomotive at the platform. Hold **GO** and tap **POINTS** to change between Orchard Line and Kiln Cut. The board names the selected branch, the map highlights it in gold and the indicator beside the rails turns with the points. Farther on, choose between Harbour Line and Reed Cut. All routes return to the station.
+Press **Alder Vale Railway** in the Garage to board diesel No. 27 and its observation coach at Alder Vale. Serve Orchard, Kiln and East Return. The next-station display follows the selected route, while the map shows all four platforms. **POINTS** changes the next available facing turnout. Once the train enters a turnout, its occupied route stays locked until the entire train clears. At diamond crossings, each line continues on its own rails.
 
-The button works the next facing turnout along the current direction of travel. Once either end of the train enters a turnout, the board advances to the next available choice. A trailing turnout aligns with the arriving wheels. At the two diamond crossings, both sets of rails continue straight through.
+Tap or drag **Throttle** to select F1–F8, 0 or R1–R3. Releasing it keeps the selected notch. F1 and R1 run at 5 km/h for alignment; F8 targets 126 km/h. The train accelerates and slows progressively and stops before reversing. Hold **BRAKE** to override traction; release it to continue toward the selected target. On desktop, **W / ↑** adds a notch, **S / ↓** subtracts one, **X** selects 0 and **Space** brakes.
 
-Tilt the iPad sideways to look out either side. Raise or lower its aim to look up or down. Turning the tablet horizontally also pans the view through its gyroscope. **Pause → Centre View** sets the current grip as neutral. Tap the view button to move inside the cab. Slide the GO pedal down and hold. Once the train reverses, the interior view moves to the rear observation window. **Horn** sounds a three-note chord. **Pause → Garage** returns to your car selection.
+Stop the locomotive's nose at the white platform line. Within 8 m, the HUD shows a signed stopping error: positive means move toward F1, negative toward R1. Press **OPEN DOOR** or **O** while stopped. Arriving passengers leave first; when the coach door aligns with the amber queue line, waiting passengers board one at a time. **ALIGN DOOR** means close the door and adjust the stop. Six seats are available; **FULL** leaves the remaining queue on the platform. Opening the door selects 0; close it and select a new notch to depart.
 
-On desktop, **W** drives forward, **2** and **3** select the faster speeds, **S** reverses, and **Space** brakes. Use **F** for points, **C** for the camera and **H** for the horn. Hold **A / D** to look sideways and **I / K** to look up or down. **T** centres the view.
+Passengers keep their destinations and have 150 seconds from completed boarding. Opening at their destination before the deadline locks a $1 fare, credited when they finish stepping off. Late passengers stay aboard until the next legal door opening and leave for $0. Closing during a crossing cancels that unfinished transfer. Platforms refill one passenger every 20 seconds, with arrivals deferred while that station's door is open. The default first round through Orchard, East Return and Alder Vale reaches $2, $5 and $9.
+
+Tilt to look sideways, up or down; horizontal tablet turns also pan through the gyroscope. **Pause → Centre View** or **T** sets a neutral grip. **C** switches Chase/Cab; reverse Cab uses the observation window. **F** throws points, **H / B** sounds the horn, **A / D** looks sideways and **I / K** looks up or down. **P / Esc** pauses. Focus loss or backgrounding holds the train, passengers and all timers until Resume. **R** restarts the operation with initial queues, closed doors, an empty coach and $0. **Pause → Garage** restores your car selection; boarding again starts a new operation.
 
 ### Road driving
 
@@ -124,7 +126,7 @@ Start in landscape with the Home button on the right. Rotate either way. At 90°
 
 On the road and railway, the scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
 
-On road and rail, hold the GO pedal and slide down to back up. The vehicle slows before changing direction. Slide back to the starting position to drive forward, or lift your finger to coast.
+On the road, hold GO and slide down to back up. The vehicle slows before changing direction. Slide back to the starting position to drive forward, or lift to coast. On rail, choose an R notch to reverse; releasing the throttle keeps that notch.
 
 iPad body vibration is unavailable. This version uses audio, directional camera impulses, road vibration on screen, body lean, brake lights and tire smoke. The Home-right sensor reading and rendered horizon have been cross-checked on the physical Pp iPad. See [verification](docs/verification.md).
 
@@ -192,6 +194,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/scenery_destructio
 godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd
+godot --headless --path . --script res://tests/rail_service_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
 

@@ -15,6 +15,7 @@ func _initialize() -> void:
 func _run() -> void:
 	assert(DirAccess.make_dir_recursive_absolute("res://build") == OK)
 	network_script = load("res://scripts/alder_rail_network.gd")
+	_verify_stations()
 	_verify_alignment()
 	_verify_turnouts()
 	_verify_occupied_points()
@@ -22,12 +23,36 @@ func _run() -> void:
 	_verify_long_running_routes()
 	_verify_look()
 	await _verify_game()
+	OS.delay_msec(120)
+	await process_frame
 	var report := FileAccess.open("res://build/railway-smoke.json", FileAccess.WRITE)
 	assert(report != null)
 	report.store_string(JSON.stringify({"failures": failures, "observations": observations}, "\t"))
 	report.close()
 	print("%s Alder Vale Railway: %d observations, %d failures" % ["PASS" if failures == 0 else "FAIL", observations.size(), failures])
 	quit(0 if failures == 0 else 1)
+
+
+func _verify_stations() -> void:
+	var network: RefCounted = network_script.new()
+	_check(network.stations.size() == 4, "Four ordered stations are available")
+	var next: Dictionary = network.next_station(false)
+	_check(next.station_id == "orchard" and roundi(next.distance_m) == 308, "Forward spawn preview is Orchard at 308m", next)
+	network.throw_points(false)
+	next = network.next_station(false)
+	_check(next.station_id == "kiln" and roundi(next.distance_m) == 369, "Station preview immediately follows changed West Points", next)
+	network.reset()
+	next = network.next_station(true)
+	_check(next.station_id == "east" and roundi(next.distance_m) == 864, "Reverse spawn preview is East Return at 864m", next)
+	network.move_train(58.0)
+	network.selected[0] = true
+	var route = network.get("_route").duplicate()
+	var selected = network.selected.duplicate()
+	_check(network.next_station(false).station_id == "orchard", "Front occupancy retains the committed station route")
+	for iteration in 20:
+		network.next_station(false)
+		network.next_station(true)
+	_check(route == network.get("_route") and selected == network.selected, "Station queries preserve route and point state")
 
 
 func _verify_alignment() -> void:
@@ -292,28 +317,7 @@ func _verify_game() -> void:
 	var rail: Node = game.railway
 	var spawn: Transform3D = rail.network.pose_at()
 	_check(not rail.paused and not rail.reverse and is_zero_approx(rail.speed_mps), "The train begins stopped and faces forward")
-	await _verify_train_pedals(rail, spawn)
-	var preserved_speed: float = rail.speed_mps
-	rail.hud.pause_requested.emit()
-	var paused_pose: Transform3D = rail.network.pose_at()
-	_check(not Input.is_action_pressed("reverse"), "Pausing clears the captured accelerator")
-	_touch(2, Vector2.ZERO, false)
-	await _frames(60)
-	_check(rail.paused and rail.network.pose_at().origin.distance_to(paused_pose.origin) < 0.0001, "Pause freezes route progress")
-	rail.hud.pause_requested.emit()
-	_check(not rail.paused and rail.reverse and is_equal_approx(rail.speed_mps, preserved_speed), "Resume preserves direction and momentum")
-	var accelerator: Button = rail.hud.get_node("RailDeck/Accelerator")
-	var brake: Button = rail.hud.get_node("RailDeck/Brake")
-	var accel_position := accelerator.get_global_transform_with_canvas() * (accelerator.size * 0.5)
-	var brake_position := brake.get_global_transform_with_canvas() * (brake.size * 0.5)
-	_touch(4, brake_position, true)
-	_touch(2, accel_position, true)
-	await _frames(180)
-	_check(rail.speed_mps < 0.1 and rail.reverse, "The brake brings a moving train to rest and overrides a forward request", {"speed_mps": rail.speed_mps})
-	_touch(4, brake_position, false)
-	await _frames(60)
-	_check(not rail.reverse and rail.speed_mps > 1.0 and rail.hud.get_node("RailDeck/View").text == "CAB VIEW", "Releasing the brake lets the held accelerator move forward and restore the front cab", {"speed_mps": rail.speed_mps})
-	_touch(2, accel_position, false)
+	await _verify_train_notches(rail, spawn)
 	var cab_before: bool = rail.cab_view
 	rail.hud.view_requested.emit()
 	_check(rail.cab_view != cab_before, "View action changes between cab and exterior")
@@ -353,10 +357,18 @@ func _verify_game() -> void:
 			rail.look.pitch = deg_to_rad(-20.0)
 			rail._update_camera()
 			_check((-rail.camera.global_basis.z).dot(neutral_camera.y) < -0.3, "Negative scenery pitch visibly lowers the actual camera", camera_case)
+	rail._restart()
+	rail._toggle_doors()
+	await _frames(60)
 	rail.hud.garage_requested.emit()
 	await _frames(3)
 	_check(game.railway == null and not game.running and not game.free_drive, "Garage action exits the railway to normal event selection")
 	_check(Vector3i(game.course_index, game.vehicle_index, game.event_index) == selection, "Returning preserves the selected road car, course and event")
+	game.hud.railway_requested.emit()
+	await _frames(3)
+	_check(game.railway.service.onboard.is_empty() and game.railway.service.fare_total == 0 and game.railway.drive_notch == 0 and game.railway.service.phase == game.railway.Service.Phase.CLOSED, "Reboarding from Garage starts a new empty operation")
+	game.railway.hud.garage_requested.emit()
+	await _frames(3)
 	game.hud.free_drive_requested.emit()
 	await _frames(3)
 	_check(game.free_drive and game.running and game.railway == null, "Existing Free Drive still enters the open car map")
@@ -366,63 +378,232 @@ func _verify_game() -> void:
 		DirAccess.remove_absolute(record_path)
 
 
-func _verify_train_pedals(rail: Node, spawn: Transform3D) -> void:
-	var accelerator: Button = rail.hud.get_node("RailDeck/Accelerator")
+func _verify_train_notches(rail: Node, spawn: Transform3D) -> void:
+	scenario = "Railway notches and passenger operation"
+	var throttle: Control = rail.hud.get_node("RailDeck/Throttle")
 	var points: Button = rail.hud.get_node("RailDeck/Points")
-	_check(not rail.hud.has_node("RailDeck/Gear"), "The railway uses the accelerator for both directions")
 	for opposite: bool in [true, false]:
-		var pedal_transform := accelerator.get_global_transform_with_canvas()
-		var pedal_center := accelerator.size * 0.5
-		var pedal_position := pedal_transform * pedal_center
-		_touch(2, pedal_position, true)
+		var transform := throttle.get_global_transform_with_canvas()
+		var f1 := Vector2(throttle.size.x * 0.5, 14.0 + 7.0 / 11.0 * (throttle.size.y - 28.0))
+		_touch(2, transform * f1, true)
+		_check(rail.drive_notch == 1, "Touch selects F1")
 		rail.hud.set_opposite_bottom(opposite)
-		var switch_position := points.get_global_transform_with_canvas() * (points.size * 0.5)
-		var previous_branch: int = rail.network.upcoming(false).branch
-		_touch(5, switch_position, true)
-		var new_branch: int = rail.network.upcoming(false).branch
-		_check(previous_branch != new_branch and Input.is_action_pressed("accelerate"), "The second finger throws the facing points while the first keeps the throttle through an edge flip", {"opposite_bottom": opposite})
-		_touch(5, switch_position, false)
-		_check(rail.network.upcoming(false).branch == new_branch and Input.is_action_pressed("accelerate"), "Lifting the switch finger neither throws twice nor releases the throttle", {"opposite_bottom": opposite})
-		var fast_position := pedal_transform * (pedal_center + Vector2.UP * accelerator.size.y * 0.4)
-		_drag(2, fast_position)
-		_check(Input.is_action_pressed("accelerate_fast") and accelerator.text == "FAST", "The held gesture keeps its upright direction through a HUD edge flip", {"opposite_bottom": opposite})
-		_touch(2, pedal_position, false)
-		_check(not Input.is_action_pressed("accelerate") and not Input.is_action_pressed("accelerate_fast") and accelerator.text == "GO", "The accelerator releases at the original finger position after an edge flip", {"opposite_bottom": opposite})
-	var pedal_transform := accelerator.get_global_transform_with_canvas()
-	var pedal_center := accelerator.size * 0.5
-	var pedal_position := pedal_transform * pedal_center
-	_touch(2, pedal_position, true)
-	await _frames(180)
-	_check(rail.speed_mps > 3.0 and rail.network.pose_at().origin.distance_to(spawn.origin) > 4.0, "Holding the accelerator moves the train along the rails", {"speed_mps": rail.speed_mps})
-	await _frames(800)
-	_check(is_equal_approx(rail.speed_mps, 21.0), "Holding GO reaches normal line speed", {"speed_kph": rail.speed_mps * 3.6})
-	_drag(2, pedal_transform * (pedal_center + Vector2.UP * accelerator.size.y * 0.4))
-	await _frames(420)
-	_check(is_equal_approx(rail.speed_mps, 28.0) and accelerator.text == "FAST", "Dragging up reaches the fast line speed", {"speed_kph": rail.speed_mps * 3.6})
-	_drag(2, pedal_transform * (pedal_center + Vector2.UP * accelerator.size.y * 0.8))
-	await _frames(420)
-	_check(is_equal_approx(rail.speed_mps, 35.0) and accelerator.text == "MAX", "Dragging farther up reaches the maximum line speed", {"speed_kph": rail.speed_mps * 3.6})
-	rail.hud.view_requested.emit()
-	_check(rail.cab_view and rail.hud.get_node("RailDeck/View").text == "CAB VIEW", "Forward cab view is active before reversing")
-	_drag(2, pedal_transform * (pedal_center + Vector2.DOWN * accelerator.size.y * 0.4))
-	await _frames(30)
-	_check(not rail.reverse and rail.speed_mps < 34.0 and rail.speed_mps > 30.0 and accelerator.text == "REVERSE", "A down drag slows the moving train while it still travels forward", {"speed_kph": rail.speed_mps * 3.6})
-	for frame in range(480):
+		var at := points.get_global_transform_with_canvas() * (points.size * 0.5)
+		var previous: int = rail.network.upcoming(false).branch
+		_touch(5, at, true)
+		_touch(5, at, false)
+		_check(rail.drive_notch == 1 and rail.network.upcoming(false).branch != previous, "A second finger changes points without altering the captured notch", {"opposite": opposite})
+		_drag(2, transform * Vector2(throttle.size.x * 0.5, 14.0))
+		_check(rail.drive_notch == 8, "Press-time coordinates survive a HUD flip")
+		_touch(2, transform * f1, false)
+		_check(rail.drive_notch == 8, "Releasing throttle retains selected notch")
+	rail.hud.set_opposite_bottom(false)
+	rail._restart()
+	_key(KEY_W)
+	_key(KEY_W, true)
+	_check(rail.drive_notch == 1, "Keyboard repeat leaves one W press at F1")
+	_key(KEY_S)
+	_check(rail.drive_notch == 0, "Keyboard S decreases one notch")
+	_key(KEY_W)
+	_key(KEY_X)
+	_check(rail.drive_notch == 0, "Keyboard X selects zero immediately")
+	_key(KEY_O)
+	_key(KEY_O, true)
+	_check(rail.service.phase != rail.Service.Phase.CLOSED, "Door keyboard repeat toggles only once")
+	_key(KEY_O)
+	rail.set_drive_notch(1)
+	await _frames(1)
+	_check(rail.speed_mps > 0.0 and rail.speed_mps < 5.0 / 3.6, "F1 accelerates over actual physical frames")
+	await _frames(60)
+	_check(is_equal_approx(rail.speed_mps * 3.6, 5.0), "F1 reaches five kilometres per hour within one second")
+	rail.set_drive_notch(4)
+	await _frames(240)
+	var fast: float = rail.speed_mps
+	rail.set_drive_notch(1)
+	await _frames(1)
+	_check(rail.speed_mps < fast and rail.speed_mps > 5.0 / 3.6, "F4 to F1 slows smoothly")
+	rail.set_drive_notch(-1)
+	var stopped_forward := false
+	for frame in range(240):
+		await _frames(1)
+		if rail.speed_mps == 0.0 and not rail.reverse:
+			stopped_forward = true
 		if rail.reverse:
 			break
+	_check(stopped_forward and rail.reverse, "Direction reversal has an exact stationary frame in the old direction")
+	await _frames(60)
+	_check(is_equal_approx(rail.speed_mps * 3.6, 5.0), "R1 reaches its reverse target")
+	Input.action_press("brake")
+	await _frames(60)
+	_check(rail.speed_mps == 0.0 and rail.drive_notch == -1 and rail.reverse, "Independent brake stops train while retaining notch and direction")
+	Input.action_release("brake")
+	await _frames(60)
+	_check(rail.speed_mps > 1.0 and rail.reverse, "Brake release resumes selected target")
+	for notification: int in [-1, Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_PAUSED, -2]:
+		var before: Transform3D = rail.network.pose_at()
+		var speed: float = rail.speed_mps
+		var elapsed: float = rail.service.elapsed
+		var throttle_at := throttle.get_global_transform_with_canvas() * Vector2(56, 14.0 + 9.0 / 11.0 * 292.0)
+		_touch(9, throttle_at, true)
+		var brake: Button = rail.hud.get_node("RailDeck/Brake")
+		_touch(10, brake.get_global_transform_with_canvas() * (brake.size * 0.5), true)
+		if notification == -1:
+			rail._pause()
+		elif notification == -2:
+			rail._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			rail._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		else:
+			rail._notification(notification)
+		rail._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		rail._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		await _frames(30)
+		_check(rail.paused and rail.drive_notch == -1 and rail.speed_mps == speed and rail.service.elapsed == elapsed and rail.network.pose_at().origin.distance_to(before.origin) < 0.0001, "Each pause and background route freezes a moving train until Resume", {"notification": notification})
+		_check(not Input.is_action_pressed("brake") and not rail.hud._throttle_captured, "Pausing releases throttle capture and the second brake finger", {"notification":notification})
+		rail.set_paused(false)
+		_drag(9, throttle.get_global_transform_with_canvas() * Vector2(56, 14))
+		_check(rail.drive_notch == -1, "An old drag cannot change notch after Resume")
+
+	rail._restart()
+	await _verify_passenger_loop(rail)
+	await _verify_kiln_service(rail)
+
+
+func _verify_passenger_loop(rail: Node) -> void:
+	_check(rail.service.onboard.is_empty() and rail.service.fare_total == 0, "New operation begins empty with zero fares")
+	for station in rail.network.stations:
+		_check(rail.service.waiting_at(station.id).size() == 3, "All four platforms begin with three passengers", {"station":station.id})
+	await _verify_station_boundaries(rail)
+	rail._restart()
+	rail._toggle_doors()
+	await _verify_service_pause(rail)
+	await _frames(90)
+	_check(rail.service.onboard.size() == 3 and rail.drive_notch == 0, "Alder boards the initial three passengers through the actual door")
+	rail.set_drive_notch(8)
+	_check(rail.drive_notch == 0 and rail.speed_mps == 0.0, "Open doors interlock traction")
+	rail._toggle_doors()
+	var totals := [2, 5, 9]
+	var station_ids := ["orchard", "east", "alder"]
+	for index in station_ids.size():
+		await _drive_to_station(rail, station_ids[index])
+		rail._toggle_doors()
+		if station_ids[index] == "alder":
+			for passenger in rail.service.onboard:
+				if passenger.destination_id == "alder":
+					_check(passenger.deadline_at > rail.service.opened_at, "Orchard to Alder passenger has patience remaining at door open", {"remaining_seconds": passenger.deadline_at - rail.service.opened_at})
+		var initial_total: int = rail.service.fare_total
+		await _frames(15)
+		_check(rail.service.fare_total == initial_total, "Fares wait for completed door crossing", {"station": station_ids[index]})
+		await _frames(165)
+		_check(rail.service.fare_total == totals[index], "Default first round pays only completed timely arrivals", {"station":station_ids[index], "total":rail.service.fare_total})
+		rail._toggle_doors()
+	rail._restart()
+	_check(rail.network.pose_at().origin.distance_to(rail.network.edge_frame(0, rail.network.stations[0].stop_m).origin) < 0.01 and rail.service.onboard.is_empty() and rail.service.fare_total == 0, "Restart resets operation and spawn")
+
+
+func _verify_kiln_service(rail: Node) -> void:
+	for timely: bool in [true, false]:
+		rail._restart()
+		rail._toggle_doors()
+		await _frames(90)
+		rail._toggle_doors()
+		await _frames(1201)
+		rail._toggle_doors()
+		await _frames(30)
+		rail._toggle_doors()
+		var has_kiln := false
+		for passenger in rail.service.onboard:
+			has_kiln = has_kiln or passenger.destination_id == "kiln"
+		_check(has_kiln, "Alder refill adds a boardable Kiln passenger")
+		if timely:
+			rail._throw_points()
+			await _drive_to_station(rail, "kiln")
+		else:
+			await _drive_to_station(rail, "orchard")
+			await _drive_to_station(rail, "east")
+			await _frames(9001)
+			_check(rail.service.onboard.size() == 4, "Expired passengers remain onboard while closed")
+		rail._toggle_doors()
+		await _frames(150)
+		_check(rail.service.fare_total == (1 if timely else 0), "Kiln branch pays one on time and skipped branch expiry pays zero", {"timely":timely, "fare":rail.service.fare_total})
+	rail._restart()
+
+
+func _verify_station_boundaries(rail: Node) -> void:
+	for station in rail.network.stations:
+		for offset: float in [0.0, -1.25, 1.25, -4.0, 4.0, 8.0, 8.1]:
+			rail._restart()
+			rail.network.set("_route", [station.edge] as Array[int])
+			rail.network.set("_index", 0)
+			rail.network.set("_distance", station.stop_m + offset)
+			rail.reverse = station.id == "east"
+			rail._sync_train()
+			rail._toggle_doors()
+			_check((rail.service.phase != rail.Service.Phase.CLOSED) == (offset <= 8.0), "Door boundary uses station edge and eight metre limit", {"station":station.id,"offset":offset})
+			if offset <= 8.0:
+				_check(rail.service.boarding_aligned == (absf(offset) <= 1.25), "Actual doorway alignment distinguishes close and four metre offsets", {"station":station.id,"offset":offset})
+				if offset == 0.0:
+					await _frames(90)
+					_check(rail.service.onboard.size() == 3, "Each station boards its visible queue including reverse arrival", {"station":station.id,"reverse":rail.reverse})
+			_check(is_equal_approx(rail.landscape.queue_mouth(station.id).y, 0.62), "Queue feet share platform top", {"station":station.id})
+
+
+func _verify_service_pause(rail: Node) -> void:
+	await _frames(12)
+	for notification: int in [-1, Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_PAUSED]:
+		var elapsed: float = rail.service.elapsed
+		var progress: float = rail.service.transfer_progress
+		var income: int = rail.service.fare_total
+		if notification == -1:
+			rail._pause()
+		else:
+			rail._notification(notification)
+		rail._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		rail._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		await _frames(12)
+		_check(rail.paused and rail.service.elapsed == elapsed and rail.service.transfer_progress == progress and rail.service.fare_total == income, "Pause and foreground preserve an unfinished door transfer until Resume", {"notification":notification})
+		rail._pause()
+
+
+func _drive_to_station(rail: Node, station_id: String) -> void:
+	var station
+	for candidate in rail.network.stations:
+		if candidate.id == station_id:
+			station = candidate
+	var reached := false
+	for frame in range(15000):
+		var next: Dictionary = rail.network.next_station(false)
+		var remaining: float = next.distance_m
+		var position: Vector2 = rail.network.location_at()
+		if int(position.x) == station.edge:
+			remaining = station.stop_m - position.y
+		if remaining < 0.07 and remaining >= -0.1 and int(position.x) == station.edge:
+			rail.set_drive_notch(0)
+			Input.action_press("brake")
+			await _frames(60)
+			Input.action_release("brake")
+			reached = rail.speed_mps == 0.0
+			break
+		var stopping: float = rail.speed_mps * rail.speed_mps / (2.0 * rail.DECELERATION)
+		if remaining < stopping + 0.15 and rail.speed_mps > 5.0 / 3.6:
+			rail.set_drive_notch(1)
+		elif remaining > stopping + 15.0:
+			rail.set_drive_notch(8)
+		elif rail.drive_notch == 8:
+			rail.set_drive_notch(1)
 		await _frames(1)
-	_check(rail.reverse and is_zero_approx(rail.speed_mps), "The held down drag changes direction at rest", {"speed_mps": rail.speed_mps})
-	var coach_view: Transform3D = rail.stock.coach.global_transform
-	var camera_to_observation: float = rail.camera.position.distance_to(coach_view * rail.stock.OBSERVATION_EYE)
-	var camera_alignment: float = (-rail.camera.global_basis.z).dot(coach_view.basis.z)
-	_check(rail.cab_view and rail.hud.get_node("RailDeck/View").text == "OBSERVATION" and camera_to_observation < 0.001 and camera_alignment > 0.99, "Reversing in the cab presents the rear observation view", {"eye_error_m": camera_to_observation, "alignment": camera_alignment})
-	var before_reverse: Transform3D = rail.network.pose_at()
-	await _frames(120)
-	var reverse_pose: Transform3D = rail.network.pose_at()
-	var reverse_distance := (reverse_pose.origin - before_reverse.origin).dot(before_reverse.basis.z)
-	_check(reverse_distance > 2.0, "Reverse moves physically backward along the track", {"backward_m": reverse_distance})
-	await _frames(380)
-	_check(is_equal_approx(rail.speed_mps, 12.0), "Holding the down drag reaches reverse line speed", {"speed_kph": rail.speed_mps * 3.6})
+	_check(reached, "Player notch commands drive to the next stopping marker", {"station":station_id,"speed":rail.speed_mps,"position":str(rail.network.location_at())})
+
+
+func _key(code: Key, echo: bool = false) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = true
+	event.echo = echo
+	root.push_input(event, true)
+	event = event.duplicate()
+	event.pressed = false
+	event.echo = false
+	root.push_input(event, true)
 
 
 func _touch(finger: int, at: Vector2, pressed: bool) -> void:

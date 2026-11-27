@@ -3,6 +3,7 @@ extends Node3D
 const CAB_EYE := Vector3(-0.62, 2.82, -3.92)
 const OBSERVATION_EYE := Vector3(-0.62, 2.82, 4.86)
 const COACH_OFFSET := -12.0
+const SERVICE_DOOR_SILL := Vector3(1.38, 0.99, -5.03)
 const WHEEL_RADIUS := 0.43
 const FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const PETROL := Color("235a56")
@@ -17,6 +18,8 @@ const RATE := 22050
 
 var locomotive: Node3D
 var coach: Node3D
+var door_sill: Marker3D
+var _service_door: Node3D
 var bogies: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
 var _coupler: MeshInstance3D
@@ -221,25 +224,35 @@ func _build_locomotive() -> void:
 	_letter(locomotive, "27", Vector3(0, 1.77, -5.606), PI, 0.0034, IVORY)
 
 
+func set_doors_open(opened: bool) -> void:
+	_service_door.position.z = SERVICE_DOOR_SILL.z + (0.88 if opened else 0.0)
+
+
 func _build_coach() -> void:
 	_part(0, DARK, Vector3(0, 0.93, 0), Vector3(2.25, 0.28, 10.9))
 	_part(0, INK, Vector3(0, 0.73, 0), Vector3(1.42, 0.36, 6.05))
 	_hull([Vector4(-5.67, 1.17, 1.08, 2.3), Vector4(-5.18, 1.31, 1.08, 2.3), Vector4(4.75, 1.31, 1.08, 2.3), Vector4(5.5, 1.10, 1.08, 2.3)], IVORY)
 	_hull([Vector4(-5.67, 1.18, 3.13, 3.39), Vector4(-5.1, 1.36, 3.13, 3.58), Vector4(4.75, 1.36, 3.13, 3.58), Vector4(5.5, 1.1, 3.13, 3.39)], PETROL)
 	for side: float in [-1.0, 1.0]:
-		_part(0, PETROL, Vector3(side * 1.316, 1.49, -0.15), Vector3(0.024, 0.42, 9.7))
-		_part(0, CORAL, Vector3(side * 1.331, 1.75, -0.15), Vector3(0.024, 0.13, 9.7))
-		_part(0, GOLD, Vector3(side * 1.34, 1.85, -0.15), Vector3(0.024, 0.035, 9.7))
+		var trim_start := -4.62 if side > 0.0 else -5.0
+		var trim_length := 4.7 - trim_start
+		var trim_center := (4.7 + trim_start) * 0.5
+		_part(0, PETROL, Vector3(side * 1.316, 1.49, trim_center), Vector3(0.024, 0.42, trim_length))
+		_part(0, CORAL, Vector3(side * 1.331, 1.75, trim_center), Vector3(0.024, 0.13, trim_length))
+		_part(0, GOLD, Vector3(side * 1.34, 1.85, trim_center), Vector3(0.024, 0.035, trim_length))
 		_part(0, IVORY, Vector3(side * 1.27, 3.13, -0.15), Vector3(0.1, 0.1, 10.0))
 		for index in 8:
 			var z := -4.7 + index * 1.33
+			if side > 0.0 and index == 0:
+				z = -4.57
 			_part(0, IVORY, Vector3(side * 1.27, 2.71, z), Vector3(0.095, 0.91, 0.11))
 		for index in 7:
 			var z := -4.04 + index * 1.33
 			_part(0, PETROL, Vector3(side * 0.67, 1.84, z + 0.46), Vector3(0.68, 0.16, 0.6))
 			_part(0, CORAL, Vector3(side * 0.67, 2.13, z + 0.69), Vector3(0.68, 0.54, 0.13))
 			_part(1, GOLD, Vector3(side * 0.97, 2.02, z + 0.39), Vector3(0.035, 0.3, 0.035))
-		for z: float in [-5.24, 5.1]:
+		for end_z: float in [-5.24, 5.1]:
+			var z := -5.52 if side > 0.0 and end_z < 0.0 else end_z
 			_part(0, IVORY, Vector3(side * 1.16, 2.72, z), Vector3(0.15, 0.9, 0.15))
 		_part(0, STEEL, Vector3(side * 1.38, 0.99, -5.03), Vector3(0.35, 0.09, 0.7))
 	_part(0, IVORY, Vector3(0, 2.7, -5.48), Vector3(0.14, 0.89, 0.12))
@@ -251,10 +264,29 @@ func _build_coach() -> void:
 		_part(0, CORAL, Vector3(side * 0.91, 1.93, 5.48), Vector3(0.13, 0.16, 0.09))
 	_finish(coach, "CoachBody", _material)
 	for side: float in [-1.0, 1.0]:
-		_part(0, GLASS, Vector3(side * 1.274, 2.72, -0.14), Vector3(0.015, 0.79, 9.83))
+		var glass_start := -4.62 if side > 0.0 else -5.055
+		_part(0, GLASS, Vector3(side * 1.274, 2.72, (4.775 + glass_start) * 0.5), Vector3(0.015, 0.79, 4.775 - glass_start))
 	_part(0, GLASS, Vector3(0, 2.72, 5.475), Vector3(2.13, 0.79, 0.015))
 	_part(0, GLASS, Vector3(0, 2.72, -5.48), Vector3(2.13, 0.79, 0.015))
 	_finish(coach, "PanoramicGlazing", _glass_material)
+	door_sill = Marker3D.new()
+	door_sill.name = "DoorSill"
+	door_sill.position = SERVICE_DOOR_SILL
+	coach.add_child(door_sill)
+	_part(0, INK, SERVICE_DOOR_SILL + Vector3(-0.025, 0.975, 0), Vector3(0.035, 1.95, 0.82))
+	_part(0, GOLD, SERVICE_DOOR_SILL + Vector3(0.025, 1.98, 0), Vector3(0.06, 0.06, 0.94))
+	_finish(coach, "ServiceDoorOpening", _material)
+	_service_door = Node3D.new()
+	_service_door.name = "ServiceDoorPanel"
+	_service_door.position = SERVICE_DOOR_SILL
+	coach.add_child(_service_door)
+	_part(0, PETROL, Vector3(0.04, 0.975, 0), Vector3(0.055, 1.95, 0.82))
+	_part(0, IVORY, Vector3(0.071, 1.45, 0), Vector3(0.012, 0.79, 0.62))
+	_part(0, GLASS.darkened(0.3), Vector3(0.08, 1.45, 0), Vector3(0.014, 0.67, 0.5))
+	_part(0, CORAL, Vector3(0.075, 0.76, 0), Vector3(0.018, 0.13, 0.82))
+	_part(0, GOLD, Vector3(0.08, 0.86, 0), Vector3(0.018, 0.035, 0.82))
+	_part(0, STEEL, Vector3(0.10, 1.01, -0.28), Vector3(0.05, 0.18, 0.035))
+	_finish(_service_door, "SlidingDoor", _material)
 	for side: float in [-1.0, 1.0]:
 		_letter(coach, "ALDER VALE RAILWAY", Vector3(side * 1.335, 1.49, 0), side * PI * 0.5, 0.0031, IVORY)
 	_letter(coach, "OBSERVATION", Vector3(0, 1.94, 5.56), 0.0, 0.0028, PETROL)

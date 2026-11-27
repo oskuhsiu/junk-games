@@ -1,5 +1,6 @@
 extends Node3D
 
+const Stock = preload("res://scripts/alder_rail_stock.gd")
 const Water = preload("res://scripts/course_water.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const CELL_SIZE := 96.0
@@ -13,6 +14,8 @@ const LEAF := Color("517b59")
 const STEEL := Color("b1bbb5")
 const GAUGE_HALF := 0.7575
 
+var _queue_frames: Dictionary[String, Transform3D] = {}
+var _orchard_platform: Transform3D
 var _cells: Dictionary = {}
 var _primitives: Dictionary = {}
 var _points: Array[Node3D] = []
@@ -38,6 +41,7 @@ func build(network: RefCounted) -> void:
 	_tracks(network)
 	_diamonds(network)
 	_station(network.curves[0])
+	_service_stations(network)
 	_orchard()
 	_brickworks()
 	_harbour()
@@ -308,6 +312,36 @@ func _station(curve: Curve3D) -> void:
 	_part(2, INK, tower + Vector3.UP * 10.2, Vector3(6.5, 1.3, 6.5))
 
 
+func _service_stations(network: RefCounted) -> void:
+	for station in network.stations:
+		var stop: Transform3D = network.edge_frame(station.edge, station.stop_m)
+		if station.id != "alder":
+			var platform := stop * Vector3(5.35, -0.01, 0)
+			_part(0, Color("b6ab8e"), platform, Vector3(5.3, 0.62, 36.0), stop.basis)
+			_part(0, CREAM, stop * Vector3(2.9, 0.345, 0), Vector3(0.4, 0.05, 36.0), stop.basis)
+			for along: float in [-13.0, 13.0]:
+				_part(0, TEAL, stop * Vector3(7.3, 1.15, along), Vector3(0.14, 2.3, 0.14), stop.basis)
+			if station.id == "orchard":
+				_orchard_platform = stop
+		_sign(station.label.to_upper(), stop * Vector3(6.2, 2.35, -10.0), Vector2(4.1, 0.8), stop.basis)
+		var line: Transform3D = network.edge_frame(station.edge, station.stop_m + network.FRONT_EXTENT)
+		var line_center := line * Vector3(5.0, 0.312, 0)
+		line_center.y = 0.632
+		_part(0, Color.WHITE, line_center, Vector3(3.2, 0.024, 0.15), line.basis)
+		var queue: Transform3D = network.edge_frame(station.edge, station.stop_m + Stock.COACH_OFFSET - Stock.SERVICE_DOOR_SILL.z)
+		_queue_frames[station.id] = Transform3D(queue.basis, queue * Vector3(3.25, 0.30, 0))
+		var queue_center := _queue_frames[station.id] * Vector3(0.95, 0.012, 0)
+		_part(0, OCHRE, queue_center, Vector3(1.9, 0.024, 0.10), queue.basis)
+
+
+func queue_mouth(station_id: String) -> Vector3:
+	return global_transform * _queue_frames[station_id].origin
+
+
+func queue_direction(station_id: String) -> Vector3:
+	return (global_basis * _queue_frames[station_id].basis.x).normalized()
+
+
 func _building(origin: Vector3, size: Vector3, tint: Color, roof: Color, orientation := Basis.IDENTITY) -> void:
 	_part(0, tint, origin + Vector3.UP * size.y * 0.5, size, orientation)
 	for side: float in [-1.0, 1.0]:
@@ -474,7 +508,12 @@ func _farm_details() -> void:
 		var z := 164.0 + strip * 2.2
 		for section in range(8):
 			var point := Vector3(-111 + section * 12.0, 0, z)
-			if _clearance(point, 5.5):
+			var footprint := PackedVector2Array()
+			for corner: Vector3 in [Vector3(-5.8, 0, -0.325), Vector3(5.8, 0, -0.325), Vector3(5.8, 0, 0.325), Vector3(-5.8, 0, 0.325)]:
+				var local := _orchard_platform.affine_inverse() * (point + corner)
+				footprint.append(Vector2(local.x, local.z))
+			var platform := PackedVector2Array([Vector2(2.7, -18), Vector2(8.0, -18), Vector2(8.0, 18), Vector2(2.7, 18)])
+			if _clearance(point, 5.5) and Geometry2D.intersect_polygons(footprint, platform).is_empty():
 				_part(0, Color("a1985e") if strip % 2 == 0 else Color("b4ab6c"), point + Vector3.UP * 0.04, Vector3(11.6, 0.24, 0.65), Basis.IDENTITY, true)
 	for fence: Array in [[Vector3(-183,0,139), Vector3(-134,0,155)], [Vector3(126,0,167), Vector3(191,0,167)], [Vector3(-85,0,-178), Vector3(-4,0,-185)]]:
 		var start: Vector3 = fence[0]

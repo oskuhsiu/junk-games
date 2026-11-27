@@ -7,8 +7,10 @@ const Landscape = preload("res://scripts/alder_rail_landscape.gd")
 const Stock = preload("res://scripts/alder_rail_stock.gd")
 const Look = preload("res://scripts/alder_rail_look.gd")
 const RailHud = preload("res://scripts/alder_rail_hud.gd")
-const LINE_SPEEDS := [21.0, 28.0, 35.0]
-const REVERSE_SPEED := 12.0
+const Service = preload("res://scripts/alder_rail_service.gd")
+const NOTCH_KPH := [-43.2, -18.0, -5.0, 0.0, 5.0, 10.0, 18.0, 28.0, 42.0, 60.0, 90.0, 126.0]
+const ACCELERATION := 1.8
+const DECELERATION := 2.8
 const BRAKING := 4.5
 
 var controls: MotionControls
@@ -22,6 +24,9 @@ var speed_mps := 0.0
 var reverse := false
 var paused := false
 var cab_view := false
+var drive_notch := 0
+var service := Service.new()
+var _people: Dictionary[int, Node3D] = {}
 
 
 func _ready() -> void:
@@ -44,6 +49,8 @@ func _ready() -> void:
 	hud = RailHud.new()
 	layer.add_child(hud)
 	hud.setup(network)
+	hud.notch_requested.connect(set_drive_notch)
+	hud.door_requested.connect(_toggle_doors)
 	hud.points_requested.connect(_throw_points)
 	hud.horn_requested.connect(_horn)
 	hud.view_requested.connect(_change_view)
@@ -60,29 +67,25 @@ func _physics_process(delta: float) -> void:
 		return
 	var previous := speed_mps
 	var previous_reverse := reverse
-	if controls.brake > 0.0:
+	var target: float = NOTCH_KPH[drive_notch + 3] / 3.6
+	if service.phase != Service.Phase.CLOSED:
+		speed_mps = 0.0
+		drive_notch = 0
+	elif controls.brake > 0.0:
 		speed_mps = move_toward(speed_mps, 0.0, controls.brake * BRAKING * delta)
-	elif not is_zero_approx(controls.throttle):
-		var requested_reverse := controls.throttle < 0.0
-		var strength := absf(controls.throttle)
-		if speed_mps > 0.0 and reverse != requested_reverse:
-			speed_mps = move_toward(speed_mps, 0.0, strength * BRAKING * delta)
-			if speed_mps == 0.0:
-				reverse = requested_reverse
-		else:
-			reverse = requested_reverse
-			var limit: float = REVERSE_SPEED if reverse else LINE_SPEEDS[controls.drive_tier - 1]
-			var acceleration := 2.0 if reverse else 2.0 + 0.6 * (controls.drive_tier - 1)
-			var rate := acceleration * (1.0 - 0.45 * minf(speed_mps / limit, 1.0))
-			speed_mps = move_toward(speed_mps, limit, strength * rate * delta)
+	elif target != 0.0 and reverse != (target < 0.0) and speed_mps > 0.0:
+		speed_mps = move_toward(speed_mps, 0.0, DECELERATION * delta)
 	else:
-		speed_mps = move_toward(speed_mps, 0.0, (0.09 + 0.0045 * speed_mps) * delta)
+		if target != 0.0:
+			reverse = target < 0.0
+		var rate := ACCELERATION if absf(target) > speed_mps else DECELERATION
+		speed_mps = move_toward(speed_mps, absf(target), rate * delta)
 	var distance := (speed_mps + previous) * 0.5 * delta
 	if distance > 0.0:
 		var travel_reverse := previous_reverse if previous > 0.0 else reverse
 		network.move_train(-distance if travel_reverse else distance)
-	if distance > 0.0 or reverse != previous_reverse:
-		_sync_train()
+	var earned := service.advance(delta)
+	_sync_train(earned)
 
 
 func _process(delta: float) -> void:
@@ -100,11 +103,12 @@ func _process(delta: float) -> void:
 	stock.update_audio(speed_mps, not paused)
 
 
-func _sync_train() -> void:
+func _sync_train(earned: int = 0) -> void:
 	stock.update_pose(network)
 	var next := network.upcoming(reverse)
 	landscape.update_points(network, next.id)
 	hud.set_status(speed_mps * 3.6, reverse, network.edge_at(), next, network.pose_at(), cab_view)
+	_update_service(earned)
 	_update_camera()
 
 
@@ -118,7 +122,7 @@ func _update_camera() -> void:
 	else:
 		if reverse:
 			frame.basis = frame.basis.rotated(Vector3.UP, PI)
-		eye = frame * Vector3(7.4 if reverse else -7.4, 6.3, 15.0)
+		eye = frame * Vector3(7.4, 3.4 if not reverse else 6.3, 15.0)
 		sight = frame * Vector3(0.0, 1.0, -6.5) - eye
 	var base := Basis.looking_at(sight.normalized(), Vector3.UP)
 	base = base.rotated(Vector3.UP, -look.yaw)
@@ -147,7 +151,11 @@ func _change_view() -> void:
 
 
 func _pause() -> void:
-	paused = not paused
+	set_paused(not paused)
+
+
+func set_paused(value: bool) -> void:
+	paused = value
 	landscape.set_active(not paused)
 	hud.set_paused(paused)
 	stock.update_audio(speed_mps, not paused)
@@ -156,6 +164,9 @@ func _pause() -> void:
 func _restart() -> void:
 	network.reset()
 	speed_mps = 0.0
+	drive_notch = 0
+	service.reset(network.stations)
+	stock.set_doors_open(false)
 	reverse = false
 	paused = false
 	landscape.set_active(true)
@@ -175,6 +186,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
+		KEY_W, KEY_UP: set_drive_notch(drive_notch + 1)
+		KEY_S, KEY_DOWN: set_drive_notch(drive_notch - 1)
+		KEY_X: set_drive_notch(0)
+		KEY_O: _toggle_doors()
 		KEY_F: _throw_points()
 		KEY_H, KEY_B: _horn()
 		KEY_C: _change_view()
@@ -183,3 +198,130 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_T: _centre_view()
 		_: return
 	get_viewport().set_input_as_handled()
+
+
+func set_drive_notch(notch: int) -> void:
+	if paused or service.phase != Service.Phase.CLOSED:
+		return
+	drive_notch = clampi(notch, -3, 8)
+	hud.set_drive_notch(drive_notch, NOTCH_KPH[drive_notch + 3])
+
+
+func _platform_station() -> Network.Station:
+	var location: Vector2 = network.location_at()
+	for station in network.stations:
+		if station.edge == int(location.x) and absf(station.stop_m - location.y) <= 8.0:
+			return station
+	return null
+
+
+func _toggle_doors() -> void:
+	if paused:
+		return
+	if service.phase != Service.Phase.CLOSED:
+		service.close()
+		stock.set_doors_open(false)
+	elif speed_mps != 0.0:
+		hud.toast("STOP TRAIN")
+	else:
+		var station: Network.Station = _platform_station()
+		if station == null:
+			hud.toast("AT PLATFORM ONLY")
+			return
+		var sill := Vector2(stock.door_sill.global_position.x, stock.door_sill.global_position.z)
+		var mouth: Vector3 = landscape.queue_mouth(station.id)
+		service.open(station.id, sill.distance_to(Vector2(mouth.x, mouth.z)) <= 2.8)
+		drive_notch = 0
+		stock.set_doors_open(true)
+	_update_service()
+
+
+func _update_service(earned: int = 0) -> void:
+	hud.set_drive_notch(drive_notch, NOTCH_KPH[drive_notch + 3])
+	var station: Network.Station = _platform_station()
+	var station_text := ""
+	if station != null:
+		station_text = "%s  %+.1f m" % [station.label.to_upper(), station.stop_m - network.location_at().y]
+	else:
+		var next: Dictionary = network.next_station(reverse)
+		for candidate in network.stations:
+			if candidate.id == next.station_id:
+				station_text = "%s  %d m" % [candidate.label.to_upper(), roundi(next.distance_m)]
+	var status := ""
+	match service.phase:
+		Service.Phase.ALIGHTING: status = "ALIGHTING"
+		Service.Phase.BOARDING: status = "BOARDING"
+		Service.Phase.OPEN_IDLE:
+			if not service.waiting_at(service.current_station_id).is_empty():
+				status = "ALIGN DOOR" if not service.boarding_aligned else ("FULL" if service.onboard.size() == 6 else "")
+	var groups: PackedStringArray = []
+	for destination in network.stations:
+		var count := 0
+		var late := 0
+		for passenger in service.onboard:
+			if passenger.destination_id == destination.id:
+				count += 1
+				if service.elapsed >= passenger.deadline_at and passenger.locked_fare != 1:
+					late += 1
+		if count > 0:
+			groups.append("%s %d%s" % [destination.label.to_upper(), count, " · %d LATE" % late if late > 0 else ""])
+	hud.update_service(station_text, status, "\n".join(groups), service.fare_total, service.phase != Service.Phase.CLOSED, earned)
+	_update_people()
+
+
+func _update_people() -> void:
+	var visible_ids := {}
+	for station in network.stations:
+		var queue = service.waiting_at(station.id)
+		for index in queue.size():
+			var passenger = queue[index]
+			var at: Vector3 = landscape.queue_mouth(station.id) + landscape.queue_direction(station.id) * index * 0.95
+			if service.phase == Service.Phase.BOARDING and service.current_passenger == passenger:
+				at = at.lerp(stock.door_sill.global_position, service.transfer_progress)
+			_show_person(passenger.id, at, stock.door_sill.global_position)
+			visible_ids[passenger.id] = true
+	if service.phase == Service.Phase.ALIGHTING and service.current_passenger != null:
+		var passenger = service.current_passenger
+		var destination := Vector3.ZERO
+		for station in network.stations:
+			if station.id == service.current_station_id:
+				var frame: Transform3D = network.edge_frame(station.edge, station.stop_m)
+				var local_door := frame.affine_inverse() * stock.door_sill.global_position
+				destination = frame * Vector3(6.6, 0.30, local_door.z - 1.2)
+		var at := stock.door_sill.global_position.lerp(destination, service.transfer_progress)
+		_show_person(passenger.id, at, destination)
+		visible_ids[passenger.id] = true
+	for id in _people.keys():
+		if not visible_ids.has(id):
+			_people[id].queue_free()
+			_people.erase(id)
+
+
+func _show_person(id: int, at: Vector3, facing: Vector3) -> void:
+	if not _people.has(id):
+		var person := Node3D.new()
+		person.name = "Passenger%d" % id
+		add_child(person)
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("c74224") if id % 2 == 0 else Color("235c68")
+		for part in [Vector4(0.0, 0.87, 0.0, 0.52), Vector4(0.0, 1.47, 0.0, 0.24), Vector4(-0.13, 0.30, 0.0, 0.16), Vector4(0.13, 0.30, 0.0, 0.16)]:
+			var mesh := MeshInstance3D.new()
+			var shape := CapsuleMesh.new()
+			shape.radius = part.w * 0.5
+			shape.height = 0.65 if part.y < 1.0 else 0.32
+			mesh.mesh = shape
+			mesh.material_override = material
+			mesh.position = Vector3(part.x, part.y, part.z)
+			person.add_child(mesh)
+		_people[id] = person
+	var person: Node3D = _people[id]
+	person.visible = true
+	person.global_position = at
+	var target := Vector3(facing.x, at.y, facing.z)
+	if at.distance_to(target) > 0.001:
+		person.look_at(target)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(hud):
+		set_paused(true)
