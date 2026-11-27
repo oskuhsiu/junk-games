@@ -246,3 +246,37 @@ Accelerated headless game runs emit audio-resource cleanup warnings on process e
 The bounded diagnostic and complete commands/results are retained in `build/qa/audio-warning/REPORT.md` and `results.json`. No production change was required for that diagnosis.
 
 Generated evidence is in `build/`: `game-smoke.json`, the iOS build log, preview images, and `qa/20261118-desktop/report.md` with per-case results and retained initial failures. These files are not part of source control. Tests save their lap record inside `build/`; normal play uses the application user-data directory.
+
+
+# Four-station passenger service, 0.5.1 (20)
+
+The `passenger-service-20261127` source is committed as `977ad07` and has railway-script digest `990632fc45c9cd8340d8f333609f331644c7923dc6397775f5dfb1470aedf5ef`; individual hashes are in `build/qa/passenger-service-20261127/source-final.json`. Checks used Godot 4.7 on an Intel Mac and the existing Garage entry.
+
+| Acceptance | Observed result |
+| --- | --- |
+| A1, A2: notches and input | Keyboard repeat selects once; F1 reaches 5 km/h within one second; F4 to F1 decelerates smoothly; reversing includes an exact stopped frame; braking retains notch and direction. Direct viewport touch and mouse probes cover all 12 notches, clamping, cancellation, emulated-event filtering, press-time coordinates across a HUD flip and independent second-finger actions. |
+| A3, A4: route and stops | Forward spawn previews Orchard at 308 m; changing West Points gives Kiln at 369 m; reverse gives East Return at 864 m. Occupied-path previews remain committed. All four stations open at 8 m and refuse at 8.1 m; actual door geometry boards at center and ±1.25 m, and rejects boarding at ±4 m while allowing door opening. East Return includes reverse-facing boarding. |
+| A5: first round | Physical-frame notch commands drive Alder → Orchard → East Return → Alder, stopping within 0.18 m of each marker. Fares reach $2, $5 and $9. The Orchard passenger bound for Alder has 57.083 seconds of patience left when the door opens. |
+| A6–A8: service boundaries | The standalone service runner passes 27 checks for six seats, first-vacancy/shared 20-second refill scheduling, deferred generation at the open station, fixed destinations, individual deadlines, exact-deadline expiry, fare locking, interrupted transfers and single settlement. An additional direct edge probe confirms that cancelling a timely locked alighter and reopening after expiry pays $0, a refilled Kiln queue remains waiting when six seats are full, and three East Return passengers alight before its queue boards. A driven Kiln trip earns $1; a new session skipping Kiln retains the expired passenger until legal opening and earns $0. |
+| A9: lifecycle | Manual pause, independent focus/background notifications and repeated notifications freeze position, selected notch, speed, service time, transfer progress and income until Resume. Restart resets service; Garage preserves the previous road selection and Free Drive entry. |
+| A10: desktop rendering | OpenGL captures at all four stopping positions show platform-side Chase views, readable new station signs, white stop lines, amber queue lines, sliding door panels and passenger movement. Alder's original platform, building and canopy remain. Capture positions use a route-location fixture; driven-route evidence is the separate smoke run. |
+
+`railway_smoke.gd` reports **PASS, 289 observations, 0 failures**, exits 0 and writes `build/railway-smoke.json` with zero failures. Its final console is clean of script and runtime errors. `rail_service_smoke.gd` exits 0 with 27 checks and no errors. The ignored evidence directory contains route, geometry and pointer probes and four desktop screenshots.
+
+On the iPad (A16) Simulator, iOS 26.5, one native XCTest passes with zero failures in 222.104 seconds. Native touches enter Railway from Garage, open the door at spawn, show BOARDING and ORCHARD 1, then close the door with the passenger retained. No engine input or state injection is used in this native test. The installed Simulator app is 0.5.1 (20), pack SHA-256 `318dc5216b0f4b9c5462948f31ced732485f0c203710daf8189730bcffd3efe7`. Native receipts, source hashes, screenshots and the XCTest result are under `build/qa/passenger-service-20261127/simulator/`.
+
+Observed Simulator intervals are 59.995 seconds from Railway touch to the parking observation and 36.841 seconds from door touch to the boarding observation; these include OCR/capture overhead. A process sample is dominated by software GLES post-processing. These observations describe this Simulator session's slow response and do not establish hardware latency.
+
+Native iPad/Simulator notch selection and dragging, a stop after motion, second-finger throttle plus POINTS/BRAKE/door, both HUD bottoms and native trip/fare observations remain unverified. The available native harness covers the bounded Garage/door path; headless event mapping and desktop captures provide separate evidence for the remaining behavior. Physical-device build, install and testing are excluded from this run.
+
+
+The full existing sweep attempted all 39 smoke runners: the two focused railway/service runners above and 37 other scripts. Detailed commands and per-script outcomes are retained in `build/qa/passenger-service-20261127/full-suite/summary.md` and `results.final.tsv`. Road pedal gestures, motion and foreground checks pass. `flight_ground_smoke` requires a renderer and passes in a desktop OpenGL window.
+
+The wider suite is not green. `reverse_smoke` fails 31 Garage-selection assertions across 84 selections on both this source and an isolated archive of baseline `69caf1a`; its baseline console is retained. `port_alder_smoke` fails 17 responder-siren assertions in both headless and graphical modes. Its test uses the work-assignment `CALLS` set, while production permits sirens only for `RaceAudio.SIRENS`; the test and both owning production files are unchanged from the baseline. These are adjacent findings, separate from unavailable verification.
+
+`game_smoke` does not complete within its 180-second bound after printing multiple passing vehicle/event rows. Four successful runners report resource cleanup errors at shutdown: `best_ghost_smoke`, `civic_smoke`, `coastal_trial_smoke` and `dispatch_smoke`. Their functional completion and the cleanup errors are recorded separately.
+
+
+The required flight-operation runner completes in the final isolated headless run: **965 checks, 0 failures**, exit 0, all seven scenarios passing, with no script/runtime error markers, in 109.935 seconds. Earlier duplicated headless runs had conflicting outcomes, and a graphical rerun timed out; the final run uses the correct headless mode after the competing runners and Simulator app have stopped. Its exact command, source commit and receipt are in `full-suite/flight_cycle_smoke.lead-headless.json`.
+
+Across the 37 wider runners, 30 complete cleanly when including the graphical flight-ground fallback, four complete with the shutdown resource warnings named above, two fail on the adjacent reverse/siren expectations, and `game_smoke` remains incomplete at its time bound. The ticket's required railway, road-pedal and flight-operation smoke paths pass; the native coverage gaps remain separate.
