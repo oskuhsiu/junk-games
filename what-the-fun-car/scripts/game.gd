@@ -70,6 +70,9 @@ const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
 }
+const CUP := 16
+const CUP_PROGRESS := "cup/bay_mesa_v1/progress"
+const CUP_RECORD := "cup/bay_mesa_v1/%s"
 static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -170,6 +173,7 @@ var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
 	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3, 4]
 var _race_course := 0
 var _race_event := 0
+var _cup_first_seconds := 0.0
 var _view_chosen := false
 var _motion_scale := 1.0
 var _fov_offset := 0.0
@@ -215,6 +219,8 @@ func _ready() -> void:
 		_set_replay_time(fraction * best_trace.times[-1]))
 	hud.pause_requested.connect(toggle_pause)
 	hud.restart_requested.connect(restart_run)
+	hud.cup_confirm_requested.connect(_confirm_cup_stage)
+	hud.cup_restart_requested.connect(_restart_cup)
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
@@ -277,6 +283,8 @@ func _ready() -> void:
 		var paint_count := PAINTS.size() if index == ArcadeCar.OFFROAD_PICKUP else 4
 		if saved_paint >= 0 and saved_paint < paint_count:
 			_paint_indices[index] = saved_paint
+	if _restore_cup():
+		event_index = CUP
 	_build_course()
 	_build_car()
 	_apply_driving_preferences()
@@ -433,10 +441,10 @@ func _cycle_course(direction: int = 1) -> void:
 
 
 func _cycle_vehicle(direction: int = 1) -> void:
-	if _started:
+	if _started or (not free_drive and event_index == CUP and course_index == 1):
 		return
 	vehicle_index = posmod(vehicle_index + direction, VEHICLE_IDS.size())
-	if free_drive:
+	if free_drive or event_index == CUP:
 		_build_car()
 		_enter_grid()
 		return
@@ -467,16 +475,27 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(SIGNAL_PRACTICE)
 	if bay_selected:
 		available.append(REVERSE_TRIAL)
-	available.append(THREE_LAP)
+	available.append_array([THREE_LAP, CUP])
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
-	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
+	if event_index == CUP:
+		var previous_course := course_index
+		course_index = 0
+		_cup_first_seconds = 0.0
+		_restore_cup()
+		if course_index != previous_course:
+			_build_course()
+	elif event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index not in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE]:
+	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE]:
+		if course_index != 0:
+			course_index = 0
+			_build_course()
+	else:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
 		_race_event = event_index
@@ -484,6 +503,52 @@ func _cycle_event(direction: int = 1) -> void:
 			course_index = _race_course
 			_build_course()
 	_enter_grid()
+
+
+func _restore_cup() -> bool:
+	var vehicle: String = _record.get_value(CUP_PROGRESS, "vehicle", "")
+	var first_seconds: float = _record.get_value(CUP_PROGRESS, "first_seconds", 0.0)
+	var saved_vehicle := VEHICLE_IDS.find(vehicle)
+	if saved_vehicle < 0 or not is_finite(first_seconds) or first_seconds <= 0.0:
+		return false
+	vehicle_index = saved_vehicle
+	course_index = 1
+	_cup_first_seconds = first_seconds
+	return true
+
+
+func _store_cup_progress() -> void:
+	_record.set_value(CUP_PROGRESS, "vehicle", VEHICLE_IDS[vehicle_index])
+	_record.set_value(CUP_PROGRESS, "first_seconds", _cup_first_seconds)
+	_save_record()
+
+
+func _confirm_cup_stage() -> void:
+	if event_index != CUP or course_index != 0 or not finished:
+		return
+	_cup_first_seconds = lap_time
+	_store_cup_progress()
+	course_index = 1
+	_build_course()
+	_enter_grid()
+
+
+func _restart_cup() -> void:
+	if event_index != CUP or running:
+		return
+	if _record.has_section(CUP_PROGRESS):
+		_record.erase_section(CUP_PROGRESS)
+		_save_record()
+	_cup_first_seconds = 0.0
+	if course_index != 0:
+		course_index = 0
+		_build_course()
+	_enter_grid()
+
+
+func _cup_best() -> float:
+	var section := CUP_RECORD % VEHICLE_IDS[vehicle_index]
+	return float(_record.get_value(section, "best_total_seconds", 0.0))
 
 
 func _allows_rivals() -> bool:
@@ -786,6 +851,11 @@ func _enter_grid() -> void:
 		var last: String = _record.get_value(trial.record_section, "summary", "—")
 		hud.set_duty_selection("", trial.title, trial.brief, "LAST   " + last, true)
 		_update_trial_hud()
+	elif event_index == CUP:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Coast & Canyon Cup", track.track_length, 0.0)
+		hud.set_cup_selection(course_index + 1, _cup_best())
+		_update_race_hud()
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
 		var event_title: String
@@ -873,6 +943,10 @@ func leave_free_drive() -> void:
 		return
 	free_drive = false
 	_destination_trial_selected = false
+	if event_index == CUP:
+		course_index = 0
+		_cup_first_seconds = 0.0
+		_restore_cup()
 	var selected_id: String = VEHICLE_IDS[vehicle_index]
 	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id))
 	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
@@ -1221,9 +1295,10 @@ func _advance_race(delta: float, progress: float) -> void:
 				splits.append(sector_time)
 				_sector_start = crossing_time
 				var split_message := "SECTOR %d  /  %.2f s" % [splits.size(), sector_time]
-				var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
-				if reference.size() == 3:
-					split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
+				if event_index != CUP:
+					var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
+					if reference.size() == 3:
+						split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
 				hud.show_message(split_message, 2.0)
 				audio.play_cue("split")
 				_update_race_hud()
@@ -1269,6 +1344,8 @@ func _update_race_hud() -> void:
 	hud.set_race_progress(mini(splits.size() + 1, 3), stamps, event_index == 1, next_stamp, has_stamp or track.reversed or coastal_trial != null, lap if event_index == THREE_LAP else 0)
 	if coastal_trial != null:
 		hud.set_coastal_progress(_next_checkpoint, track.checkpoint_offsets.size())
+	if event_index == CUP:
+		hud.set_session_progress("STAGE %d / 2" % (course_index + 1))
 
 
 func _update_trial_hud() -> void:
@@ -1593,6 +1670,8 @@ func start_run() -> void:
 		return
 	if running or finished:
 		return
+	if not free_drive and event_index == CUP and course_index == 1 and not _record.has_section(CUP_PROGRESS):
+		_store_cup_progress()
 	car.freeze = _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_INHERIT
@@ -1810,6 +1889,9 @@ func _complete_lap() -> void:
 	completed_laps += 1
 	splits.append(lap_time - _sector_start)
 	score_time = lap_time + ((gates.offsets.size() - stamps) * MISS_PENALTY if gates != null else 0.0)
+	if event_index == CUP:
+		_complete_cup_stage()
+		return
 	var new_record := best_lap <= 0.0 or score_time < best_lap
 	if new_record:
 		best_lap = score_time
@@ -1835,6 +1917,22 @@ func _complete_lap() -> void:
 			rival.add_collision_exception_with(car)
 		hud.set_standings(race_standings(), true)
 	_show_result(new_record)
+
+
+func _complete_cup_stage() -> void:
+	var new_best := false
+	if course_index == 1:
+		var previous_best := _cup_best()
+		var total := _cup_first_seconds + lap_time
+		new_best = previous_best <= 0.0 or total < previous_best
+		if new_best:
+			var section := CUP_RECORD % VEHICLE_IDS[vehicle_index]
+			_record.set_value(section, "best_total_seconds", total)
+			_record.set_value(section, "stage_seconds", [_cup_first_seconds, lap_time])
+		_record.erase_section(CUP_PROGRESS)
+		_save_record()
+	hud.set_cup_result(COURSE_NAMES, _cup_first_seconds, lap_time, _cup_best(), new_best)
+	_show_result(new_best)
 
 
 func _complete_duty() -> void:
@@ -1982,7 +2080,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_ENTER:
-			if finished:
+			if finished and event_index == CUP and course_index == 0 and not free_drive:
+				_confirm_cup_stage()
+			elif finished:
 				restart_run()
 			elif not running:
 				start_run()

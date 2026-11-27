@@ -21,6 +21,17 @@ func _initialize() -> void:
 
 func _run() -> void:
 	assert(DirAccess.make_dir_recursive_absolute("res://build") == OK)
+	if "--cup-only" in OS.get_cmdline_user_args():
+		var passed := await _verify_cup()
+		OS.delay_msec(100)
+		await process_frame
+		quit(0 if passed else 1)
+		return
+	var smoke_path := record_path
+	if not await _verify_cup():
+		quit(1)
+		return
+	record_path = smoke_path
 	var legacy := ConfigFile.new()
 	legacy.set_value("circuit_01", "best_lap_seconds", LEGACY_SECONDS)
 	legacy.set_value("circuit_01", "vehicle_id", "pickup")
@@ -99,6 +110,147 @@ func _run() -> void:
 	OS.delay_msec(100)
 	await process_frame
 	quit(0)
+
+
+func _verify_cup() -> bool:
+	record_path = "res://build/game-smoke-cup-%d.cfg" % OS.get_process_id()
+	var lap_records := ConfigFile.new()
+	for course in range(COURSE_KEYS.size()):
+		lap_records.set_value(_section(course, 1, 0), "best_lap_seconds", LEGACY_SECONDS + course)
+	assert(lap_records.save(record_path) == OK)
+	_open_game()
+	await process_frame
+	_tap(game.hud._vehicle, 0.83)
+	assert(game.vehicle_index == 1 and game.best_lap == LEGACY_SECONDS)
+	_choose_event(RacingGame.CUP)
+	assert(game.course_index == 0 and game.gates == null and game.opponents.is_empty())
+	assert(game.hud._course.disabled and not game.hud._vehicle.disabled)
+	_tap(game.hud._drive_button)
+	for offset: float in [game.track.checkpoint_offsets[0], game.track.track_length]:
+		await _drive_through(offset)
+	assert(game.running and not game.finished and not game.hud._cup_confirm_button.is_visible_in_tree())
+	assert(game.completed_laps == 0)
+	game.hud.restart_requested.emit()
+	var discarded := await _finish_session_lap(0.95)
+	var saved := ConfigFile.new()
+	assert(saved.load(record_path) == OK and saved.get_sections() == lap_records.get_sections())
+	_tap(game.hud._retry_button)
+	var first := await _finish_session_lap()
+	assert(first < discarded)
+	assert(game.hud._result_splits[0].text.ends_with(game.hud.format_time(first)))
+	_tap(game.hud._cup_confirm_button)
+	assert(game.course_index == 1 and game.hud._vehicle.disabled and not game.running)
+	saved.clear()
+	assert(saved.load(record_path) == OK)
+	assert(saved.get_value(RacingGame.CUP_PROGRESS, "first_seconds") == first)
+	assert(saved.get_value(RacingGame.CUP_PROGRESS, "vehicle") == VEHICLE_KEYS[1])
+	var cup_section := RacingGame.CUP_RECORD % VEHICLE_KEYS[1]
+	assert(not saved.has_section(cup_section))
+	await _reopen_game()
+	assert(game.event_index == RacingGame.CUP and game.course_index == 1 and game.vehicle_index == 1)
+	assert(game.car.global_transform.is_equal_approx(game.track.get_spawn_transform()))
+	_tap(game.hud._drive_button)
+	Input.action_press("accelerate_max")
+	for frame in range(60):
+		await physics_frame
+	CircuitDriver.release()
+	assert(game.lap_time > 0.0 and game.car.speed_kph > 20.0)
+	await _reopen_game()
+	assert(game.event_index == RacingGame.CUP and game.course_index == 1 and game.vehicle_index == 1)
+	assert(game.lap_time == 0.0 and game.car.global_transform.is_equal_approx(game.track.get_spawn_transform()))
+	_tap(game.hud._drive_button)
+	var second := await _finish_session_lap()
+	var best_total := first + second
+	_assert_cup_result(first, second)
+	saved.clear()
+	assert(saved.load(record_path) == OK and not saved.has_section(RacingGame.CUP_PROGRESS))
+	assert(saved.get_value(cup_section, "best_total_seconds") == best_total)
+	assert(saved.get_value(cup_section, "stage_seconds") == [first, second])
+	print("PASS Cup resume: first %.4f s, second %.4f s, total %.4f s" % [first, second, best_total])
+
+	await _reopen_game()
+	assert(game.event_index == 0 and game.course_index == 0)
+	_tap(game.hud._vehicle, 0.83)
+	_choose_event(RacingGame.CUP)
+	_tap(game.hud._drive_button)
+	await _finish_session_lap()
+	_tap(game.hud._cup_confirm_button)
+	_tap(game.hud._cup_restart_button)
+	assert(game.course_index == 0 and game.vehicle_index == 1 and game.lap_time == 0.0)
+	saved.clear()
+	assert(saved.load(record_path) == OK and not saved.has_section(RacingGame.CUP_PROGRESS))
+	assert(saved.get_value(cup_section, "best_total_seconds") == best_total)
+	_tap(game.hud._drive_button)
+	var reset_first := await _finish_session_lap(0.90)
+	_tap(game.hud._cup_confirm_button)
+	_tap(game.hud._drive_button)
+	var reset_second := await _finish_session_lap(0.90)
+	_assert_cup_result(reset_first, reset_second)
+	assert(reset_first + reset_second > best_total)
+	saved.clear()
+	assert(saved.load(record_path) == OK and not saved.has_section(RacingGame.CUP_PROGRESS))
+	assert(saved.get_value(cup_section, "best_total_seconds") == best_total)
+	assert(saved.get_value(cup_section, "stage_seconds") == [first, second])
+	await _reopen_game()
+	_tap(game.hud._vehicle, 0.83)
+	assert(game.best_lap == LEGACY_SECONDS)
+	_tap(game.hud._course, 0.83)
+	assert(game.best_lap == LEGACY_SECONDS + 1)
+	game.queue_free()
+	await process_frame
+	print("PASS Cup start over: %.4f s + %.4f s, lower cup best and both existing solo bests preserved" % [reset_first, reset_second])
+	return true
+
+
+func _assert_cup_result(first: float, second: float) -> void:
+	assert(game.hud._result_splits[0].text == "BREAKWATER BAY    " + game.hud.format_time(first))
+	assert(game.hud._result_splits[1].text == "RED MESA    " + game.hud.format_time(second))
+	assert(game.hud._result_time.text == game.hud.format_time(first + second))
+
+
+func _choose_event(event: int) -> void:
+	for step in range(20):
+		if game.event_index == event:
+			return
+		_tap(game.hud._event, 0.83)
+	assert(game.event_index == event, "Event is missing from the picker")
+
+
+func _tap(button: Button, horizontal := 0.5) -> void:
+	assert(button.is_visible_in_tree() and not button.disabled)
+	for pressed in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 5
+		event.pressed = pressed
+		event.position = button.get_global_transform_with_canvas() * (button.size * Vector2(horizontal, 0.5))
+		root.push_input(event, true)
+
+
+func _reopen_game() -> void:
+	game.queue_free()
+	await process_frame
+	_open_game()
+	await process_frame
+
+
+func _finish_session_lap(pace := 1.0) -> float:
+	assert(game.running)
+	var distance := 0.0
+	var previous := game.track.progress_at(game.car.global_position)
+	for frame in range(12000):
+		if game.finished:
+			break
+		CircuitDriver.drive(game, false, pace)
+		await physics_frame
+		var progress := game.track.progress_at(game.car.global_position)
+		var travelled := fposmod(progress - previous, game.track.track_length)
+		if travelled < 25.0:
+			distance += travelled
+		previous = progress
+	CircuitDriver.release()
+	assert(game.finished and not game.running and game.completed_laps == 1)
+	assert(distance > game.track.track_length - 2.0 and game.splits.size() == 3)
+	return game.lap_time
 
 
 func _open_game() -> void:

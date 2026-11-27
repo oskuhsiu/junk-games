@@ -4,6 +4,8 @@ extends Control
 signal start_requested
 signal pause_requested
 signal restart_requested
+signal cup_confirm_requested
+signal cup_restart_requested
 signal view_requested
 signal calibrate_requested
 signal orbit_requested(photo: bool)
@@ -299,6 +301,8 @@ var _pace_button: Button
 var _place: Label
 var _event_detail: Label
 var _menu_best: Label
+var _cup_restart_button: Button
+var _cup_confirm_button: Button
 var _result_heading: Label
 var _result_time: Label
 var _result_best: Label
@@ -594,6 +598,8 @@ func _build_overlay() -> void:
 	_course.add_theme_color_override("font_disabled_color", INK)
 	_course.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_vehicle = _selector(start, "Car", "Rally Pickup", 447, vehicle_requested, vehicle_previous_requested)
+	_vehicle.add_theme_color_override("font_disabled_color", INK)
+	_vehicle.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_event = _selector(start, "Event", "Time Trial", 502, event_requested, event_previous_requested)
 	_event.add_theme_color_override("font_disabled_color", INK)
 	_event.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
@@ -606,6 +612,8 @@ func _build_overlay() -> void:
 	_ghost_button.name = "GhostComparison"
 	_event_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_menu_best = _label(start, "", Rect2(36, 606, 400, 24), 17, INK)
+	_cup_restart_button = _button(start, "START CUP OVER", Rect2(35, 557, 402, 43), TEAL, INK, 24, cup_restart_requested.emit)
+	_cup_restart_button.name = "StartCupOver"
 	_drive_button = _button(start, "DRIVE  ››", Rect2(35, 634, 196, 51), CORAL, CREAM, 36, start_requested.emit)
 	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, open_free_drive_maps)
 	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested.emit)
@@ -707,6 +715,8 @@ func _build_overlay() -> void:
 	_replay_button.add_theme_color_override("font_disabled_color", INK)
 	_replay_button.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
+	_cup_confirm_button = _button(result, "NEXT STAGE", Rect2(35, 602, 242, 58), CORAL, CREAM, 34, cup_confirm_requested.emit)
+	_cup_confirm_button.name = "NextStage"
 	_result_return = _button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, func() -> void:
 		if _free_drive:
 			free_drive_requested.emit()
@@ -1073,10 +1083,15 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_map.has_stamp = false
 	_map.duty_marker = false
 	_map.reverse_route = event_name == "Reverse Time Trial"
-	_course.disabled = false
+	_set_picker_locked(_course, false)
+	_set_picker_locked(_vehicle, false)
 	_course_caption.text = "COURSE"
-	for arrow: Node in _course.get_children():
-		arrow.show()
+	_cup_restart_button.hide()
+	_cup_confirm_button.hide()
+	_retry_button.position.x = 35
+	_retry_button.custom_minimum_size.x = 402
+	_retry_button.size.x = 402
+	_result_title.add_theme_font_size_override("font_size", 97)
 	_start_brand.text = "POSTCARD RALLY"
 	_start_line_one.text = "WHAT THE"
 	_start_line_two.text = "FUN CAR"
@@ -1115,9 +1130,7 @@ func set_local_race_selection() -> void:
 
 func set_drift_selection(best_points: int) -> void:
 	_drift_challenge = true
-	_course.disabled = true
-	for arrow: Node in _course.get_children():
-		arrow.hide()
+	_set_picker_locked(_course, true)
 	_event_detail.text = "Tap the brake into a turn. Score on the road for 45 seconds."
 	_menu_best.text = "BEST   %d PTS" % best_points if best_points >= 0 else "BEST   —"
 	_lap.text = "DRIFT   /   TIME LEFT"
@@ -1133,6 +1146,48 @@ func set_drift_result(points: int, valid_seconds: float, failed: bool, best_poin
 	_result_title.text = "TRY AGAIN" if failed else "TIME UP"
 	_result_time.text = "%d PTS" % points
 	_result_penalty.text = "FELL OFF COURSE" if failed else ""
+
+func _set_picker_locked(picker: Button, locked: bool) -> void:
+	picker.disabled = locked
+	for arrow: Node in picker.get_children():
+		arrow.visible = not locked
+
+
+func set_cup_selection(stage: int, best: float) -> void:
+	_set_picker_locked(_course, true)
+	_set_picker_locked(_vehicle, stage == 2)
+	_course_caption.text = "STAGE %d" % stage
+	_best.hide()
+	_event_detail.text = "Two circuits. One lap each." if stage == 1 else ""
+	_menu_best.text = "CUP BEST   " + _record_time(best)
+	_cup_restart_button.visible = stage == 2
+	_drive_button.text = "NEXT STAGE" if stage == 2 else "START CUP"
+	_drive_button.add_theme_font_size_override("font_size", 30)
+
+
+func set_session_progress(caption: String) -> void:
+	_lap.text = caption + "   /   " + _lap.text
+
+
+func set_cup_result(courses: Array, first_seconds: float, lap_seconds: float, best: float, new_best: bool) -> void:
+	var final_stage := first_seconds > 0.0
+	_result_heading.text = "COAST & CANYON CUP"
+	_result_title.text = "CUP TOTAL" if final_stage else "STAGE 1"
+	_result_title.add_theme_font_size_override("font_size", 79)
+	_result_time.text = format_time(first_seconds + lap_seconds)
+	_result_penalty.text = ""
+	_result_best.text = ("NEW CUP BEST   " if new_best else "CUP BEST   ") + _record_time(best) if final_stage else ""
+	_result_splits[0].text = "%s    %s" % [courses[0].to_upper(), format_time(first_seconds if final_stage else lap_seconds)]
+	_result_splits[1].text = "%s    %s" % [courses[1].to_upper(), format_time(lap_seconds) if final_stage else "—"]
+	_result_splits[2].text = ""
+	_result_stamps.text = ""
+	for mark in _stamp_marks:
+		mark.hide()
+	_cup_confirm_button.visible = not final_stage
+	_retry_button.custom_minimum_size.x = 150 if not final_stage else 402
+	_retry_button.size.x = _retry_button.custom_minimum_size.x
+	_retry_button.position.x = 287 if not final_stage else 35
+
 
 func set_free_drive_selection(at_airfield: bool) -> void:
 	_free_drive = true
@@ -1500,7 +1555,10 @@ func show_overlay(kind: String) -> void:
 		"replay":
 			_replay_pause.grab_focus()
 		"result":
-			(_replay_button if previous == "replay" else _retry_button).grab_focus()
+			if previous == "replay":
+				_replay_button.grab_focus()
+			else:
+				(_cup_confirm_button if _cup_confirm_button.visible else _retry_button).grab_focus()
 		"inspect", "photo":
 			_orbit_back.grab_focus()
 		"preferences":
