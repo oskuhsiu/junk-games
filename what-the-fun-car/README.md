@@ -89,6 +89,7 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Pause / resume | Pause / Resume | P / Esc |
 | Restart | Pause → Restart | R |
 | Center the wheel | Pause → Calibrate | T |
+| Inspect the parked vehicle | Inspect in the Garage, then drag horizontally. Reset View restores the opening angle | Drag with the left mouse button |
 | Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
 | Toggle emergency siren | Siren | H |
 | Operate equipment, hand off cargo or use a Tailwind ticket | Context button above GO | F |

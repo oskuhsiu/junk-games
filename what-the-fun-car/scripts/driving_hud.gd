@@ -6,6 +6,7 @@ signal pause_requested
 signal restart_requested
 signal view_requested
 signal calibrate_requested
+signal inspect_requested
 signal paint_requested
 signal exterior_requested
 signal preferences_requested
@@ -241,6 +242,10 @@ var _garage_tune: Button
 var _tune_available := false
 var _garage_items: Button
 var _item_race := false
+var orbit := preload("res://scripts/vehicle_orbit.gd").new()
+var _garage_inspect: Button
+var _orbit_tools: HBoxContainer
+var _orbit_back: Button
 var _garage_finish: HBoxContainer
 var _garage_preferences: Button
 var _garage_paint: Button
@@ -522,6 +527,18 @@ func _build_overlay() -> void:
 	_garage_tune.offset_right -= 195
 	_garage_tune.offset_top -= 95
 	_garage_tune.offset_bottom -= 95
+
+	_garage_inspect = _button(_overlay, "INSPECT", Rect2(0, 0, 156, 48), CREAM, INK, 24, inspect_requested.emit)
+	_garage_inspect.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 28)
+	_overlay.add_child(orbit)
+	orbit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	orbit.offset_top = 82
+	_orbit_tools = HBoxContainer.new()
+	_overlay.add_child(_orbit_tools)
+	_orbit_tools.position = Vector2(25, 24)
+	_orbit_tools.add_theme_constant_override("separation", 12)
+	_orbit_back = _button(_orbit_tools, "BACK", Rect2(0, 0, 134, 48), INK, CREAM, 24, close_orbit)
+	_button(_orbit_tools, "RESET VIEW", Rect2(0, 0, 164, 48), CREAM, INK, 24, orbit.reset_angle)
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
@@ -1271,7 +1288,7 @@ func _record_time(seconds: float) -> String:
 	return format_time(seconds) if seconds > 0.0 else "—"
 
 func show_overlay(kind: String) -> void:
-	assert(kind == "hidden" or kind == "flight" or _pages.has(kind))
+	assert(kind == "hidden" or kind == "flight" or kind == "inspect" or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
 	_clear_flight_attack()
@@ -1280,6 +1297,9 @@ func show_overlay(kind: String) -> void:
 	_overlay.visible = kind != "hidden" and kind != "flight"
 	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
+	orbit.visible = kind == "inspect"
+	_orbit_tools.visible = orbit.visible
+	_garage_inspect.visible = kind == "start"
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"
 	_garage_tune.visible = kind == "start" and _tune_available
@@ -1290,7 +1310,9 @@ func show_overlay(kind: String) -> void:
 	match kind:
 		"start":
 			var focused := get_viewport().gui_get_focus_owner()
-			if previous == "flight_select":
+			if previous == "inspect":
+				_garage_inspect.grab_focus()
+			elif previous == "flight_select":
 				_fly_button.grab_focus()
 			elif previous == "free_drive_select":
 				(_course if _free_drive else _free_drive_button).grab_focus()
@@ -1300,6 +1322,8 @@ func show_overlay(kind: String) -> void:
 			(_pause_maps if previous == "free_drive_select" else _resume_button).grab_focus()
 		"result":
 			_retry_button.grab_focus()
+		"inspect":
+			_orbit_back.grab_focus()
 		"preferences":
 			_preference_apply.grab_focus()
 		"free_drive_select":
@@ -1323,6 +1347,9 @@ func show_overlay(kind: String) -> void:
 	_drift.visible = false
 	_layout()
 	_sync_responder_buttons()
+
+func close_orbit() -> void:
+	show_overlay("start")
 
 func is_choosing_flight() -> bool:
 	return _overlay_kind == "flight_select"
