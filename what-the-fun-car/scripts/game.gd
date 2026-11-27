@@ -16,6 +16,8 @@ const HaulDuty = preload("res://scripts/haul_duty.gd")
 const CivicDuty = preload("res://scripts/civic_duty.gd")
 const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
+const PortLayout = preload("res://scripts/port_alder_layout.gd")
+const REPAIR_SECONDS := 3.0
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
@@ -97,6 +99,7 @@ var vehicle_index := 0
 var event_index := 0
 var free_drive := false
 var distance_driven := 0.0
+var _repair_remaining := 0.0
 var running := false
 var finished := false
 var laps_required: int:
@@ -298,8 +301,12 @@ func _build_course() -> void:
 		var backcountry := Backcountry.new()
 		backcountry.pine = hud.selected_free_drive_map == DrivingHud.Destination.PINE_PASS
 		track = backcountry
+	elif free_drive:
+		var town := PortAlder.new()
+		town.repair_bay_open = _port_exploration()
+		track = town
 	else:
-		track = PortAlder.new() if free_drive else RacingTrack.new()
+		track = RacingTrack.new()
 	track.course_index = course_index
 	track.name = DrivingHud.FREE_DRIVE_MAP_NAMES[hud.selected_free_drive_map].replace(" ", "") if free_drive else "Circuit"
 	add_child(track)
@@ -578,6 +585,8 @@ func _prepare_attempt() -> void:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
 		hud.set_free_drive_damage(0.0)
 	distance_driven = 0.0
+	_repair_remaining = 0.0
+	hud.set_repair_action("")
 	_paused_velocity = Vector3.ZERO
 	_paused_angular_velocity = Vector3.ZERO
 	lap_time = 0.0
@@ -878,13 +887,22 @@ func _physics_process(delta: float) -> void:
 		return
 	if duty != null:
 		duty.throttle_input = maxf(controls.throttle, 0.0)
-	if _wreck_elapsed >= 0.0 or (duty != null and duty.locked):
+	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (duty != null and duty.locked):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
 		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake, controls.drive_tier)
 	if free_drive:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
+		if _repair_remaining > 0.0:
+			_repair_remaining = maxf(0.0, _repair_remaining - delta)
+			if is_zero_approx(_repair_remaining):
+				_repair_remaining = 0.0
+				car.repair_damage()
+				hud.set_free_drive_damage(car.damage)
+				car.freeze = false
+				hud.set_driving_enabled(true)
+				hud.show_message("REPAIRED")
 	if not free_drive or destination_trial != null:
 		lap_time += delta
 	if tailwind != null:
@@ -1051,6 +1069,16 @@ func _update_duty_hud() -> void:
 	hud.set_duty_progress(duty.objective, duty.detail, duty.work_label, duty.quality_label, duty.action_label, duty.target_position)
 
 
+func _port_exploration() -> bool:
+	return free_drive and not _destination_trial_selected and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER
+
+
+func _can_repair() -> bool:
+	return VEHICLE_IDS[vehicle_index] == "family_sedan" and car.damage > 0.0 and car.damage < 1.0 \
+		and car.grounded and car.linear_velocity.length() * 3.6 < 1.0 \
+		and PortLayout.REPAIR_BAY.encloses(car.road_footprint())
+
+
 func _operate() -> void:
 	if flight != null:
 		match flight.phase:
@@ -1059,6 +1087,21 @@ func _operate() -> void:
 		return
 	if running and trial is FlagArena:
 		trial.deliver(car)
+		return
+	if running and _port_exploration():
+		if _repair_remaining > 0.0:
+			_repair_remaining = 0.0
+			car.freeze = false
+			hud.set_driving_enabled(true)
+		elif _can_repair():
+			_repair_remaining = REPAIR_SECONDS
+			car.freeze = true
+			car.linear_velocity = Vector3.ZERO
+			car.angular_velocity = Vector3.ZERO
+			car.speed_kph = 0.0
+			car.set_controls(0.0, 0.0, 1.0)
+			car.stop_slip_feedback()
+			hud.set_driving_enabled(false)
 		return
 	if running and tailwind != null:
 		tailwind.use(car)
@@ -1183,6 +1226,11 @@ func _process(delta: float) -> void:
 		if free_drive:
 			destination = DESTINATION_SOUNDS[hud.selected_free_drive_map]
 			_update_free_drive_hud()
+			if _port_exploration():
+				if _repair_remaining > 0.0:
+					hud.set_repair_action("CANCEL  %.1fs" % _repair_remaining)
+				else:
+					hud.set_repair_action("REPAIR" if _can_repair() else "")
 	elif _started and not finished:
 		music_context = &"paused"
 	audio.score.update_score(music_context, smoothstep(28.0, 100.0, car.speed_kph), delta)
@@ -1322,7 +1370,7 @@ func _update_wreck_camera(delta: float) -> void:
 func start_run() -> void:
 	if running or finished:
 		return
-	car.freeze = (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
+	car.freeze = _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
@@ -1354,7 +1402,7 @@ func start_run() -> void:
 	for rival in opponents:
 		rival.set_racing(true)
 	hud.show_overlay("hidden")
-	hud.set_driving_enabled(_wreck_elapsed < 0.0)
+	hud.set_driving_enabled(_wreck_elapsed < 0.0 and _repair_remaining == 0.0)
 	_sync_responder()
 	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 

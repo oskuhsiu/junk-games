@@ -1147,6 +1147,15 @@ func set_free_drive_progress(district: String, distance_m: float, forward: Vecto
 	_time.text = "%.2f KM" % (distance_m / 1000.0)
 	_map.heading = Vector2(forward.x, forward.z).normalized()
 
+func set_repair_action(action: String) -> void:
+	var caption := action
+	if not action.is_empty() and not OS.has_feature("mobile"):
+		caption += "  /  F"
+	if _work_button.text == caption:
+		return
+	_work_button.text = caption
+	_sync_responder_buttons()
+
 func set_free_drive_damage(damage: float) -> void:
 	_best.visible = damage > 0.0
 	_timing.size.y = 123 if _best.visible else 100
@@ -1233,7 +1242,7 @@ func set_responder_controls(available: bool, siren_on: bool, volume: float, mute
 func _sync_responder_buttons() -> void:
 	var on_road := _overlay_kind == "hidden"
 	_siren_button.visible = on_road and _responder_available
-	_work_button.visible = on_road and (_duty or _item_race) and not _work_button.text.is_empty()
+	_work_button.visible = on_road and (_duty or _item_race or _free_drive) and not _work_button.text.is_empty()
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available
 

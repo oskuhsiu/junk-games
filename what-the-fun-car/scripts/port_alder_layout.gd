@@ -6,6 +6,7 @@ const AIRFIELD_SPAWN := Vector3(-199, 0.76, -339)
 const RUNWAY := Rect2(-232, -357, 512, 36)
 const FLIGHT_SURFACE_MASK := 2
 const AIRFIELD_APRON := Rect2(-9, -311, 108, 33)
+const REPAIR_BAY := Rect2(14.0, -24.0, 7.0, 10.0)
 const CRASHABLE_FARMHOUSE_POINT := Vector2(-279, 33)
 const AIRFIELD_ACCESS := [Vector2(0, -339), Vector2(0, -265)]
 const AIRFIELD_MAP_LINES := [

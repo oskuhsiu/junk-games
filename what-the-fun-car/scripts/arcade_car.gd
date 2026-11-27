@@ -92,6 +92,7 @@ var vehicle_index: int = 0
 var is_aircraft: bool:
 	get:
 		return AIRCRAFT_KINDS.has(vehicle_index)
+var _road_hull: CollisionShape3D
 var model: Node3D
 var cockpit_eye := Vector3(0.0, 0.85, -0.45)
 var chase_scale := 1.0
@@ -426,7 +427,7 @@ func _ready() -> void:
 	if is_aircraft:
 		_build_aircraft_hulls()
 	else:
-		_add_hull(size, Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z))
+		_road_hull = _add_hull(size, Vector3(0.0, size.y * 0.5 - 0.675, collision_center_z))
 	set_exterior(_exterior_fitted)
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.2, 0.14, 0.05) if pickup else Vector3(0.29, 0.071, 0.029)
@@ -782,6 +783,12 @@ func _update_engine_smoke() -> void:
 	_engine_smoke.color_ramp.set_color(1, Color(soot, 0.0))
 	_engine_smoke.scale_amount_min = 0.44 + damage * 0.42
 	_engine_smoke.scale_amount_max = 0.69 + damage * 0.65
+
+
+func road_footprint() -> Rect2:
+	var half_size := (_road_hull.shape as BoxShape3D).size * 0.5
+	var bounds := _road_hull.global_transform * AABB(-half_size, half_size * 2.0)
+	return Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z)
 
 
 func repair_damage() -> void:

@@ -79,6 +79,8 @@ func build(track: Node3D) -> void:
 	_drawing_building = null
 	_orchard()
 	_district_sign()
+	if _track.repair_bay_open:
+		_repair_sign()
 	_wharf_crane()
 	_airfield()
 	var material := StandardMaterial3D.new()
@@ -500,6 +502,24 @@ func _district_sign() -> void:
 		_sign("<  CANNERY" if back else "CANNERY  >", Vector3(0, 3.34, 0.085), 5.8, 0.66, WINDOW)
 	for level: float in [3.34, 4.09]:
 		_box_collision(post, Vector3(5.8, 0.66, 0.29), Vector3(0, level, 0))
+
+
+func _repair_sign() -> void:
+	var bay := Layout.REPAIR_BAY
+	var point := Vector2(bay.get_center().x, bay.position.y - 1.0)
+	_pose = Transform3D(Basis.IDENTITY, Vector3(point.x, _track.ground_height(point), point.y))
+	var post := StaticBody3D.new()
+	post.name = "RepairBaySign"
+	post.transform = _pose
+	_track.add_child(post)
+	for x: float in [-2.0, 2.0]:
+		var center := Vector3(x, 1.22, 0.0)
+		var post_size := Vector3(0.16, 2.44, 0.16)
+		_section(0, WINDOW, center, post_size)
+		_box_collision(post, post_size, center)
+	var board := Vector3(0, 2.04, 0)
+	_sign("REPAIR BAY", board, 4.8, 0.84, WINDOW)
+	_box_collision(post, Vector3(4.8, 0.84, 0.12), board)
 
 
 func _airfield() -> void:
