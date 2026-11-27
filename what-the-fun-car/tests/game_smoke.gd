@@ -24,18 +24,21 @@ func _run() -> void:
 	var arguments := OS.get_cmdline_user_args()
 	var cup_only := "--cup-only" in arguments
 	var hot_seat_only := "--hot-seat-only" in arguments
-	var smoke_path := record_path
-	var passed := true
-	if not hot_seat_only:
-		passed = await _verify_cup()
-	if passed and not cup_only:
-		passed = await _verify_hot_seat()
-	if cup_only or hot_seat_only or not passed:
-		OS.delay_msec(100)
-		await process_frame
-		quit(0 if passed else 1)
-		return
-	record_path = smoke_path
+	var large_hud := "--large-hud" in arguments
+	var paint_pack := "--paint-pack" in arguments
+	if not large_hud and not paint_pack:
+		var smoke_path := record_path
+		var passed := true
+		if not hot_seat_only:
+			passed = await _verify_cup()
+		if passed and not cup_only:
+			passed = await _verify_hot_seat()
+		if cup_only or hot_seat_only or not passed:
+			OS.delay_msec(100)
+			await process_frame
+			quit(0 if passed else 1)
+			return
+		record_path = smoke_path
 	var legacy := ConfigFile.new()
 	legacy.set_value("circuit_01", "best_lap_seconds", LEGACY_SECONDS)
 	legacy.set_value("circuit_01", "vehicle_id", "pickup")
@@ -46,10 +49,10 @@ func _run() -> void:
 	assert(game.course_index == 0 and game.vehicle_index == 0 and game.event_index == 0)
 	assert(not game.running and not game.finished and is_zero_approx(game.best_lap))
 	assert(game.gates == null)
-	if "--large-hud" in OS.get_cmdline_user_args():
+	if large_hud:
 		await _verify_large_hud()
 		return
-	if "--paint-pack" in OS.get_cmdline_user_args():
+	if paint_pack:
 		await _verify_paint_pack()
 		return
 	await _verify_pause_and_restart()

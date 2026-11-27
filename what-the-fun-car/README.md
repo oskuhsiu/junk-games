@@ -42,6 +42,8 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
 
+Choose **Ridge Ascent** or **Meadow Run** from the Free Drive map picker to take the Rally Pickup through timed gates. Park the whole pickup inside the finish lines to set a time. In desktop Port Alder Free Drive, a standard controller uses the left stick to steer, the right trigger for throttle and the left trigger to brake.
+
 In Port Alder, pause and choose **Photo Mode** to compose a shot around your vehicle. Drag to orbit, then pinch or use the mouse wheel to zoom. **Show HUD** toggles the instruments. **Back** returns to the pause menu.
 
 On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On the other two maps, all vehicles start at the trailhead. The **Alder Vale Railway** button in the Garage boards the train on its tracks.
@@ -70,9 +72,13 @@ Select any of the 20 working vehicles in the Garage. **Take Call** starts an eme
 | Fire Engine · Dock Fire | Stop inside each of two marked bays, point the cab at the burning cargo and switch the pump on. An active pump locks the truck. Switch it off to realign. Spray that misses the fire adds waste time. |
 | Ambulance · Smooth Transfer | Stop at the medical tent to pick up the patient, drive through both guide markers, then stop at Bayside Clinic and hand off. A hard brake or a side impact with the patient on board adds a rough event. |
 
-For a circuit drive, switch **Event** to Time Trial or Stamp Run, choose a course and press **Drive**. The Passenger Van, Family SUV, City Hatch and Family Sedan each offer a third event. Select it and press **Test Drive** to try parking, a crest and hairpin, a tight U-turn or a measured brake test.
+For a circuit drive, choose a course and vehicle, select **Time Trial** or **Stamp Run** under **Event**, and press **Drive**. The Passenger Van, Family SUV, City Hatch and Family Sedan also offer road trials for parking, crest and hairpin driving, a tight U-turn or measured braking.
 
-In Time Trial, use **Rivals** to add up to three computer cars and **Pace** to select Club or Expert. Each race runs one lap through the ordered checkpoints. Solo results show three sector times. A race with rivals shows your position and their finish times.
+Use **Rivals** to add up to three computer cars and **Pace** to select Club or Expert. **Time Trial** runs one lap and **3-Lap Time Trial** runs three. **Reverse Time Trial** runs Breakwater Bay in the opposite direction. In a stock solo Time Trial, the ghost selector cycles through **Off**, **Previous** and **Best**. **Replay Best Lap** on the result lets you pause or scrub the saved lap.
+
+**Coast & Canyon Cup** runs Breakwater Bay followed by Red Mesa and saves your progress when you continue to the second stage. **Hot Seat** gives each player a timed lap with the same setup. On desktop, select **Local Private Race** with the Rally Pickup at Breakwater Bay to host or join a two-player race from two copies running on the same computer.
+
+With the Rally Pickup at Breakwater Bay, use **Event** to find **Drift Challenge**, **Pier Jump**, **Rail Crossing**, **Coastal Time Trial** and **Seeded Postcard**. In a debug build, **Postcard Editor** lets you place three gates, save a draft and try it on the circuit. The Rally Pickup also offers **First Driving Lesson**. Choose the Comet GT for **Flag Return** or the City Hatch for **Signal Crossing**.
 
 Switch **Items** on for a Tailwind race. Drive through a gold gate to collect a ticket, then tap the button above GO or press **F**. Forward drive increases by 35% for two seconds. Braking ends it early. Every racer can collect one ticket per gate and hold one at a time. Records distinguish the course, vehicle, item rules, rival count and pace.
 
@@ -104,7 +110,7 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
-Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects and audio. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. Turn **Dynamic music** on to bring in a rhythm part as you gain speed. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
+Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects, HUD size and audio. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. Turn **Dynamic music** on to bring in a rhythm part as you gain speed. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
 
 In a debug build, select the Rally Pickup and open **Inspect → Paint Pack → Choose JSON**. Try [the example paint pack](tools/examples/paint-pack.json) to preview the paint and view its author, source and license. **Enable** applies it to the pickup for the current session. **Disable** restores the saved paint. Version 1 accepts the `rally_pickup_v1` vehicle and six hexadecimal color digits.
 
