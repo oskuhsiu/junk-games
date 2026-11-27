@@ -1201,6 +1201,7 @@ func toggle_pause() -> void:
 		return
 	for rival in opponents:
 		rival.set_racing(false)
+	var parked_pose := car.global_transform
 	_paused_velocity = car.linear_velocity
 	_paused_angular_velocity = car.angular_velocity
 	running = false
@@ -1212,8 +1213,11 @@ func toggle_pause() -> void:
 		duty.process_mode = Node.PROCESS_MODE_DISABLED
 	_sync_responder()
 	car.freeze = true
+	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, parked_pose)
 	car.set_physics_process(false)
 	_stop_driving_feedback()
+	audio.score.update_score(&"paused", 0.0, 0.0)
+	audio.soundscape.update_destination(&"", 0.0)
 	hud.set_driving_enabled(false)
 	hud.show_overlay("pause")
 	controls.clear_gamepad()
@@ -1407,8 +1411,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		controls.clear_gamepad()
+	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
+		return
+	controls.clear_gamepad()
+	if running and (free_drive or event_index == 0):
+		toggle_pause()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

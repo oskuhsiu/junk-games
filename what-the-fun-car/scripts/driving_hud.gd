@@ -1475,7 +1475,8 @@ func _update_accelerator_caption() -> void:
 	_accelerator_caption.modulate = Color.WHITE if _gesture.action.is_empty() else GOLD
 
 func _notification(what: int) -> void:
-	if is_node_ready() and (what == NOTIFICATION_APPLICATION_FOCUS_OUT or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree())):
+	var app_left := what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED
+	if is_node_ready() and (app_left or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree())):
 		_clear_flight_attack()
 		_gesture.clear()
 		_update_accelerator_caption()
