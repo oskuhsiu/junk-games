@@ -1030,6 +1030,8 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_event.text = event_name
 	_event.accessibility_name = "Event " + event_name
 	_event_detail.text = "Steer through all three stamp gates. +5 s per miss." if event_name == "Stamp Run" else "One timed lap across three sectors."
+	if event_name == "Rail Crossing":
+		_event_detail.text = "Stop at the flashing lights. Cross once the gates rise."
 	_menu_best.text = "%.1f KM    /    BEST   %s" % [distance_m / 1000.0, _record_time(best)]
 	_result_heading.text = "%s   /   %s" % [course.to_upper(), vehicle.to_upper()]
 	for art: Control in _art.values():

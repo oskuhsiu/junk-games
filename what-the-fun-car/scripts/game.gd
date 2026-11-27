@@ -17,6 +17,7 @@ const CivicDuty = preload("res://scripts/civic_duty.gd")
 const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
+const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
@@ -55,6 +56,7 @@ const SIGNAL_PRACTICE := 13
 const DRIFT_CHALLENGE := 12
 const DRIFT_DURATION := 45.0
 const DRIFT_RECORD := "breakwater_bay_v1/rally_pickup_v1/drift_45s_v1"
+const RAIL_CROSSING := 14
 static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -80,6 +82,7 @@ var _field_hud_in := 0.0
 var _remaining_opponents := 0
 
 var track: RacingTrack
+var rail_crossing: RailCrossing
 var railway: Railway
 var flight: Flight
 var car: ArcadeCar
@@ -292,6 +295,7 @@ func _build_course() -> void:
 		track.queue_free()
 		gates = null
 		destination_trial = null
+		rail_crossing = null
 		duty = null
 		trial = null
 	if free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
@@ -359,6 +363,8 @@ func _cycle_course(direction: int = 1) -> void:
 	if free_drive:
 		hud.open_free_drive_maps()
 		return
+	if event_index == RAIL_CROSSING:
+		event_index = _race_event
 	if event_index >= DISPATCH and event_index not in [REVERSE_TRIAL, THREE_LAP]:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
@@ -393,23 +399,23 @@ func _cycle_event(direction: int = 1) -> void:
 	var id: String = VEHICLE_IDS[vehicle_index]
 	var available := [0, 1]
 	if vehicle_index == 0 and course_index == 0:
-		available.append(DRIFT_CHALLENGE)
+		available.append_array([DRIFT_CHALLENGE, RAIL_CROSSING])
 	if id == "city_hatch":
 		available.append(SIGNAL_PRACTICE)
+	if course_index == 0:
+		available.append(REVERSE_TRIAL)
+	available.append(THREE_LAP)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	elif course_index == 0 and CALLS.has(id):
 		available.append(DISPATCH)
-	if course_index == 0:
-		available.append(REVERSE_TRIAL)
-	available.append(THREE_LAP)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
 	if event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		var route_course := int(RoadTrial.ROUTES[id][1])
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index != DISPATCH and event_index != DRIFT_CHALLENGE:
+	elif event_index not in [DISPATCH, DRIFT_CHALLENGE, RAIL_CROSSING]:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
 		_race_event = event_index
@@ -612,6 +618,17 @@ func _prepare_attempt() -> void:
 		trial.get_parent().remove_child(trial)
 		trial.queue_free()
 		trial = null
+	if rail_crossing != null:
+		track.remove_child(rail_crossing)
+		rail_crossing.queue_free()
+		rail_crossing = null
+	if not free_drive and course_index == 0:
+		track.set_crossing_opening(event_index == RAIL_CROSSING)
+		if event_index == RAIL_CROSSING:
+			rail_crossing = RailCrossing.new()
+			track.add_child(rail_crossing)
+			rail_crossing.setup(track)
+			rail_crossing.bell.connect(audio.play_cue.bind("crossing_bell"))
 	if not free_drive and event_index == 1:
 		gates = Gates.new()
 		track.add_child(gates)
@@ -669,6 +686,8 @@ func _enter_grid() -> void:
 		var event_title: String
 		if duty != null:
 			event_title = CALLS[VEHICLE_IDS[vehicle_index]][1]
+		elif rail_crossing != null:
+			event_title = "Rail Crossing"
 		elif event_index == THREE_LAP:
 			event_title = "3-Lap Time Trial"
 		elif event_index == REVERSE_TRIAL:
@@ -730,7 +749,7 @@ func leave_free_drive() -> void:
 		return
 	free_drive = false
 	_destination_trial_selected = false
-	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE]:
+	if (event_index == DISPATCH and not CALLS.has(VEHICLE_IDS[vehicle_index])) or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE] or (event_index == RAIL_CROSSING and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -831,7 +850,9 @@ func _record_section() -> String:
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], CALLS[VEHICLE_IDS[vehicle_index]][0]]
 	var rule: String
-	if event_index == THREE_LAP:
+	if rail_crossing != null:
+		rule = "railway_crossing_1lap_v1"
+	elif event_index == THREE_LAP:
 		rule = "time_trial_3lap_v1"
 	elif event_index == REVERSE_TRIAL:
 		rule = "time_trial_reverse_1lap_v1"
@@ -890,6 +911,14 @@ func _physics_process(delta: float) -> void:
 	if tailwind != null:
 		tailwind.advance(track, delta)
 	var progress := 0.0 if free_drive else track.progress_at(car.global_position)
+	if rail_crossing != null:
+		var previous := rail_crossing.phase
+		rail_crossing.advance(delta, progress, car)
+		if previous != rail_crossing.phase:
+			match rail_crossing.phase:
+				RailCrossing.Phase.WARNING: hud.show_message("RAIL CROSSING  /  PREPARE TO STOP", RailCrossing.WARNING_SECONDS)
+				RailCrossing.Phase.PASSING: hud.show_message("TRAIN CROSSING  /  WAIT", RailCrossing.PASS_SECONDS)
+				RailCrossing.Phase.CLEAR: hud.show_message("CROSSING CLEAR")
 	if destination_trial != null:
 		var stage := destination_trial.stage
 		if car.damage >= 1.0 or car.position.y < -8.0:
@@ -1604,7 +1633,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP]):
+	if running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING]):
 		toggle_pause()
 
 

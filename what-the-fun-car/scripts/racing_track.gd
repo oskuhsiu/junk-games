@@ -2,6 +2,7 @@ class_name RacingTrack
 extends Node3D
 
 const CourseScenery = preload("res://scripts/course_scenery.gd")
+const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Asphalt = preload("res://scripts/course_asphalt.gdshader")
 
 var course_index: int = 0
@@ -13,6 +14,7 @@ var checkpoint_offsets: PackedFloat32Array
 
 var _materials: Dictionary = {}
 var road_props: Array[RigidBody3D] = []
+var _crossing_rail: Array[GeometryInstance3D] = []
 var _prop_starts: Array[Transform3D] = []
 
 
@@ -136,9 +138,10 @@ func _build_road() -> void:
 	var line_normals := PackedVector3Array()
 	var wall_vertices := PackedVector3Array()
 	var wall_normals := PackedVector3Array()
-	var rail_vertices := [PackedVector3Array(), PackedVector3Array()]
-	var rail_normals := [PackedVector3Array(), PackedVector3Array()]
+	var rail_vertices := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+	var rail_normals := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
 	var posts: Array[Transform3D] = []
+	var crossing_posts: Array[Transform3D] = []
 	var count := ceili(track_length / 1.5)
 	for index in range(count):
 		var distance_a := track_length * float(index) / count
@@ -164,14 +167,15 @@ func _build_road() -> void:
 			_quad(wall_vertices, wall_normals, a + up, b + up, c + up, d + up)
 			_quad(wall_vertices, wall_normals, a, a + up, d + up, d)
 			_quad(wall_vertices, wall_normals, c, c + up, b + up, b)
-			var stripe := int(index / 4.0) % 2
+			var at_crossing := course_index == 0 and absf(distance_a - RailCrossing.OFFSET) < 2.8
+			var stripe := int(index / 4.0) % 2 + (2 if at_crossing else 0)
 			var upper := Vector3.UP * 1.05
 			var lower := Vector3.UP * 0.69
 			_quad(rail_vertices[stripe], rail_normals[stripe], a + upper, b + upper, c + upper, d + upper)
 			_quad(rail_vertices[stripe], rail_normals[stripe], a + lower, a + upper, d + upper, d + lower)
 			_quad(rail_vertices[stripe], rail_normals[stripe], c + lower, c + upper, b + upper, b + lower)
 			if index % 4 == 0:
-				posts.append(frame_a * Transform3D(Basis.IDENTITY, Vector3(side * 9, 0.52, 0)))
+				(crossing_posts if at_crossing else posts).append(frame_a * Transform3D(Basis.IDENTITY, Vector3(side * 9, 0.52, 0)))
 	var asphalt_material := ShaderMaterial.new()
 	asphalt_material.shader = Asphalt
 	_mesh("Asphalt", road_vertices, road_normals, asphalt_material, true)
@@ -185,6 +189,20 @@ func _build_road() -> void:
 	var post := BoxMesh.new()
 	post.size = Vector3(0.30, 1.04, 0.28)
 	_multimesh("BarrierPosts", post, posts, _material("dark", Color("182d35")))
+	if course_index == 0:
+		for index in [2, 3]:
+			if rail_vertices[index].size() > 0:
+				var tint := "white" if index == 2 else "rail"
+				var section := _mesh("CrossingRail%d" % index, rail_vertices[index], rail_normals[index], _materials[tint])
+				_crossing_rail.append(section)
+		if not crossing_posts.is_empty():
+			_multimesh("CrossingPosts", post, crossing_posts, _materials["dark"])
+			_crossing_rail.append(get_node("CrossingPosts"))
+
+
+func set_crossing_opening(open: bool) -> void:
+	for segment in _crossing_rail:
+		segment.visible = not open
 
 
 func _box(name_value: String, size: Vector3, position_value: Vector3, material: Material) -> MeshInstance3D:
