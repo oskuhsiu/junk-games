@@ -9,6 +9,7 @@ const FlagArena = preload("res://scripts/flag_arena.gd")
 const DestinationTrial = preload("res://scripts/destination_trial.gd")
 const RoadTrial = preload("res://scripts/road_trial.gd")
 const LapTrace = preload("res://scripts/lap_trace.gd")
+const DrivingLesson = preload("res://scripts/driving_lesson.gd")
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
@@ -75,6 +76,8 @@ const HOT_SEAT := 17
 const DRIVE_ACTIONS: Array[StringName] = [&"accelerate", &"accelerate_fast", &"accelerate_max", &"reverse", &"brake", &"steer_left", &"steer_right"]
 const CUP_PROGRESS := "cup/bay_mesa_v1/progress"
 const CUP_RECORD := "cup/bay_mesa_v1/%s"
+const DRIVING_LESSON := 18
+const LESSON_NAME := "First Driving Lesson"
 static var CALLS := {
 	"patrol_car": ["parade_escort_v1", "Parade Escort", "Lead the float through three junctions. Keep it close to avoid convoy delay."],
 	"fire_engine": ["dock_fire_v1", "Dock Fire", "Park facing each wharf fire and start the pump. Water off target counts against you."],
@@ -122,6 +125,7 @@ var gates: Gates
 var destination_trial: DestinationTrial
 var _destination_trial_selected := false
 var trial: RoadTrial
+var lesson: DrivingLesson
 var duty: Duty
 var course_index := 0
 var vehicle_index := 0
@@ -263,10 +267,7 @@ func _ready() -> void:
 	)
 	hud.siren_volume_requested.connect(_cycle_siren_volume)
 	hud.siren_mute_requested.connect(_toggle_siren_mute)
-	hud.selection_requested.connect(func() -> void:
-		_destination_trial_selected = false
-		_enter_grid()
-	)
+	hud.selection_requested.connect(_change_event)
 	hud.destination_trial_requested.connect(enter_free_drive.bind(true))
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
@@ -349,6 +350,7 @@ func _build_course() -> void:
 		coastal_trial = null
 		duty = null
 		trial = null
+		lesson = null
 	if free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
 		var backcountry := Backcountry.new()
 		backcountry.pine = hud.selected_free_drive_map == DrivingHud.Destination.PINE_PASS
@@ -481,6 +483,8 @@ func _cycle_event(direction: int = 1) -> void:
 	if bay_selected:
 		available.append(REVERSE_TRIAL)
 	available.append_array([THREE_LAP, CUP, HOT_SEAT])
+	if vehicle_index == 0:
+		available.append(DRIVING_LESSON)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
@@ -496,7 +500,7 @@ func _cycle_event(direction: int = 1) -> void:
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE]:
+	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON]:
 		if course_index != 0:
 			course_index = 0
 			_build_course()
@@ -569,6 +573,16 @@ func _restart_cup() -> void:
 func _cup_best() -> float:
 	var section := CUP_RECORD % VEHICLE_IDS[vehicle_index]
 	return float(_record.get_value(section, "best_total_seconds", 0.0))
+
+
+func _change_event() -> void:
+	_destination_trial_selected = false
+	if lesson != null:
+		event_index = _race_event
+		if course_index != _race_course:
+			course_index = _race_course
+			_build_course()
+	_enter_grid()
 
 
 func _allows_rivals() -> bool:
@@ -729,7 +743,21 @@ func _prepare_attempt() -> void:
 	siren_on = false
 	car.set_physics_process(false)
 	track.reversed = not free_drive and event_index == REVERSE_TRIAL
-	var spawn := track.get_spawn_transform()
+	if not free_drive and event_index == DRIVING_LESSON:
+		if lesson == null or lesson.step == DrivingLesson.Step.COMPLETE:
+			if lesson != null:
+				track.remove_child(lesson)
+				lesson.queue_free()
+			lesson = DrivingLesson.new()
+			lesson.name = "DrivingLesson"
+			track.add_child(lesson)
+			lesson.setup(track)
+		lesson.reset_step()
+	elif lesson != null:
+		track.remove_child(lesson)
+		lesson.queue_free()
+		lesson = null
+	var spawn := lesson.spawn if lesson != null else track.get_spawn_transform()
 	if free_drive and car.is_aircraft:
 		spawn = (track as PortAlder).get_airfield_spawn_transform()
 	if destination_trial != null:
@@ -842,7 +870,7 @@ func _prepare_attempt() -> void:
 		_last_progress = track.progress_at(car.position)
 	elif not free_drive and event_index == DRIFT_CHALLENGE:
 		hud.set_drift_progress(DRIFT_DURATION, 0, 0.0)
-	elif not free_drive:
+	elif not free_drive and lesson == null:
 		_update_race_hud()
 	_sync_responder()
 
@@ -884,6 +912,10 @@ func _enter_grid() -> void:
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Hot Seat", track.track_length, 0.0)
 		hud.set_hot_seat_selection()
 		_update_race_hud()
+	elif lesson != null:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], LESSON_NAME, 0.0, 0.0)
+		hud.set_lesson_selection()
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
 		var event_title: String
@@ -913,7 +945,7 @@ func _enter_grid() -> void:
 	hud.set_opponent_selection(_allows_rivals(), opponent_count, expert_opponents, event_index == THREE_LAP)
 	hud.set_coastal_selection(coastal_trial != null, coastal_fog)
 	if not _view_chosen:
-		camera_mode = 1 if free_drive or duty != null or trial != null else 0
+		camera_mode = 1 if free_drive or duty != null or trial != null or lesson != null else 0
 	_sync_responder()
 	hud.set_driving_enabled(false)
 	hud.show_overlay("start")
@@ -977,7 +1009,7 @@ func leave_free_drive() -> void:
 		_restore_cup()
 	var selected_id: String = VEHICLE_IDS[vehicle_index]
 	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id))
-	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
+	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE, DRIVING_LESSON] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -1134,7 +1166,7 @@ func _change_relay_vehicle(truck: ArcadeCar) -> void:
 
 
 func _record_section() -> String:
-	assert(not free_drive)
+	assert(not free_drive and lesson == null)
 	if duty != null:
 		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], _selected_call()[0]]
 	var rule: String
@@ -1189,7 +1221,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if duty != null:
 		duty.throttle_input = maxf(controls.throttle, 0.0)
-	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (duty != null and duty.locked):
+	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (duty != null and duty.locked) or (lesson != null and lesson.holds_car):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
 		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake, controls.drive_tier)
@@ -1205,7 +1237,7 @@ func _physics_process(delta: float) -> void:
 				car.freeze = false
 				hud.set_driving_enabled(true)
 				hud.show_message("REPAIRED")
-	if not free_drive or destination_trial != null:
+	if (not free_drive or destination_trial != null) and lesson == null:
 		lap_time += delta
 	if tailwind != null:
 		tailwind.advance(track, delta)
@@ -1250,6 +1282,8 @@ func _physics_process(delta: float) -> void:
 			_update_trial_hud()
 	elif not free_drive and event_index == DRIFT_CHALLENGE:
 		_advance_drift(delta, progress)
+	elif lesson != null:
+		_advance_lesson()
 	elif not free_drive and not car.reverse_gear:
 		_advance_race(delta, progress)
 	if not running:
@@ -1292,6 +1326,24 @@ func _advance_drift(delta: float, progress: float) -> void:
 		_save_record()
 	hud.set_drift_result(points, drift_seconds, failed, best, new_best)
 	_show_result(new_best)
+
+
+func _advance_lesson() -> void:
+	var previous_step := lesson.step
+	if lesson.failure.is_empty():
+		lesson.advance(car, controls, _last_position, track)
+	if not lesson.failure.is_empty() or lesson.step == DrivingLesson.Step.COMPLETE:
+		hud.set_lesson_outcome(lesson.failure)
+		_show_result(false)
+	elif previous_step != lesson.step:
+		if lesson.step == DrivingLesson.Step.TURN:
+			car.reset_to(lesson.spawn)
+			_camera_initialized = false
+		_update_lesson_hud()
+
+
+func _update_lesson_hud() -> void:
+	hud.set_lesson_step(lesson.instruction(), lesson.step == DrivingLesson.Step.CALIBRATE)
 
 
 func _advance_race(delta: float, progress: float) -> void:
@@ -1740,6 +1792,8 @@ func start_run() -> void:
 		rival.set_racing(true)
 	hud.show_overlay("hidden")
 	hud.set_driving_enabled(_wreck_elapsed < 0.0 and _repair_remaining == 0.0)
+	if lesson != null:
+		_update_lesson_hud()
 	_sync_responder()
 	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
 
@@ -1811,7 +1865,12 @@ func _calibrate() -> void:
 		flight.calibrate()
 		return
 	controls.calibrate()
-	hud.show_message("WHEEL CENTRED")
+	if lesson != null:
+		if running:
+			lesson.calibrate()
+			_update_lesson_hud()
+	else:
+		hud.show_message("WHEEL CENTRED")
 
 
 func _toggle_motion() -> void:
@@ -1888,8 +1947,11 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 		return
 	_impact_offset += direction * clampf(impact * 0.014, 0.0, 0.28)
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
-	if duty != null and absf(direction.y) < 0.6:
-		duty.register_impact(impact)
+	if absf(direction.y) < 0.6:
+		if duty != null:
+			duty.register_impact(impact)
+		elif lesson != null:
+			lesson.failure = "COLLISION"
 
 
 func _stop_driving_feedback() -> void:
@@ -2026,8 +2088,12 @@ func _show_result(new_record: bool) -> void:
 	_sync_responder()
 	best_trace = _load_best_trace()
 	hud.set_replay_available(_ghost_eligible(), best_trace != null)
-	hud.show_overlay("result")
-	audio.play_cue("record" if new_record else "finish")
+	if lesson != null:
+		hud.show_overlay("lesson_outcome")
+		audio.play_cue("finish" if lesson.failure.is_empty() else "miss")
+	else:
+		hud.show_overlay("result")
+		audio.play_cue("record" if new_record else "finish")
 
 
 func _open_replay() -> void:

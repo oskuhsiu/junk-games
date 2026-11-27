@@ -237,6 +237,11 @@ var _message_remaining := 0.0
 var _map: CourseMap
 var _impact_edges: Array[TextureRect]
 var _telemetry: Control
+var _lesson_panel: Panel
+var _lesson_instruction: Label
+var _lesson_calibrate: Button
+var _lesson_outcome: Label
+var _lesson_retry: Button
 var _top_actions: HBoxContainer
 var _view_button: Button
 var _flight_deck: Control
@@ -400,6 +405,19 @@ func _build_telemetry() -> void:
 	_duty_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rule(_duty_panel, 141, INK, 14, 297, 1)
 	_duty_clock = _label(_duty_panel, "ELAPSED  0:00.00", Rect2(14, 146, 297, 25), 18, INK, true)
+
+	_lesson_panel = Panel.new()
+	_lesson_panel.name = "LessonObjective"
+	_lesson_panel.position = Vector2(25, 24)
+	_lesson_panel.size = Vector2(336, 78)
+	_lesson_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lesson_panel.add_theme_stylebox_override("panel", _style(CREAM))
+	_telemetry.add_child(_lesson_panel)
+	_lesson_instruction = _label(_lesson_panel, "", Rect2(14, 8, 308, 62), 23, INK)
+	_lesson_instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lesson_calibrate = _button(_lesson_panel, "CALIBRATE", Rect2(14, 76, 308, 48), TEAL, INK, 26, calibrate_requested.emit)
+	_lesson_calibrate.focus_mode = Control.FOCUS_NONE
+	_lesson_panel.hide()
 
 	_map = CourseMap.new()
 	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -723,6 +741,15 @@ func _build_overlay() -> void:
 		else:
 			selection_requested.emit()
 	)
+
+	var lesson_outcome := _page("lesson_outcome")
+	lesson_outcome.name = "LessonOutcome"
+	_lesson_outcome = _label(lesson_outcome, "", Rect2(35, 236, 402, 100), 49, INK, true)
+	_lesson_outcome.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rule(lesson_outcome, 345, INK)
+	_lesson_retry = _button(lesson_outcome, "", Rect2(35, 371, 402, 65), CORAL, CREAM, 34, restart_requested.emit)
+	_lesson_retry.name = "PracticeAgain"
+	_button(lesson_outcome, "GARAGE", Rect2(35, 449, 402, 55), TEAL, INK, 29, selection_requested.emit).name = "Garage"
 	_build_preferences()
 	_replay_bar = Panel.new()
 	_replay_bar.add_theme_stylebox_override("panel", _style(INK))
@@ -1062,6 +1089,8 @@ func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
 
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
 	_drift_challenge = false
+	_lesson_panel.hide()
+	_map.show()
 	_duty = false
 	_free_drive = false
 	_free_drive_button.show()
@@ -1233,6 +1262,28 @@ func _set_session_result_actions(retry_caption: String, continue_caption: String
 	_retry_button.size.x = _retry_button.custom_minimum_size.x
 	_retry_button.position.x = 287 if handoff else 35
 
+
+func set_lesson_selection() -> void:
+	_lesson_panel.show()
+	_set_picker_locked(_course, true)
+	_timing.hide()
+	_map.hide()
+	_event_detail.text = ""
+	_menu_best.text = ""
+	_pause_garage.text = "GARAGE"
+	_drive_button.text = "START LESSON"
+	_drive_button.add_theme_font_size_override("font_size", 31)
+
+
+func set_lesson_step(instruction: String, can_calibrate: bool) -> void:
+	_lesson_instruction.text = instruction
+	_lesson_calibrate.visible = can_calibrate
+	_lesson_panel.size.y = 138.0 if can_calibrate else 78.0
+
+
+func set_lesson_outcome(failure: String) -> void:
+	_lesson_outcome.text = "LESSON COMPLETE" if failure.is_empty() else failure
+	_lesson_retry.text = "PRACTISE AGAIN" if failure.is_empty() else "RETRY STEP"
 
 func set_free_drive_selection(at_airfield: bool) -> void:
 	_free_drive = true
@@ -1543,7 +1594,7 @@ func update_state(speed_kph: float, _lap_number: int, elapsed: float, best: floa
 	elif not _free_drive and not _drift_challenge:
 		_time.text = format_time(elapsed)
 		_best.text = "BEST   %s" % _record_time(best)
-	_drift.visible = drift > 0.18 and _overlay_kind == "hidden"
+	_drift.visible = drift > 0.18 and _overlay_kind == "hidden" and not _lesson_panel.visible
 	_drift.modulate.a = clampf(drift, 0.55, 1.0)
 	_map.car_position = Vector2(car_position.x, car_position.z)
 	_map.queue_redraw()
@@ -1604,6 +1655,8 @@ func show_overlay(kind: String) -> void:
 				_replay_button.grab_focus()
 			else:
 				(_session_continue_button if _session_continue_button.visible else _retry_button).grab_focus()
+		"lesson_outcome":
+			_lesson_retry.grab_focus()
 		"inspect", "photo":
 			_orbit_back.grab_focus()
 		"preferences":
@@ -1738,7 +1791,7 @@ func _sync_pedals() -> void:
 	_sync_horn()
 
 func _sync_horn() -> void:
-	_horn_button.visible = (_overlay_kind == "hidden" and _driving_enabled) or (_overlay_kind == "flight" and _flight_horn_available)
+	_horn_button.visible = (_overlay_kind == "hidden" and _driving_enabled and not _lesson_panel.visible) or (_overlay_kind == "flight" and _flight_horn_available)
 
 func can_honk() -> bool:
 	return _horn_button.is_visible_in_tree()
