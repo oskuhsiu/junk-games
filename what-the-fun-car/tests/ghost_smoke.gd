@@ -12,7 +12,7 @@ func _run() -> void:
 		if course != game.course_index:
 			await _touch(game.hud._course)
 		_check(game.previous_lap == null, "Changing route clears the previous lap")
-		if game.ghost_enabled:
+		while game.ghost_target != RacingGame.GhostTarget.OFF:
 			await _touch(game.hud._ghost_button)
 		var start := game.car.global_transform
 		await _touch(game.hud._drive_button)
@@ -56,7 +56,7 @@ func _run() -> void:
 		await _touch(game.hud._garage_tune)
 		_check(not game.grip_tune and game.hud._ghost_button.visible, "Returning to stock restores comparison")
 		await _touch(game.hud._drive_button)
-		_check(game.ghost_enabled and game._ghost_visual != null, "Previous-lap control enables playback")
+		_check(game.ghost_target == RacingGame.GhostTarget.PREVIOUS and game._ghost_visual != null, "Previous-lap control enables playback")
 		await _key(KEY_R)
 		var ghost := game._ghost_visual
 		_check(_same_pose(ghost.global_transform, trace.pose_at(game.lap_time)), "Mid-run Retry starts playback at grid time")
@@ -105,6 +105,8 @@ func _run() -> void:
 		_check(game.running and game.lap_time < 0.1 and game.previous_lap == trace, "Respawn preserves previous lap")
 		await _key(KEY_P)
 		await _touch(game.hud._pause_garage)
+		await _touch(game.hud._ghost_button)
+		_check(game.ghost_target == RacingGame.GhostTarget.BEST, "Best comparison follows previous")
 		await _touch(game.hud._ghost_button)
 		await _touch(game.hud._drive_button)
 		_check(game.running and game._ghost_visual == null and game.previous_lap == trace, "Comparison off keeps the previous lap and starts normally")

@@ -1271,9 +1271,9 @@ func set_tailwind_status(enabled: bool, held: bool, active: bool) -> void:
 	_sync_responder_buttons()
 
 
-func set_ghost_selection(available: bool, enabled: bool) -> void:
+func set_ghost_selection(available: bool, label: String) -> void:
 	_ghost_button.visible = available
-	_ghost_button.text = "GHOST   PREVIOUS" if enabled else "GHOST   OFF"
+	_ghost_button.text = label
 
 
 func set_opponent_selection(available: bool, count: int, expert: bool, three_laps: bool = false) -> void:

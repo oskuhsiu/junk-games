@@ -65,8 +65,12 @@ static var _fleet_jobs: Dictionary[String, GDScript] = {}
 const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY", "OLIVE"]
 const MISS_PENALTY := 5.0
 
+enum GhostTarget { OFF, PREVIOUS, BEST }
+
 var grip_tune := false
-var ghost_enabled := false
+var ghost_target := GhostTarget.OFF
+var best_trace: LapTrace
+var _playback_lap: LapTrace
 var previous_lap: LapTrace
 var _recording_lap: LapTrace
 var _ghost_visual: Node3D
@@ -194,8 +198,8 @@ func _ready() -> void:
 	hud.tune_requested.connect(_toggle_tune)
 	hud.ghost_requested.connect(func() -> void:
 		if not _started and _ghost_eligible():
-			ghost_enabled = not ghost_enabled
-			hud.set_ghost_selection(true, ghost_enabled)
+			ghost_target = (int(ghost_target) + 1) % GhostTarget.size() as GhostTarget
+			_update_ghost_selection()
 	)
 	hud.opponents_requested.connect(_cycle_opponents)
 	hud.pace_requested.connect(_cycle_pace)
@@ -537,10 +541,22 @@ func _ghost_eligible() -> bool:
 	return not free_drive and event_index == 0 and opponent_count == 0 and not items_enabled and not grip_tune
 
 
+func _best_trace_path() -> String:
+	return "%s.%s.json" % [record_path.get_basename(), _record_section().replace("/", ".")]
+
+
+func _update_ghost_selection() -> void:
+	var labels := ["GHOST   OFF", "GHOST   PREVIOUS", "GHOST   BEST"]
+	if ghost_target == GhostTarget.BEST and best_trace == null:
+		labels[GhostTarget.BEST] = "BEST UNAVAILABLE"
+	hud.set_ghost_selection(_ghost_eligible(), labels[ghost_target])
+
+
 func _prepare_attempt() -> void:
 	grip_tune = grip_tune and _can_tune_pickup()
 	car.lateral_grip_multiplier = 1.9 if grip_tune else 1.0
 	_recording_lap = null
+	_playback_lap = null
 	if _ghost_visual != null:
 		_ghost_visual.free()
 		_ghost_visual = null
@@ -682,7 +698,8 @@ func _enter_grid() -> void:
 			_update_duty_hud()
 		else:
 			_update_race_hud()
-	hud.set_ghost_selection(_ghost_eligible(), ghost_enabled)
+	best_trace = LapTrace.load_best(_best_trace_path(), COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[0], best_lap) if _ghost_eligible() else null
+	_update_ghost_selection()
 	hud.set_items_selection(not free_drive and event_index == 0, items_enabled)
 	hud.set_tune_selection(_can_tune_pickup(), grip_tune)
 	hud.set_opponent_selection(_allows_rivals(), opponent_count, expert_opponents, event_index == THREE_LAP)
@@ -929,7 +946,7 @@ func _physics_process(delta: float) -> void:
 	if _recording_lap != null:
 		_recording_lap.record_tick(lap_time, car.global_transform)
 	if _ghost_visual != null:
-		_ghost_visual.global_transform = previous_lap.pose_at(lap_time)
+		_ghost_visual.global_transform = _playback_lap.pose_at(lap_time)
 	_last_progress = progress
 	_last_position = car.global_position
 	var speed := car.speed_kph / 3.6
@@ -1022,7 +1039,7 @@ func _advance_race(delta: float, progress: float) -> void:
 			else:
 				lap_time = crossing_time
 				if _ghost_visual != null:
-					_ghost_visual.global_transform = previous_lap.pose_at(lap_time)
+					_ghost_visual.global_transform = _playback_lap.pose_at(lap_time)
 				if _recording_lap != null:
 					_recording_lap.record_tick(lap_time, car.global_transform, finish_fraction, true)
 					previous_lap = _recording_lap
@@ -1338,10 +1355,14 @@ func start_run() -> void:
 			duty.pause_tool(false)
 	if not _started and _ghost_eligible():
 		_recording_lap = LapTrace.new(COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], EVENT_IDS[event_index], car.global_transform)
-		if ghost_enabled and previous_lap != null:
+		match ghost_target:
+			GhostTarget.PREVIOUS: _playback_lap = previous_lap
+			GhostTarget.BEST: _playback_lap = best_trace
+			GhostTarget.OFF: _playback_lap = null
+		if _playback_lap != null:
 			_ghost_visual = car.create_ghost_visual()
 			add_child(_ghost_visual)
-			_ghost_visual.global_transform = previous_lap.pose_at(0.0)
+			_ghost_visual.global_transform = _playback_lap.pose_at(0.0)
 	if not _started and items_enabled and not free_drive and event_index == 0:
 		tailwind = Tailwind.new()
 		track.add_child(tailwind)
@@ -1542,6 +1563,13 @@ func _complete_lap() -> void:
 		_record.set_value(section, "lap_seconds" if event_index == THREE_LAP else "sector_seconds", splits.duplicate())
 		_record.set_value(section, "stamps", stamps)
 		_save_record()
+		if _ghost_eligible() and previous_lap != null:
+			var error := previous_lap.save_best(_best_trace_path())
+			if error == OK:
+				best_trace = previous_lap
+			else:
+				best_trace = null
+				push_warning("Could not save best lap ghost: %s" % error_string(error))
 	hud.set_stamp_marks(_stamp_marks)
 	hud.set_result(lap_time, best_lap, splits, stamps, event_index == 1, new_record, score_time)
 	if _can_tune_pickup():
