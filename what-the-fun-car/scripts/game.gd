@@ -1111,8 +1111,8 @@ func _process(delta: float) -> void:
 func _road_roughness() -> float:
 	if not running or free_drive or not car.grounded:
 		return 0.0
-	var center := track.curve.sample_baked(_last_progress, true)
-	var lateral := Vector2(car.position.x - center.x, car.position.z - center.z).length()
+	var center := track.sample_transform(_last_progress).origin
+	var lateral := Vector2(car.global_position.x - center.x, car.global_position.z - center.z).length()
 	var shoulder := track.road_width * 0.5
 	var overlap := smoothstep(shoulder - 0.9, shoulder, lateral) * (1.0 - smoothstep(shoulder + 0.6, shoulder + 1.8, lateral))
 	return overlap * smoothstep(15.0, 95.0, car.speed_kph)
