@@ -49,6 +49,9 @@ func _run() -> void:
 	if "--large-hud" in OS.get_cmdline_user_args():
 		await _verify_large_hud()
 		return
+	if "--paint-pack" in OS.get_cmdline_user_args():
+		await _verify_paint_pack()
+		return
 	await _verify_pause_and_restart()
 	await _verify_early_finish()
 	for course in range(COURSE_KEYS.size()):
@@ -519,6 +522,81 @@ func _hud_touch(index: int, point: Vector2, pressed: bool) -> void:
 	event.position = point
 	event.pressed = pressed
 	root.push_input(event, true)
+
+
+func _verify_paint_pack() -> void:
+	var hud := game.hud
+	var sample := ProjectSettings.globalize_path("res://tools/examples/paint-pack.json")
+	var original_file := FileAccess.get_sha256(sample)
+	var bad_path := ProjectSettings.globalize_path("res://build/invalid-paint-pack-%d.json" % OS.get_process_id())
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(sample))
+	var custom := Color("c74986")
+	hud.paint_requested.emit()
+	var built_in := game.car._paint_color
+	var saved_paint := FileAccess.get_sha256(record_path)
+	hud._orbit_entry.pressed.emit()
+	hud._paint_pack_entry.pressed.emit()
+	assert(hud.orbit.visible and hud._paint_pack_panel.is_visible_in_tree())
+	hud._paint_pack_dialog.file_selected.emit(sample)
+	assert(hud._paint_pack_enable.is_visible_in_tree() and game.car._paint_color == custom)
+	var metadata := hud._paint_pack_metadata.text
+	for text: String in ["V1", data.id, "#C74986", data.author, data.source, data.license]:
+		assert(metadata.contains(text))
+	for invalid: Array in [["version", 2, "version"], ["license", null, "license"], ["vehicle", "comet_gt_v1", "vehicle"], ["color", "#C74986FF", "color"], ["script", "never executed", "Unsupported field"], ["color", "#002277", "Duplicate pack ID"]]:
+		var copy := data.duplicate()
+		if invalid[1] == null:
+			copy.erase(invalid[0])
+		else:
+			copy[invalid[0]] = invalid[1]
+		var file := FileAccess.open(bad_path, FileAccess.WRITE)
+		assert(file.store_string(JSON.stringify(copy)))
+		file.close()
+		var bad_file := FileAccess.get_sha256(bad_path)
+		hud._paint_pack_dialog.file_selected.emit(bad_path)
+		assert(hud._paint_pack_error.text.contains(invalid[2]), hud._paint_pack_error.text)
+		assert(game.car._paint_color == custom and hud._paint_pack_metadata.text == metadata)
+		assert(FileAccess.get_sha256(bad_path) == bad_file)
+	assert(FileAccess.get_sha256(sample) == original_file and FileAccess.get_sha256(record_path) == saved_paint)
+	hud._orbit_back.pressed.emit()
+	assert(game.car._paint_color == built_in)
+	hud._orbit_entry.pressed.emit()
+	hud._paint_pack_entry.pressed.emit()
+	hud._paint_pack_dialog.file_selected.emit(sample)
+	hud._paint_pack_enable.pressed.emit()
+	assert(hud._paint_pack_metadata.text.contains("ENABLED") and not hud._paint_pack_enable.visible)
+	hud._orbit_back.pressed.emit()
+	hud.vehicle_requested.emit()
+	assert(not hud._paint_pack_available and game.car._paint_color != custom)
+	hud.vehicle_previous_requested.emit()
+	assert(hud._paint_pack_available and game.car._paint_color == custom)
+	hud._drive_button.pressed.emit()
+	Input.action_press("accelerate_max")
+	for tick in 160:
+		await physics_frame
+	Input.action_release("accelerate_max")
+	assert(game.running and game.lap_time > 1.0 and game.car.speed_kph > 60.0)
+	var paint_material: ShaderMaterial = game.car._body.material_override
+	assert(paint_material.get_shader_parameter("paint_color") == custom and FileAccess.get_sha256(record_path) == saved_paint)
+	hud.pause_requested.emit()
+	hud.selection_requested.emit()
+	hud._orbit_entry.pressed.emit()
+	hud._paint_pack_entry.pressed.emit()
+	hud._paint_pack_disable.pressed.emit()
+	assert(game.car._paint_color == built_in and not hud._paint_pack_disable.visible)
+	hud._paint_pack_dialog.file_selected.emit(sample)
+	hud._paint_pack_enable.pressed.emit()
+	game.queue_free()
+	await process_frame
+	_open_game()
+	await process_frame
+	assert(game._active_paint_pack == null and game.car._paint_color == built_in)
+	assert(FileAccess.get_sha256(sample) == original_file and FileAccess.get_sha256(record_path) == saved_paint)
+	print("PASS paint pack: metadata, shader preview, invalid and duplicate rejection, physical drive, disable and fresh session with the saved paint")
+	DirAccess.remove_absolute(bad_path)
+	DirAccess.remove_absolute(record_path)
+	game.queue_free()
+	await process_frame
+	quit(0)
 
 
 func _verify_pause_and_restart() -> void:

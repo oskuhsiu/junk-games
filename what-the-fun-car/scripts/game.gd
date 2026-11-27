@@ -181,6 +181,9 @@ var _wreck_normal := Vector3.ZERO
 var _wreck_offset := Vector3.ZERO
 var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
 	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3, 4]
+var _preview_paint_pack: LocalPaintPack
+var _active_paint_pack: LocalPaintPack
+var _paint_pack_files: Dictionary[String, String]
 var _race_course := 0
 var _race_event := 0
 var _cup_first_seconds := 0.0
@@ -237,6 +240,11 @@ func _ready() -> void:
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
 	hud.paint_requested.connect(_cycle_paint)
+	if OS.is_debug_build():
+		hud.paint_pack_requested.connect(_import_paint_pack)
+		hud.paint_pack_enabled.connect(_enable_paint_pack)
+		hud.paint_pack_disabled.connect(_disable_paint_pack)
+		hud.paint_pack_preview_closed.connect(_close_paint_preview)
 	hud.orbit_requested.connect(func(photo: bool) -> void:
 		hud.orbit.frame_vehicle(car, photo)
 		_camera_initialized = false
@@ -409,8 +417,9 @@ func _build_car() -> void:
 		remove_child(car)
 		car.queue_free()
 	_take_wheel(_make_car(vehicle_index, self))
-	var fitted := bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false))
-	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
+	_apply_player_paint()
+	if OS.is_debug_build():
+		hud.set_paint_pack_available(vehicle_index == 0)
 
 
 func _make_car(index: int, parent: Node3D) -> ArcadeCar:
@@ -1943,12 +1952,54 @@ func _commit_driving_preferences() -> void:
 func _cycle_paint() -> void:
 	var paint_count := PAINTS.size() if vehicle_index == ArcadeCar.OFFROAD_PICKUP else 4
 	_paint_indices[vehicle_index] = (_paint_indices[vehicle_index] + 1) % paint_count
-	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
+	if vehicle_index == 0 and _active_paint_pack != null:
+		_disable_paint_pack()
+	else:
+		_apply_player_paint()
 	_record.set_value("paint", VEHICLE_IDS[vehicle_index], _paint_indices[vehicle_index])
 	_save_record()
-	var paint_name: String = PAINT_NAMES[_paint_indices[vehicle_index]]
-	hud.set_finish(paint_name, bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false)))
-	hud.show_message("PAINT  /  " + paint_name)
+	hud.show_message("PAINT  /  " + PAINT_NAMES[_paint_indices[vehicle_index]])
+
+
+func _apply_player_paint() -> void:
+	var id: String = VEHICLE_IDS[vehicle_index]
+	var pack := _preview_paint_pack if _preview_paint_pack != null else _active_paint_pack
+	var custom := pack != null and pack.vehicle == id
+	var paint: int = _paint_indices[vehicle_index]
+	car.set_paint(pack.color if custom else PAINTS[paint])
+	hud.set_finish("LOCAL PACK" if custom else PAINT_NAMES[paint], bool(_record.get_value("exterior", id, false)))
+
+
+func _import_paint_pack(path: String) -> void:
+	var file := path.simplify_path()
+	var result: Variant = LocalPaintPack.read(file, VEHICLE_IDS[0])
+	if result is String:
+		hud.set_paint_pack_error(result)
+		return
+	var pack: LocalPaintPack = result
+	if _paint_pack_files.has(pack.id) and _paint_pack_files[pack.id] != file:
+		hud.set_paint_pack_error("Duplicate pack ID: %s." % pack.id)
+		return
+	_paint_pack_files[pack.id] = file
+	_preview_paint_pack = pack
+	_apply_player_paint()
+	hud.set_paint_pack(_preview_paint_pack, _active_paint_pack)
+
+
+func _enable_paint_pack() -> void:
+	_active_paint_pack = _preview_paint_pack
+	_close_paint_preview()
+
+
+func _disable_paint_pack() -> void:
+	_active_paint_pack = null
+	_close_paint_preview()
+
+
+func _close_paint_preview() -> void:
+	_preview_paint_pack = null
+	_apply_player_paint()
+	hud.set_paint_pack(_active_paint_pack, _active_paint_pack)
 
 
 func _cycle_exterior() -> void:
@@ -1957,7 +2008,7 @@ func _cycle_exterior() -> void:
 	car.set_exterior(fitted)
 	_record.set_value("exterior", id, fitted)
 	_save_record()
-	hud.set_finish(PAINT_NAMES[_paint_indices[vehicle_index]], fitted)
+	_apply_player_paint()
 
 
 func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3) -> void:

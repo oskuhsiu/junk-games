@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "bay_magenta",
+  "author": "What the Fun Car",
+  "source": "Built-in prototype example",
+  "license": "CC0-1.0",
+  "vehicle": "rally_pickup_v1",
+  "color": "#C74986"
+}

@@ -10,6 +10,10 @@ signal view_requested
 signal calibrate_requested
 signal orbit_requested(photo: bool)
 signal paint_requested
+signal paint_pack_requested(path: String)
+signal paint_pack_enabled
+signal paint_pack_disabled
+signal paint_pack_preview_closed
 signal exterior_requested
 signal preferences_requested
 signal preferences_applied(preferences: DrivingPreferences)
@@ -271,6 +275,14 @@ var _orbit_entry: Button
 var _orbit_tools: HBoxContainer
 var _orbit_back: Button
 var _orbit_hud_toggle: Button
+var _paint_pack_available := false
+var _paint_pack_entry: Button
+var _paint_pack_panel: PanelContainer
+var _paint_pack_dialog: FileDialog
+var _paint_pack_metadata: Label
+var _paint_pack_error: Label
+var _paint_pack_enable: Button
+var _paint_pack_disable: Button
 var _garage_finish: HBoxContainer
 var _garage_preferences: Button
 var _garage_paint: Button
@@ -610,6 +622,8 @@ func _build_overlay() -> void:
 	_orbit_back = _button(_orbit_tools, "BACK", Rect2(0, 0, 134, 48), INK, CREAM, 24, close_orbit)
 	_button(_orbit_tools, "RESET VIEW", Rect2(0, 0, 164, 48), CREAM, INK, 24, orbit.reset_view)
 	_orbit_hud_toggle = _button(_orbit_tools, "SHOW HUD", Rect2(0, 0, 160, 48), TEAL, INK, 24, _toggle_photo_hud)
+	if OS.is_debug_build():
+		_build_paint_pack_picker()
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
@@ -784,6 +798,61 @@ func set_replay_time(time: float, duration: float, playing: bool) -> void:
 	_replay_clock.text = "%s / %s" % [format_time(time), format_time(duration)]
 	_replay_pause.text = "PAUSE" if playing else "PLAY"
 
+
+func _build_paint_pack_picker() -> void:
+	_paint_pack_entry = _button(_orbit_tools, "PAINT PACK", Rect2(0, 0, 165, 48), TEAL, INK, 24, _toggle_paint_pack_picker)
+	_paint_pack_panel = PanelContainer.new()
+	_paint_pack_panel.position = Vector2(25, 95)
+	var style := _style(CREAM)
+	style.set_content_margin_all(14)
+	_paint_pack_panel.add_theme_stylebox_override("panel", style)
+	_overlay.add_child(_paint_pack_panel)
+	_paint_pack_panel.hide()
+	var rows := VBoxContainer.new()
+	rows.custom_minimum_size.x = 294
+	rows.add_theme_constant_override("separation", 10)
+	_paint_pack_panel.add_child(rows)
+	_paint_pack_dialog = FileDialog.new()
+	_paint_pack_dialog.title = "Choose Local Paint Pack"
+	_paint_pack_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_paint_pack_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_paint_pack_dialog.filters = PackedStringArray(["*.json ; JSON Paint Pack"])
+	_paint_pack_dialog.use_native_dialog = true
+	_paint_pack_dialog.file_selected.connect(paint_pack_requested.emit)
+	add_child(_paint_pack_dialog)
+	_button(rows, "CHOOSE JSON", Rect2(0, 0, 294, 43), INK, CREAM, 24, _paint_pack_dialog.popup_centered_ratio.bind(0.7))
+	_paint_pack_metadata = _label(rows, "", Rect2(), 18, INK)
+	_paint_pack_metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_paint_pack_error = _label(rows, "", Rect2(), 18, CORAL)
+	_paint_pack_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	rows.add_child(actions)
+	_paint_pack_enable = _button(actions, "ENABLE", Rect2(0, 0, 142, 43), CORAL, CREAM, 24, paint_pack_enabled.emit)
+	_paint_pack_disable = _button(actions, "DISABLE", Rect2(0, 0, 142, 43), INK, CREAM, 24, paint_pack_disabled.emit)
+	set_paint_pack(null, null)
+
+func _toggle_paint_pack_picker() -> void:
+	_paint_pack_panel.visible = not _paint_pack_panel.visible
+	if not _paint_pack_panel.visible:
+		paint_pack_preview_closed.emit()
+
+func set_paint_pack_available(available: bool) -> void:
+	_paint_pack_available = available
+
+func set_paint_pack(pack: LocalPaintPack, active: LocalPaintPack) -> void:
+	_paint_pack_metadata.visible = pack != null
+	if pack != null:
+		var state := "ENABLED" if pack == active else "PREVIEW"
+		_paint_pack_metadata.text = "%s    /    V%d\n%s    /    #%s\nAuthor  %s\nSource  %s\nLicense  %s" % [state, LocalPaintPack.FORMAT_VERSION, pack.id, pack.color.to_html(false).to_upper(), pack.author, pack.source, pack.license]
+	_paint_pack_enable.visible = pack != null and pack != active
+	_paint_pack_disable.visible = active != null
+	set_paint_pack_error("")
+
+func set_paint_pack_error(reason: String) -> void:
+	_paint_pack_error.text = reason
+	_paint_pack_error.visible = not reason.is_empty()
+	_paint_pack_panel.reset_size.call_deferred()
 
 func _build_preferences() -> void:
 	var page := Panel.new()
@@ -1653,6 +1722,11 @@ func show_overlay(kind: String) -> void:
 	_orbit_hud_toggle.visible = kind == "photo"
 	_orbit_hud_toggle.text = "SHOW HUD"
 	_orbit_tools.visible = orbit.visible
+	if OS.is_debug_build():
+		_paint_pack_entry.visible = kind == "inspect" and _paint_pack_available
+		if previous == "inspect" and kind != "inspect" and _paint_pack_panel.visible:
+			_paint_pack_panel.hide()
+			paint_pack_preview_closed.emit()
 	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map == Destination.PORT_ALDER)
 	_orbit_entry.text = "PHOTO MODE" if kind == "pause" else "INSPECT"
 	_garage_finish.visible = kind == "start"
