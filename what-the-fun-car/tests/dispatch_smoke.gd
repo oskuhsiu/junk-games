@@ -57,10 +57,10 @@ func _run() -> void:
 	_expect(game.course_index == 0, "Reverse course selection returns to Breakwater Bay")
 	for step in range(RacingGame.VEHICLE_IDS.size() - game.vehicle_index):
 		_tap(game.hud._vehicle, 0.9)
-	_expect(game.vehicle_index == 0 and game.event_index < 2, "Original cars cannot select Duty")
+	_expect(game.vehicle_index == 0 and game.duty == null, "Original cars cannot select Duty")
 	for attempt in range(3):
 		game.hud.event_previous_requested.emit()
-		_expect(game.event_index != RacingGame.DISPATCH, "Original cars must skip Duty in reverse event selection")
+		_expect(game.duty == null, "Original cars must skip Duty in reverse event selection")
 	_tap(game.hud._vehicle, 0.9)
 	_tap(game.hud._vehicle, 0.9)
 
