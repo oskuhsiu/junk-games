@@ -21,15 +21,19 @@ func _initialize() -> void:
 
 func _run() -> void:
 	assert(DirAccess.make_dir_recursive_absolute("res://build") == OK)
-	if "--cup-only" in OS.get_cmdline_user_args():
-		var passed := await _verify_cup()
+	var arguments := OS.get_cmdline_user_args()
+	var cup_only := "--cup-only" in arguments
+	var hot_seat_only := "--hot-seat-only" in arguments
+	var smoke_path := record_path
+	var passed := true
+	if not hot_seat_only:
+		passed = await _verify_cup()
+	if passed and not cup_only:
+		passed = await _verify_hot_seat()
+	if cup_only or hot_seat_only or not passed:
 		OS.delay_msec(100)
 		await process_frame
 		quit(0 if passed else 1)
-		return
-	var smoke_path := record_path
-	if not await _verify_cup():
-		quit(1)
 		return
 	record_path = smoke_path
 	var legacy := ConfigFile.new()
@@ -128,7 +132,7 @@ func _verify_cup() -> bool:
 	_tap(game.hud._drive_button)
 	for offset: float in [game.track.checkpoint_offsets[0], game.track.track_length]:
 		await _drive_through(offset)
-	assert(game.running and not game.finished and not game.hud._cup_confirm_button.is_visible_in_tree())
+	assert(game.running and not game.finished and not game.hud._session_continue_button.is_visible_in_tree())
 	assert(game.completed_laps == 0)
 	game.hud.restart_requested.emit()
 	var discarded := await _finish_session_lap(0.95)
@@ -138,7 +142,7 @@ func _verify_cup() -> bool:
 	var first := await _finish_session_lap()
 	assert(first < discarded)
 	assert(game.hud._result_splits[0].text.ends_with(game.hud.format_time(first)))
-	_tap(game.hud._cup_confirm_button)
+	_tap(game.hud._session_continue_button)
 	assert(game.course_index == 1 and game.hud._vehicle.disabled and not game.running)
 	saved.clear()
 	assert(saved.load(record_path) == OK)
@@ -174,7 +178,7 @@ func _verify_cup() -> bool:
 	_choose_event(RacingGame.CUP)
 	_tap(game.hud._drive_button)
 	await _finish_session_lap()
-	_tap(game.hud._cup_confirm_button)
+	_tap(game.hud._session_continue_button)
 	_tap(game.hud._cup_restart_button)
 	assert(game.course_index == 0 and game.vehicle_index == 1 and game.lap_time == 0.0)
 	saved.clear()
@@ -182,7 +186,7 @@ func _verify_cup() -> bool:
 	assert(saved.get_value(cup_section, "best_total_seconds") == best_total)
 	_tap(game.hud._drive_button)
 	var reset_first := await _finish_session_lap(0.90)
-	_tap(game.hud._cup_confirm_button)
+	_tap(game.hud._session_continue_button)
 	_tap(game.hud._drive_button)
 	var reset_second := await _finish_session_lap(0.90)
 	_assert_cup_result(reset_first, reset_second)
@@ -202,28 +206,135 @@ func _verify_cup() -> bool:
 	return true
 
 
+func _verify_hot_seat() -> bool:
+	record_path = "res://build/game-smoke-hot-seat-%d.cfg" % OS.get_process_id()
+	var solo_records := ConfigFile.new()
+	for course in range(COURSE_KEYS.size()):
+		for vehicle in range(3):
+			for event in range(EVENT_KEYS.size()):
+				solo_records.set_value(_section(course, vehicle, event), "best_lap_seconds", _solo_fixture_time(course, vehicle, event))
+	assert(solo_records.save(record_path) == OK)
+	_open_game()
+	await process_frame
+	_tap(game.hud._vehicle, 0.83)
+	_tap(game.hud._course, 0.83)
+	_tap(game.hud._opponent_button)
+	_tap(game.hud._garage_items)
+	assert(game.opponent_count == 1 and game.items_enabled)
+	_choose_event(RacingGame.HOT_SEAT)
+	assert(game.course_index == 1 and game.vehicle_index == 1)
+	var grid := game.track.get_spawn_transform()
+	assert(game.car.global_transform.is_equal_approx(grid))
+	_tap(game.hud._drive_button)
+	assert(game.opponents.is_empty() and game.tailwind == null and game.gates == null)
+	var first := await _finish_session_lap(1.0, true)
+	assert(game.hud._session_continue_button.text == "START PLAYER B" and game.hud._session_continue_button.is_visible_in_tree())
+	for split_label in game.hud._result_splits:
+		assert(split_label.text.is_empty())
+	var finish_position := game.car.global_position
+	for frame in range(30):
+		await physics_frame
+	assert(game.car.freeze and game.car.global_position.is_equal_approx(finish_position) and game.lap_time == first)
+
+	_tap(game.hud._session_continue_button)
+	assert(game.running and game._hot_seat_player_b and game.lap_time == 0.0)
+	assert(game.car.global_transform.is_equal_approx(grid))
+	_session_key(KEY_3, true, true)
+	for frame in range(20):
+		await physics_frame
+	assert(not Input.is_action_pressed("accelerate_max") and game.car.speed_kph < 2.0)
+	_session_key(KEY_3, false)
+	_press_pedal(false, 6)
+	_press_pedal(true, 7)
+	for frame in range(45):
+		await physics_frame
+	assert(Input.is_action_pressed("accelerate") and game.car.speed_kph > 5.0)
+	_press_pedal(false, 7)
+	for offset: float in [game.track.checkpoint_offsets[0], game.track.track_length]:
+		await _drive_through(offset)
+	assert(game.running and not game.finished and game.completed_laps == 0)
+	_session_key(KEY_R, true)
+	_session_key(KEY_R, false)
+	assert(game.running and game._hot_seat_player_b and game._hot_seat_first_seconds == first and game.lap_time == 0.0)
+	assert(game.car.global_transform.is_equal_approx(grid))
+	var second := await _finish_session_lap(0.92)
+	_assert_hot_seat_result(first, second, "A WINS")
+	print("PASS Hot Seat handoff: %.4f s vs %.4f s, held touch and key cleared, skipped gate rejected and B-only retry" % [first, second])
+
+	_tap(game.hud._retry_button)
+	assert(game.running and not game._hot_seat_player_b and game._hot_seat_first_seconds == 0.0 and game.lap_time == 0.0)
+	var rematch_first := await _finish_session_lap()
+	_tap(game.hud._session_continue_button)
+	var rematch_second := await _finish_session_lap()
+	_assert_hot_seat_result(rematch_first, rematch_second, "TIE")
+	await _reopen_game()
+	assert(game.event_index == 0)
+	for course in range(COURSE_KEYS.size()):
+		for vehicle in range(3):
+			for event in range(EVENT_KEYS.size()):
+				_select(course, vehicle, event)
+				assert(game.best_lap == _solo_fixture_time(course, vehicle, event))
+	var saved := ConfigFile.new()
+	assert(saved.load(record_path) == OK and saved.encode_to_text() == solo_records.encode_to_text())
+	game.queue_free()
+	await process_frame
+	print("PASS Hot Seat rematch: %.4f s vs %.4f s, tie and twelve untouched solo bests after reopen" % [rematch_first, rematch_second])
+	return true
+
+
+func _solo_fixture_time(course: int, vehicle: int, event: int) -> float:
+	return LEGACY_SECONDS + course * 20.0 + vehicle * 5.0 + event
+
+
+func _assert_hot_seat_result(first: float, second: float, outcome: String) -> void:
+	assert(game.hud._result_title.text == outcome)
+	assert(game.hud._result_splits[0].text == "PLAYER A    " + game.hud.format_time(first))
+	assert(game.hud._result_splits[1].text == "PLAYER B    " + game.hud.format_time(second))
+	assert(game.hud._retry_button.text == "REMATCH")
+
+
 func _assert_cup_result(first: float, second: float) -> void:
 	assert(game.hud._result_splits[0].text == "BREAKWATER BAY    " + game.hud.format_time(first))
 	assert(game.hud._result_splits[1].text == "RED MESA    " + game.hud.format_time(second))
 	assert(game.hud._result_time.text == game.hud.format_time(first + second))
 
 
-func _choose_event(event: int) -> void:
+func _choose_event(event: int, forward := true) -> void:
 	for step in range(20):
 		if game.event_index == event:
 			return
-		_tap(game.hud._event, 0.83)
+		_tap(game.hud._event, 0.83 if forward else 0.08)
 	assert(game.event_index == event, "Event is missing from the picker")
 
 
 func _tap(button: Button, horizontal := 0.5) -> void:
 	assert(button.is_visible_in_tree() and not button.disabled)
-	for pressed in [true, false]:
-		var event := InputEventScreenTouch.new()
-		event.index = 5
-		event.pressed = pressed
-		event.position = button.get_global_transform_with_canvas() * (button.size * Vector2(horizontal, 0.5))
-		root.push_input(event, true)
+	var position := button.get_global_transform_with_canvas() * (button.size * Vector2(horizontal, 0.5))
+	_session_touch(5, position, true)
+	_session_touch(5, position, false)
+
+
+func _press_pedal(pressed: bool, finger: int) -> void:
+	var pedal := game.hud._accelerator
+	var position := pedal.get_global_transform_with_canvas() * (pedal.texture_normal.get_size() * 0.5)
+	_session_touch(finger, position, pressed)
+
+
+func _session_touch(finger: int, position: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = finger
+	event.pressed = pressed
+	event.position = position
+	root.push_input(event, true)
+
+
+func _session_key(code: Key, pressed: bool, echo := false) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = pressed
+	event.echo = echo
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func _reopen_game() -> void:
@@ -233,8 +344,9 @@ func _reopen_game() -> void:
 	await process_frame
 
 
-func _finish_session_lap(pace := 1.0) -> float:
+func _finish_session_lap(pace := 1.0, hold_pedal := false) -> float:
 	assert(game.running)
+	var pedal_held := false
 	var distance := 0.0
 	var previous := game.track.progress_at(game.car.global_position)
 	for frame in range(12000):
@@ -247,6 +359,14 @@ func _finish_session_lap(pace := 1.0) -> float:
 		if travelled < 25.0:
 			distance += travelled
 		previous = progress
+		if hold_pedal and not pedal_held and game.track.track_length - progress < 30.0:
+			_press_pedal(true, 6)
+			_session_key(KEY_3, true)
+			pedal_held = true
+			assert(game.hud._gesture.action == &"accelerate" and Input.is_physical_key_pressed(KEY_3))
+	if hold_pedal:
+		assert(pedal_held and game.hud._gesture.action.is_empty())
+		assert(not Input.is_action_pressed("accelerate") and not Input.is_action_pressed("accelerate_max"))
 	CircuitDriver.release()
 	assert(game.finished and not game.running and game.completed_laps == 1)
 	assert(distance > game.track.track_length - 2.0 and game.splits.size() == 3)
@@ -268,12 +388,10 @@ func _select(course: int, vehicle: int, event: int) -> void:
 	else:
 		for step in range(backward):
 			game.hud.vehicle_previous_requested.emit()
+	_choose_event(0, false)
 	if game.course_index != course:
-		while game.event_index != 0:
-			game.hud.event_requested.emit()
 		game.hud.course_requested.emit()
-	while game.event_index != event:
-		game.hud.event_requested.emit()
+	_choose_event(event)
 	assert(game.course_index == course and game.vehicle_index == vehicle and game.event_index == event)
 
 

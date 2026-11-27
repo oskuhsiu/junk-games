@@ -71,6 +71,8 @@ const EXTRA_CALLS := {
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
 }
 const CUP := 16
+const HOT_SEAT := 17
+const DRIVE_ACTIONS: Array[StringName] = [&"accelerate", &"accelerate_fast", &"accelerate_max", &"reverse", &"brake", &"steer_left", &"steer_right"]
 const CUP_PROGRESS := "cup/bay_mesa_v1/progress"
 const CUP_RECORD := "cup/bay_mesa_v1/%s"
 static var CALLS := {
@@ -174,6 +176,9 @@ var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
 var _race_course := 0
 var _race_event := 0
 var _cup_first_seconds := 0.0
+var _hot_seat_player_b := false
+var _hot_seat_first_seconds := 0.0
+var _hot_seat_echo_blocked: Array[StringName] = []
 var _view_chosen := false
 var _motion_scale := 1.0
 var _fov_offset := 0.0
@@ -219,7 +224,7 @@ func _ready() -> void:
 		_set_replay_time(fraction * best_trace.times[-1]))
 	hud.pause_requested.connect(toggle_pause)
 	hud.restart_requested.connect(restart_run)
-	hud.cup_confirm_requested.connect(_confirm_cup_stage)
+	hud.session_continue_requested.connect(_continue_session)
 	hud.cup_restart_requested.connect(_restart_cup)
 	hud.view_requested.connect(switch_view)
 	hud.calibrate_requested.connect(_calibrate)
@@ -429,7 +434,7 @@ func _cycle_course(direction: int = 1) -> void:
 		return
 	if event_index in [RAIL_CROSSING, FOG_TRIAL]:
 		event_index = _race_event
-	if event_index >= DISPATCH and event_index not in [REVERSE_TRIAL, THREE_LAP]:
+	if event_index >= DISPATCH and event_index not in [REVERSE_TRIAL, THREE_LAP, HOT_SEAT]:
 		return
 	course_index = posmod(course_index + direction, COURSE_NAMES.size())
 	_race_course = course_index
@@ -444,7 +449,7 @@ func _cycle_vehicle(direction: int = 1) -> void:
 	if _started or (not free_drive and event_index == CUP and course_index == 1):
 		return
 	vehicle_index = posmod(vehicle_index + direction, VEHICLE_IDS.size())
-	if free_drive or event_index == CUP:
+	if free_drive or event_index in [CUP, HOT_SEAT]:
 		_build_car()
 		_enter_grid()
 		return
@@ -475,7 +480,7 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(SIGNAL_PRACTICE)
 	if bay_selected:
 		available.append(REVERSE_TRIAL)
-	available.append_array([THREE_LAP, CUP])
+	available.append_array([THREE_LAP, CUP, HOT_SEAT])
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
@@ -498,7 +503,8 @@ func _cycle_event(direction: int = 1) -> void:
 	else:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
-		_race_event = event_index
+		if event_index != HOT_SEAT:
+			_race_event = event_index
 		if course_index != _race_course:
 			course_index = _race_course
 			_build_course()
@@ -523,8 +529,22 @@ func _store_cup_progress() -> void:
 	_save_record()
 
 
+func _continue_session() -> void:
+	if not finished or free_drive:
+		return
+	match event_index:
+		CUP:
+			_confirm_cup_stage()
+		HOT_SEAT:
+			if not _hot_seat_player_b:
+				_hot_seat_player_b = true
+				_release_hot_seat_input()
+				_prepare_attempt()
+				start_run()
+
+
 func _confirm_cup_stage() -> void:
-	if event_index != CUP or course_index != 0 or not finished:
+	if course_index != 0:
 		return
 	_cup_first_seconds = lap_time
 	_store_cup_progress()
@@ -828,6 +848,9 @@ func _prepare_attempt() -> void:
 
 
 func _enter_grid() -> void:
+	_hot_seat_player_b = false
+	_hot_seat_first_seconds = 0.0
+	_hot_seat_echo_blocked.clear()
 	_prepare_attempt()
 	if free_drive:
 		best_lap = 0.0
@@ -855,6 +878,11 @@ func _enter_grid() -> void:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Coast & Canyon Cup", track.track_length, 0.0)
 		hud.set_cup_selection(course_index + 1, _cup_best())
+		_update_race_hud()
+	elif event_index == HOT_SEAT:
+		best_lap = 0.0
+		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Hot Seat", track.track_length, 0.0)
+		hud.set_hot_seat_selection()
 		_update_race_hud()
 	else:
 		best_lap = 0.0 if duty != null else float(_record.get_value(_record_section(), "best_lap_seconds", 0.0))
@@ -1295,7 +1323,7 @@ func _advance_race(delta: float, progress: float) -> void:
 				splits.append(sector_time)
 				_sector_start = crossing_time
 				var split_message := "SECTOR %d  /  %.2f s" % [splits.size(), sector_time]
-				if event_index != CUP:
+				if event_index not in [CUP, HOT_SEAT]:
 					var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
 					if reference.size() == 3:
 						split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
@@ -1346,6 +1374,8 @@ func _update_race_hud() -> void:
 		hud.set_coastal_progress(_next_checkpoint, track.checkpoint_offsets.size())
 	if event_index == CUP:
 		hud.set_session_progress("STAGE %d / 2" % (course_index + 1))
+	elif event_index == HOT_SEAT:
+		hud.set_session_progress("PLAYER B" if _hot_seat_player_b else "PLAYER A")
 
 
 func _update_trial_hud() -> void:
@@ -1759,6 +1789,10 @@ func restart_run() -> void:
 		hud.show_overlay("flight")
 		_update_flight_hud(flight.uses_road_controls())
 		return
+	if not free_drive and event_index == HOT_SEAT and finished:
+		_hot_seat_player_b = false
+		_hot_seat_first_seconds = 0.0
+		_release_hot_seat_input()
 	_prepare_attempt()
 	start_run()
 
@@ -1892,6 +1926,9 @@ func _complete_lap() -> void:
 	if event_index == CUP:
 		_complete_cup_stage()
 		return
+	if event_index == HOT_SEAT:
+		_complete_hot_seat_turn()
+		return
 	var new_record := best_lap <= 0.0 or score_time < best_lap
 	if new_record:
 		best_lap = score_time
@@ -1933,6 +1970,23 @@ func _complete_cup_stage() -> void:
 		_save_record()
 	hud.set_cup_result(COURSE_NAMES, _cup_first_seconds, lap_time, _cup_best(), new_best)
 	_show_result(new_best)
+
+
+func _complete_hot_seat_turn() -> void:
+	if _hot_seat_player_b:
+		hud.set_hot_seat_result(_hot_seat_first_seconds, lap_time)
+	else:
+		_hot_seat_first_seconds = lap_time
+		hud.set_hot_seat_handoff()
+	_show_result(false)
+	_release_hot_seat_input()
+
+
+func _release_hot_seat_input() -> void:
+	_hot_seat_echo_blocked.assign(DRIVE_ACTIONS)
+	for action in DRIVE_ACTIONS:
+		Input.action_release(action)
+	controls.sample(0.0)
 
 
 func _complete_duty() -> void:
@@ -2030,6 +2084,15 @@ func _uses_road_gamepad() -> bool:
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadMotion and _uses_road_gamepad():
 		controls.set_gamepad_axis(event)
+	if _hot_seat_echo_blocked.is_empty() or not event is InputEventKey or not event.pressed:
+		return
+	for action in DRIVE_ACTIONS:
+		if not _hot_seat_echo_blocked.has(action) or not event.is_action(action):
+			continue
+		if event.echo:
+			Input.action_release(action)
+		else:
+			_hot_seat_echo_blocked.erase(action)
 
 
 func _notification(what: int) -> void:
@@ -2080,8 +2143,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_ENTER:
-			if finished and event_index == CUP and course_index == 0 and not free_drive:
-				_confirm_cup_stage()
+			if finished and not free_drive and ((event_index == CUP and course_index == 0) or (event_index == HOT_SEAT and not _hot_seat_player_b)):
+				_continue_session()
 			elif finished:
 				restart_run()
 			elif not running:

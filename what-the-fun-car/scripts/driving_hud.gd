@@ -4,7 +4,7 @@ extends Control
 signal start_requested
 signal pause_requested
 signal restart_requested
-signal cup_confirm_requested
+signal session_continue_requested
 signal cup_restart_requested
 signal view_requested
 signal calibrate_requested
@@ -302,7 +302,7 @@ var _place: Label
 var _event_detail: Label
 var _menu_best: Label
 var _cup_restart_button: Button
-var _cup_confirm_button: Button
+var _session_continue_button: Button
 var _result_heading: Label
 var _result_time: Label
 var _result_best: Label
@@ -715,8 +715,8 @@ func _build_overlay() -> void:
 	_replay_button.add_theme_color_override("font_disabled_color", INK)
 	_replay_button.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
-	_cup_confirm_button = _button(result, "NEXT STAGE", Rect2(35, 602, 242, 58), CORAL, CREAM, 34, cup_confirm_requested.emit)
-	_cup_confirm_button.name = "NextStage"
+	_session_continue_button = _button(result, "NEXT STAGE", Rect2(35, 602, 242, 58), CORAL, CREAM, 32, session_continue_requested.emit)
+	_session_continue_button.name = "SessionContinue"
 	_result_return = _button(result, "CHANGE EVENT", Rect2(35, 672, 402, 42), TEAL, INK, 25, func() -> void:
 		if _free_drive:
 			free_drive_requested.emit()
@@ -1087,10 +1087,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_set_picker_locked(_vehicle, false)
 	_course_caption.text = "COURSE"
 	_cup_restart_button.hide()
-	_cup_confirm_button.hide()
-	_retry_button.position.x = 35
-	_retry_button.custom_minimum_size.x = 402
-	_retry_button.size.x = 402
+	_set_session_result_actions("RETRY")
 	_result_title.add_theme_font_size_override("font_size", 97)
 	_start_brand.text = "POSTCARD RALLY"
 	_start_line_one.text = "WHAT THE"
@@ -1183,10 +1180,58 @@ func set_cup_result(courses: Array, first_seconds: float, lap_seconds: float, be
 	_result_stamps.text = ""
 	for mark in _stamp_marks:
 		mark.hide()
-	_cup_confirm_button.visible = not final_stage
-	_retry_button.custom_minimum_size.x = 150 if not final_stage else 402
+	_set_session_result_actions("RETRY", "" if final_stage else "NEXT STAGE")
+
+
+func set_hot_seat_selection() -> void:
+	_best.hide()
+	_event_detail.text = "One lap each. Pass the controls between turns."
+	_menu_best.text = ""
+	_drive_button.text = "PLAYER A"
+	_drive_button.add_theme_font_size_override("font_size", 32)
+
+
+func set_hot_seat_handoff() -> void:
+	_result_heading.text = "HOT SEAT"
+	_result_title.text = "PASS IT"
+	_result_title.add_theme_font_size_override("font_size", 79)
+	_result_time.text = "PLAYER B"
+	_result_penalty.text = ""
+	_result_best.text = ""
+	for split_label in _result_splits:
+		split_label.text = ""
+	_result_stamps.text = ""
+	for mark in _stamp_marks:
+		mark.hide()
+	_set_session_result_actions("RETRY A", "START PLAYER B")
+
+
+func set_hot_seat_result(first_seconds: float, second_seconds: float) -> void:
+	var first_time := format_time(first_seconds)
+	var second_time := format_time(second_seconds)
+	_result_heading.text = "HOT SEAT"
+	_result_title.text = "TIE" if first_time == second_time else ("A WINS" if first_seconds < second_seconds else "B WINS")
+	_result_title.add_theme_font_size_override("font_size", 79)
+	_result_time.text = format_time(minf(first_seconds, second_seconds))
+	_result_penalty.text = ""
+	_result_best.text = ""
+	_result_splits[0].text = "PLAYER A    " + first_time
+	_result_splits[1].text = "PLAYER B    " + second_time
+	_result_splits[2].text = ""
+	_result_stamps.text = ""
+	for mark in _stamp_marks:
+		mark.hide()
+	_set_session_result_actions("REMATCH")
+
+
+func _set_session_result_actions(retry_caption: String, continue_caption: String = "") -> void:
+	var handoff := not continue_caption.is_empty()
+	_session_continue_button.visible = handoff
+	_session_continue_button.text = continue_caption
+	_retry_button.text = retry_caption
+	_retry_button.custom_minimum_size.x = 150 if handoff else 402
 	_retry_button.size.x = _retry_button.custom_minimum_size.x
-	_retry_button.position.x = 287 if not final_stage else 35
+	_retry_button.position.x = 287 if handoff else 35
 
 
 func set_free_drive_selection(at_airfield: bool) -> void:
@@ -1558,7 +1603,7 @@ func show_overlay(kind: String) -> void:
 			if previous == "replay":
 				_replay_button.grab_focus()
 			else:
-				(_cup_confirm_button if _cup_confirm_button.visible else _retry_button).grab_focus()
+				(_session_continue_button if _session_continue_button.visible else _retry_button).grab_focus()
 		"inspect", "photo":
 			_orbit_back.grab_focus()
 		"preferences":
