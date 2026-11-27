@@ -486,7 +486,7 @@ func _orchard() -> void:
 
 
 func _district_sign() -> void:
-	_pose = Transform3D(Basis.IDENTITY, Vector3(12.8, 0, 12.4))
+	_pose = Transform3D(Basis.IDENTITY, Layout.MARKET_SIGN)
 	var post := StaticBody3D.new()
 	post.name = "MarketDirectionPost"
 	post.transform = _pose

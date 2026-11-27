@@ -18,6 +18,8 @@ const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const PortLayout = preload("res://scripts/port_alder_layout.gd")
 const REPAIR_SECONDS := 3.0
+const MARKET_RADIO_RADIUS := 25.0
+const MARKET_CAPTION_SECONDS := 8.0
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
@@ -100,6 +102,8 @@ var event_index := 0
 var free_drive := false
 var distance_driven := 0.0
 var _repair_remaining := 0.0
+var _market_radio_played := false
+var _market_caption_remaining := 0.0
 var running := false
 var finished := false
 var laps_required: int:
@@ -587,6 +591,11 @@ func _prepare_attempt() -> void:
 	distance_driven = 0.0
 	_repair_remaining = 0.0
 	hud.set_repair_action("")
+	_market_radio_played = false
+	_market_caption_remaining = 0.0
+	audio.market_radio.stop()
+	audio.market_radio.stream_paused = false
+	hud.set_market_caption(false)
 	_paused_velocity = Vector3.ZERO
 	_paused_angular_velocity = Vector3.ZERO
 	lap_time = 0.0
@@ -732,6 +741,21 @@ func _update_free_drive_hud() -> void:
 		return
 	var area := track as PortAlder
 	hud.set_free_drive_progress(area.district_at(Vector2(car.position.x, car.position.z)), distance_driven, -car.global_basis.z)
+
+
+func _update_market_radio(delta: float) -> void:
+	if _market_caption_remaining > 0.0:
+		_market_caption_remaining = maxf(0.0, _market_caption_remaining - delta)
+		if is_zero_approx(_market_caption_remaining):
+			_market_caption_remaining = 0.0
+			hud.set_market_caption(false)
+	elif not _market_radio_played:
+		var offset := car.global_position - PortLayout.MARKET_SIGN
+		if Vector2(offset.x, offset.z).length_squared() <= MARKET_RADIO_RADIUS * MARKET_RADIO_RADIUS:
+			_market_radio_played = true
+			_market_caption_remaining = MARKET_CAPTION_SECONDS
+			audio.market_radio.play()
+			hud.set_market_caption(true)
 
 
 func leave_free_drive() -> void:
@@ -1227,6 +1251,7 @@ func _process(delta: float) -> void:
 			destination = DESTINATION_SOUNDS[hud.selected_free_drive_map]
 			_update_free_drive_hud()
 			if _port_exploration():
+				_update_market_radio(delta)
 				if _repair_remaining > 0.0:
 					hud.set_repair_action("CANCEL  %.1fs" % _repair_remaining)
 				else:
@@ -1398,6 +1423,7 @@ func start_run() -> void:
 		_tailwind_changed(car)
 	_started = true
 	running = true
+	audio.market_radio.stream_paused = false
 	car.set_physics_process(true)
 	for rival in opponents:
 		rival.set_racing(true)
@@ -1424,6 +1450,7 @@ func toggle_pause() -> void:
 	_paused_velocity = car.linear_velocity
 	_paused_angular_velocity = car.angular_velocity
 	running = false
+	audio.market_radio.stream_paused = true
 	if free_drive:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
 	if duty != null:
