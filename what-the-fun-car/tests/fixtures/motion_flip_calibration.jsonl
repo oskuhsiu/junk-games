@@ -1,0 +1,11 @@
+{"version": 1}
+{"time_usec": 0, "basis": "screen", "gravity": [0.0, -9.81, 0.0], "calibrate": false, "expected": {"roll_rad": -0.0, "steering": 0.0, "opposite_bottom": false}}
+{"time_usec": 100000, "basis": "screen", "gravity": [8.4957092111, 4.905, 0.0], "calibrate": false, "expected": {"roll_rad": -2.0943951024, "steering": 1.0, "opposite_bottom": false}}
+{"time_usec": 200000, "basis": "ipad_device", "gravity": [5.0525235149, -8.4088112199, 0.0], "calibrate": false, "expected": {"roll_rad": -2.1118483949, "steering": -1.0, "opposite_bottom": true}}
+{"time_usec": 300000, "basis": "ipad_device", "gravity": [9.4757323559, -2.5390148325, 0.0], "calibrate": false, "expected": {"roll_rad": -2.8797932658, "steering": -0.3611111111, "opposite_bottom": true}}
+{"time_usec": 400000, "basis": "ipad_device", "gravity": [0.0, 0.0, -9.81], "calibrate": false, "expected": {"roll_rad": -2.8797932658, "steering": -0.3611111111, "opposite_bottom": true}}
+{"time_usec": 500000, "basis": "ipad_device", "gravity": [9.4757323559, -2.5390148325, 0.0], "calibrate": true, "expected": {"roll_rad": -2.8797932658, "steering": 0.0, "opposite_bottom": true}}
+{"time_usec": 600000, "basis": "ipad_device", "gravity": [9.4757323559, -2.5390148325, 0.0], "calibrate": false, "expected": {"roll_rad": -2.8797932658, "steering": 0.0, "opposite_bottom": true}}
+{"time_usec": 700000, "basis": "screen", "gravity": [1.3652881204, 9.7145297544, 0.0], "calibrate": false, "expected": {"roll_rad": -3.0019663134, "steering": 0.1388888889, "opposite_bottom": true}}
+{"time_usec": 800000, "basis": "screen", "gravity": [8.4957092111, -4.905, 0.0], "calibrate": false, "expected": {"roll_rad": -1.0471975512, "steering": -1.0, "opposite_bottom": true}}
+{"time_usec": 900000, "basis": "screen", "gravity": [8.4088112199, -5.0525235149, 0.0], "calibrate": false, "expected": {"roll_rad": -1.0297442587, "steering": 1.0, "opposite_bottom": false}}
