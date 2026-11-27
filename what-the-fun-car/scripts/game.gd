@@ -12,6 +12,7 @@ const LapTrace = preload("res://scripts/lap_trace.gd")
 const DrivingLesson = preload("res://scripts/driving_lesson.gd")
 const PostcardEditor := preload("res://scripts/postcard_editor.gd")
 const POSTCARD_EDITOR := 20
+const SEEDED_POSTCARD := 21
 const Gates = preload("res://scripts/stamp_gates.gd")
 const Duty = preload("res://scripts/dispatch_duty.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
@@ -490,8 +491,10 @@ func _cycle_event(direction: int = 1) -> void:
 	available.append_array([THREE_LAP, CUP, HOT_SEAT])
 	if vehicle_index == 0:
 		available.append(DRIVING_LESSON)
-	if OS.is_debug_build() and vehicle_index == 0 and bay_selected:
-		available.append(POSTCARD_EDITOR)
+	if vehicle_index == 0 and bay_selected:
+		if OS.is_debug_build():
+			available.append(POSTCARD_EDITOR)
+		available.append(SEEDED_POSTCARD)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
@@ -507,7 +510,7 @@ func _cycle_event(direction: int = 1) -> void:
 		if course_index != route_course:
 			course_index = route_course
 			_build_course()
-	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR]:
+	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR, SEEDED_POSTCARD]:
 		if course_index != 0:
 			course_index = 0
 			_build_course()
@@ -583,7 +586,7 @@ func _cup_best() -> float:
 
 
 func _change_event() -> void:
-	var return_to_editor := not free_drive and event_index == POSTCARD_EDITOR and _started
+	var return_to_editor := _is_postcard() and _started
 	_destination_trial_selected = false
 	if lesson != null:
 		event_index = _race_event
@@ -592,7 +595,7 @@ func _change_event() -> void:
 			_build_course()
 	_enter_grid()
 	if return_to_editor:
-		postcard.open(track)
+		postcard.open(track, event_index == SEEDED_POSTCARD)
 
 
 func _allows_rivals() -> bool:
@@ -906,10 +909,10 @@ func _enter_grid() -> void:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], "Drift Challenge", track.track_length, 0.0)
 		hud.set_drift_selection(int(_record.get_value(DRIFT_RECORD, "best_points", -1)))
-	elif event_index == POSTCARD_EDITOR:
+	elif _is_postcard():
 		best_lap = 0.0
-		hud.set_selection(COURSE_NAMES[0], VEHICLE_NAMES[0], "Postcard Editor", track.track_length, 0.0)
-		hud.set_postcard_selection()
+		hud.set_selection(COURSE_NAMES[0], VEHICLE_NAMES[0], "Seeded Postcard" if event_index == SEEDED_POSTCARD else "Postcard Editor", track.track_length, 0.0)
+		hud.set_postcard_selection(event_index == SEEDED_POSTCARD)
 	elif trial != null:
 		best_lap = 0.0
 		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], trial.title, 0.0, 0.0)
@@ -1023,7 +1026,7 @@ func leave_free_drive() -> void:
 		_restore_cup()
 	var selected_id: String = VEHICLE_IDS[vehicle_index]
 	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id))
-	if missing_call or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE, DRIVING_LESSON] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
+	if missing_call or _is_postcard() or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE, DRIVING_LESSON] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
 	_build_course()
@@ -1389,7 +1392,7 @@ func _advance_race(delta: float, progress: float) -> void:
 				splits.append(sector_time)
 				_sector_start = crossing_time
 				var split_message := "SECTOR %d  /  %.2f s" % [splits.size(), sector_time]
-				if event_index not in [CUP, HOT_SEAT, POSTCARD_EDITOR]:
+				if event_index not in [CUP, HOT_SEAT] and not _is_postcard():
 					var reference: Array = _record.get_value(_record_section(), "sector_seconds", [])
 					if reference.size() == 3:
 						split_message += "   /   %+.2f s VS BEST" % (sector_time - float(reference[splits.size() - 1]))
@@ -1760,11 +1763,15 @@ func _update_wreck_camera(delta: float) -> void:
 	car.visible = camera_mode != 0 or blend >= 0.5 or eye.distance_to(subject) > 1.8 * car.chase_scale
 
 
+func _is_postcard() -> bool:
+	return not free_drive and event_index in [POSTCARD_EDITOR, SEEDED_POSTCARD]
+
+
 func _start_postcard_attempt() -> void:
 	_prepare_attempt()
 	gates = Gates.new()
 	track.add_child(gates)
-	gates.setup(track, postcard.placements)
+	gates.setup(track, postcard.seed_map.placements if event_index == SEEDED_POSTCARD else postcard.placements)
 	_update_race_hud()
 	start_run()
 
@@ -1777,8 +1784,8 @@ func start_run() -> void:
 		return
 	if not free_drive and event_index == CUP and course_index == 1 and not _record.has_section(CUP_PROGRESS):
 		_store_cup_progress()
-	if not free_drive and event_index == POSTCARD_EDITOR and gates == null:
-		postcard.open(track)
+	if _is_postcard() and gates == null:
+		postcard.open(track, event_index == SEEDED_POSTCARD)
 		return
 	car.freeze = _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	if free_drive:
@@ -1862,7 +1869,7 @@ func toggle_pause() -> void:
 
 
 func restart_run() -> void:
-	if not free_drive and event_index == POSTCARD_EDITOR and flight == null:
+	if _is_postcard() and flight == null:
 		_start_postcard_attempt()
 		return
 	if flight != null:
@@ -2020,7 +2027,7 @@ func _complete_lap() -> void:
 	if event_index == HOT_SEAT:
 		_complete_hot_seat_turn()
 		return
-	var new_record := event_index != POSTCARD_EDITOR and (best_lap <= 0.0 or score_time < best_lap)
+	var new_record := not _is_postcard() and (best_lap <= 0.0 or score_time < best_lap)
 	if new_record:
 		best_lap = score_time
 		var section := _record_section()
@@ -2211,7 +2218,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			hud.close_orbit()
 		get_viewport().set_input_as_handled()
 		return
-	if hud._overlay_kind == "postcard":
+	if hud._overlay_kind in ["postcard", "postcard_seed"]:
 		if event.physical_keycode == KEY_ESCAPE:
 			hud.show_overlay("start")
 		get_viewport().set_input_as_handled()

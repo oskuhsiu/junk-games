@@ -7,6 +7,8 @@ const LANES := [-3.2, 0.0, 3.2]
 const LANE_NAMES := ["LEFT", "CENTRE", "RIGHT"]
 const EMPTY := Vector2(-1.0, 0.0)
 const DRAFT_VERSION := 1
+const GENERATOR_VERSION := 1
+const SEED_SECTIONS := [Vector2i(200, 240), Vector2i(553, 593), Vector2i(829, 869)]
 
 class DraftMap extends DrivingHud.CourseMap:
 	signal placed(metres: float)
@@ -53,6 +55,10 @@ class DraftMap extends DrivingHud.CourseMap:
 
 var placements := PackedVector2Array([EMPTY, EMPTY, EMPTY])
 var map := DraftMap.new()
+var seed_map := DraftMap.new()
+var seed_input := LineEdit.new()
+var _seed_status: Label
+var _seed_run: Button
 var selected := 0
 var _hud: DrivingHud
 var _page: Control
@@ -89,7 +95,43 @@ func setup(hud: DrivingHud, path: String) -> void:
 	hud._button(_page, "TEST LAP  ›", Rect2(241, 632, 196, 48), hud.CORAL, hud.CREAM, 28, _submit.bind(true))
 	hud._button(_page, "GARAGE", Rect2(35, 693, 402, 44), hud.INK, hud.CREAM, 24, hud.show_overlay.bind("start"))
 
-func open(track: RacingTrack) -> void:
+	var seed_page := hud._page("postcard_seed")
+	seed_page.hide()
+	hud._label(seed_page, "BREAKWATER BAY", Rect2(35, 143, 402, 29), 23, hud.INK, true)
+	hud._label(seed_page, "SEEDED POSTCARD", Rect2(31, 171, 410, 68), 53, hud.INK, true)
+	seed_map.position = map.position
+	seed_map.size = map.size
+	seed_map.selected = -1
+	seed_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seed_page.add_child(seed_map)
+	hud._label(seed_page, "SEED   /   0–999999", Rect2(35, 470, 402, 29), 22, hud.INK, true)
+	seed_input.text = "0"
+	seed_input.accessibility_name = "Postcard seed, zero to 999999"
+	seed_input.select_all_on_focus = true
+	seed_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	seed_input.position = Vector2(35, 508)
+	seed_input.size = Vector2(402, 50)
+	seed_input.add_theme_font_override("font", hud.BODY_FONT)
+	seed_input.add_theme_font_size_override("font_size", 26)
+	seed_page.add_child(seed_input)
+	seed_input.gui_input.connect(func(input: InputEvent) -> void:
+		if input is InputEventScreenTouch and input.pressed and input.device != InputEvent.DEVICE_ID_EMULATION:
+			seed_input.grab_focus()
+			seed_input.edit()
+			seed_input.accept_event()
+	)
+	_seed_status = hud._label(seed_page, "", Rect2(35, 577, 402, 48), 20, hud.INK)
+	_seed_run = hud._button(seed_page, "TEST LAP  ›", Rect2(35, 632, 402, 48), hud.CORAL, hud.CREAM, 28, trial_requested.emit)
+	hud._button(seed_page, "GARAGE", Rect2(35, 693, 402, 44), hud.INK, hud.CREAM, 24, hud.show_overlay.bind("start"))
+	seed_input.text_changed.connect(_preview_seed)
+
+func open(track: RacingTrack, seeded: bool) -> void:
+	if seeded:
+		seed_map.track = track
+		seed_map.set_course(track.curve)
+		_preview_seed(seed_input.text)
+		_hud.show_overlay("postcard_seed")
+		return
 	map.track = track
 	map.set_course(track.curve)
 	var message := ""
@@ -163,3 +205,26 @@ func _submit(run: bool) -> void:
 	_refresh("Draft saved.")
 	if run:
 		trial_requested.emit()
+
+
+func _preview_seed(value: String) -> void:
+	if value.length() > 6 or not value.is_valid_int() or value.begins_with("+") or value.begins_with("-"):
+		seed_map.placements.clear()
+		_seed_status.text = "Enter a whole number from 0 to 999999."
+		_seed_run.disabled = true
+	else:
+		var number := value.to_int()
+		seed_map.placements = generate(number)
+		_seed_status.text = "SEED %d   /   GENERATOR V%d" % [number, GENERATOR_VERSION]
+		_seed_run.disabled = false
+	seed_map.queue_redraw()
+
+static func generate(number: int) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	var state := number + 1
+	for section: Vector2i in SEED_SECTIONS:
+		state = (state * 48271) % 2147483647
+		var metres := section.x + state % (section.y - section.x + 1)
+		state = (state * 48271) % 2147483647
+		result.append(Vector2(metres, LANES[state % LANES.size()]))
+	return result

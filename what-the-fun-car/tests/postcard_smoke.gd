@@ -15,6 +15,15 @@ func _run() -> void:
 	record.set_value(STOCK, "best_lap_seconds", 71.25)
 	assert(record.save(path) == OK)
 	var record_digest := FileAccess.get_sha256(path)
+	if "--seed-check" in OS.get_cmdline_user_args():
+		game = preload("res://scenes/main.tscn").instantiate()
+		game.record_path = path
+		root.add_child(game)
+		await process_frame
+		await _open_event(game.SEEDED_POSTCARD, false)
+		await _check_seeds(false)
+		await _shutdown()
+		return
 	var draft := PackedVector2Array()
 	for touch: bool in [false, true]:
 		game = preload("res://scenes/main.tscn").instantiate()
@@ -63,6 +72,12 @@ func _run() -> void:
 		assert(is_equal_approx(game.gates.offsets[i], game.track.track_length * game.Gates.FRACTIONS[i]))
 		assert(is_equal_approx(game.gates.lane_centres[i], game.Gates.LANES[i]))
 	print("PASS official stamp placements and record unchanged")
+	await _open_event(game.SEEDED_POSTCARD, true)
+	await _check_seeds(true)
+	assert(FileAccess.get_sha256(path) == record_digest)
+	await _shutdown()
+
+func _shutdown() -> void:
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(120)
@@ -76,7 +91,7 @@ func _open_event(id: int, touch: bool) -> void:
 		await _press(game.hud._event, touch)
 	assert(game.event_index == id)
 	await _press(game.hud._drive_button, touch)
-	assert(game.hud._overlay_kind == "postcard")
+	assert(game.hud._overlay_kind == ("postcard_seed" if id == game.SEEDED_POSTCARD else "postcard"))
 
 func _drive() -> void:
 	assert(game.running)
@@ -122,3 +137,63 @@ func _pointer(control: Control, local: Vector2, touch: bool) -> void:
 			event.pressed = pressed
 			root.push_input(event, true)
 		await process_frame
+
+func _check_seeds(drive: bool) -> void:
+	var editor := game.postcard
+	var seeds: Array[int] = [0, 1, 999999]
+	for i in 97:
+		seeds.append((3793 + i * 9973) % 1000000)
+	var routes := PackedStringArray()
+	for seed_number in seeds:
+		var gates := editor.generate(seed_number)
+		assert(gates.size() == 3 and editor.problem(gates, game.track).is_empty())
+		routes.append(str(gates))
+	assert(routes[0] != routes[1] or routes[1] != routes[2])
+	print("PASS 100 valid seed layouts, generator V%d, sha256 %s" % [editor.GENERATOR_VERSION, "|".join(routes).sha256_text()])
+	for invalid in ["", "-1", "2.5", "1000000", "abc", "+1"]:
+		await _type_seed(invalid)
+		assert(editor._seed_run.disabled and game.hud._overlay_kind == "postcard_seed")
+		assert(editor.seed_map.placements.is_empty())
+	for i in (10 if drive else 3):
+		await _type_seed(str(seeds[i]))
+		var gates := editor.generate(seeds[i])
+		assert(editor.seed_map.placements == gates and not editor._seed_run.disabled)
+		assert(editor._seed_status.text == "SEED %d   /   GENERATOR V1" % seeds[i])
+		if drive:
+			await _press(editor._seed_run, true)
+			for gate in 3:
+				assert(game.gates.offsets[gate] == gates[gate].x and game.gates.lane_centres[gate] == gates[gate].y)
+			await _drive()
+			print("PASS physical seed %d: 3/3, %.2f s, %s" % [seeds[i], game.lap_time, gates])
+			if i == 0:
+				await _press(game.hud._retry_button, false)
+				assert(game.running and game.stamps == 0)
+				for gate in 3:
+					assert(game.gates.offsets[gate] == gates[gate].x and game.gates.lane_centres[gate] == gates[gate].y)
+				game.hud.pause_requested.emit()
+				await _press(game.hud._pause_garage, true)
+			else:
+				await _press(game.hud._result_return, true)
+			assert(game.hud._overlay_kind == "postcard_seed" and editor.seed_map.placements == gates)
+	print("PASS seed entry, version, deterministic preview and invalid input")
+
+func _type_seed(value: String) -> void:
+	var field := game.postcard.seed_input
+	await _pointer(field, field.size * 0.5, false)
+	field.select_all()
+	var clear := InputEventKey.new()
+	clear.pressed = true
+	clear.keycode = KEY_BACKSPACE
+	root.push_input(clear, true)
+	clear.pressed = false
+	root.push_input(clear, true)
+	for index in value.length():
+		var event := InputEventKey.new()
+		event.pressed = true
+		event.unicode = value.unicode_at(index)
+		event.keycode = value.to_upper().unicode_at(index) as Key
+		root.push_input(event, true)
+		event.pressed = false
+		root.push_input(event, true)
+	await process_frame
+	assert(field.text == value)
