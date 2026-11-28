@@ -35,7 +35,7 @@ func _run() -> void:
 
 func _verify_stations() -> void:
 	var network: RefCounted = network_script.new()
-	_check(network.stations.size() == 4, "Four ordered stations are available")
+	_check(network.stations.size() == 6, "Six passenger stations are available")
 	var next: Dictionary = network.next_station(false)
 	_check(next.station_id == "orchard" and roundi(next.distance_m) == 308, "Forward spawn preview is Orchard at 308m", next)
 	network.throw_points(false)
@@ -43,7 +43,11 @@ func _verify_stations() -> void:
 	_check(next.station_id == "kiln" and roundi(next.distance_m) == 369, "Station preview immediately follows changed West Points", next)
 	network.reset()
 	next = network.next_station(true)
-	_check(next.station_id == "east" and roundi(next.distance_m) == 864, "Reverse spawn preview is East Return at 864m", next)
+	_check(next.station_id == "quay" and roundi(next.distance_m) == 418, "Reverse spawn preview is North Quay at 418m", next)
+	network.throw_points(true)
+	next = network.next_station(true)
+	_check(next.station_id == "reed" and roundi(next.distance_m) == 534, "Reverse preview follows the Harbour West turnout to Reed Cut", next)
+	network.reset()
 	network.move_train(58.0)
 	network.selected[0] = true
 	var route = network.get("_route").duplicate()
@@ -317,6 +321,7 @@ func _verify_game() -> void:
 	var rail: Node = game.railway
 	var spawn: Transform3D = rail.network.pose_at()
 	_check(not rail.paused and not rail.reverse and is_zero_approx(rail.speed_mps), "The train begins stopped and faces forward")
+	_check(rail.hud.get_node("RailDeck/RailMap").station_positions.size() == 6, "The map plots all six stations")
 	await _verify_train_notches(rail, spawn)
 	var cab_before: bool = rail.cab_view
 	rail.hud.view_requested.emit()
@@ -416,6 +421,8 @@ func _verify_train_notches(rail: Node, spawn: Transform3D) -> void:
 	_check(rail.speed_mps > 0.0 and rail.speed_mps < 5.0 / 3.6, "F1 accelerates over actual physical frames")
 	await _frames(60)
 	_check(is_equal_approx(rail.speed_mps * 3.6, 5.0), "F1 reaches five kilometres per hour within one second")
+	var forward_eye: Vector3 = rail.stock.coach.to_local(rail.camera.global_position)
+	_check(forward_eye.y > 5.0 and forward_eye.z > rail.network.REAR_EXTENT + rail.Stock.COACH_OFFSET, "Forward chase follows above and behind the coach")
 	rail.set_drive_notch(4)
 	await _frames(240)
 	var fast: float = rail.speed_mps
@@ -433,6 +440,8 @@ func _verify_train_notches(rail: Node, spawn: Transform3D) -> void:
 	_check(stopped_forward and rail.reverse, "Direction reversal has an exact stationary frame in the old direction")
 	await _frames(60)
 	_check(is_equal_approx(rail.speed_mps * 3.6, 5.0), "R1 reaches its reverse target")
+	var reverse_eye: Vector3 = rail.stock.locomotive.to_local(rail.camera.global_position)
+	_check(reverse_eye.y > 5.0 and reverse_eye.z < -rail.network.FRONT_EXTENT, "Reverse chase follows above and behind the locomotive")
 	Input.action_press("brake")
 	await _frames(60)
 	_check(rail.speed_mps == 0.0 and rail.drive_notch == -1 and rail.reverse, "Independent brake stops train while retaining notch and direction")
@@ -466,12 +475,13 @@ func _verify_train_notches(rail: Node, spawn: Transform3D) -> void:
 	rail._restart()
 	await _verify_passenger_loop(rail)
 	await _verify_kiln_service(rail)
+	await _verify_northern_service(rail)
 
 
 func _verify_passenger_loop(rail: Node) -> void:
 	_check(rail.service.onboard.is_empty() and rail.service.fare_total == 0, "New operation begins empty with zero fares")
 	for station in rail.network.stations:
-		_check(rail.service.waiting_at(station.id).size() == 3, "All four platforms begin with three passengers", {"station":station.id})
+		_check(rail.service.waiting_at(station.id).size() == 3, "Each platform begins with three passengers", {"station":station.id})
 	await _verify_station_boundaries(rail)
 	rail._restart()
 	rail._toggle_doors()
@@ -528,6 +538,26 @@ func _verify_kiln_service(rail: Node) -> void:
 	rail._restart()
 
 
+func _verify_northern_service(rail: Node) -> void:
+	for backing: bool in [false, true]:
+		rail._restart()
+		var station_id := "reed" if backing else "quay"
+		if backing:
+			_key(KEY_S)
+			await _frames(2)
+			_key(KEY_F)
+		await _drive_to_station(rail, station_id, backing)
+		_key(KEY_O)
+		await _frames(90)
+		_check(rail.service.current_station_id == station_id and rail.service.onboard.size() == 3 and rail.reverse == backing, "The driven stop boards three passengers at the new station", {"station": station_id})
+		_key(KEY_O)
+		await _drive_to_station(rail, "east" if backing else "alder", backing)
+		_key(KEY_O)
+		await _frames(90)
+		_check(rail.service.fare_total == 2, "The new station's passengers earn fares at their destinations", {"station": station_id, "fare": rail.service.fare_total})
+	rail._restart()
+
+
 func _verify_station_boundaries(rail: Node) -> void:
 	for station in rail.network.stations:
 		for offset: float in [0.0, -1.25, 1.25, -4.0, 4.0, 8.0, 8.1]:
@@ -564,18 +594,20 @@ func _verify_service_pause(rail: Node) -> void:
 		rail._pause()
 
 
-func _drive_to_station(rail: Node, station_id: String) -> void:
+func _drive_to_station(rail: Node, station_id: String, backing := false) -> void:
 	var station
 	for candidate in rail.network.stations:
 		if candidate.id == station_id:
 			station = candidate
+	var cruise_notch := -3 if backing else 8
+	var approach_notch := -1 if backing else 1
 	var reached := false
 	for frame in range(15000):
-		var next: Dictionary = rail.network.next_station(false)
-		var remaining: float = next.distance_m
+		var next: Dictionary = rail.network.next_station(backing)
+		var remaining: float = next.distance_m if next.station_id == station_id else INF
 		var position: Vector2 = rail.network.location_at()
 		if int(position.x) == station.edge:
-			remaining = station.stop_m - position.y
+			remaining = position.y - station.stop_m if backing else station.stop_m - position.y
 		if remaining < 0.07 and remaining >= -0.1 and int(position.x) == station.edge:
 			rail.set_drive_notch(0)
 			Input.action_press("brake")
@@ -585,11 +617,11 @@ func _drive_to_station(rail: Node, station_id: String) -> void:
 			break
 		var stopping: float = rail.speed_mps * rail.speed_mps / (2.0 * rail.DECELERATION)
 		if remaining < stopping + 0.15 and rail.speed_mps > 5.0 / 3.6:
-			rail.set_drive_notch(1)
+			rail.set_drive_notch(approach_notch)
 		elif remaining > stopping + 15.0:
-			rail.set_drive_notch(8)
-		elif rail.drive_notch == 8:
-			rail.set_drive_notch(1)
+			rail.set_drive_notch(cruise_notch)
+		elif rail.drive_notch == cruise_notch:
+			rail.set_drive_notch(approach_notch)
 		await _frames(1)
 	_check(reached, "Player notch commands drive to the next stopping marker", {"station":station_id,"speed":rail.speed_mps,"position":str(rail.network.location_at())})
 

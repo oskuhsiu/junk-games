@@ -113,17 +113,17 @@ func _sync_train(earned: int = 0) -> void:
 
 
 func _update_camera() -> void:
-	var frame := stock.coach.global_transform if reverse else stock.locomotive.global_transform
+	var leading := stock.coach.global_transform if reverse else stock.locomotive.global_transform
 	var eye: Vector3
 	var sight: Vector3
 	if cab_view:
-		eye = frame * (Stock.OBSERVATION_EYE if reverse else Stock.CAB_EYE)
-		sight = (frame.basis.z if reverse else -frame.basis.z) + Vector3.DOWN * 0.055
+		eye = leading * (Stock.OBSERVATION_EYE if reverse else Stock.CAB_EYE)
+		sight = (leading.basis.z if reverse else -leading.basis.z) + Vector3.DOWN * 0.055
 	else:
-		if reverse:
-			frame.basis = frame.basis.rotated(Vector3.UP, PI)
-		eye = frame * Vector3(7.4, 3.4 if not reverse else 6.3, 15.0)
-		sight = frame * Vector3(0.0, 1.0, -6.5) - eye
+		var trailing := stock.locomotive.global_transform if reverse else stock.coach.global_transform
+		eye = trailing * Vector3(2.5, 15.0, -20.0 if reverse else 20.0)
+		var focus := trailing.origin.lerp(leading.origin, 0.5) + Vector3.UP
+		sight = focus - eye
 	var base := Basis.looking_at(sight.normalized(), Vector3.UP)
 	base = base.rotated(Vector3.UP, -look.yaw)
 	base = base.rotated(base.x, look.pitch)

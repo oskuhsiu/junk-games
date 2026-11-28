@@ -70,7 +70,9 @@ func _init() -> void:
 		Station.new("alder", "Alder Vale", 0, lengths[0] - 62.0, ["orchard", "east", "orchard"], ["kiln", "east", "orchard"]),
 		Station.new("orchard", "Orchard", 1, lengths[1] * 0.5, ["east", "alder", "east"], ["east", "alder", "east"]),
 		Station.new("kiln", "Kiln", 2, lengths[2] * 0.5, ["east", "alder", "east"], ["east", "alder", "east"]),
-		Station.new("east", "East Return", 3, lengths[3] * 0.5, ["alder", "alder", "alder"], ["alder", "alder", "alder"])
+		Station.new("east", "East Return", 3, lengths[3] * 0.5, ["alder", "alder", "alder"], ["quay", "reed", "alder"]),
+		Station.new("quay", "North Quay", 4, lengths[4] * 0.5 + 55.0, ["alder", "alder", "orchard"], ["east", "alder", "orchard"]),
+		Station.new("reed", "Reed Cut", 5, lengths[5] * 0.5, ["east", "east", "alder"], ["kiln", "east", "alder"])
 	])
 	reset()
 

@@ -293,17 +293,17 @@ func _station(curve: Curve3D) -> void:
 	var origin := pose * Vector3(7.0, -0.32, 0)
 	_part(0, Color("b6ab8e"), origin + Vector3.UP * 0.31, Vector3(9.0, 0.62, 54.0), pose.basis)
 	_part(0, CREAM, origin + pose.basis.x * -4.24 + Vector3.UP * 0.65, Vector3(0.40, 0.09, 54.0), pose.basis)
+	var canopy := origin + pose.basis.x * 2.55
 	for distance: float in [-20.0, -6.0, 8.0, 20.0]:
-		_part(1, TEAL, origin + pose.basis.z * distance + Vector3.UP * 2.6, Vector3(0.22, 4.0, 0.22))
-	_part(0, TEAL, origin + Vector3.UP * 4.72, Vector3(7.7, 0.28, 47.0), pose.basis)
-	_part(0, CREAM, origin + Vector3.UP * 4.47, Vector3(7.7, 0.12, 47.0), pose.basis)
+		_part(1, TEAL, canopy + pose.basis.z * distance + Vector3.UP * 2.6, Vector3(0.22, 4.0, 0.22))
+	_part(0, TEAL, canopy + Vector3.UP * 4.72, Vector3(3.5, 0.28, 47.0), pose.basis)
+	_part(0, CREAM, canopy + Vector3.UP * 4.47, Vector3(3.5, 0.12, 47.0), pose.basis)
 	var house := origin + pose.basis.x * 5.8 + pose.basis.z * 7.0
 	_building(house, Vector3(9.0, 5.0, 14.0), CREAM, CORAL, pose.basis)
 	for distance: float in [-17.0, 15.0]:
 		_part(0, WOOD, origin + pose.basis.z * distance + pose.basis.x * 1.5 + Vector3.UP * 1.05, Vector3(1.4, 0.16, 3.3), pose.basis, true)
 		for end: float in [-1.2, 1.2]:
 			_part(0, INK, origin + pose.basis.z * (distance + end) + pose.basis.x * 1.5 + Vector3.UP * 0.85, Vector3(0.15, 0.6, 0.15), pose.basis, true)
-	_sign("ALDER VALE", origin + Vector3.UP * 3.55, Vector2(6.0, 0.95), pose.basis)
 	var tower := house + pose.basis.z * 21.0
 	for side: float in [-1.0, 1.0]:
 		for back: float in [-1.0, 1.0]:
@@ -313,6 +313,12 @@ func _station(curve: Curve3D) -> void:
 
 
 func _service_stations(network: RefCounted) -> void:
+	var boarding_paint := StandardMaterial3D.new()
+	boarding_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	boarding_paint.albedo_color = OCHRE
+	var boarding_line := PlaneMesh.new()
+	boarding_line.size = Vector2(2.56, 0.32)
+	boarding_line.material = boarding_paint
 	for station in network.stations:
 		var stop: Transform3D = network.edge_frame(station.edge, station.stop_m)
 		if station.id != "alder":
@@ -327,11 +333,16 @@ func _service_stations(network: RefCounted) -> void:
 		var line: Transform3D = network.edge_frame(station.edge, station.stop_m + network.FRONT_EXTENT)
 		var line_center := line * Vector3(5.0, 0.312, 0)
 		line_center.y = 0.632
-		_part(0, Color.WHITE, line_center, Vector3(3.2, 0.024, 0.15), line.basis)
+		_part(0, Color.WHITE, line_center, Vector3(3.6, 0.024, 0.27), line.basis)
 		var queue: Transform3D = network.edge_frame(station.edge, station.stop_m + Stock.COACH_OFFSET - Stock.SERVICE_DOOR_SILL.z)
 		_queue_frames[station.id] = Transform3D(queue.basis, queue * Vector3(3.25, 0.30, 0))
-		var queue_center := _queue_frames[station.id] * Vector3(0.95, 0.012, 0)
-		_part(0, OCHRE, queue_center, Vector3(1.9, 0.024, 0.10), queue.basis)
+		var queue_center := _queue_frames[station.id] * Vector3(1.25, 0.012, 0)
+		_part(0, INK, queue_center, Vector3(2.8, 0.024, 0.44), queue.basis)
+		var stripe := MeshInstance3D.new()
+		stripe.mesh = boarding_line
+		stripe.transform = Transform3D(queue.basis, queue_center + Vector3.UP * 0.016)
+		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(stripe)
 
 
 func queue_mouth(station_id: String) -> Vector3:
