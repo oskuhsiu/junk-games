@@ -9,6 +9,16 @@ const CORAL := Color("#ce7562")
 const YELLOW := Color("#f3ba45")
 const BRASS := Color("#b69251")
 const INK := Color("#243c49")
+const Course := preload("res://course.gd")
+const LAVA_SHADER := preload("res://fx/lava_sea.gdshader")
+const OBSIDIAN := Color("211f2d")
+const BASALT := Color("393141")
+const COPPER := Color("bb6d45")
+const PUMICE := Color("d2c8be")
+const AMBER := Color("ffb653")
+const AQUA := Color("63f6e3")
+const EMBER := Color("ff642d")
+const VIOLET := Color("b897f1")
 
 var _material: StandardMaterial3D
 var _primitives: Dictionary = {}
@@ -18,16 +28,34 @@ var _sector_nodes: Dictionary = {}
 var _pad_visuals: Dictionary = {}
 var _pending: Array[int] = []
 var _belts: Dictionary = {}
+var _hot_visuals: Dictionary = {}
 var _current_sector := -1
+var _magma := false
+var _glass: StandardMaterial3D
+var _luminous: StandardMaterial3D
+var _lava: MeshInstance3D
+var _embers: MultiMeshInstance3D
+var _streaks: MultiMeshInstance3D
+var _puffs: MultiMeshInstance3D
+var _rush_travel := 0.0
+var _ember_travel := 0.0
 
 func dress(course: Node3D, initial_sector := 0) -> void:
 	_course = course
+	_magma = course.route == &"magma"
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
 	_material.vertex_color_is_srgb = false
 	_material.roughness = 0.72
 	_material.metallic_specular = 0.42
+	if _magma:
+		_glass = _material.duplicate()
+		_glass.roughness = 0.16
+		_glass.metallic = 0.38
+		_luminous = _material.duplicate()
+		_luminous.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_environment()
+	_build_air_effects()
 	show_near(initial_sector)
 
 func show_near(sector: int) -> void:
@@ -45,6 +73,7 @@ func show_near(sector: int) -> void:
 					visual.free()
 				_pad_visuals.erase(index)
 				_belts.erase(index)
+				_hot_visuals.erase(index)
 		(_sector_nodes[loaded] as Node3D).free()
 		_sector_nodes.erase(loaded)
 	var count: int = _course.checkpoints.size()
@@ -75,19 +104,39 @@ func _process(delta: float) -> void:
 		var tread: Node3D = _belts[index]
 		var span: float = tread.get_meta("span")
 		var speed: float = tread.get_meta("speed")
+		var axis: int = tread.get_meta("axis")
 		for marker: Node3D in tread.get_children():
-			marker.position.z = fposmod(marker.position.z - speed * delta + span * 0.5, span) - span * 0.5
+			marker.position[axis] = fposmod(marker.position[axis] + speed * delta + span * 0.5, span) - span * 0.5
+	for index: int in _hot_visuals:
+		var node: Node3D = _hot_visuals[index]
+		var pad: PhysicsBody3D = _course.pads[index]
+		match pad.get_meta(&"kind"):
+			&"geyser":
+				_update_vent_visual(pad, node)
+			&"scorch":
+				var heat: float = pad.get_meta(&"heat")
+				var hot := smoothstep(0.0, 0.65, heat)
+				var white := smoothstep(0.68, 1.0, heat)
+				var plate: StandardMaterial3D = node.material_override
+				plate.albedo_color = Color("352f3b").lerp(EMBER, hot).lerp(Color("fff4d1"), white)
+				plate.emission_energy_multiplier = hot * 1.25 + white
+				node.position.x = sin(heat * 57.0) * white * 0.042
+			&"spinner":
+				node.rotation.y = _course.spinner_heading(pad)
 
 func _dress_index(index: int) -> void:
 	var pad: PhysicsBody3D = _course.pads[index]
 	var sector: int = pad.get_meta("sector")
 	_dress_pad(pad)
-	if pad.get_meta("kind") in [&"shuttle", &"lift", &"orbit"]:
+	if pad.get_meta("kind") in [&"shuttle", &"lift", &"orbit", &"ferry", &"tilt"]:
 		_begin()
 		_fixed_guides(pad)
 		_finish(_sector_nodes[sector], "PlatformGuide%03d" % index, 145.0, false)
 
 func _dress_landmark(sector: int, context: Node3D) -> void:
+	if _magma:
+		_dress_caldera(sector, context)
+		return
 	var pad: PhysicsBody3D = _course.pads[_course.checkpoints[sector]]
 	var anchor := Node3D.new()
 	anchor.name = "PortLandmark%02d" % (sector + 1)
@@ -166,6 +215,9 @@ func _dress_landmark(sector: int, context: Node3D) -> void:
 		_finish(context, "ArrivalLighthouse", 320.0, false)
 
 func _dress_pad(pad: PhysicsBody3D) -> void:
+	if _magma:
+		_dress_magma_pad(pad)
+		return
 	var footprint: Vector2 = pad.get_meta("local_footprint")
 	var yaw := float(pad.get_meta("course_yaw"))
 	var arrow_yaw := float(pad.get_meta("heading")) - yaw
@@ -313,20 +365,7 @@ func _dress_pad(pad: PhysicsBody3D) -> void:
 	deck.rotation.y = yaw
 	_pad_visuals[index] = [deck]
 	if kind == &"belt":
-		var tread := Node3D.new()
-		tread.name = "BeltTread"
-		tread.rotation.y = yaw
-		tread.set_meta("span", length * 0.68)
-		tread.set_meta("speed", float(pad.get_meta("belt_speed")))
-		visual.add_child(tread)
-		var direction := 0.0 if float(pad.get_meta("belt_speed")) >= 0.0 else PI
-		for marker_index in 3:
-			_begin()
-			_arrow(Vector3(0.0, 0.061, 0.0), minf(w * 0.28, minf(length * 0.12, 0.58)), YELLOW, direction)
-			var marker := _finish(tread, "Tread%02d" % marker_index, 145.0, false)
-			marker.position.z = (float(marker_index) - 1.0) * length * 0.68 / 3.0
-		_belts[index] = tread
-		_pad_visuals[index].append(tread)
+		_dress_tread(pad, visual, YELLOW)
 	if kind == &"pulse":
 		_begin()
 		for side in [-1.0, 1.0]:
@@ -348,9 +387,28 @@ func _dress_pad(pad: PhysicsBody3D) -> void:
 func _fixed_guides(pad: PhysicsBody3D) -> void:
 	var kind: StringName = pad.get_meta("kind")
 	var rest: Vector3 = pad.get_meta("rest_position")
-	var amplitude: float = pad.get_meta("motion_amplitude")
 	var footprint: Vector2 = pad.get_meta("local_footprint")
 	var basis := Basis(Vector3.UP, float(pad.get_meta("course_yaw")))
+	if kind == &"tilt":
+		var axle := Transform3D(basis * Basis(Vector3.BACK, PI * 0.5), rest - Vector3.UP * 0.83)
+		_part("pipe", axle.scaled_local(Vector3(0.47, footprint.x + 1.0, 0.47)), COPPER)
+		for side in [-1.0, 1.0]:
+			var foundation := rest + basis * Vector3(side * (footprint.x * 0.5 + 0.34), -1.1, 0.0)
+			_box(foundation, Vector3(0.48, 1.2, 0.80), OBSIDIAN)
+			_ellipsoid(foundation + Vector3.UP * 0.27, Vector3(0.36, 0.37, 0.42), AMBER)
+		return
+	var amplitude: float = pad.get_meta("motion_amplitude")
+	if kind == &"ferry":
+		var reach := amplitude + footprint.y * 0.5 + 0.45
+		for side in [-1.0, 1.0]:
+			var rail := rest + basis * Vector3(side * footprint.x * 0.36, -0.66, 0.0)
+			_bar(rail + basis.z * reach, rail - basis.z * reach, 0.13, COPPER)
+			for end in [-1.0, 1.0]:
+				_box(rail + basis.z * reach * end - Vector3.UP * 0.13, Vector3(0.34, 0.4, 0.34), AQUA)
+		for tie in range(-3, 4):
+			var center := rest + basis.z * reach * float(tie) / 3.0 - Vector3.UP * 0.79
+			_bar(center - basis.x * footprint.x * 0.5, center + basis.x * footprint.x * 0.5, 0.12, BASALT)
+		return
 	if kind == &"orbit":
 		var ring := Transform3D(basis, rest + Vector3.DOWN * 0.8)
 		_part("ring", ring.scaled_local(Vector3(amplitude * 2.0, 2.5, amplitude * 1.3)), BRASS)
@@ -595,32 +653,34 @@ func _cloud_bank(at: Vector3, scale_factor := 1.0) -> void:
 
 func _environment() -> void:
 	var sky_material := PanoramaSkyMaterial.new()
-	sky_material.panorama = preload("res://art/world/airmail-bay.jpg")
-	sky_material.energy_multiplier = 1.05
+	sky_material.panorama = preload("res://art/world/magma-caldera.jpg") if _magma else preload("res://art/world/airmail-bay.jpg")
+	sky_material.energy_multiplier = 1.03 if _magma else 1.05
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
+	if _magma:
+		environment.sky_rotation.y = PI
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("#d2e6e4")
-	environment.ambient_light_energy = 0.42
+	environment.ambient_light_color = Color("d4c7df") if _magma else Color("#d2e6e4")
+	environment.ambient_light_energy = 0.55 if _magma else 0.42
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#bdd8d4")
-	environment.fog_light_energy = 0.76
-	environment.fog_density = 0.0016
+	environment.fog_light_color = Color("77413c") if _magma else Color("#bdd8d4")
+	environment.fog_light_energy = 0.82 if _magma else 0.76
+	environment.fog_density = 0.0045 if _magma else 0.0016
 	environment.fog_sky_affect = 0.0
 	var world := WorldEnvironment.new()
-	world.name = "CoastalDaylight"
+	world.name = "CalderaTwilight" if _magma else "CoastalDaylight"
 	world.environment = environment
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.name = "LateAfternoonSun"
 	sun.rotation_degrees = Vector3(-37.0, -32.0, 0.0)
-	sun.light_color = Color("#ffecc8")
-	sun.light_energy = 0.74
+	sun.light_color = Color("ffdac0") if _magma else Color("#ffecc8")
+	sun.light_energy = 0.62 if _magma else 0.74
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 52.0
@@ -649,14 +709,14 @@ func _box(at: Vector3, size: Vector3, color: Color) -> void:
 func _ellipsoid(at: Vector3, size: Vector3, color: Color) -> void:
 	_part("sphere", Transform3D(Basis.IDENTITY.scaled(size), at), color)
 
-func _cylinder(at: Vector3, bottom: float, top: float, height: float, color: Color) -> void:
-	var key := "cylinder_%.3f_%.3f" % [bottom, top]
+func _cylinder(at: Vector3, bottom: float, top: float, height: float, color: Color, sides := 12) -> void:
+	var key := "cylinder_%.3f_%.3f_%d" % [bottom, top, sides]
 	if not _primitives.has(key):
 		var mesh := CylinderMesh.new()
 		mesh.bottom_radius = bottom
 		mesh.top_radius = top
 		mesh.height = 1.0
-		mesh.radial_segments = 12
+		mesh.radial_segments = sides
 		mesh.rings = 0
 		_primitives[key] = mesh.get_mesh_arrays()
 	_part(key, Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, height, 1.0)), at), color)
@@ -721,3 +781,449 @@ func _part(primitive: String, pose: Transform3D, color: Color) -> void:
 	for index in indices:
 		_builder.set_normal((normal_basis * normals[index]).normalized())
 		_builder.add_vertex(pose * vertices[index])
+
+func _dress_tread(pad: PhysicsBody3D, visual: Node3D, accent: Color) -> void:
+	var footprint: Vector2 = pad.get_meta(&"local_footprint")
+	var index: int = pad.get_meta(&"index")
+	var sideways: bool = pad.get_meta(&"kind") == &"crossbelt"
+	var axis := 0 if sideways else 2
+	var span: float = (footprint.x if sideways else footprint.y) * 0.68
+	var speed := float(pad.get_meta(&"belt_speed"))
+	var direction := (-PI * 0.5 if speed > 0.0 else PI * 0.5) if sideways else (0.0 if speed > 0.0 else PI)
+	var tread := Node3D.new()
+	tread.name = "BeltTread"
+	tread.rotation.y = float(pad.get_meta(&"course_yaw"))
+	tread.set_meta(&"axis", axis)
+	tread.set_meta(&"span", span)
+	tread.set_meta(&"speed", speed if sideways else -speed)
+	visual.add_child(tread)
+	for marker_index in 3:
+		_begin()
+		_arrow(Vector3(0.0, 0.066, 0.0), minf(minf(footprint.x * 0.25, footprint.y * 0.13), 0.57), accent, direction)
+		var marker := _finish(tread, "Tread%02d" % marker_index, 145.0, false)
+		marker.position[axis] = (float(marker_index) - 1.0) * span / 3.0
+		if _magma:
+			marker.material_override = _luminous
+	_belts[index] = tread
+	_pad_visuals[index].append(tread)
+
+func _dress_magma_pad(pad: PhysicsBody3D) -> void:
+	var kind: StringName = pad.get_meta(&"kind")
+	var index: int = pad.get_meta(&"index")
+	var sector: int = pad.get_meta(&"sector")
+	var yaw: float = pad.get_meta(&"course_yaw")
+	var heading := float(pad.get_meta(&"heading")) - yaw
+	var footprint: Vector2 = pad.get_meta(&"local_footprint")
+	var w := footprint.x
+	var depth := footprint.y
+	var visual := pad.get_node(^"Visual") as Node3D
+	var ash := PUMICE.lerp(Color("e9e4df"), float(sector % 9) / 14.0)
+	var accent := COPPER
+	match kind:
+		&"bounce", &"spring", &"spinner", &"checkpoint", &"finish":
+			accent = AMBER
+		&"ferry", &"catapult", &"geyser", &"crossbelt", &"shuttle", &"lift":
+			accent = AQUA
+		&"slide", &"orbit", &"pulse":
+			accent = VIOLET
+		&"scorch", &"sinker", &"crumble":
+			accent = EMBER
+	_begin()
+	if kind == &"drum":
+		_part("drum", Transform3D(Basis.IDENTITY.scaled(Vector3(w, 0.60, w)), Vector3(0.0, -0.37, 0.0)), OBSIDIAN)
+		_part("drum", Transform3D(Basis.IDENTITY.scaled(Vector3(w, 0.09, w)), Vector3(0.0, -0.045, 0.0)), ash)
+		_ring(Vector3(0.0, 0.012, 0.0), Vector2.ONE * w * 0.43, 0.08, COPPER)
+		_ring(Vector3(0.0, 0.019, 0.0), Vector2.ONE * w * 0.27, 0.058, BASALT)
+		_cylinder(Vector3(0.0, -1.2, 0.0), w * 0.21, w * 0.36, 1.0, BASALT)
+	else:
+		_box(Vector3(0.0, -0.35, 0.0), Vector3(w, 0.62, depth), OBSIDIAN)
+		_box(Vector3(0.0, -0.052, 0.0), Vector3(w * 0.94, 0.105, depth * 0.936), ash)
+		for side in [-1.0, 1.0]:
+			_box(Vector3(side * (w * 0.5 - 0.09), -0.17, 0.0), Vector3(0.16, 0.13, depth * 0.86), BASALT)
+			_box(Vector3(side * w * 0.42, 0.012, -depth * 0.38), Vector3(0.10, 0.028, depth * 0.14), accent)
+			_box(Vector3(side * w * 0.42, 0.012, depth * 0.38), Vector3(0.10, 0.028, depth * 0.14), accent)
+			_box(Vector3(0.0, 0.014, side * depth * 0.45), Vector3(w * 0.82, 0.034, 0.047), accent)
+		var ribs := maxi(2, int(depth / 1.1))
+		for i in range(1, ribs):
+			var z := depth * (float(i) / ribs - 0.5)
+			_box(Vector3(0.0, 0.002, z), Vector3(w * 0.89, 0.008, 0.02), ash.darkened(0.19))
+	if kind not in [&"bounce", &"slide", &"catapult", &"geyser", &"spinner", &"scorch", &"belt", &"crossbelt"]:
+		_arrow(Vector3(0.0, 0.027, -depth * 0.26), minf(w * 0.26, 0.58), OBSIDIAN, heading)
+	match kind:
+		&"checkpoint", &"finish":
+			_magma_post(w, depth, kind == &"finish")
+		&"bounce", &"spring":
+			_box(Vector3(0.0, 0.012, 0.0), Vector3(w * 0.72, 0.065, depth * 0.70), COPPER if kind == &"bounce" else OBSIDIAN)
+			for side in [-1.0, 1.0]:
+				for coil in 3:
+					_ring(Vector3(side * w * 0.29, -0.64 - float(coil) * 0.20, 0.0), Vector2.ONE * 0.44, 0.11, AMBER)
+		&"catapult":
+			var ramp := Transform3D(Basis(Vector3.RIGHT, 0.092), Vector3(0.0, 0.12, 0.0))
+			_part("box", ramp.scaled_local(Vector3(w * 0.76, 0.10, depth * 0.74)), Color("234653"))
+			_box(Vector3(0.0, -0.8, -depth * 0.16), Vector3(w * 0.72, 0.45, depth * 0.55), BASALT)
+		&"geyser":
+			_part("drum", Transform3D(Basis.IDENTITY.scaled(Vector3(w * 0.61, 0.17, w * 0.61)), Vector3(0.0, 0.025, 0.0)), OBSIDIAN)
+			_ring(Vector3(0.0, 0.12, 0.0), Vector2.ONE * w * 0.28, 0.095, AQUA)
+			_ring(Vector3(0.0, 0.13, 0.0), Vector2.ONE * w * 0.19, 0.075, COPPER)
+			for i in 6:
+				var point := Vector3.RIGHT.rotated(Vector3.UP, float(i) * TAU / 6.0) * w * 0.35
+				_box(point + Vector3.UP * 0.07, Vector3(0.17, 0.12, 0.17), AQUA)
+		&"sinker", &"crumble":
+			_box(Vector3(0.0, -0.67, 0.0), Vector3(w * 0.79, 0.42, depth * 0.82), BASALT)
+			for side: float in [-1.0, 1.0]:
+				var x := side * w * 0.40
+				_bar(Vector3(x, -0.59, -depth * 0.36), Vector3(x, -0.81, -depth * 0.04), 0.12, EMBER)
+				_bar(Vector3(x, -0.81, -depth * 0.04), Vector3(x, -0.57, depth * 0.34), 0.12, AMBER)
+			for i in 4:
+				var p := Vector3((float(i) - 1.5) * w * 0.24, 0.014, -depth * 0.19 * pow(-1.0, i))
+				_bar(p, p + Vector3(w * 0.10, 0.0, depth * 0.38 * pow(-1.0, i)), 0.048, BASALT)
+		&"tilt":
+			_box(Vector3(0.0, 0.021, 0.0), Vector3(w * 0.91, 0.038, 0.31), COPPER)
+			_box(Vector3(0.0, -0.56, 0.0), Vector3(w * 0.92, 0.29, 0.52), BASALT)
+		&"scorch":
+			_box(Vector3(0.0, 0.007, 0.0), Vector3(w * 0.84, 0.04, depth * 0.79), OBSIDIAN)
+		&"spinner":
+			_ring(Vector3(0.0, 0.021, 0.0), Vector2.ONE * float(pad.get_meta(&"sweep_radius")), 0.12, AMBER)
+			_cylinder(Vector3(0.0, 0.20, 0.0), 0.29, 0.21, 0.44, OBSIDIAN)
+		&"belt", &"crossbelt":
+			_box(Vector3(0.0, 0.022, 0.0), Vector3(w * 0.86, 0.045, depth * 0.87), BASALT)
+			for i in range(-3, 4):
+				var seam := Vector3(0.0, 0.05, depth * float(i) * 0.12)
+				if kind == &"crossbelt":
+					seam = Vector3(w * float(i) * 0.12, 0.05, 0.0)
+				_box(seam, Vector3(0.025, 0.012, depth * 0.86) if kind == &"crossbelt" else Vector3(w * 0.86, 0.012, 0.025), ash.darkened(0.35))
+		&"pulse":
+			for i in range(-2, 3):
+				_box(Vector3(0.0, 0.024, float(i) * depth * 0.16), Vector3(w * 0.79, 0.04, 0.08), VIOLET)
+		&"ferry", &"shuttle", &"lift", &"orbit":
+			for side in [-1.0, 1.0]:
+				_box(Vector3(side * w * 0.40, -0.56, 0.0), Vector3(0.29, 0.32, depth * 0.87), BASALT)
+				_ellipsoid(Vector3(side * w * 0.41, -0.61, depth * 0.24), Vector3(0.25, 0.21, 0.56), accent)
+		&"beam":
+			_box(Vector3(0.0, -0.58, 0.0), Vector3(w * 0.47, 0.42, depth * 0.96), BASALT)
+	if pad.has_meta(&"crosswind"):
+		var wind: Vector3 = pad.get_meta(&"crosswind")
+		var side := signf(wind.rotated(Vector3.UP, -yaw).x)
+		_windsock(Vector3(side * (w * 0.5 + 0.46), 0.0, 0.0), 0.72, 0.0 if side > 0.0 else PI, true)
+	var base_mesh := _finish(visual, "CalderaDeck", 175.0, true)
+	base_mesh.rotation.y = yaw
+	_pad_visuals[index] = [base_mesh]
+	match kind:
+		&"slide":
+			_begin()
+			_box(Vector3(0.0, 0.025, 0.0), Vector3(w * 0.76, 0.068, depth * 0.90), Color("234553"))
+			for i in 7:
+				var x := (float(i) / 6.0 - 0.5) * w * 0.63
+				var z := (float(i % 3) - 1.0) * depth * 0.12
+				_box(Vector3(x, 0.063, z), Vector3(0.045, 0.019, depth * (0.44 + 0.12 * float(i % 3))), VIOLET if i % 2 == 0 else AQUA)
+			var glass := _finish(visual, "Fireglass", 175.0, false)
+			glass.rotation.y = yaw
+			glass.material_override = _glass
+			_pad_visuals[index].append(glass)
+		&"pulse":
+			_begin()
+			for side in [-1.0, 1.0]:
+				_box(Vector3(side * (w * 0.5 + 0.24), -0.53, 0.0), Vector3(0.13, 0.18, depth + 0.49), VIOLET)
+				_box(Vector3(0.0, -0.53, side * (depth * 0.5 + 0.24)), Vector3(w + 0.49, 0.18, 0.13), BASALT)
+			var frame := _finish(pad, "ColdFrame", 175.0, false)
+			frame.rotation.y = yaw
+			_pad_visuals[index].append(frame)
+			_begin()
+			_ellipsoid(Vector3(w * 0.5 + 0.25, 0.23, 0.0), Vector3(0.5, 0.72, 0.5), EMBER)
+			var lamp := _finish(visual, "PulseBeacon", 175.0, false)
+			lamp.rotation.y = yaw
+			lamp.material_override = _luminous
+			lamp.visible = bool(pad.get_meta(&"pulse_warning"))
+			_pad_visuals[index].append(lamp)
+		&"belt", &"crossbelt":
+			_dress_tread(pad, visual, accent)
+		&"bounce", &"spring", &"catapult":
+			_begin()
+			if kind == &"bounce":
+				for i in [0.11, 0.22, 0.33]:
+					_ring(Vector3(0.0, 0.055, 0.0), Vector2(w, depth) * i, 0.07, AMBER)
+			else:
+				for i: float in [-0.23, 0.02, 0.25]:
+					var y := 0.18 - i * depth * 0.092 if kind == &"catapult" else 0.055
+					_arrow(Vector3(0.0, y, i * depth), minf(w * 0.29, 0.80), accent, heading)
+			var lights := _finish(visual, "LaunchMarks", 175.0, false)
+			lights.rotation.y = yaw
+			lights.material_override = _luminous
+			_pad_visuals[index].append(lights)
+		&"scorch":
+			_begin()
+			for i in range(-4, 5):
+				_box(Vector3(w * float(i) * 0.087, 0.037, 0.0), Vector3(w * 0.05, 0.033, depth * 0.74), Color.WHITE)
+			var bars := _finish(visual, "ForgeGrate", 175.0, false)
+			var hot := StandardMaterial3D.new()
+			hot.albedo_color = Color("352f3b")
+			hot.emission_enabled = true
+			hot.emission = Color("ff983e")
+			hot.emission_energy_multiplier = 0.0
+			bars.rotation.y = yaw
+			bars.material_override = hot
+			_pad_visuals[index].append(bars)
+			_hot_visuals[index] = bars
+		&"spinner":
+			_begin()
+			var reach: float = pad.get_meta(&"sweep_radius")
+			_box(Vector3.UP * Course.SWEEPER_HEIGHT, Vector3(2.0 * reach, 0.13, 0.15), EMBER)
+			_box(Vector3.UP * (Course.SWEEPER_HEIGHT + 0.038), Vector3(2.0 * reach, 0.08, 0.065), AMBER)
+			for side in [-1.0, 1.0]:
+				_ellipsoid(Vector3(reach * side, Course.SWEEPER_HEIGHT, 0.0), Vector3(0.25, 0.22, 0.24), Color("fff0ad"))
+			var bar := _finish(visual, "Sweeper", 175.0, false)
+			bar.material_override = _luminous
+			bar.rotation.y = _course.spinner_heading(pad)
+			_pad_visuals[index].append(bar)
+			_hot_visuals[index] = bar
+		&"geyser":
+			_dress_vent(pad, visual, index)
+
+func _magma_post(w: float, depth: float, finish: bool) -> void:
+	var height := 6.0 if finish else 3.4
+	var sign_width := w * 0.46
+	var z := depth * 0.13
+	for side in [-1.0, 1.0]:
+		var foot := Vector3(side * sign_width, 0.0, z)
+		var tip := Vector3(side * sign_width * 0.84, height, z)
+		_bar(foot, tip, 0.62 if finish else 0.42, BASALT)
+		_bar(foot + Vector3(0.0, 0.28, 0.27), tip + Vector3(0.0, -0.08, 0.27), 0.083, AMBER)
+		_cylinder(foot - Vector3.UP * 1.05, 0.50, 0.8, 1.9, OBSIDIAN)
+		_ellipsoid(tip + Vector3.UP * 0.18, Vector3(0.48, 0.74, 0.52), AMBER)
+	_box(Vector3(0.0, height, z), Vector3(sign_width * 1.7, 0.58, 0.52), OBSIDIAN)
+	_box(Vector3(0.0, height - 0.2, z + 0.28), Vector3(sign_width * 1.6, 0.10, 0.05), AMBER)
+	_part("ring", Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled_local(Vector3(1.7, 1.7, 1.7) * (1.55 if finish else 1.0)), Vector3(0.0, height + 0.13, z + 0.32)), AQUA if finish else COPPER)
+	_ellipsoid(Vector3(0.0, height + 0.13, z + 0.46), Vector3(0.43, 0.43, 0.30), AMBER)
+
+func _dress_vent(pad: PhysicsBody3D, visual: Node3D, index: int) -> void:
+	var root := Node3D.new()
+	root.name = "VentCycle"
+	visual.add_child(root)
+	_begin()
+	_ring(Vector3(0.0, 0.15, 0.0), Vector2.ONE * 1.29, 0.11, Color("d7ffef"))
+	var warning := _finish(root, "VentWarning", 120.0, false)
+	warning.material_override = _luminous
+	var steam := StandardMaterial3D.new()
+	steam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	steam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	steam.vertex_color_use_as_albedo = true
+	steam.albedo_color = Color(1.0, 1.0, 1.0, 0.24)
+	_begin()
+	_cylinder(Vector3.UP * 2.45, 0.67, 0.21, 4.9, Color("ebffff"))
+	_cylinder(Vector3.UP * 1.85, 1.00, 0.60, 3.7, AQUA)
+	for i in 4:
+		_ring(Vector3.UP * (0.6 + float(i) * 0.96), Vector2.ONE * (0.85 - 0.13 * float(i)), 0.17, Color("9efff7"))
+	var plume := _finish(root, "SteamColumn", 120.0, false)
+	plume.material_override = steam
+	_pad_visuals[index].append(root)
+	_hot_visuals[index] = root
+	_update_vent_visual(pad, root)
+
+func _update_vent_visual(pad: PhysicsBody3D, vent: Node3D) -> void:
+	var phase: float = _course.fixture_phase(pad)
+	var warning := vent.get_node(^"VentWarning") as Node3D
+	var plume := vent.get_node(^"SteamColumn") as Node3D
+	warning.visible = phase >= Course.GEYSER_WARNING
+	plume.visible = phase >= Course.GEYSER_ERUPTION
+	if warning.visible:
+		var pulse := 0.91 + 0.09 * cos(phase * 90.0)
+		warning.scale = Vector3(pulse, 1.0, pulse)
+	if plume.visible:
+		var flow := smoothstep(Course.GEYSER_ERUPTION, 0.79, phase) * (1.0 - smoothstep(0.95, 1.0, phase))
+		plume.scale.y = lerpf(0.15, 1.1, flow)
+		plume.rotation.y = phase * TAU
+
+func _dress_caldera(sector: int, context: Node3D) -> void:
+	var post: PhysicsBody3D = _course.pads[_course.checkpoints[sector]]
+	var anchor := Node3D.new()
+	anchor.name = "VolcanicLandmark%02d" % (sector + 1)
+	anchor.position = post.position
+	anchor.rotation.y = float(post.get_meta(&"course_yaw"))
+	context.add_child(anchor)
+	var side := -1.0 if sector % 2 == 0 else 1.0
+	var at := Vector3(side * (14.0 + float(sector % 3) * 3.5), -4.0, -19.0)
+	var zone := sector / 8
+	_begin()
+	for i in 6:
+		var peak := 12.0 + float((sector * 3 + i * 7) % 24)
+		var base := Vector3(-side * (17.0 + float(i % 3) * 4.4), -23.0 + peak * 0.47, -11.0 - float(i) * 6.3)
+		var rock := BASALT.lerp(OBSIDIAN, 0.12 * float(i))
+		_cylinder(base, 2.6 + float(i % 3), 1.25 + float(i % 2) * 0.48, peak, rock, 6)
+		_cylinder(base + Vector3.UP * (peak * 0.5 + 1.2), 1.25 + float(i % 2) * 0.48, 0.16, 2.7, rock, 6)
+		var fissure := base + Vector3(side * 1.6, 0.0, 0.6)
+		_bar(fissure - Vector3.UP * peak * 0.36, fissure + Vector3.UP * peak * 0.39, 0.13, EMBER)
+	match zone:
+		0, 3:
+			var arch_height := 15.0 + float(sector % 3) * 3.0
+			var foot := at + Vector3(0.0, -10.0, 0.0)
+			var previous := foot + Vector3.RIGHT * 8.5
+			for i in range(1, 9):
+				var angle := float(i) * PI / 8.0
+				var height := sin(angle) * arch_height + sin(angle * 3.0) * 1.2
+				var next := foot + Vector3(cos(angle) * 8.5, height, -float(i) * 0.4)
+				_bar(previous, next, 4.15 - float(i % 3) * 0.29, BASALT if i % 3 == 0 else OBSIDIAN)
+				_ellipsoid(next, Vector3(3.25, 3.1, 3.5), OBSIDIAN)
+				previous = next
+			for arch_side: float in [-1.0, 1.0]:
+				var pillar := foot + Vector3(arch_side * 8.5, -4.1, -1.6 + 1.6 * arch_side)
+				_cylinder(pillar, 3.3, 2.16, 10.2, OBSIDIAN, 6)
+		1, 4:
+			for i in 3:
+				var tower := at + Vector3(float(i - 1) * 6.8, float((i + sector) % 3) * 2.0, -float(i) * 5.5)
+				_cylinder(tower, 3.15, 2.4, 15.0, OBSIDIAN)
+				_cylinder(tower + Vector3.UP * 8.2, 2.5, 1.4, 3.1, BASALT)
+				_ring(tower + Vector3.UP * 9.6, Vector2.ONE * 1.65, 0.44, AMBER)
+				_bar(tower + Vector3(0.0, 7.6, 2.4), tower + Vector3(0.0, -21.0, 3.5), 0.80, EMBER)
+				_bar(tower + Vector3(0.0, 7.6, 2.82), tower + Vector3(0.0, -21.0, 3.95), 0.32, AMBER)
+		2:
+			for i in 4:
+				var pylon := at + Vector3(side * float(i % 2) * 7.3, 0.0, -float(i) * 7.0)
+				_cylinder(pylon, 1.75, 0.85, 12.0 + float(i % 3) * 2.0, BASALT)
+				_ring(pylon + Vector3.UP * 6.6, Vector2.ONE * 1.65, 0.36, AQUA)
+				_cylinder(pylon + Vector3.UP * 8.5, 0.79, 0.36, 4.4, COPPER)
+		5:
+			for i in 5:
+				var needle := at + Vector3(side * float(i % 3) * 3.2, 3.0, -float(i) * 5.1)
+				_cylinder(needle, 2.75, 0.73, 20.0 + float(i % 3) * 3.0, OBSIDIAN)
+				for n in 2:
+					_ring(needle + Vector3.UP * (3.6 + float(n) * 6.4), Vector2.ONE * 1.65, 0.28, AQUA if i % 2 == 0 else EMBER)
+	if sector % 3 != 1:
+		var skimmer := Vector3(side * 32.0, 8.4 + float(sector % 4) * 2.6, -38.0)
+		_ellipsoid(skimmer, Vector3(5.6, 4.4, 17.5), BASALT)
+		_ellipsoid(skimmer + Vector3.UP * 1.1, Vector3(3.7, 3.8, 15.0), OBSIDIAN)
+		_box(skimmer + Vector3.DOWN * 1.6, Vector3(13.6, 0.42, 4.5), BASALT)
+		for wing in [-1.0, 1.0]:
+			_ellipsoid(skimmer + Vector3(wing * 4.65, -1.48, 0.0), Vector3(2.3, 1.65, 6.2), COPPER)
+			_ellipsoid(skimmer + Vector3(wing * 4.65, -1.48, 3.0), Vector3(1.42, 1.29, 0.64), AQUA)
+	for i in 3:
+		var cloud := Vector3(side * (32.0 + float(i) * 7.0), 9.0 + float((i + sector) % 3) * 5.0, -28.0 - float(i) * 17.0)
+		_ellipsoid(cloud, Vector3(24.0, 3.7, 10.2), Color("685667"))
+		_ellipsoid(cloud + Vector3(5.0, 1.6, -1.0), Vector3(15.6, 5.0, 7.8), Color("867071"))
+	_finish(anchor, "CalderaSilhouette", 270.0, false)
+	if sector == _course.checkpoints.size() - 1:
+		var final_pad: PhysicsBody3D = _course.pads.back()
+		var beacon := Transform3D(Basis(Vector3.UP, float(final_pad.get_meta(&"course_yaw"))), final_pad.position)
+		_begin()
+		for wing in [-1.0, 1.0]:
+			var spire := beacon * Vector3(7.8 * wing, 1.0, -4.0)
+			_cylinder(spire, 2.75, 1.3, 21.0, OBSIDIAN)
+			_ellipsoid(spire + Vector3.UP * 10.8, Vector3(1.9, 2.8, 1.9), AMBER)
+		var eye := beacon * Vector3(0.0, 13.1, -4.0)
+		for i in 3:
+			var ring := Transform3D(beacon.basis * Basis(Vector3.RIGHT, PI * 0.5), eye)
+			_part("ring", ring.scaled_local(Vector3.ONE * (5.6 + float(i) * 2.5)), AQUA if i % 2 == 0 else COPPER)
+		_ellipsoid(eye, Vector3(1.91, 1.91, 1.91), Color("fff6c9"))
+		_finish(context, "ObsidianBeacon", 340.0, false)
+
+func _build_air_effects() -> void:
+	var streak := CylinderMesh.new()
+	streak.height = 1.0
+	streak.bottom_radius = 0.42
+	streak.top_radius = 0.08
+	streak.radial_segments = 4
+	streak.rings = 0
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.vertex_color_use_as_albedo = true
+	_streaks = _scatter("EmberRush" if _magma else "SkySlipstream", 48, streak, glow)
+	_streaks.hide()
+	if _magma:
+		_embers = _scatter("DriftingEmbers", 52, streak, glow)
+		var sea := PlaneMesh.new()
+		sea.size = Vector2(3200.0, 3200.0)
+		var molten := ShaderMaterial.new()
+		molten.shader = LAVA_SHADER
+		molten.render_priority = -6
+		LAVA_SHADER.get_shader_uniform_list()
+		_lava = MeshInstance3D.new()
+		_lava.name = "LavaSea"
+		_lava.mesh = sea
+		_lava.material_override = molten
+		_lava.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_lava)
+	else:
+		var soft := Gradient.new()
+		soft.offsets = PackedFloat32Array([0.0, 0.28, 0.59, 1.0])
+		soft.colors = PackedColorArray([Color("f6ffff"), Color("edfbff"), Color(0.75, 0.89, 0.95, 0.62), Color(0.72, 0.85, 0.92, 0.0)])
+		var texture := GradientTexture2D.new()
+		texture.width = 96
+		texture.height = 96
+		texture.gradient = soft
+		texture.fill = GradientTexture2D.FILL_RADIAL
+		texture.fill_from = Vector2.ONE * 0.5
+		texture.fill_to = Vector2(1.0, 0.5)
+		var vapor := glow.duplicate() as StandardMaterial3D
+		vapor.albedo_texture = texture
+		vapor.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		vapor.billboard_keep_scale = true
+		var puff := QuadMesh.new()
+		puff.size = Vector2.ONE
+		_puffs = _scatter("PassingClouds", 36, puff, vapor)
+		_puffs.hide()
+
+func _scatter(node_name: String, count: int, primitive: Mesh, material: Material) -> MultiMeshInstance3D:
+	var scatter := MultiMesh.new()
+	scatter.transform_format = MultiMesh.TRANSFORM_3D
+	scatter.use_colors = true
+	scatter.mesh = primitive
+	scatter.instance_count = count
+	scatter.custom_aabb = AABB(Vector3(-55.0, -53.0, -55.0), Vector3(110.0, 106.0, 110.0))
+	var node := MultiMeshInstance3D.new()
+	node.name = node_name
+	node.multimesh = scatter
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node
+
+func follow_view(view: Vector3, deck_height: float, intensity: float, delta: float) -> void:
+	if _magma:
+		var sea_level := Vector3(view.x, deck_height - 22.0, view.z)
+		_lava.position = sea_level if delta == 0.0 else _lava.position.lerp(sea_level, 1.0 - exp(-4.0 * delta))
+		_embers.position = _lava.position
+		_ember_travel += delta * 2.1
+		for i in _embers.multimesh.instance_count:
+			var angle := float(i) * 2.39996
+			var radius := 4.5 + fposmod(float(i) * 13.97, 36.0)
+			var height := fposmod(float(i) * 7.73 + _ember_travel * (0.63 + float(i % 7) * 0.12), 35.0)
+			var pos := Vector3(cos(angle) * radius + sin(height * 0.23 + angle) * 1.15, height, sin(angle) * radius)
+			var width := 0.048 + float(i % 4) * 0.031
+			var spark := Basis.IDENTITY.scaled(Vector3(width, 0.21 + float(i % 5) * 0.13, width))
+			_embers.multimesh.set_instance_transform(i, Transform3D(spark, pos))
+			_embers.multimesh.set_instance_color(i, Color(AMBER if i % 3 == 0 else EMBER, sin(height / 35.0 * PI) * 0.81))
+	var rushing := intensity > 0.027
+	_streaks.visible = rushing
+	if not _magma:
+		_puffs.visible = rushing
+	if not rushing:
+		_rush_travel = 0.0
+		return
+	var eye := view + Vector3.UP * 1.57
+	_streaks.position = eye
+	_rush_travel += delta * lerpf(15.0, 58.0 if not _magma else 42.0, intensity)
+	for i in _streaks.multimesh.instance_count:
+		var angle := float(i) * 2.39996 + 0.09 * sin(_rush_travel * 0.12 + float(i))
+		var radius := 1.75 + fposmod(float(i) * 3.373, 8.0)
+		var height := fposmod(float(i) * 6.717 + _rush_travel * (0.88 + float(i % 7) * 0.057), 27.0)
+		var position := Vector3(cos(angle) * radius, height - 13.0, sin(angle) * radius)
+		var width := (0.028 if _magma else 0.012) + float(i % 3) * 0.014
+		var length := lerpf(0.32, 2.0 if _magma else 3.7, intensity) * (0.56 + float(i % 5) * 0.2)
+		var shape := Basis(Vector3.FORWARD, 0.10 * sin(angle)).scaled_local(Vector3(width, length, width))
+		_streaks.multimesh.set_instance_transform(i, Transform3D(shape, position))
+		var tint := (AMBER if i % 2 == 0 else EMBER) if _magma else Color("c0ebff")
+		_streaks.multimesh.set_instance_color(i, Color(tint, intensity * smoothstep(0.0, 0.32, sin(height * PI / 27.0)) * 0.72))
+	if not _magma:
+		_puffs.position = eye
+		for i in _puffs.multimesh.instance_count:
+			var group := i / 3
+			var layer := i % 3
+			var angle := float(group) * 2.39996 + 0.17 * float(layer)
+			var radius := 5.8 + fposmod(float(group) * 2.743, 10.7) + float(layer) * 1.5
+			var height := fposmod(float(group) * 7.373 + _rush_travel * (0.91 + float(group % 4) * 0.069), 49.0)
+			var position := Vector3(cos(angle) * radius, height - 24.0 + float(layer) * 0.77, sin(angle) * radius)
+			var width := 7.2 + float((group * 3 + layer) % 6) * 1.05
+			var shape := Basis.IDENTITY.scaled(Vector3(width, width * 0.48, 1.0))
+			_puffs.multimesh.set_instance_transform(i, Transform3D(shape, position))
+			var alpha := intensity * smoothstep(0.0, 0.48, sin(height * PI / 49.0)) * (0.18 + float(layer) * 0.053)
+			_puffs.multimesh.set_instance_color(i, Color(0.87, 0.95, 1.0, alpha))

@@ -1,8 +1,20 @@
 extends Node3D
 
-const RouteExtension := preload("res://route_extension.gd")
-const PULSE_SOLID_FRACTION := 0.66
+signal hazard_triggered(kind: StringName)
 
+const RouteExtension := preload("res://route_extension.gd")
+const MagmaRoute := preload("res://magma_route.gd")
+const Runner := preload("res://runner.gd")
+const PULSE_SOLID_FRACTION := 0.66
+const GEYSER_WARNING := 0.55
+const GEYSER_ERUPTION := 0.72
+const SINK_LIMIT := 4.5
+const TILT_LIMIT := 16.0 * PI / 180.0
+const SCORCH_TIME := 1.15
+const SWEEPER_HEIGHT := 0.42
+
+var route: StringName = &"sky"
+var rider: CharacterBody3D
 var pads: Array[PhysicsBody3D] = []
 var checkpoints := PackedInt32Array()
 var sector_titles := PackedStringArray([
@@ -16,6 +28,9 @@ var _pulses: Array[PhysicsBody3D] = []
 var _nearby_movers: Array[PhysicsBody3D] = []
 var _nearby_pulses: Array[PhysicsBody3D] = []
 var _cracking: Array[PhysicsBody3D] = []
+var _fixtures: Array[PhysicsBody3D] = []
+var _nearby_fixtures: Array[PhysicsBody3D] = []
+var _used_vent: PhysicsBody3D
 var _active_sector := -1
 var _elapsed := 0.0
 
@@ -154,9 +169,19 @@ func _ready() -> void:
 			[0.0, 0.0, 6.4, 7.0, 2.8, &"deck"]
 		]
 	]
-	var bay_arrival := layouts.size()
-	var winds := {7: {0: 0.9, 2: 1.25, 5: -1.15, 7: -1.4}, 10: {6: 1.25}, 11: {5: -1.3}}
-	for level in RouteExtension.levels():
+	var bay_arrival := -1
+	var winds := {}
+	var extension: Array[Dictionary]
+	if route == &"magma":
+		layouts.clear()
+		sector_titles.clear()
+		_sector_yaws.clear()
+		extension = MagmaRoute.levels()
+	else:
+		bay_arrival = layouts.size()
+		winds = {7: {0: 0.9, 2: 1.25, 5: -1.15, 7: -1.4}, 10: {6: 1.25}, 11: {5: -1.3}}
+		extension = RouteExtension.levels()
+	for level in extension:
 		winds[layouts.size()] = level.get("winds", {})
 		layouts.append(level.steps)
 		sector_titles.append(level.title)
@@ -183,17 +208,27 @@ func _ready() -> void:
 			var kind: StringName = step[5]
 			var pad := _add_pad(cursor, Vector2(step[2], step[3]), kind, sector)
 			match kind:
-				&"shuttle", &"lift", &"orbit":
+				&"shuttle", &"lift", &"orbit", &"ferry":
 					pad.set_meta(&"motion_amplitude", float(step[6]))
 					pad.set_meta(&"motion_period", float(step[7]))
-				&"belt":
+				&"belt", &"crossbelt":
+					var axis := Vector3.RIGHT if kind == &"crossbelt" else Vector3.FORWARD
 					pad.set_meta(&"belt_speed", float(step[6]))
-					(pad as StaticBody3D).constant_linear_velocity = Vector3.FORWARD.rotated(Vector3.UP, _sector_yaws[sector]) * float(step[6])
+					(pad as StaticBody3D).constant_linear_velocity = axis.rotated(Vector3.UP, _sector_yaws[sector]) * float(step[6])
 				&"pulse":
 					pad.set_meta(&"pulse_period", float(step[6]))
 					pad.set_meta(&"pulse_offset", float(step[7]))
 					pad.set_meta(&"pulse_warning", false)
 					_pulses.append(pad)
+				&"geyser":
+					pad.set_meta(&"period", float(step[6]))
+					pad.set_meta(&"offset", float(step[7]))
+				&"spinner":
+					pad.set_meta(&"period", float(step[6]))
+					pad.set_meta(&"offset", float(sector % 7) / 7.0)
+					pad.set_meta(&"sweep_radius", minf(step[2], step[3]) * 0.39)
+				&"scorch":
+					pad.set_meta(&"heat", 0.0)
 			if sector_winds.has(step_index):
 				pad.set_meta(&"crosswind", Vector3.RIGHT.rotated(Vector3.UP, _sector_yaws[sector]) * float(sector_winds[step_index]))
 			last_depth = step[3]
@@ -208,15 +243,19 @@ func _add_pad(top: Vector3, local_footprint: Vector2, kind: StringName, sector: 
 	var yaw := _sector_yaws[sector]
 	var footprint := local_footprint if is_zero_approx(yaw) else Vector2(local_footprint.y, local_footprint.x)
 	var body: PhysicsBody3D
-	if kind in [&"shuttle", &"lift", &"orbit"]:
+	if kind in [&"shuttle", &"lift", &"orbit", &"ferry", &"sinker", &"tilt"]:
 		var platform := AnimatableBody3D.new()
 		platform.sync_to_physics = false
 		body = platform
-		_moving.append(body)
 		body.set_meta(&"rest_position", top)
-		body.set_meta(&"motion_axis", Vector3.UP if kind == &"lift" else Vector3.RIGHT.rotated(Vector3.UP, yaw))
+		if kind in [&"shuttle", &"lift", &"orbit", &"ferry"]:
+			_moving.append(body)
+			var axis := Vector3.FORWARD if kind == &"ferry" else Vector3.RIGHT
+			body.set_meta(&"motion_axis", Vector3.UP if kind == &"lift" else axis.rotated(Vector3.UP, yaw))
 	else:
 		body = StaticBody3D.new()
+	if kind in [&"sinker", &"tilt", &"scorch", &"geyser", &"spinner"]:
+		_fixtures.append(body)
 	body.name = "%02d_%02d_%s" % [sector + 1, pads.size() - checkpoints[sector], kind]
 	body.position = top
 	body.collision_layer = 1
@@ -233,6 +272,8 @@ func _add_pad(top: Vector3, local_footprint: Vector2, kind: StringName, sector: 
 		drum.radius = local_footprint.x * 0.5
 		drum.height = 0.7
 		collider.shape = drum
+		if route == &"magma":
+			collider.position.y = -0.35
 	else:
 		var deck := BoxShape3D.new()
 		deck.size = Vector3(footprint.x, 0.7, footprint.y)
@@ -255,12 +296,16 @@ func focus_sector(sector: int) -> void:
 	_active_sector = sector
 	_nearby_movers.clear()
 	_nearby_pulses.clear()
+	_nearby_fixtures.clear()
 	for body in _moving:
 		if absi(int(body.get_meta(&"sector")) - sector) <= 2:
 			_nearby_movers.append(body)
 	for body in _pulses:
 		if absi(int(body.get_meta(&"sector")) - sector) <= 2:
 			_nearby_pulses.append(body)
+	for body in _fixtures:
+		if absi(int(body.get_meta(&"sector")) - sector) <= 2:
+			_nearby_fixtures.append(body)
 	_update_platforms()
 
 func pulse_phase(body: PhysicsBody3D, seconds_ahead := 0.0) -> float:
@@ -268,17 +313,23 @@ func pulse_phase(body: PhysicsBody3D, seconds_ahead := 0.0) -> float:
 	var offset: float = body.get_meta(&"pulse_offset")
 	return fposmod((_elapsed + seconds_ahead) / period + offset, 1.0)
 
+func moving_position(body: PhysicsBody3D, seconds_ahead := 0.0) -> Vector3:
+	var origin: Vector3 = body.get_meta(&"rest_position")
+	var axis: Vector3 = body.get_meta(&"motion_axis")
+	var amplitude: float = body.get_meta(&"motion_amplitude")
+	var period: float = body.get_meta(&"motion_period")
+	var angle := (_elapsed + seconds_ahead) * TAU / period
+	var kind: StringName = body.get_meta(&"kind")
+	var offset := axis * sin(angle) * amplitude
+	if kind == &"ferry":
+		offset = -axis * cos(angle) * amplitude
+	elif kind == &"orbit":
+		offset += Vector3.UP.cross(axis) * cos(angle) * amplitude * 0.65
+	return origin + offset
+
 func _update_platforms() -> void:
 	for body in _nearby_movers:
-		var origin: Vector3 = body.get_meta(&"rest_position")
-		var axis: Vector3 = body.get_meta(&"motion_axis")
-		var amplitude: float = body.get_meta(&"motion_amplitude")
-		var period: float = body.get_meta(&"motion_period")
-		var angle := _elapsed * TAU / period
-		var offset := axis * sin(angle) * amplitude
-		if body.get_meta(&"kind") == &"orbit":
-			offset += Vector3.UP.cross(axis) * cos(angle) * amplitude * 0.65
-		body.position = origin + offset
+		body.position = moving_position(body)
 	for body in _nearby_pulses:
 		var phase := pulse_phase(body)
 		var solid := phase < PULSE_SOLID_FRACTION
@@ -297,6 +348,8 @@ func _update_platforms() -> void:
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	_update_platforms()
+	if route == &"magma":
+		_update_fixtures(delta)
 	for i in range(_cracking.size() - 1, -1, -1):
 		var body := _cracking[i]
 		var state: StringName = body.get_meta(&"crumble_state")
@@ -313,6 +366,77 @@ func _physics_process(delta: float) -> void:
 		elif timer >= 3.2:
 			_restore_crumble(body)
 			_cracking.remove_at(i)
+
+func fixture_phase(body: PhysicsBody3D, seconds_ahead := 0.0) -> float:
+	return fposmod((_elapsed + seconds_ahead) / float(body.get_meta(&"period")) + float(body.get_meta(&"offset")), 1.0)
+
+func spinner_heading(body: PhysicsBody3D) -> float:
+	return fixture_phase(body) * TAU + float(body.get_meta(&"course_yaw"))
+
+func _update_fixtures(delta: float) -> void:
+	var playing: bool = rider.active and not rider.falling
+	rider.tilt_drift = Vector3.ZERO
+	for body in _nearby_fixtures:
+		var index: int = body.get_meta(&"index")
+		var occupied: bool = playing and rider.floor_index == index and rider.is_on_floor()
+		match body.get_meta(&"kind"):
+			&"sinker":
+				var rest: Vector3 = body.get_meta(&"rest_position")
+				var depth := rest.y - body.position.y
+				if occupied:
+					body.position.y -= 1.9 * delta
+					if rest.y - body.position.y >= SINK_LIMIT:
+						hazard_triggered.emit(&"sinker")
+						return
+				elif depth > 0.0:
+					body.position.y = move_toward(body.position.y, rest.y, 2.35 * delta)
+			&"tilt":
+				var yaw: float = body.get_meta(&"course_yaw")
+				var angles := Vector2.ZERO
+				if occupied:
+					var local := (rider.position - body.position).rotated(Vector3.UP, -yaw)
+					var footprint: Vector2 = body.get_meta(&"local_footprint")
+					angles = (Vector2(local.z / footprint.y, -local.x / footprint.x) * 2.35).limit_length() * TILT_LIMIT
+				var heading := Basis(Vector3.UP, yaw)
+				var target := heading * Basis.from_euler(Vector3(angles.x, 0.0, angles.y)) * heading.inverse()
+				if occupied or not body.basis.is_equal_approx(Basis.IDENTITY):
+					body.basis = body.basis.slerp(target, 1.0 - exp(-6.0 * delta))
+					if not occupied and body.basis.is_equal_approx(Basis.IDENTITY):
+						body.basis = Basis.IDENTITY
+				if occupied:
+					var normal := body.basis.y
+					rider.tilt_drift = Vector3(normal.x, 0.0, normal.z) * 3.5
+			&"scorch":
+				var heat: float = body.get_meta(&"heat")
+				if occupied or heat > 0.0:
+					heat = clampf(heat + (1.0 / SCORCH_TIME if occupied else -2.9) * delta, 0.0, 1.0)
+					body.set_meta(&"heat", heat)
+					if heat >= 1.0:
+						hazard_triggered.emit(&"scorch")
+						return
+			&"geyser":
+				var offset := rider.position - body.position
+				var radial := Vector2(offset.x, offset.z).length()
+				var footprint: Vector2 = body.get_meta(&"footprint")
+				var vent_width: float = body.get_meta(&"local_footprint").x
+				var over_pad := absf(offset.x) < footprint.x * 0.5 + 0.32 and absf(offset.z) < footprint.y * 0.5 + 0.32
+				var erupting := fixture_phase(body) >= GEYSER_ERUPTION
+				if _used_vent == body and (not erupting or not over_pad):
+					_used_vent = null
+				var above: bool = rider.floor_index < 0 and offset.y >= 0.55 and offset.y <= 3.4 and radial <= vent_width * 0.43
+				if playing and erupting and _used_vent != body and (occupied or above):
+					_used_vent = body
+					rider.launch(Runner.GEYSER_SPEED)
+			&"spinner":
+				var offset := rider.position - body.position
+				if playing and offset.y >= -0.10 and offset.y < 0.72:
+					var axis := Vector3.RIGHT.rotated(Vector3.UP, spinner_heading(body))
+					var radius: float = body.get_meta(&"sweep_radius")
+					var reach := clampf(offset.dot(axis), -radius, radius)
+					var separation := Vector2(offset.x - axis.x * reach, offset.z - axis.z * reach)
+					if separation.length_squared() < 0.40 * 0.40:
+						hazard_triggered.emit(&"spinner")
+						return
 
 func spawn_position(checkpoint: int) -> Vector3:
 	return pads[checkpoints[checkpoint]].position + Vector3.UP * 0.06
@@ -344,3 +468,12 @@ func reset_obstacles() -> void:
 	for body in _cracking:
 		_restore_crumble(body)
 	_cracking.clear()
+	_used_vent = null
+	for body in _fixtures:
+		match body.get_meta(&"kind"):
+			&"sinker":
+				body.position = body.get_meta(&"rest_position")
+			&"tilt":
+				body.basis = Basis.IDENTITY
+			&"scorch":
+				body.set_meta(&"heat", 0.0)

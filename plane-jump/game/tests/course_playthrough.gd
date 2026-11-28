@@ -132,12 +132,33 @@ func play_course() -> bool:
 			finishes += 1
 	expect(titles.size() == 48, "all 48 levels have distinct names")
 	expect(finishes == 1 and course.pads[-1].get_meta("kind") == &"finish", "one terminal finish after level 48")
+	expect(game.route == &"sky", "Skyway is the default route")
+	game.hud._magma_button.pressed.emit()
+	expect(game.route == &"magma" and game.course.route == &"magma" and game.hud._magma_button.button_pressed, "title selector switches the 3D course and theme to Magma")
+	var caldera: WorldEnvironment = game.airfield.get_node(^"CalderaTwilight")
+	expect(caldera.environment.sky.sky_material.panorama.resource_path == "res://art/world/magma-caldera.jpg", "Magma preview uses the imported panorama")
+	game.hud._sky_button.pressed.emit()
+	course = game.course
+	expect(game.state == &"menu" and course.route == &"sky" and game.hud._sky_button.button_pressed, "title selector restores the Skyway preview")
 	game.hud.play_requested.emit()
 	for frame in range(120):
 		await tick()
 		if runner.is_on_floor():
 			break
 	if not expect(game.state == &"run" and runner.floor_index == 0, "play action starts on first pad"):
+		return false
+	game.hud.pause_requested.emit()
+	expect(game.state == &"pause" and game.hud._magma_button.visible, "pause card offers the route selector")
+	game.hud._magma_button.pressed.emit()
+	expect(game.state == &"menu" and game.route == &"magma" and not runner.active, "switching from pause previews the other route")
+	game.hud._sky_button.pressed.emit()
+	course = game.course
+	game.hud.play_requested.emit()
+	for frame in range(120):
+		await tick()
+		if runner.is_on_floor() and runner.floor_index == 0:
+			break
+	if not expect(game.state == &"run" and runner.floor_index == 0, "switching back continues Skyway at its saved post"):
 		return false
 	landings[0] = true
 	if not await force_fall(0):
@@ -381,6 +402,14 @@ func force_fall(checkpoint: int) -> bool:
 	var pad: PhysicsBody3D = course.pads[checkpoint]
 	var destination := pad.global_position + Vector3(50.0, 0.0, 0.0).rotated(Vector3.UP, float(pad.get_meta("course_yaw")))
 	var left_pad := false
+	var airborne_frames := 0
+	var fall_frames := 0
+	var depth := 0.0
+	var widest_fov := 0.0
+	var observed_wind := false
+	var observed_clouds := false
+	var observed_mist := false
+	var paused_on_fall := false
 	for frame in range(600):
 		if not left_pad:
 			aim(destination)
@@ -389,7 +418,37 @@ func force_fall(checkpoint: int) -> bool:
 		await tick()
 		if runner.global_position.y < pad.global_position.y - 3.0:
 			left_pad = true
+		if not runner.is_on_floor():
+			airborne_frames += 1
+		if checkpoint == 0 and runner.falling:
+			fall_frames += 1
+			depth = maxf(depth, pad.position.y - runner.position.y)
+			widest_fov = maxf(widest_fov, runner.camera.fov)
+			observed_wind = observed_wind or (game._wind_roar.playing and game._slipstream.playing and game._wind_roar.pitch_scale > 1.2)
+			observed_clouds = observed_clouds or game.airfield._puffs.visible
+			observed_mist = observed_mist or game.hud._mist > 0.3
+			if not paused_on_fall and game._fall_elapsed > 0.55:
+				var altitude := runner.position.y
+				var pitch: float = runner.camera.rotation.x
+				runner.turn_view(0.0, 0.24)
+				expect(runner.camera.rotation.x > pitch + 0.20, "Skyway runner can look around in freefall")
+				game._pause()
+				for _i in 8:
+					await tick()
+				expect(runner.position.y == altitude and not game._wind_roar.playing and not game._slipstream.playing, "pausing freezes the fall and stops both wind layers")
+				game.hud.resume_requested.emit()
+				expect(game._wind_roar.playing and game._slipstream.playing, "continuing resumes the wind layers")
+				paused_on_fall = true
 		if left_pad and runner.is_on_floor() and runner.floor_index == checkpoint:
+			if checkpoint == 0:
+				expect(airborne_frames / 60.0 > 2.2 and fall_frames / 60.0 >= 2.60 and fall_frames / 60.0 <= 2.80, "Skyway commits to a multi-second fall before respawn")
+				expect(depth > 85.0 and widest_fov > 108.0, "Skyway reaches a deep plunge with velocity-linked FOV")
+				expect(observed_wind and observed_clouds and observed_mist, "Skyway layers wind loops, cloud puffs and a late mist veil")
+				expect(not runner.falling and runner.fall_intensity == 0.0 and runner.camera.fov == 77.0 and runner.camera.rotation.z == 0.0 and runner.camera.h_offset == 0.0 and runner.camera.v_offset == 0.0, "Skyway respawn resets camera and fall state")
+				expect(not game._wind_roar.playing and not game._slipstream.playing and not game.airfield._streaks.visible and game.hud._mist > 0.0, "Skyway respawn stops wind and reveals the post through mist")
+				for _i in 32:
+					await tick()
+				expect(not game.hud._fall_veil.visible, "checkpoint mist clears after respawn")
 			return expect(game.checkpoint == course.checkpoints.find(checkpoint), "fall recovers at checkpoint pad %d" % checkpoint)
 	return expect(false, "fall recovery at checkpoint %d timed out" % checkpoint)
 

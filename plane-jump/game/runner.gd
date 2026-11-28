@@ -9,6 +9,14 @@ const JUMP_SPEED := 8.4
 const SPRING_SPEED := 12.2
 const GRAVITY := 21.0
 const EYE_PITCH := -0.16
+const BASE_FOV := 77.0
+const BOUNCE_SPEED := 12.8
+const CATAPULT_UP_SPEED := 10.6
+const CATAPULT_SPEED := 13.8
+const GEYSER_SPEED := 13.4
+const GLIDE_SPEED := 9.6
+const MAGMA_FALL_SPEED := 14.0
+const KEYBOARD_YAW_SPEED := 2.1
 
 var camera := Camera3D.new()
 var drive := 0.0
@@ -16,6 +24,10 @@ var active := false
 var floor_index := -1
 var crosswind := Vector3.ZERO
 var takeoff_speed := JUMP_SPEED
+var surface_kind: StringName = &""
+var tilt_drift := Vector3.ZERO
+var falling := false
+var fall_intensity := 0.0
 var _below := RayCast3D.new()
 var _shadow := MeshInstance3D.new()
 var _jump_buffer := 0.0
@@ -26,6 +38,12 @@ var _screen_right := Vector3.DOWN
 var _auto_centering := false
 var _auto_target: Node3D = null
 var _auto_yaw := 0.0
+var _boosting := false
+var _boost_hold := 0.0
+var _gliding := false
+var _fall_route: StringName = &""
+var _fall_hazard := false
+var _fall_clock := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -40,7 +58,7 @@ func _ready() -> void:
 	add_child(collider)
 	camera.name = "Eyes"
 	camera.position.y = 1.57
-	camera.fov = 77.0
+	camera.fov = BASE_FOV
 	camera.near = 0.055
 	camera.far = 1600.0
 	add_child(camera)
@@ -87,6 +105,21 @@ func relocate(feet: Vector3, yaw: float) -> void:
 	floor_index = -1
 	crosswind = Vector3.ZERO
 	takeoff_speed = JUMP_SPEED
+	surface_kind = &""
+	tilt_drift = Vector3.ZERO
+	_boosting = false
+	_boost_hold = 0.0
+	_gliding = false
+	falling = false
+	fall_intensity = 0.0
+	_fall_clock = 0.0
+	_fall_route = &""
+	_fall_hazard = false
+	collision_mask = 1
+	camera.fov = BASE_FOV
+	camera.h_offset = 0.0
+	camera.v_offset = 0.0
+	camera.rotation.z = 0.0
 	_shadow.hide()
 	_ledge_time = 0.0
 	clear_input()
@@ -143,8 +176,55 @@ func apply_motion(rate: Vector3, gravity: Vector3, elapsed: float) -> void:
 		turn_view(yaw_step, pitch_step)
 
 func press_jump() -> void:
-	if active:
+	if active and not falling:
 		_jump_buffer = 0.14
+
+func launch(up_speed: float, forward := Vector3.ZERO, buffer_bonus := 0.0) -> void:
+	velocity.y = up_speed + (buffer_bonus if _jump_buffer > 0.0 else 0.0)
+	if forward != Vector3.ZERO:
+		velocity.x = forward.x * CATAPULT_SPEED
+		velocity.z = forward.z * CATAPULT_SPEED
+		_boosting = true
+		_boost_hold = 0.24
+	_jump_buffer = 0.0
+	_ledge_time = 0.0
+	jumped.emit()
+
+func begin_fall(route: StringName, hazard: bool) -> void:
+	falling = true
+	_fall_route = route
+	_fall_hazard = hazard
+	_fall_clock = 0.0
+	_auto_centering = false
+	_auto_target = null
+	_boosting = false
+	_gliding = false
+	_jump_buffer = 0.0
+	_ledge_time = 0.0
+	crosswind = Vector3.ZERO
+	floor_index = -1
+	collision_mask = 0
+	_shadow.hide()
+	if hazard:
+		velocity = transform.basis.z * 3.2 + Vector3.UP * 2.9
+
+func _update_fall_camera(delta: float) -> void:
+	_fall_clock += delta
+	var speed := maxf(0.0, -velocity.y)
+	var magma := _fall_route == &"magma"
+	if magma:
+		fall_intensity = smoothstep(0.0, MAGMA_FALL_SPEED, speed) * smoothstep(0.0, 0.80, _fall_clock)
+		if _fall_hazard:
+			fall_intensity = maxf(fall_intensity, 0.85 * exp(-_fall_clock * 2.4))
+	else:
+		fall_intensity = smoothstep(12.0, 58.0, speed)
+	var dip := -0.34 * (1.0 - exp(-20.0 * _fall_clock)) * exp(-4.8 * _fall_clock)
+	var shake := fall_intensity * fall_intensity * (0.038 if magma else 0.065)
+	var time := _fall_clock
+	camera.fov = lerpf(camera.fov, lerpf(BASE_FOV, 96.0 if magma else 112.0, fall_intensity), 1.0 - exp(-6.0 * delta))
+	camera.rotation.z = fall_intensity * (0.033 * sin(time * 5.5) + 0.012 * sin(time * 12.8))
+	camera.h_offset = shake * (0.65 * sin(time * 83.0) + 0.35 * cos(time * 63.0))
+	camera.v_offset = dip + shake * (0.55 * cos(time * 91.0) + 0.45 * sin(time * 47.0))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active:
@@ -172,7 +252,7 @@ func _physics_process(delta: float) -> void:
 		apply_motion(Input.get_gyroscope(), Input.get_gravity(), delta)
 	var look_turn := Input.get_axis("look_right", "look_left")
 	if not is_zero_approx(look_turn):
-		turn_view(look_turn * 2.1 * delta, 0.0)
+		turn_view(look_turn * KEYBOARD_YAW_SPEED * delta, 0.0)
 	if _auto_centering:
 		if is_instance_valid(_auto_target):
 			var toward := _auto_target.global_position - global_position
@@ -191,14 +271,30 @@ func _physics_process(delta: float) -> void:
 			_auto_centering = false
 			_auto_target = null
 	var throttle := clampf(drive + Input.get_axis("run_back", "run_forward"), -1.0, 1.0)
-	var target := -transform.basis.z * (throttle * RUN_SPEED)
+	var on_glass := floor_index >= 0 and surface_kind == &"slide"
+	_gliding = _gliding or on_glass
+	var speed := GLIDE_SPEED if _gliding else RUN_SPEED
+	var acceleration := 45.0 if floor_index >= 0 else 33.0
+	if _gliding:
+		acceleration = 7.5 if on_glass else 16.0
+	if _boosting:
+		speed = CATAPULT_SPEED
+		acceleration = 18.0
+	var target := -transform.basis.z * (throttle * speed)
+	if _boosting and _boost_hold > 0.0:
+		_boost_hold -= delta
+		if is_zero_approx(throttle):
+			target = Vector3(velocity.x, 0.0, velocity.z)
 	if floor_index == -1:
 		target += crosswind
-	var acceleration := 45.0 if floor_index >= 0 else 33.0
+	else:
+		target += tilt_drift
 	var horizontal := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), acceleration * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.y
 	velocity.y -= GRAVITY * delta
+	if falling and _fall_route == &"magma" and not _fall_hazard:
+		velocity.y = maxf(velocity.y, -MAGMA_FALL_SPEED)
 	if _jump_buffer > 0.0 and _ledge_time > 0.0:
 		velocity.y = takeoff_speed
 		_jump_buffer = 0.0
@@ -210,6 +306,9 @@ func _physics_process(delta: float) -> void:
 	var previous_floor := floor_index
 	move_and_slide()
 	floor_index = -1
+	if falling:
+		_update_fall_camera(delta)
+		return
 	if is_on_floor():
 		_shadow.hide()
 		for slide in get_slide_collision_count():
@@ -222,6 +321,8 @@ func _physics_process(delta: float) -> void:
 			if floor_index >= 0:
 				break
 		_ledge_time = 0.10
+		_boosting = false
+		_gliding = false
 		if previous_floor == -1 and impact < -2.0:
 			landed.emit()
 		if floor_index >= 0 and floor_index != previous_floor:
