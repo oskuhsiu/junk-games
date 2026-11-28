@@ -51,6 +51,8 @@ const DESTINATIONS := {
 	&"port_alder": preload("res://assets/audio/world/port_alder_waterfront.ogg"),
 	&"copper_basin": preload("res://assets/audio/world/copper_basin_quarry.ogg"),
 	&"pine_pass": preload("res://assets/audio/world/pine_pass_forest.ogg"),
+	&"sunlit_room": preload("res://assets/audio/world/sunlit_room_ambience.ogg"),
+	&"metro_city": preload("res://assets/audio/world/metro_city_ambience.ogg"),
 }
 
 var _ambience := AudioStreamPlayer.new()

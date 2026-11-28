@@ -43,6 +43,8 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
 - **Port Alder** has a town, an orchard and a working airfield. From Market Street's first major junction, turn left to cross the orchard hill or right for Cannery Row's dry creek bed. Follow the southern coast road to a fork where a paved switchback and a steeper gravel climb meet at the lookout.
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
+- **Sunlit Room** is a giant-scale indoor bedroom with five zones (Block Canyon, Carpet Meadow, Book Mountain Ruins, Under-Desk Valley and Sunlit Windowsill), ten golden relics, climbable wooden ruler ramps, and a panoramic windowsill lookout.
+- **Metro City** is a dense high-rise metropolis with five districts (Midtown Strip, Financial Core, Old Town Alleys, Uptown Park and Transit Quarter), wide boulevards, narrow lantern-lit alleys, synchronized traffic signals, moving AI traffic, walking and crosswalk pedestrians, roadside parked cars, an elevated commuter train, and a Metro Plaza lookout.
 
 Choose **Ridge Ascent** or **Meadow Run** from the Free Drive map picker to take the Rally Pickup through timed gates. Park the whole pickup inside the finish lines to set a time. In desktop Port Alder Free Drive, a standard controller uses the left stick to steer, the right trigger for throttle and the left trigger to brake.
 

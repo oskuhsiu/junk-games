@@ -59,9 +59,15 @@ const GOLD := Color("ffd38a")
 const TITLE_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
-enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS }
-const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass"]
-const FREE_DRIVE_MAP_DETAILS := ["Island streets, orchard hills and coastal switchbacks.", "Quarry terraces, red rock and haul roads.", "Forested climbs, an alpine pass and a meadow trail."]
+enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY }
+const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass", "Sunlit Room", "Metro City"]
+const FREE_DRIVE_MAP_DETAILS := [
+	"Island streets, orchard hills and coastal switchbacks.",
+	"Quarry terraces, red rock and haul roads.",
+	"Forested climbs, an alpine pass and a meadow trail.",
+	"Giant sunlit room with blocks, books and ruler ramps.",
+	"High-rise avenues, back alleys, signals and traffic.",
+]
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
 const CONTEXT_BUTTON_SIZE := Vector2(220, 57)
@@ -661,18 +667,18 @@ func _build_overlay() -> void:
 
 	var destinations := _page("free_drive_select")
 	destinations.name = "FreeDriveSelection"
-	_label(destinations, "FREE DRIVE", Rect2(33, 153, 406, 111), 88, INK, true)
-	_rule(destinations, 273, INK)
-	var destination_colors := [TEAL, GOLD, Color("b4cba9")]
+	_label(destinations, "FREE DRIVE", Rect2(33, 148, 406, 98), 80, INK, true)
+	_rule(destinations, 252, INK)
+	var destination_colors := [TEAL, GOLD, Color("b4cba9"), Color("f0b775"), Color("8fb6c9")]
 	for index in FREE_DRIVE_MAP_NAMES.size():
 		var map_name: String = FREE_DRIVE_MAP_NAMES[index]
-		var top := 293.0 + 109.0 * index
-		var choice := _button(destinations, map_name.to_upper(), Rect2(35, top, 402, 62), destination_colors[index], INK, 34, _choose_free_drive_map.bind(index))
+		var top := 262.0 + 76.0 * index
+		var choice := _button(destinations, map_name.to_upper(), Rect2(35, top, 402, 44), destination_colors[index], INK, 26, _choose_free_drive_map.bind(index))
 		choice.name = map_name.replace(" ", "")
 		choice.accessibility_description = FREE_DRIVE_MAP_DETAILS[index]
-		_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 63, 400, 32), 16, INK)
+		_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 45, 400, 24), 14, INK)
 		_destination_buttons.append(choice)
-	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 648, 402, 58), INK, CREAM, 29, close_free_drive_maps)
+	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 650, 402, 56), INK, CREAM, 28, close_free_drive_maps)
 	_map_picker_back.name = "Garage"
 	for index in _destination_buttons.size():
 		var here := _destination_buttons[index]
@@ -1175,7 +1181,7 @@ func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
 
 func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
-	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50")][selected_free_drive_map]
+	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562")][selected_free_drive_map]
 	_map.set_open_area(streets, shore, bounds)
 
 func set_postcard_selection(seeded: bool) -> void:
@@ -1240,6 +1246,8 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 		art.service = ""
 		art.town = false
 		art.pine = false
+		art.room = false
+		art.city = false
 		art.mesa = course == "Red Mesa"
 		art.queue_redraw()
 
@@ -1413,13 +1421,15 @@ func set_free_drive_selection(at_airfield: bool) -> void:
 		art.town = selected_free_drive_map == Destination.PORT_ALDER
 		art.mesa = selected_free_drive_map == Destination.COPPER_BASIN
 		art.pine = selected_free_drive_map == Destination.PINE_PASS
+		art.room = selected_free_drive_map == Destination.SUNLIT_ROOM
+		art.city = selected_free_drive_map == Destination.METRO_CITY
 		art.queue_redraw()
 
 func _add_destination_challenge(page: Control, destination: Destination, title: String) -> void:
 	var explore := _destination_buttons[destination]
 	explore.custom_minimum_size.x = 195
 	explore.size.x = 195
-	var challenge := _button(page, title, Rect2(240, explore.position.y, 197, 62), INK, CREAM, 26, func() -> void:
+	var challenge := _button(page, title, Rect2(240, explore.position.y, 197, explore.size.y), INK, CREAM, 23, func() -> void:
 		selected_free_drive_map = destination
 		destination_trial_requested.emit()
 	)
@@ -1728,7 +1738,7 @@ func show_overlay(kind: String) -> void:
 		if previous == "inspect" and kind != "inspect" and _paint_pack_panel.visible:
 			_paint_pack_panel.hide()
 			paint_pack_preview_closed.emit()
-	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map == Destination.PORT_ALDER)
+	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map in [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY])
 	_orbit_entry.text = "PHOTO MODE" if kind == "pause" else "INSPECT"
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"

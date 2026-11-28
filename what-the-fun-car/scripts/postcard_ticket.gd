@@ -8,6 +8,8 @@ const GOLD := Color("dfa041")
 
 var mesa := false
 var pine := false
+var room := false
+var city := false
 var service := ""
 var town := false
 static var _paper_grain: ImageTexture
@@ -38,9 +40,13 @@ func _draw() -> void:
 	for y in range(36, 142, 10):
 		draw_circle(Vector2(39, y), 3.4, PAPER)
 		draw_circle(Vector2(227, y), 3.4, PAPER)
-	draw_rect(Rect2(48, 37, 170, 96), Color("ecc775") if mesa else Color("76b9bc"))
+	draw_rect(Rect2(48, 37, 170, 96), Color("9ac2d1") if city else (Color("f1d596") if room else (Color("ecc775") if mesa else Color("76b9bc"))))
 	if town:
 		_draw_town_stamp()
+	elif room:
+		_draw_room_stamp()
+	elif city:
+		_draw_city_stamp()
 	elif pine:
 		draw_circle(Vector2(188, 55), 11, Color("fff3c8"))
 		_polygon([Vector2(48, 98), Vector2(74, 71), Vector2(98, 83), Vector2(124, 58), Vector2(156, 77), Vector2(184, 54), Vector2(218, 82), Vector2(218, 133), Vector2(48, 133)], Color("88a6a3"))
@@ -156,6 +162,58 @@ func _draw_town_stamp() -> void:
 	draw_rect(Rect2(131, 52, 18, 8), INK)
 	draw_circle(Vector2(140, 66), 4, PAPER)
 	draw_polyline(PackedVector2Array([Vector2(140, 63.5), Vector2(140, 66), Vector2(142.2, 66.8)]), INK, 1.2, true)
+
+func _draw_room_stamp() -> void:
+	draw_rect(Rect2(48, 37, 170, 96), Color("efe0c2"))
+	draw_rect(Rect2(60, 42, 62, 46), Color("fff1be"))
+	draw_rect(Rect2(60, 42, 62, 46), PAPER, false, 2.5)
+	draw_line(Vector2(91, 42), Vector2(91, 88), PAPER, 2.0)
+	draw_line(Vector2(60, 65), Vector2(122, 65), PAPER, 2.0)
+	_polygon([Vector2(64, 46), Vector2(120, 46), Vector2(182, 133), Vector2(102, 133)], Color(1.0, 0.94, 0.72, 0.30))
+	draw_rect(Rect2(48, 86, 170, 6), Color("c58e52"))
+	draw_rect(Rect2(48, 108, 170, 25), Color("c88a4c"))
+	for row in range(3):
+		var y := 115.0 + row * 7.0
+		draw_line(Vector2(48, y), Vector2(218, y), Color("8a572c"), 1.2)
+	_polygon([Vector2(100, 86), Vector2(103, 66), Vector2(119, 66), Vector2(122, 86)], CORAL)
+	for leaf: Vector2 in [Vector2(104, 62), Vector2(111, 56), Vector2(118, 62)]:
+		draw_circle(leaf, 6.5, Color("4d864c"))
+	draw_rect(Rect2(138, 88, 22, 22), TEAL)
+	draw_rect(Rect2(160, 88, 22, 22), CORAL)
+	draw_rect(Rect2(149, 66, 22, 22), GOLD)
+	_polygon([Vector2(147, 66), Vector2(160, 52), Vector2(173, 66)], CORAL)
+	draw_rect(Rect2(58, 101, 52, 11), Color("33736b"))
+	draw_rect(Rect2(61, 105, 46, 4), PAPER)
+	_polygon([Vector2(74, 118), Vector2(90, 118), Vector2(104, 86), Vector2(92, 86)], Color("e2bc7b"))
+
+
+func _draw_city_stamp() -> void:
+	draw_rect(Rect2(48, 37, 170, 96), Color("8cb8cc"))
+	draw_circle(Vector2(186, 56), 14.0, Color("ffe9a6"))
+	var towers := [
+		[52, 66, 22, 46, Color("3c6273")],
+		[72, 54, 24, 58, Color("29414d")],
+		[94, 44, 26, 68, TEAL],
+		[118, 60, 22, 52, CORAL],
+		[138, 49, 24, 63, GOLD],
+		[160, 64, 26, 48, Color("3c6273")],
+		[184, 58, 30, 54, Color("243b46")],
+	]
+	for t: Array in towers:
+		draw_rect(Rect2(t[0], t[1], t[2], t[3]), t[4])
+		for row in range(t[1] + 5, t[1] + t[3] - 8, 8):
+			for col in range(t[0] + 4, t[0] + t[2] - 5, 6):
+				draw_rect(Rect2(col, row, 3, 4), PAPER if (row + col) % 3 != 0 else GOLD)
+	draw_line(Vector2(107, 44), Vector2(107, 38), INK, 2.0)
+	draw_rect(Rect2(48, 110, 170, 23), INK)
+	for x in range(54, 212, 18):
+		draw_line(Vector2(x, 121), Vector2(x + 9, 121), GOLD, 2.2)
+	draw_rect(Rect2(194, 82, 3, 30), PAPER)
+	draw_rect(Rect2(191, 78, 9, 18), INK)
+	draw_circle(Vector2(195.5, 82), 2.0, CORAL)
+	draw_circle(Vector2(195.5, 87), 2.0, GOLD)
+	draw_circle(Vector2(195.5, 92), 2.0, Color("5ef2a0"))
+
 
 func _draw_service_stamp() -> void:
 	var field := Color("244557")

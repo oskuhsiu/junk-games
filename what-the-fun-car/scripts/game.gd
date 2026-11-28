@@ -25,6 +25,8 @@ const REPAIR_SECONDS := 3.0
 const MARKET_RADIO_RADIUS := 25.0
 const MARKET_CAPTION_SECONDS := 8.0
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
+const SunlitRoom = preload("res://scripts/sunlit_room.gd")
+const MetroCity = preload("res://scripts/metro_city.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
@@ -36,7 +38,7 @@ const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const WRECK_PULLBACK_SECONDS := 2.4
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
-const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass"]
+const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass", &"sunlit_room", &"metro_city"]
 const VEHICLE_NAMES := [
 	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
 	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
@@ -365,7 +367,14 @@ func _build_course() -> void:
 		duty = null
 		trial = null
 		lesson = null
-	if free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
+	if free_drive and hud.selected_free_drive_map == DrivingHud.Destination.SUNLIT_ROOM:
+		var room := SunlitRoom.new()
+		room.zone_entered.connect(_on_room_zone_entered)
+		room.relic_collected.connect(_on_room_relic_collected)
+		track = room
+	elif free_drive and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY:
+		track = MetroCity.new()
+	elif free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
 		var backcountry := Backcountry.new()
 		backcountry.pine = hud.selected_free_drive_map == DrivingHud.Destination.PINE_PASS
 		track = backcountry
@@ -392,8 +401,37 @@ func _is_desert() -> bool:
 
 
 func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
+	if not open_landscape and free_drive and hud.selected_free_drive_map == DrivingHud.Destination.SUNLIT_ROOM:
+		_sky_material.set_shader_parameter("mesa", 0.35)
+		_environment.ambient_light_color = Color("f2d8b4")
+		_environment.ambient_light_energy = 0.50
+		_environment.ambient_light_sky_contribution = 0.32
+		_environment.tonemap_exposure = 0.94
+		_environment.fog_light_color = Color("f0d4a8")
+		_environment.fog_sky_affect = 0.0
+		_environment.fog_density = 0.0013
+		_sun.rotation_degrees = Vector3(-28.0, 198.0, 0.0)
+		_sun.light_color = Color("ffe0ad")
+		_sun.light_energy = 0.80
+		_sun.directional_shadow_max_distance = 220.0
+		return
+	if not open_landscape and free_drive and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY:
+		_sky_material.set_shader_parameter("mesa", 0.14)
+		_environment.ambient_light_color = Color("d8e8f2")
+		_environment.ambient_light_energy = 0.46
+		_environment.ambient_light_sky_contribution = 0.72
+		_environment.tonemap_exposure = 0.96
+		_environment.fog_light_color = Color("cde0e6")
+		_environment.fog_sky_affect = 0.0
+		_environment.fog_density = 0.00085
+		_sun.rotation_degrees = Vector3(-36.0, -52.0, 0.0)
+		_sun.light_color = Color("fff0d4")
+		_sun.light_energy = 0.84
+		_sun.directional_shadow_max_distance = 230.0
+		return
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
 	_environment.ambient_light_color = Color("ebc9c3") if mesa else Color("c9e4f4")
+	_environment.ambient_light_energy = 0.40
 	_environment.ambient_light_sky_contribution = 0.12 if open_landscape else 1.0
 	_environment.tonemap_exposure = 0.86 if open_landscape else 1.0
 	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
@@ -402,6 +440,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else Vector3(-39.0, -85.0, 0.0)
 	_sun.light_color = Color("ffd8ad") if mesa else Color("fff2d9")
 	_sun.light_energy = 0.77 if mesa else 0.75
+	_sun.directional_shadow_max_distance = 100.0
 	if open_landscape:
 		_environment.fog_light_color = Color("93b5b5")
 		_environment.fog_density = 0.0007
@@ -1464,6 +1503,25 @@ func _update_duty_hud() -> void:
 	hud.set_duty_progress(duty.objective, duty.detail, duty.work_label, duty.quality_label, duty.action_label, duty.target_position)
 
 
+func _on_room_zone_entered(zone_name: String, visited_count: int, total_zones: int) -> void:
+	if not running or not track is SunlitRoom:
+		return
+	var room := track as SunlitRoom
+	if zone_name == "Sunlit Windowsill":
+		audio.play_cue("split")
+		hud.show_message("SUNLIT WINDOWSILL  ·  %d/%d ZONES  ·  %d/10 RELICS" % [visited_count, total_zones, room.relics_collected], 3.4)
+	else:
+		hud.show_message("%s  ·  %d / %d ZONES" % [zone_name.to_upper(), visited_count, total_zones], 2.2)
+
+
+func _on_room_relic_collected(count: int, total: int, relic_name: String) -> void:
+	if not running:
+		return
+	audio.play_cue("record" if count == total else "stamp")
+	var caption := "ALL %d RELICS  ·  %s" % [total, relic_name.to_upper()] if count == total else "RELIC %d / %d  ·  %s" % [count, total, relic_name.to_upper()]
+	hud.show_message(caption, 2.8)
+
+
 func _port_exploration() -> bool:
 	return free_drive and not _destination_trial_selected and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER
 
@@ -1482,6 +1540,20 @@ func _operate() -> void:
 		return
 	if running and trial is FlagArena:
 		trial.deliver(car)
+		return
+	if running and free_drive and track is MetroCity:
+		var city := track as MetroCity
+		if city.near_plaza_lookout(car.global_position):
+			toggle_pause()
+			hud.orbit_requested.emit(true)
+			hud.show_message("METRO PLAZA  ·  FINANCIAL CORE", 3.6)
+		return
+	if running and free_drive and track is SunlitRoom:
+		var room := track as SunlitRoom
+		if room.near_lookout(car.global_position):
+			toggle_pause()
+			hud.orbit_requested.emit(true)
+			hud.show_message("SUNLIT WINDOWSILL  ·  %d/%d ZONES  ·  %d/10 RELICS" % [room.visited_zones.size(), SunlitRoom.TOTAL_ZONES, room.relics_collected], 4.0)
 		return
 	if running and _port_exploration():
 		if _repair_remaining > 0.0:
@@ -1630,7 +1702,15 @@ func _process(delta: float) -> void:
 		if free_drive:
 			destination = DESTINATION_SOUNDS[hud.selected_free_drive_map]
 			_update_free_drive_hud()
-			if _port_exploration():
+			if track is MetroCity:
+				var city := track as MetroCity
+				city.update_city(car.global_position, delta)
+				hud.set_repair_action("PANORAMA" if city.near_plaza_lookout(car.global_position) else "")
+			elif track is SunlitRoom:
+				var room := track as SunlitRoom
+				room.update_exploration(car.global_position)
+				hud.set_repair_action("PANORAMA" if room.near_lookout(car.global_position) else "")
+			elif _port_exploration():
 				_update_market_radio(delta)
 				if _repair_remaining > 0.0:
 					hud.set_repair_action("CANCEL  %.1fs" % _repair_remaining)
@@ -2014,8 +2094,11 @@ func _cycle_exterior() -> void:
 func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3) -> void:
 	if not running:
 		return
+	var effective_strength := strength
+	if track is SunlitRoom and target.is_in_group(&"driving_terrain") and normal.y > 0.7:
+		effective_strength *= 0.25
 	var previous_damage := car.damage
-	car.resolve_free_drive_impact(strength, target, normal)
+	car.resolve_free_drive_impact(effective_strength, target, normal)
 	if car.damage > previous_damage:
 		hud.set_free_drive_damage(car.damage)
 		if car.damage >= 1.0:
