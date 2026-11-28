@@ -111,7 +111,7 @@ func setup(hud: DrivingHud, path: String) -> void:
 	seed_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	seed_input.position = Vector2(35, 508)
 	seed_input.size = Vector2(402, 50)
-	seed_input.add_theme_font_override("font", hud.BODY_FONT)
+	seed_input.add_theme_font_override("font", AppLocale.body_font())
 	seed_input.add_theme_font_size_override("font_size", 26)
 	seed_page.add_child(seed_input)
 	seed_input.gui_input.connect(func(input: InputEvent) -> void:

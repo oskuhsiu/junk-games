@@ -1,5 +1,7 @@
 extends Node3D
 
+enum TrainId { ALDER_27, PUYUMA, TAROKO, EMU3000 }
+
 const CAB_EYE := Vector3(-0.62, 2.82, -3.92)
 const OBSERVATION_EYE := Vector3(-0.62, 2.82, 4.86)
 const COACH_OFFSET := -12.0
@@ -16,13 +18,92 @@ const DARK := Color("303c3c")
 const GLASS := Color(0.36, 0.61, 0.65, 0.16)
 const RATE := 22050
 
+const TRAIN_SPECS: Array[Dictionary] = [
+	{
+		"id": TrainId.ALDER_27,
+		"key": "alder_27",
+		"name": "Alder Vale 27",
+		"short_name": "ALDER 27",
+		"subtitle": "2-CAR DIESEL  ·  126 KM/H",
+		"accent": PETROL,
+		"badge": CORAL,
+		"cars": 2,
+		"tilting": false,
+		"rear_extent": 18.0,
+		"front_extent": 6.0,
+		"notch_kph": [-43.2, -18.0, -5.0, 0.0, 5.0, 10.0, 18.0, 28.0, 42.0, 60.0, 90.0, 126.0],
+		"accel": 1.8,
+		"decel": 2.8,
+		"brake": 4.5
+	},
+	{
+		"id": TrainId.PUYUMA,
+		"key": "puyuma",
+		"name": "Puyuma Express",
+		"short_name": "PUYUMA",
+		"subtitle": "4-CAR TILTING EMU  ·  140 KM/H",
+		"accent": Color("c62c2b"),
+		"badge": Color("f4f3ee"),
+		"cars": 4,
+		"tilting": true,
+		"rear_extent": 42.5,
+		"front_extent": 6.0,
+		"notch_kph": [-48.0, -20.0, -5.0, 0.0, 5.0, 12.0, 22.0, 36.0, 54.0, 78.0, 110.0, 140.0],
+		"accel": 2.3,
+		"decel": 3.1,
+		"brake": 5.0
+	},
+	{
+		"id": TrainId.TAROKO,
+		"key": "taroko",
+		"name": "Taroko Express",
+		"short_name": "TAROKO",
+		"subtitle": "4-CAR TILTING EMU  ·  140 KM/H",
+		"accent": Color("e48926"),
+		"badge": Color("edf1f3"),
+		"cars": 4,
+		"tilting": true,
+		"rear_extent": 42.5,
+		"front_extent": 6.0,
+		"notch_kph": [-48.0, -20.0, -5.0, 0.0, 5.0, 12.0, 22.0, 36.0, 54.0, 78.0, 110.0, 140.0],
+		"accel": 2.2,
+		"decel": 3.0,
+		"brake": 4.9
+	},
+	{
+		"id": TrainId.EMU3000,
+		"key": "emu3000",
+		"name": "Tengyun EMU3000",
+		"short_name": "EMU3000",
+		"subtitle": "4-CAR INTERCITY EMU  ·  150 KM/H",
+		"accent": Color("1f252c"),
+		"badge": Color("c8372d"),
+		"cars": 4,
+		"tilting": false,
+		"rear_extent": 42.5,
+		"front_extent": 6.0,
+		"notch_kph": [-50.0, -20.0, -5.0, 0.0, 5.0, 12.0, 24.0, 40.0, 62.0, 88.0, 120.0, 150.0],
+		"accel": 2.4,
+		"decel": 3.2,
+		"brake": 5.2
+	}
+]
+
+var train_id: int = TrainId.ALDER_27
+var cars: Array[Node3D] = []
+var tail_car: Node3D
+var _spec: Dictionary
+var _body_pivots: Array[Node3D] = []
+var _service_doors: Array[Node3D] = []
+var _bogie_offsets: Array[float] = []
+var _couplers: Array[MeshInstance3D] = []
+
 var locomotive: Node3D
 var coach: Node3D
 var door_sill: Marker3D
 var _service_door: Node3D
 var bogies: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
-var _coupler: MeshInstance3D
 var locomotive_paint: StandardMaterial3D
 var _material: StandardMaterial3D
 var _glass_material: StandardMaterial3D
@@ -41,26 +122,48 @@ var _posed := false
 var _wheel_angle := 0.0
 
 
+static func train_count() -> int:
+	return TRAIN_SPECS.size()
+
+
+static func train_spec(id: int) -> Dictionary:
+	assert(id >= TrainId.ALDER_27 and id < train_count())
+	return TRAIN_SPECS[id]
+
+
 func build() -> void:
-	build_locomotive()
-	coach = Node3D.new()
-	coach.name = "ObservationCoach"
-	add_child(coach)
-	_build_coach()
-	for offset: float in [COACH_OFFSET - 3.45, COACH_OFFSET + 3.45]:
-		_add_bogie(offset)
-	_coupler = MeshInstance3D.new()
-	_coupler.name = "ArticulatedCoupler"
-	var coupler_mesh := BoxMesh.new()
-	coupler_mesh.size = Vector3.ONE
-	_coupler.mesh = coupler_mesh
-	var coupler_material := StandardMaterial3D.new()
-	coupler_material.albedo_color = DARK
-	_coupler.material_override = coupler_material
-	add_child(_coupler)
-	_diesel = _audio(_render_sound(0, 2.0, true), -80.0)
+	_spec = train_spec(train_id)
+	if train_id == TrainId.ALDER_27:
+		build_locomotive()
+		coach = Node3D.new()
+		coach.name = "ObservationCoach"
+		add_child(coach)
+		_build_coach()
+		cars.assign([locomotive, coach])
+		for offset: float in [COACH_OFFSET - 3.45, COACH_OFFSET + 3.45]:
+			_add_bogie(offset)
+	else:
+		_prepare_materials()
+		locomotive_paint = StandardMaterial3D.new()
+		locomotive_paint.albedo_color = _spec.accent
+		for index in 4:
+			_build_emu_car(index)
+		locomotive = cars[0]
+		coach = cars[1]
+	tail_car = cars.back()
+	for index in cars.size() - 1:
+		if train_id == TrainId.ALDER_27:
+			_part(0, DARK, Vector3.ZERO, Vector3.ONE)
+		else:
+			var profiles: Array[Vector4] = []
+			for rib in 15:
+				profiles.append(Vector4(-0.5 + rib / 14.0, 1.06 if rib % 2 == 0 else 0.95, -1.03, 1.03))
+			_hull(profiles, Color("30353c"))
+		var coupler := _finish(self, "ArticulatedCoupler" if train_id == TrainId.ALDER_27 else "ArticulatedGangway%d" % index, _material)
+		_couplers.append(coupler)
+	_diesel = _audio(_render_sound(0 if train_id == TrainId.ALDER_27 else 3 + train_id, 2.0, true), -80.0)
 	_joints = _audio(_render_sound(1, 1.0, true), -80.0)
-	_horn = _audio(render_horn(), -8.0)
+	_horn = _audio(render_horn() if train_id == TrainId.ALDER_27 else _render_sound(6 + train_id, 1.45, false), -8.0)
 	_points = _audio(_render_sound(3, 0.32, false), -9.0)
 	_horn.max_polyphony = 2
 	_points.max_polyphony = 2
@@ -70,6 +173,19 @@ func build() -> void:
 
 func build_locomotive() -> void:
 	assert(locomotive == null)
+	_prepare_materials()
+	locomotive = Node3D.new()
+	locomotive.name = "AlderValeDiesel27"
+	add_child(locomotive)
+	locomotive_paint = StandardMaterial3D.new()
+	locomotive_paint.albedo_color = PETROL
+	locomotive_paint.roughness = 0.65
+	_build_locomotive()
+	_add_bogie(-3.5)
+	_add_bogie(3.5)
+
+
+func _prepare_materials() -> void:
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
 	_material.vertex_color_is_srgb = true
@@ -86,15 +202,6 @@ func build_locomotive() -> void:
 	_glow_material.emission_enabled = true
 	_glow_material.emission = Color("ffe6a0")
 	_glow_material.emission_energy_multiplier = 0.55
-	locomotive = Node3D.new()
-	locomotive.name = "AlderValeDiesel27"
-	add_child(locomotive)
-	locomotive_paint = StandardMaterial3D.new()
-	locomotive_paint.albedo_color = PETROL
-	locomotive_paint.roughness = 0.65
-	_build_locomotive()
-	_add_bogie(-3.5)
-	_add_bogie(3.5)
 
 
 func _add_bogie(z: float) -> void:
@@ -103,6 +210,7 @@ func _add_bogie(z: float) -> void:
 	bogie.position.z = z
 	add_child(bogie)
 	bogies.append(bogie)
+	_bogie_offsets.append(z)
 	_build_bogie(bogie)
 
 
@@ -111,18 +219,24 @@ func set_wheel_angle(angle: float) -> void:
 		wheel.rotation.x = angle
 
 
-func update_pose(network) -> void:
-	var front: Transform3D = network.pose_at(3.5)
-	var rear: Transform3D = network.pose_at(-3.5)
-	var centre: Transform3D = network.pose_at()
-	locomotive.global_transform = Transform3D(Basis.looking_at(front.origin - rear.origin, Vector3.UP), centre.origin)
-	front = network.pose_at(COACH_OFFSET + 3.45)
-	rear = network.pose_at(COACH_OFFSET - 3.45)
-	centre = network.pose_at(COACH_OFFSET)
-	coach.global_transform = Transform3D(Basis.looking_at(front.origin - rear.origin, Vector3.UP), centre.origin)
-	var offsets := [3.5, -3.5, COACH_OFFSET + 3.45, COACH_OFFSET - 3.45]
+func update_pose(network, speed_mps := 0.0) -> void:
+	for index in cars.size():
+		var offset := COACH_OFFSET * index
+		var span := 3.5 if train_id == TrainId.ALDER_27 and index == 0 else 3.45
+		var front: Transform3D = network.pose_at(offset + span)
+		var rear: Transform3D = network.pose_at(offset - span)
+		var centre: Transform3D = network.pose_at(offset)
+		cars[index].global_transform = Transform3D(Basis.looking_at(front.origin - rear.origin, Vector3.UP), centre.origin)
+		if train_id != TrainId.ALDER_27:
+			var roll := 0.0
+			if _spec.tilting and speed_mps != 0.0:
+				var front_direction := -front.basis.z
+				var rear_direction := -rear.basis.z
+				var curvature := atan2(rear_direction.cross(front_direction).y, rear_direction.dot(front_direction))
+				roll = clampf(curvature * 3.0 * clampf(absf(speed_mps) / 28.0, 0.0, 1.0), -deg_to_rad(5.5), deg_to_rad(5.5))
+			_body_pivots[index].rotation.z = 0.0 if speed_mps == 0.0 else lerpf(_body_pivots[index].rotation.z, roll, 0.18)
 	for index in bogies.size():
-		bogies[index].global_transform = network.pose_at(offsets[index])
+		bogies[index].global_transform = network.pose_at(_bogie_offsets[index])
 	var current_position := locomotive.global_position
 	if _posed:
 		var displacement := current_position - _last_position
@@ -130,17 +244,25 @@ func update_pose(network) -> void:
 	_last_position = current_position
 	_posed = true
 	set_wheel_angle(_wheel_angle)
-	var from := locomotive.global_transform * Vector3(0, 0.81, 5.68)
-	var to := coach.global_transform * Vector3(0, 0.81, -5.68)
-	var connection := to - from
-	_coupler.global_transform = Transform3D(Basis.looking_at(connection, Vector3.UP) * Basis.from_scale(Vector3(0.16, 0.16, connection.length())), (from + to) * 0.5)
+	for index in _couplers.size():
+		var height := 0.81 if train_id == TrainId.ALDER_27 else 2.16
+		var end := 5.68 if train_id == TrainId.ALDER_27 else 5.4
+		var from := cars[index].global_transform * Vector3(0, height, end)
+		var to := cars[index + 1].global_transform * Vector3(0, height, -end)
+		var connection := to - from
+		var cross_section := 0.16 if train_id == TrainId.ALDER_27 else 1.0
+		_couplers[index].global_transform = Transform3D(Basis.looking_at(connection, Vector3.UP) * Basis.from_scale(Vector3(cross_section, cross_section, connection.length())), (from + to) * 0.5)
 
 
 func update_audio(speed_mps: float, running: bool) -> void:
 	var speed := absf(speed_mps)
 	var amount := 1.0 - exp(-9.0 * get_process_delta_time())
-	_diesel.volume_db = lerpf(_diesel.volume_db, -25.0 + minf(speed * 0.4, 6.0) if running else -80.0, amount)
-	_diesel.pitch_scale = 0.85 + minf(speed / 65.0, 0.45)
+	if train_id == TrainId.ALDER_27:
+		_diesel.volume_db = lerpf(_diesel.volume_db, -25.0 + minf(speed * 0.4, 6.0) if running else -80.0, amount)
+		_diesel.pitch_scale = 0.85 + minf(speed / 65.0, 0.45)
+	else:
+		_diesel.volume_db = lerpf(_diesel.volume_db, -36.0 + minf(speed * 0.55, 14.0) if running else -80.0, amount)
+		_diesel.pitch_scale = 0.65 + minf(speed * 0.065, 2.8)
 	_joints.volume_db = lerpf(_joints.volume_db, -34.0 + minf(speed * 0.65, 13.0) if running and speed > 0.12 else -80.0, amount)
 	_joints.pitch_scale = clampf(speed / 8.0, 0.25, 3.0)
 	if not running:
@@ -225,7 +347,8 @@ func _build_locomotive() -> void:
 
 
 func set_doors_open(opened: bool) -> void:
-	_service_door.position.z = SERVICE_DOOR_SILL.z + (0.88 if opened else 0.0)
+	for door in _service_doors:
+		door.position.z = float(door.get_meta("closed_z")) + (0.88 if opened else 0.0)
 
 
 func _build_coach() -> void:
@@ -280,6 +403,8 @@ func _build_coach() -> void:
 	_service_door.name = "ServiceDoorPanel"
 	_service_door.position = SERVICE_DOOR_SILL
 	coach.add_child(_service_door)
+	_service_door.set_meta("closed_z", SERVICE_DOOR_SILL.z)
+	_service_doors.append(_service_door)
 	_part(0, PETROL, Vector3(0.04, 0.975, 0), Vector3(0.055, 1.95, 0.82))
 	_part(0, IVORY, Vector3(0.071, 1.45, 0), Vector3(0.012, 0.79, 0.62))
 	_part(0, GLASS.darkened(0.3), Vector3(0.08, 1.45, 0), Vector3(0.014, 0.67, 0.5))
@@ -290,6 +415,382 @@ func _build_coach() -> void:
 	for side: float in [-1.0, 1.0]:
 		_letter(coach, "ALDER VALE RAILWAY", Vector3(side * 1.335, 1.49, 0), side * PI * 0.5, 0.0031, IVORY)
 	_letter(coach, "OBSERVATION", Vector3(0, 1.94, 5.56), 0.0, 0.0028, PETROL)
+
+
+func _build_emu_car(index: int) -> void:
+	var car := Node3D.new()
+	car.name = "%sCar%d" % [_spec.short_name.replace(" ", ""), index + 1]
+	add_child(car)
+	cars.append(car)
+	var pivot := Node3D.new()
+	pivot.name = "CarBodyPivot"
+	car.add_child(pivot)
+	_body_pivots.append(pivot)
+	var shell := Node3D.new()
+	shell.name = "DrivingCab" if index in [0, 3] else "PassengerBody"
+	pivot.add_child(shell)
+	if index == 3:
+		shell.rotation.y = PI
+	var white := Color("f5f4f0")
+	var ribbon := Color("20272e")
+	var stripe := Color("d1242a")
+	var roof := Color("dfe2df")
+	var skirt := Color("c4c8cb")
+	if train_id == TrainId.TAROKO:
+		white = Color("eef2f5")
+		ribbon = Color("242c34")
+		stripe = Color("ee8618")
+		roof = Color("46515c")
+		skirt = Color("6b7783")
+	elif train_id == TrainId.EMU3000:
+		white = Color("f6f7f8")
+		ribbon = Color("161a20")
+		stripe = Color("c9322c")
+		roof = Color("181c22")
+		skirt = Color("d8dde1")
+	var cab := index == 0 or index == 3
+	var stations := _emu_stations(cab)
+	_sculpted_hull(stations, white, true, true)
+	_part(0, Color("485158"), Vector3(0, 0.80, 0.15), Vector3(2.22, 0.28, 9.6))
+	_part(0, Color("293036"), Vector3(0, 0.65, 0.2), Vector3(1.66, 0.34, 6.4))
+	if cab:
+		var skirt_tip := -5.92 if train_id == TrainId.EMU3000 else -5.78
+		_hull([
+			Vector4(skirt_tip, 0.72, 0.56, 0.99),
+			Vector4(-5.32, 1.06, 0.56, 0.99),
+			Vector4(-4.62, 1.14, 0.62, 0.99)
+		], Color("272f36"))
+		_part(0, Color("3c444c"), Vector3(0, 0.88, skirt_tip - 0.04), Vector3(0.56, 0.24, 0.12))
+	var bay_start := -3.05 if cab else -4.18
+	var bay_end := 3.72
+	var body_start := -3.88 if cab else -5.28
+	if cab and train_id == TrainId.EMU3000:
+		body_start = -4.92
+	elif cab and train_id == TrainId.TAROKO:
+		body_start = -3.65
+	var body_end := 5.28
+	var body_len := body_end - body_start
+	var body_mid := (body_start + body_end) * 0.5
+	var bay_len := bay_end - bay_start
+	var bay_mid := (bay_start + bay_end) * 0.5
+	var is_tengyun_car := train_id == TrainId.EMU3000 and index == 1
+	for side: float in [-1.0, 1.0]:
+		_part(0, skirt, Vector3(side * 1.295, 1.13, body_mid), Vector3(0.028, 0.28, body_len))
+		if train_id == TrainId.PUYUMA:
+			_part(0, stripe, Vector3(side * 1.314, 1.97, body_mid), Vector3(0.024, 0.26, body_len))
+			_part(0, Color("961a1f"), Vector3(side * 1.318, 1.825, body_mid), Vector3(0.018, 0.035, body_len))
+		elif train_id == TrainId.TAROKO:
+			_part(0, stripe, Vector3(side * 1.314, 1.98, body_mid), Vector3(0.024, 0.17, body_len))
+			_part(0, Color("5c6a77"), Vector3(side * 1.312, 1.845, body_mid), Vector3(0.020, 0.085, body_len))
+			_part(0, Color("5c6a77"), Vector3(side * 1.306, 1.29, body_mid), Vector3(0.020, 0.07, body_len))
+		else:
+			_part(0, stripe, Vector3(side * 1.242, 3.24, body_mid), Vector3(0.032, 0.095, body_len))
+			if is_tengyun_car:
+				_part(0, ribbon, Vector3(side * 1.310, 2.52, body_mid), Vector3(0.020, 1.08, body_len))
+				_part(0, Color("d8ab54"), Vector3(side * 1.320, 1.97, body_mid), Vector3(0.022, 0.065, body_len))
+				_part(0, Color("d8ab54"), Vector3(side * 1.255, 3.16, body_mid), Vector3(0.024, 0.055, body_len))
+			else:
+				_part(0, Color("b9c1c8"), Vector3(side * 1.310, 1.96, body_mid), Vector3(0.016, 0.024, body_len))
+		_part(0, ribbon, Vector3(side * 1.278, 2.63, bay_mid), Vector3(0.024, 0.84, bay_len))
+		var window_count := 4 if cab else 5
+		var pane_span := bay_len / float(window_count)
+		for w in window_count:
+			var wz := bay_start + (w + 0.5) * pane_span
+			_part(0, Color("121e28"), Vector3(side * 1.286, 2.63, wz), Vector3(0.018, 0.72, pane_span - 0.18))
+			_part(0, Color("668599"), Vector3(side * 1.296, 2.91, wz), Vector3(0.010, 0.06, pane_span - 0.22))
+			_part(0, Color("3c505e"), Vector3(side * 1.294, 2.34, wz), Vector3(0.010, 0.04, pane_span - 0.22))
+			if w < window_count - 1:
+				var pillar_z := bay_start + (w + 1) * pane_span
+				_part(0, ribbon if train_id == TrainId.EMU3000 else white, Vector3(side * 1.295, 2.63, pillar_z), Vector3(0.020, 0.85, 0.11))
+		if cab:
+			if train_id == TrainId.EMU3000:
+				_part(0, Color("121d26"), Vector3(side * 1.258, 2.63, -4.45), Vector3(0.024, 0.74, 0.92))
+				_part(0, Color("668599"), Vector3(side * 1.268, 2.91, -4.45), Vector3(0.012, 0.055, 0.84))
+			elif train_id == TrainId.PUYUMA:
+				_part(0, Color("121d26"), Vector3(side * 1.252, 2.62, -3.60), Vector3(0.024, 0.68, 0.72))
+				_part(0, Color("668599"), Vector3(side * 1.262, 2.88, -3.60), Vector3(0.012, 0.05, 0.64))
+			else:
+				_part(0, Color("121d26"), Vector3(side * 1.246, 2.62, -3.65), Vector3(0.024, 0.68, 0.72))
+				_part(0, Color("668599"), Vector3(side * 1.256, 2.88, -3.65), Vector3(0.012, 0.05, 0.64))
+	var roof_start := -3.55 if cab else -5.22
+	if cab and train_id == TrainId.EMU3000:
+		roof_start = -4.92
+	_hull([
+		Vector4(roof_start, 1.04, 3.46, 3.63),
+		Vector4(roof_start + 0.35, 1.10, 3.46, 3.69),
+		Vector4(4.95, 1.10, 3.46, 3.69),
+		Vector4(5.26, 1.00, 3.46, 3.60)
+	], roof)
+	_finish(shell, "%sBody" % _spec.short_name, _material)
+	if cab:
+		_build_emu_nose(shell, index == 3, stations, white, ribbon, stripe)
+	_roof_equipment(shell, index, roof)
+	for side: float in [-1.0, 1.0]:
+		var side_label: String
+		var label_color: Color
+		if train_id == TrainId.PUYUMA:
+			side_label = "PYM" if cab else "PUYUMA"
+			label_color = stripe
+		elif train_id == TrainId.TAROKO:
+			side_label = "TRK 1000" if cab else "TAROKO"
+			label_color = Color("3a4550")
+		else:
+			side_label = "TENGYUN" if is_tengyun_car else "EMU3000"
+			label_color = Color("d8ab54") if is_tengyun_car else ribbon
+		_letter(shell, side_label, Vector3(side * 1.326, 1.56, 0.25), side * PI * 0.5, 0.0029, label_color)
+		_letter(shell, str(index + 1), Vector3(side * 1.326, 3.12, 4.15), side * PI * 0.5, 0.0024, Color("f6f7f8") if is_tengyun_car else ribbon)
+	var door_positions: Array = [4.55] if index == 0 else ([-4.55] if index == 3 else [SERVICE_DOOR_SILL.z, 4.65])
+	for z in door_positions:
+		var door := _build_emu_door(pivot, z, white, stripe, ribbon, is_tengyun_car)
+		if index == 1 and is_equal_approx(z, SERVICE_DOOR_SILL.z):
+			_service_door = door
+	if index == 1:
+		door_sill = Marker3D.new()
+		door_sill.name = "DoorSill"
+		door_sill.position = SERVICE_DOOR_SILL
+		car.add_child(door_sill)
+	for span: float in [-3.45, 3.45]:
+		_add_bogie(COACH_OFFSET * index + span)
+
+
+func _emu_stations(cab: bool) -> Array[Dictionary]:
+	var stations: Array[Dictionary] = []
+	if cab:
+		match train_id:
+			TrainId.PUYUMA:
+				stations.assign([
+					{"z": -5.82, "bow": 0.28, "w": 0.66, "yb": 1.04, "yw": 1.56, "ys": 1.74, "yc": 1.88, "yr": 1.94, "tt": 0.05},
+					{"z": -5.48, "bow": 0.26, "w": 0.98, "yb": 0.99, "yw": 1.84, "ys": 2.04, "yc": 2.30, "yr": 2.42, "tt": 0.07},
+					{"z": -4.68, "bow": 0.16, "w": 1.24, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 2.94, "yr": 3.16, "tt": 0.09},
+					{"z": -3.88, "bow": 0.04, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.24, "yr": 3.52, "tt": 0.08},
+					{"z": -3.25, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.24, "yr": 3.52, "tt": 0.08}
+				])
+			TrainId.TAROKO:
+				stations.assign([
+					{"z": -5.66, "bow": 0.48, "w": 0.50, "yb": 1.16, "yw": 1.50, "ys": 1.64, "yc": 1.74, "yr": 1.80, "tt": 0.05},
+					{"z": -5.36, "bow": 0.42, "w": 0.86, "yb": 1.02, "yw": 1.76, "ys": 1.98, "yc": 2.22, "yr": 2.34, "tt": 0.08},
+					{"z": -4.82, "bow": 0.30, "w": 1.14, "yb": 0.98, "yw": 1.94, "ys": 2.18, "yc": 2.82, "yr": 3.04, "tt": 0.10},
+					{"z": -4.12, "bow": 0.14, "w": 1.28, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.18, "yr": 3.46, "tt": 0.09},
+					{"z": -3.45, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.24, "yr": 3.52, "tt": 0.08}
+				])
+			TrainId.EMU3000:
+				stations.assign([
+					{"z": -5.92, "bow": 0.14, "w": 1.08, "yb": 1.02, "yw": 1.98, "ys": 2.20, "yc": 3.04, "yr": 3.22, "tt": 0.06},
+					{"z": -5.56, "bow": 0.10, "w": 1.24, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.20, "yr": 3.46, "tt": 0.07},
+					{"z": -4.92, "bow": 0.02, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.25, "yr": 3.52, "tt": 0.07},
+					{"z": -4.30, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.25, "yr": 3.52, "tt": 0.07}
+				])
+	else:
+		stations.assign([
+			{"z": -5.42, "bow": 0.00, "w": 1.22, "yb": 1.00, "yw": 1.98, "ys": 2.20, "yc": 3.20, "yr": 3.44, "tt": 0.08},
+			{"z": -5.18, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.24, "yr": 3.52, "tt": 0.08}
+		])
+	stations.append({"z": 5.18, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.24, "yr": 3.52, "tt": 0.08})
+	stations.append({"z": 5.42, "bow": 0.00, "w": 1.22, "yb": 1.00, "yw": 1.98, "ys": 2.20, "yc": 3.20, "yr": 3.44, "tt": 0.08})
+	return stations
+
+
+func _station_ring(s: Dictionary, expand := 0.0) -> PackedVector3Array:
+	var w: float = s.w + expand
+	var wb: float = maxf(0.14, w - 0.10)
+	var wt: float = maxf(0.14, w - s.tt)
+	var wr: float = maxf(0.10, wt - 0.24)
+	var z: float = s.z
+	var bow: float = s.bow + expand * 0.65
+	var yb: float = s.yb - expand * 0.3
+	var yw: float = s.yw
+	var ys: float = s.ys
+	var yc: float = s.yc + expand * 0.4
+	var yr: float = s.yr + expand
+	var pts := [
+		Vector2(-wb, yb), Vector2(-w, yb + 0.14), Vector2(-w, yw), Vector2(-wt, ys),
+		Vector2(-wt, yc), Vector2(-wr, yr - 0.07), Vector2(0.0, yr),
+		Vector2(wr, yr - 0.07), Vector2(wt, yc), Vector2(wt, ys),
+		Vector2(w, yw), Vector2(w, yb + 0.14), Vector2(wb, yb)
+	]
+	var ring := PackedVector3Array()
+	for pt: Vector2 in pts:
+		var ratio := clampf(absf(pt.x) / maxf(w, 0.01), 0.0, 1.0)
+		var pz := z - bow * (1.0 - ratio * ratio)
+		ring.append(Vector3(pt.x, pt.y, pz))
+	return ring
+
+
+func _sculpted_hull(stations: Array[Dictionary], tint: Color, front_cap := true, back_cap := true, expand := 0.0, face_indices: Array = []) -> void:
+	var rings: Array[PackedVector3Array] = []
+	for s in stations:
+		rings.append(_station_ring(s, expand))
+	var n := rings[0].size()
+	var faces: Array = face_indices if not face_indices.is_empty() else range(n)
+	for i in range(1, rings.size()):
+		for face: int in faces:
+			var next := (face + 1) % n
+			_quad(rings[i - 1][face], rings[i - 1][next], rings[i][next], rings[i][face], tint)
+	if front_cap:
+		var r0 := rings[0]
+		var center := Vector3.ZERO
+		for p in r0:
+			center += p
+		center /= float(n)
+		center.z -= stations[0].bow * 0.25
+		for f in n:
+			_triangle(center, r0[(f + 1) % n], r0[f], tint)
+	if back_cap:
+		var rl := rings[rings.size() - 1]
+		var center := Vector3.ZERO
+		for p in rl:
+			center += p
+		center /= float(n)
+		for f in n:
+			_triangle(center, rl[f], rl[(f + 1) % n], tint)
+
+
+func _loft_overlay_strip(s0: Dictionary, s1: Dictionary, u0: float, u1: float, face_indices: Array, expand: float, tint: Color) -> void:
+	var r0 := _station_ring(s0, expand)
+	var r1 := _station_ring(s1, expand)
+	var n := r0.size()
+	var a := PackedVector3Array()
+	var b := PackedVector3Array()
+	for i in n:
+		a.append(r0[i].lerp(r1[i], u0))
+		b.append(r0[i].lerp(r1[i], u1))
+	for face: int in face_indices:
+		var next := (face + 1) % n
+		_quad(a[face], a[next], b[next], b[face], tint)
+
+
+func _build_emu_nose(parent: Node3D, rear_cab: bool, stations: Array[Dictionary], white: Color, ribbon: Color, stripe: Color) -> void:
+	var glass_dark := Color("101b24")
+	var glass_sheen := Color("4f6c7e")
+	var led_color := Color("ff3b2f") if rear_cab else Color("fff8e3")
+	var lamp_material := StandardMaterial3D.new()
+	lamp_material.albedo_color = led_color
+	lamp_material.emission_enabled = true
+	lamp_material.emission = Color("ff2418") if rear_cab else Color("fff0c2")
+	lamp_material.emission_energy_multiplier = 1.35 if rear_cab else 0.95
+	match train_id:
+		TrainId.PUYUMA:
+			_sculpted_hull([stations[1], stations[2], stations[3]], stripe, false, false, 0.015, [2, 3, 4, 5, 6, 7, 8, 9])
+			_sculpted_hull([stations[0], stations[1]], stripe, false, false, 0.015, [3, 4, 5, 6, 7, 8])
+			_loft_overlay_strip(stations[1], stations[2], 0.25, 1.0, [4, 5, 6, 7], 0.028, glass_dark)
+			_loft_overlay_strip(stations[2], stations[3], 0.0, 0.42, [4, 5, 6, 7], 0.028, glass_dark)
+			_loft_overlay_strip(stations[2], stations[3], 0.22, 0.34, [5, 6], 0.035, glass_sheen)
+			_loft_overlay_strip(stations[1], stations[2], 0.16, 0.26, [4, 5, 6, 7], 0.032, Color("20272e"))
+			_loft_overlay_strip(stations[2], stations[3], 0.42, 0.56, [4, 5, 6, 7], 0.032, stripe)
+			_loft_overlay_strip(stations[2], stations[3], 0.0, 1.0, [2, 9], 0.022, stripe)
+			for side: float in [-1.0, 1.0]:
+				_part(0, Color("1a2026"), Vector3(side * 0.53, 1.66, -5.81), Vector3(0.42, 0.19, 0.14), Basis(Vector3.UP, side * -0.34) * Basis(Vector3.RIGHT, 0.26))
+			_part(0, Color("1a2026"), Vector3(0, 3.22, -4.40), Vector3(0.36, 0.15, 0.12), Basis(Vector3.RIGHT, 0.54))
+			_finish(parent, "CabMaskAndVisor", _material)
+			_loft_overlay_strip(stations[1], stations[2], 0.32, 0.96, [4, 5, 6, 7], 0.036, Color(0.14, 0.24, 0.32, 0.32))
+			_loft_overlay_strip(stations[2], stations[3], 0.02, 0.38, [4, 5, 6, 7], 0.036, Color(0.14, 0.24, 0.32, 0.32))
+			_finish(parent, "CabWindscreen", _glass_material)
+			for side: float in [-1.0, 1.0]:
+				_part(0, Color.WHITE, Vector3(side * 0.54, 1.66, -5.87), Vector3(0.30, 0.09, 0.05), Basis(Vector3.UP, side * -0.34) * Basis(Vector3.RIGHT, 0.26))
+			if not rear_cab:
+				_part(0, Color.WHITE, Vector3(0, 3.24, -4.45), Vector3(0.24, 0.075, 0.05), Basis(Vector3.RIGHT, 0.54))
+			_finish(parent, "TailLEDs" if rear_cab else "HeadLEDs", lamp_material)
+			_letter(parent, "PYM 2000", Vector3(0, 1.36, -6.11), PI, 0.0017, ribbon)
+		TrainId.TAROKO:
+			_sculpted_hull([stations[0], stations[1], stations[2], stations[3], stations[4]], stripe, false, false, 0.016, [2, 9])
+			_loft_overlay_strip(stations[1], stations[2], 0.28, 1.0, [4, 5, 6, 7], 0.026, glass_dark)
+			_loft_overlay_strip(stations[2], stations[3], 0.0, 0.65, [4, 5, 6, 7], 0.026, glass_dark)
+			_loft_overlay_strip(stations[2], stations[3], 0.35, 0.48, [5, 6], 0.033, glass_sheen)
+			_loft_overlay_strip(stations[1], stations[2], 0.14, 0.28, [4, 5, 6, 7], 0.030, ribbon)
+			_loft_overlay_strip(stations[0], stations[1], 0.30, 0.72, [4, 5, 6, 7], 0.024, ribbon)
+			for side: float in [-1.0, 1.0]:
+				_part(1, Color("1d252c"), Vector3(side * 0.49, 1.72, -5.78), Vector3(0.32, 0.12, 0.26), Basis(Vector3.UP, side * -0.38) * Basis(Vector3.RIGHT, PI * 0.5 + 0.22))
+			_finish(parent, "CabMaskAndVisor", _material)
+			_loft_overlay_strip(stations[1], stations[2], 0.34, 0.96, [4, 5, 6, 7], 0.034, Color(0.14, 0.24, 0.32, 0.32))
+			_loft_overlay_strip(stations[2], stations[3], 0.02, 0.60, [4, 5, 6, 7], 0.034, Color(0.14, 0.24, 0.32, 0.32))
+			_finish(parent, "CabWindscreen", _glass_material)
+			for side: float in [-1.0, 1.0]:
+				_part(1, Color.WHITE, Vector3(side * 0.51, 1.73, -5.83), Vector3(0.22, 0.05, 0.18), Basis(Vector3.UP, side * -0.38) * Basis(Vector3.RIGHT, PI * 0.5 + 0.22))
+			if not rear_cab:
+				_part(0, Color.WHITE, Vector3(0, 3.16, -4.55), Vector3(0.24, 0.075, 0.05), Basis(Vector3.RIGHT, 0.52))
+			_finish(parent, "TailLEDs" if rear_cab else "HeadLEDs", lamp_material)
+			_letter(parent, "TRK 1000", Vector3(0, 1.38, -6.15), PI, 0.0017, ribbon)
+		TrainId.EMU3000:
+			var face_s0 := {"z": -5.94, "bow": 0.14, "w": 0.95, "yb": 1.12, "yw": 1.98, "ys": 2.20, "yc": 2.94, "yr": 3.10, "tt": 0.05}
+			var face_s1 := {"z": -5.62, "bow": 0.10, "w": 1.12, "yb": 1.10, "yw": 1.98, "ys": 2.20, "yc": 3.10, "yr": 3.28, "tt": 0.06}
+			_sculpted_hull([face_s0, face_s1], ribbon, true, false, 0.008)
+			var win_bot := 2.18
+			var win_top := 2.92
+			for col in 6:
+				var t0 := float(col) / 6.0 * 2.0 - 1.0
+				var t1 := float(col + 1) / 6.0 * 2.0 - 1.0
+				var x0 := t0 * 0.80
+				var x1 := t1 * 0.80
+				var z0 := -5.94 - 0.14 * (1.0 - t0 * t0) - 0.048
+				var z1 := -5.94 - 0.14 * (1.0 - t1 * t1) - 0.048
+				var zt0 := z0 + 0.05
+				var zt1 := z1 + 0.05
+				_quad(Vector3(x0, win_bot, z0), Vector3(x1, win_bot, z1), Vector3(x1, win_top, zt1), Vector3(x0, win_top, zt0), Color("223647"))
+				_quad(Vector3(x0, win_top - 0.14, lerpf(z0, zt0, 0.82) - 0.008), Vector3(x1, win_top - 0.14, lerpf(z1, zt1, 0.82) - 0.008), Vector3(x1, win_top - 0.06, lerpf(z1, zt1, 0.92) - 0.008), Vector3(x0, win_top - 0.06, lerpf(z0, zt0, 0.92) - 0.008), glass_sheen)
+			_loft_overlay_strip(stations[0], stations[1], 0.0, 1.0, [4, 7], 0.018, stripe)
+			_loft_overlay_strip(stations[1], stations[2], 0.0, 1.0, [4, 7], 0.018, stripe)
+			_finish(parent, "CabMaskAndVisor", _material)
+			_loft_overlay_strip(stations[0], stations[1], 0.0, 0.65, [5, 6], 0.018, Color(0.12, 0.20, 0.28, 0.28))
+			_finish(parent, "CabWindscreen", _glass_material)
+			for side: float in [-1.0, 1.0]:
+				_part(0, Color.WHITE, Vector3(side * 0.58, 1.66, -6.075), Vector3(0.30, 0.068, 0.03), Basis(Vector3.UP, side * -0.14))
+				_part(0, Color.WHITE, Vector3(side * 0.72, 1.84, -6.058), Vector3(0.048, 0.30, 0.03), Basis(Vector3.UP, side * -0.18))
+			if not rear_cab:
+				_part(0, Color("ffd980"), Vector3(0, 2.97, -6.065), Vector3(0.68, 0.055, 0.025))
+			_finish(parent, "TailLEDs" if rear_cab else "HeadLEDs", lamp_material)
+			_letter(parent, "EMU3000", Vector3(0, 1.32, -6.125), PI, 0.0017, white)
+
+
+func _build_emu_door(parent: Node3D, z: float, white: Color, stripe: Color, ribbon: Color, tengyun: bool) -> Node3D:
+	_part(0, Color("222a32"), Vector3(1.318, 1.98, z), Vector3(0.034, 1.96, 0.86))
+	_part(0, STEEL, Vector3(1.36, 0.99, z), Vector3(0.26, 0.07, 0.84))
+	_part(0, ribbon if tengyun else white, Vector3(-1.315, 1.99, z), Vector3(0.032, 1.94, 0.82))
+	_part(0, Color("142029"), Vector3(-1.334, 2.52, z), Vector3(0.016, 0.72, 0.46))
+	_part(0, Color("d8ab54") if tengyun else stripe, Vector3(-1.336, 1.98, z), Vector3(0.020, 0.14 if train_id == TrainId.PUYUMA else 0.08, 0.82))
+	_finish(parent, "FlushDoorFrames", _material)
+	var door := Node3D.new()
+	door.name = "ServiceDoorPanel" if is_equal_approx(z, SERVICE_DOOR_SILL.z) else "PassengerDoorPanel"
+	door.position = Vector3(1.38, SERVICE_DOOR_SILL.y, z)
+	door.set_meta("closed_z", z)
+	parent.add_child(door)
+	_service_doors.append(door)
+	var panel_color := ribbon if tengyun else white
+	var band_color := Color("d8ab54") if tengyun else stripe
+	_part(0, panel_color, Vector3(-0.045, 0.975, 0), Vector3(0.042, 1.94, 0.82))
+	_part(0, Color("142029"), Vector3(-0.020, 1.53, 0), Vector3(0.014, 0.72, 0.46))
+	if train_id == TrainId.EMU3000:
+		_part(0, band_color, Vector3(-0.018, 0.975, -0.38), Vector3(0.016, 1.92, 0.055))
+		_part(0, band_color, Vector3(-0.018, 0.975, 0.38), Vector3(0.016, 1.92, 0.055))
+	else:
+		_part(0, band_color, Vector3(-0.018, 0.99, 0), Vector3(0.018, 0.24 if train_id == TrainId.PUYUMA else 0.16, 0.82))
+	_part(0, STEEL, Vector3(-0.012, 1.02, -0.29), Vector3(0.020, 0.15, 0.04))
+	_finish(door, "SlidingDoor", _material)
+	return door
+
+
+func _roof_equipment(parent: Node3D, index: int, roof: Color) -> void:
+	for z: float in [-2.35, 2.5]:
+		_hull([Vector4(z - 0.92, 0.70, 3.61, 3.65), Vector4(z - 0.62, 0.82, 3.61, 3.96), Vector4(z + 0.62, 0.82, 3.61, 3.96), Vector4(z + 0.92, 0.70, 3.61, 3.65)], roof.lightened(0.12))
+		for slat in 6:
+			_part(0, Color("414d55"), Vector3(0, 3.97, z - 0.4 + slat * 0.16), Vector3(1.23, 0.025, 0.045))
+	if index in [1, 2]:
+		for x: float in [-0.55, 0.55]:
+			_part(1, Color("b8b9af"), Vector3(x, 3.83, 0.0), Vector3(0.18, 0.3, 0.18))
+		_part(0, Color("303940"), Vector3(0, 3.96, 0), Vector3(1.45, 0.10, 1.05))
+		var arm_pairs: Array[PackedVector3Array] = []
+		if train_id == TrainId.TAROKO:
+			arm_pairs.assign([
+				PackedVector3Array([Vector3(0, 4.0, -0.65), Vector3(0, 4.55, 0), Vector3(0, 5.06, -0.65)]),
+				PackedVector3Array([Vector3(0, 4.0, -0.65), Vector3(0, 4.55, -1.3), Vector3(0, 5.06, -0.65)])
+			])
+		else:
+			arm_pairs.append(PackedVector3Array([Vector3(0, 4.0, -0.55), Vector3(0, 4.5, 0.42), Vector3(0, 5.06, -0.45)]))
+		for arm in arm_pairs:
+			for joint in 2:
+				var direction := arm[joint + 1] - arm[joint]
+				_part(0, Color("313b43"), (arm[joint] + arm[joint + 1]) * 0.5, Vector3(0.095, 0.095, direction.length()), Basis(Quaternion(Vector3.BACK, direction.normalized())))
+		_part(0, Color("20272b"), Vector3(0, 5.09, -0.65 if train_id == TrainId.TAROKO else -0.45), Vector3(1.72, 0.065, 0.22))
+	_finish(parent, "PantographAndHVAC" if index in [1, 2] else "RoofHVAC", _material)
 
 
 func _build_bogie(bogie: Node3D) -> void:
@@ -344,7 +845,7 @@ func _part(kind: int, tint: Color, center: Vector3, size: Vector3, orientation :
 		_indices.append(start + index)
 
 
-func _hull(profiles: Array[Vector4], tint: Color) -> void:
+func _hull(profiles: Array[Vector4], tint: Color, end_caps := true) -> void:
 	var rings: Array[PackedVector3Array] = []
 	for p: Vector4 in profiles:
 		var bevel := minf(0.18, (p.w - p.z) * 0.35)
@@ -358,6 +859,8 @@ func _hull(profiles: Array[Vector4], tint: Color) -> void:
 		for face in 8:
 			var next := (face + 1) % 8
 			_quad(rings[index - 1][face], rings[index - 1][next], rings[index][next], rings[index][face], tint)
+	if not end_caps:
+		return
 	for index in [0, rings.size() - 1]:
 		var ring := rings[index]
 		for point in range(1, 7):
@@ -381,7 +884,7 @@ func _triangle(a: Vector3, b: Vector3, c: Vector3, tint: Color) -> void:
 	_indices.append_array(PackedInt32Array([offset, offset + 1, offset + 2]))
 
 
-func _finish(parent: Node3D, title: String, material: Material) -> void:
+func _finish(parent: Node3D, title: String, material: Material) -> MeshInstance3D:
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _vertices
@@ -401,6 +904,7 @@ func _finish(parent: Node3D, title: String, material: Material) -> void:
 	_normals = PackedVector3Array()
 	_colors = PackedColorArray()
 	_indices = PackedInt32Array()
+	return instance
 
 
 func _letter(parent: Node3D, text: String, center: Vector3, yaw: float, pixel_size: float, tint: Color) -> void:
@@ -419,6 +923,7 @@ func _letter(parent: Node3D, text: String, center: Vector3, yaw: float, pixel_si
 func _audio(stream: AudioStreamWAV, gain: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
+	player.bus = &"Master"
 	player.volume_db = gain
 	add_child(player)
 	return player
@@ -435,6 +940,7 @@ static func _render_sound(kind: int, duration: float, looping: bool) -> AudioStr
 	var samples := PackedByteArray()
 	samples.resize(count * 2)
 	var filtered := 0.0
+	var horn_tones: Array = [370.0, 493.88] if kind == 7 else ([349.23, 466.16] if kind == 8 else [392.0, 523.25])
 	for index in count:
 		var t := float(index) / RATE
 		var noise := random.randf_range(-1.0, 1.0)
@@ -461,6 +967,18 @@ static func _render_sound(kind: int, duration: float, looping: bool) -> AudioStr
 					var age := t - strike
 					if age >= 0.0:
 						value += (noise * 0.45 + sin(TAU * age * 240.0) * 0.45 + sin(TAU * age * 1170.0) * 0.11) * exp(-age * 39.0)
+			4, 5, 6:
+				var carrier := 128.0 if kind == 4 else (144.0 if kind == 5 else 208.0)
+				var modulation := sin(TAU * t * (16.0 if kind == 6 else 24.0))
+				value = sin(TAU * carrier * t + modulation * 0.34) * 0.22
+				value += sin(TAU * carrier * 2.0 * t + modulation * 0.55) * 0.09
+				value += sin(TAU * carrier * 4.0 * t) * (0.035 if kind == 6 else 0.07)
+				value += sin(TAU * t * 48.0) * 0.09 + filtered * 0.018
+			7, 8, 9:
+				var envelope := minf(t / 0.045, 1.0) * minf((duration - t) / 0.23, 1.0)
+				for frequency: float in horn_tones:
+					var phase := TAU * frequency * t + 0.008 * sin(TAU * t * 5.0)
+					value += (sin(phase) * 0.31 + sin(phase * 2.0) * 0.085 + sin(phase * 3.0) * 0.022) * envelope
 		var seam := minf(t / 0.003, 1.0) * minf((duration - t) / 0.003, 1.0)
 		samples.encode_s16(index * 2, roundi(clampf(value * seam, -0.95, 0.95) * 32767.0))
 	var stream := AudioStreamWAV.new()

@@ -17,6 +17,7 @@ const ENGINES := {
 	"box_truck": TRUCK,
 	"road_roller": MACHINERY,
 	"city_bus": TRUCK,
+	"metro_bus": TRUCK,
 	"parade_tank": TRACKED,
 	"alder_locomotive": TRUCK,
 	"airfield_plane": PROPELLER,

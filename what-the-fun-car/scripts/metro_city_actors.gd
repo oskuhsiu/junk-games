@@ -1,6 +1,8 @@
 extends Node3D
 
 const Layout = preload("res://scripts/metro_city_layout.gd")
+const Parts = preload("res://assets/cars/rally_bodywork.gd")
+const TRAFFIC_FONT = preload("res://assets/type/Barlow-SemiBold.ttf")
 
 enum SignalColor { GREEN, AMBER, RED }
 
@@ -25,6 +27,342 @@ const COAT_COLORS := [
 ]
 const SKIN_COLORS := [Color("f0c7a4"), Color("d8a47f"), Color("b47c58"), Color("f5d7bc")]
 
+class BreakableSignalPost extends StaticBody3D:
+	const BREAK_STRENGTH := 7000.0
+	const FALL_SECONDS := 0.45
+
+	var track: Node3D
+	var visual: Node3D
+	var stump: MeshInstance3D
+	var colliders: Array[CollisionShape3D] = []
+	var lenses: Array[MeshInstance3D] = []
+	var broken := false
+	var _live_materials: Array[Material] = []
+	var _fall_direction := Vector3.ZERO
+	var _fall_angle := 0.0
+	var _fall_time := 0.0
+
+	func add_hull(shape: Shape3D, center: Vector3) -> void:
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position = center
+		add_child(collider)
+		colliders.append(collider)
+
+	func add_lens(lens: MeshInstance3D) -> void:
+		visual.add_child(lens)
+		lenses.append(lens)
+		_live_materials.append(lens.material_override)
+
+	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
+		if broken:
+			return &""
+		if strength < BREAK_STRENGTH:
+			return &"sign_hit"
+		broken = true
+		for collider in colliders:
+			collider.set_deferred(&"disabled", true)
+		var unlit := StandardMaterial3D.new()
+		unlit.albedo_color = Color("20282b")
+		unlit.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for lens in lenses:
+			lens.material_override = unlit
+		stump.show()
+		_fall_direction = (global_basis.inverse() * direction).slide(Vector3.UP).normalized()
+		if _fall_direction.is_zero_approx():
+			_fall_direction = Vector3.BACK
+		var overhang := maxf(0.0, -5.0 * _fall_direction.x + 0.35 * absf(_fall_direction.z))
+		_fall_angle = minf(1.53, atan2(5.17, overhang))
+		var contact := point if point.is_finite() else global_position + Vector3.UP * 0.55
+		track.spawn_crash_debris(contact, global_basis * _fall_direction, Color("657278"), 0.24)
+		return &"sign_break"
+
+	func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
+		return apply_crash_impact(BREAK_STRENGTH, direction, point)
+
+	func step_fall(delta: float) -> void:
+		if not broken or _fall_time >= FALL_SECONDS:
+			return
+		_fall_time = minf(_fall_time + delta, FALL_SECONDS)
+		var t := _fall_time / FALL_SECONDS
+		var fall := t * t
+		visual.basis = Basis(Vector3.UP.cross(_fall_direction), _fall_angle * fall)
+		visual.position = Vector3.UP * (0.16 * fall) + _fall_direction * (0.36 * fall)
+
+	func reset() -> void:
+		if not broken:
+			return
+		broken = false
+		_fall_time = 0.0
+		visual.transform = Transform3D.IDENTITY
+		stump.hide()
+		for collider in colliders:
+			collider.set_deferred(&"disabled", false)
+		for index in lenses.size():
+			lenses[index].material_override = _live_materials[index]
+
+
+class VehicleDamage extends Node3D:
+	const DENT_STRENGTH := 4500.0
+	const CAR_WRECK_STRENGTH := 13500.0
+	const BUS_WRECK_STRENGTH := 28000.0
+
+	var track: Node3D
+	var body: PhysicsBody3D
+	var chassis: Node3D
+	var chassis_bounds: AABB
+	var collider: CollisionShape3D
+	var hull: Vector3
+	var wheels: Array[MeshInstance3D] = []
+	var paint: StandardMaterial3D
+	var paint_meshes: Array[MeshInstance3D] = []
+	var lights: Array[MeshInstance3D] = []
+	var light_materials: Array[Material] = []
+	var brake_lights: Node3D
+	var smoke: CPUParticles3D
+	var start_transform: Transform3D
+	var wreck_strength: float
+	var damage_ratio := 0.0
+	var wrecked := false
+	var _velocity := Vector3.ZERO
+	var _spin := Vector3.ZERO
+	var _rest_tilt := Vector3.ZERO
+	var _settled := false
+	var _travel_hull: CylinderShape3D
+
+	func cannon_strength() -> float:
+		return wreck_strength / 2.0 if wreck_strength == CAR_WRECK_STRENGTH else wreck_strength * 0.34
+
+	func apply_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
+		if wrecked:
+			return &""
+		if strength < DENT_STRENGTH:
+			return &"drum_hit"
+		damage_ratio = minf(1.0, damage_ratio + strength / wreck_strength)
+		var contact := point if point.is_finite() else body.to_global(collider.position)
+		var push := direction.slide(Vector3.UP).normalized()
+		if push.is_zero_approx():
+			push = (body.global_position - contact).slide(Vector3.UP).normalized()
+		if push.is_zero_approx():
+			push = -body.global_basis.z
+		var local_push := body.global_basis.inverse() * push
+		if damage_ratio >= 1.0:
+			wrecked = true
+			collider.set_deferred(&"disabled", true)
+			chassis.scale = Vector3(0.88, 0.57, 0.80)
+			chassis.rotation = Vector3(local_push.z * 0.15, -0.09, -local_push.x * 0.19)
+			var charred := StandardMaterial3D.new()
+			charred.albedo_color = paint.albedo_color.lerp(Color("272322"), 0.73)
+			charred.roughness = 0.92
+			for panel in paint_meshes:
+				panel.material_override = charred
+			for light in lights:
+				light.material_override = charred
+			brake_lights.hide()
+			for wheel in wheels:
+				wheel.rotation.z = PI * 0.5 + signf(wheel.position.x) * 0.26
+				wheel.rotation.y = signf(wheel.position.z) * 0.24
+			var force := clampf(strength / wreck_strength, 0.6, 2.4)
+			_velocity = push * (3.8 + force * 2.8) + Vector3.UP * (2.8 + force * 1.65)
+			var tumble := Vector3.UP.cross(local_push)
+			_spin = tumble * (2.7 + force * 1.8) + Vector3.UP * (1.7 + local_push.x)
+			_rest_tilt = tumble * 0.16
+		else:
+			var crush := Vector3(0.08 + absf(local_push.x) * 0.16, 0.21, 0.08 + absf(local_push.z) * 0.18)
+			chassis.scale = Vector3.ONE - crush * damage_ratio
+			chassis.rotation = Vector3(local_push.z, 0.0, -local_push.x) * (0.11 * damage_ratio)
+		_update_smoke()
+		track.spawn_crash_debris(contact, push, paint.albedo_color, 0.38 if wrecked else 0.17)
+		return &"drum_break" if wrecked else &"drum_hit"
+
+	func _update_smoke() -> void:
+		var intensity: float = track.crash_effect_intensity
+		if intensity <= 0.0:
+			if smoke != null:
+				smoke.emitting = false
+				smoke.hide()
+			return
+		if smoke == null:
+			smoke = CPUParticles3D.new()
+			smoke.name = "EngineSmoke"
+			smoke.position = Vector3(0.0, hull.y * 0.48, -hull.z * 0.31)
+			smoke.amount = 24
+			smoke.lifetime = 1.55
+			smoke.direction = Vector3.UP
+			smoke.spread = 24.0
+			smoke.initial_velocity_min = 0.65
+			smoke.initial_velocity_max = 1.8
+			smoke.gravity = Vector3.UP * 0.8
+			smoke.scale_amount_min = 0.45
+			smoke.scale_amount_max = 1.25
+			smoke.color_ramp = Gradient.new()
+			var puff := SphereMesh.new()
+			puff.radius = 0.29
+			puff.height = 0.58
+			puff.radial_segments = 8
+			puff.rings = 4
+			var material := StandardMaterial3D.new()
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			material.vertex_color_use_as_albedo = true
+			puff.material = material
+			smoke.mesh = puff
+			smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(smoke)
+		var soot := Color("3a3735") if wrecked else Color("a4a6a3")
+		smoke.color_ramp.set_color(0, Color(soot, (0.76 if wrecked else 0.49) * intensity))
+		smoke.color_ramp.set_color(1, Color(soot, 0.0))
+		if not smoke.emitting:
+			smoke.restart()
+			smoke.emitting = true
+		smoke.show()
+
+	func step_wreck(delta: float) -> void:
+		if not wrecked:
+			return
+		if _settled:
+			_enable_wreck_hull()
+			return
+		_velocity.y -= 14.0 * delta
+		var next := _sweep_wreck(body.global_position, body.global_position + _velocity * delta)
+		var ground: float = track.ground_height(Vector2(next.x, next.z))
+		if next.y <= ground:
+			next.y = ground
+			_velocity.y = -_velocity.y * 0.32 if _velocity.y < -1.8 else 0.0
+			var slide := Vector2(_velocity.x, _velocity.z).move_toward(Vector2.ZERO, 5.9 * delta)
+			_velocity.x = slide.x
+			_velocity.z = slide.y
+		body.global_position = next
+		if next.y > ground or _velocity.y > 0.0:
+			rotation += _spin * delta
+			_spin *= exp(-0.9 * delta)
+		else:
+			rotation.x = lerp_angle(rotation.x, _rest_tilt.x, 1.0 - exp(-6.0 * delta))
+			rotation.y += _spin.y * delta
+			rotation.z = lerp_angle(rotation.z, _rest_tilt.z, 1.0 - exp(-6.0 * delta))
+			_spin.y = move_toward(_spin.y, 0.0, delta * 2.8)
+			var tilt_error := absf(angle_difference(rotation.x, _rest_tilt.x)) + absf(angle_difference(rotation.z, _rest_tilt.z))
+			_settled = _velocity.is_zero_approx() and is_zero_approx(_spin.y) and tilt_error < 0.012
+		var lowest := ((Transform3D(basis, Vector3.ZERO) * chassis.transform) * chassis_bounds).position.y
+		for wheel in wheels:
+			var cylinder := wheel.mesh as CylinderMesh
+			var axis_y := (basis * wheel.basis.y).y
+			var reach := absf(axis_y) * cylinder.height * 0.5 + sqrt(maxf(0.0, 1.0 - axis_y * axis_y)) * cylinder.top_radius
+			lowest = minf(lowest, (basis * wheel.position).y - reach)
+		position.y = -lowest
+		if _settled:
+			collider.transform = wreck_hull_pose()
+			(collider.shape as BoxShape3D).size = chassis_bounds.size * chassis.scale
+			_enable_wreck_hull()
+
+	func _sweep_wreck(from: Vector3, to: Vector3) -> Vector3:
+		if _travel_hull == null:
+			_travel_hull = CylinderShape3D.new()
+			_travel_hull.radius = Vector2(hull.x, hull.z).length() * 0.5
+			_travel_hull.height = maxf(0.84, hull.y * 0.5)
+		var limit := Layout.BARRIER_LIMIT - _travel_hull.radius
+		var bounded := Vector3(clampf(to.x, -limit, limit), to.y, clampf(to.z, -limit, limit))
+		var travel := (bounded - from).slide(Vector3.UP)
+		if not travel.is_zero_approx():
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = _travel_hull
+			query.transform.origin = Vector3(from.x, minf(from.y, to.y) + _travel_hull.height * 0.5 + 0.15, from.z)
+			query.collision_mask = Layout.WRECK_OBSTACLE_MASK
+			query.exclude = [body.get_rid()]
+			query.margin = 0.04
+			query.motion = travel
+			var space := get_world_3d().direct_space_state
+			var fractions := space.cast_motion(query)
+			if fractions[0] < 1.0:
+				query.transform.origin += travel * fractions[1] + travel.normalized() * 0.03
+				query.motion = Vector3.ZERO
+				var contact := space.get_rest_info(query)
+				var surface_normal: Vector3 = contact.get("normal", -travel)
+				var wall_normal := surface_normal.slide(Vector3.UP).normalized()
+				if wall_normal.is_zero_approx():
+					wall_normal = -travel.normalized()
+				var horizontal := _velocity.slide(Vector3.UP)
+				var toward_wall := minf(0.0, horizontal.dot(wall_normal))
+				_velocity = (horizontal - wall_normal * (toward_wall * 1.28)) * 0.76 + Vector3.UP * _velocity.y
+				travel *= fractions[0]
+				return Vector3(from.x + travel.x, to.y, from.z + travel.z)
+		if bounded.x != to.x:
+			_velocity.x *= -0.28
+		if bounded.z != to.z:
+			_velocity.z *= -0.28
+		return bounded
+
+	func wreck_hull_pose() -> Transform3D:
+		return transform * Transform3D(chassis.basis.orthonormalized(), chassis.transform * chassis_bounds.get_center())
+
+	func _enable_wreck_hull() -> void:
+		if not collider.disabled:
+			return
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = collider.shape
+		query.transform = body.global_transform * collider.transform
+		query.collision_mask = 1
+		query.exclude = [body.get_rid()]
+		query.margin = 0.04
+		for contact in get_world_3d().direct_space_state.intersect_shape(query):
+			if contact.collider is ArcadeCar:
+				return
+		collider.set_deferred(&"disabled", false)
+
+	func reset() -> void:
+		if damage_ratio == 0.0:
+			return
+		damage_ratio = 0.0
+		wrecked = false
+		body.transform = start_transform
+		body.reset_physics_interpolation()
+		transform = Transform3D.IDENTITY
+		chassis.transform = Transform3D.IDENTITY
+		for panel in paint_meshes:
+			panel.material_override = paint
+		for i in lights.size():
+			lights[i].material_override = light_materials[i]
+		for wheel in wheels:
+			wheel.rotation = Vector3(0.0, 0.0, PI * 0.5)
+		brake_lights.hide()
+		if smoke != null:
+			smoke.emitting = false
+			smoke.hide()
+		(collider.shape as BoxShape3D).size = hull
+		collider.transform = Transform3D(Basis.IDENTITY, Vector3.UP * (hull.y * 0.5 + 0.14))
+		collider.set_deferred(&"disabled", false)
+		_velocity = Vector3.ZERO
+		_spin = Vector3.ZERO
+		_settled = false
+
+
+class ParkedCar extends StaticBody3D:
+	var damage: VehicleDamage
+
+	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
+		return damage.apply_impact(strength, direction, point)
+
+	func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
+		return apply_crash_impact(damage.cannon_strength(), direction, point)
+
+
+class TrafficCar extends AnimatableBody3D:
+	var damage: VehicleDamage
+	var drive: Dictionary
+
+	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
+		var cue := damage.apply_impact(strength, direction, point)
+		if damage.wrecked:
+			drive.speed = 0.0
+			drive.braking = false
+		elif strength >= VehicleDamage.DENT_STRENGTH:
+			drive.hold = maxf(drive.hold, 1.4)
+		return cue
+
+	func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
+		return apply_crash_impact(damage.cannon_strength(), direction, point)
+
+
 var elapsed := 0.0
 var signal_root: Node3D
 var parked_root: Node3D
@@ -34,7 +372,7 @@ var train_root: Node3D
 
 var traffic_cars: Array[Dictionary] = []
 var pedestrians: Array[Dictionary] = []
-var parked_bodies: Array[StaticBody3D] = []
+var parked_bodies: Array[ParkedCar] = []
 
 var _bulb_mats: Array = []
 var _ped_walk_mats: Array = []
@@ -45,11 +383,15 @@ var _brake_mat: StandardMaterial3D
 var _headlight_mat: StandardMaterial3D
 var _glass_mat: StandardMaterial3D
 var _trim_mat: StandardMaterial3D
+var _taxi_beacon_mat: StandardMaterial3D
+var _detail_box_mesh := BoxMesh.new()
+var _vehicle_details: Dictionary[int, ArrayMesh] = {}
 var _car_materials: Array[StandardMaterial3D] = []
 var _ped_part_meshes: Dictionary = {}
 var _train_x := -180.0
 var _train_dir := 1.0
 var _train_dwell := 0.0
+var _smoke_intensity := 1.0
 
 
 func _ready() -> void:
@@ -66,11 +408,20 @@ func _ready() -> void:
 func reset_actors() -> void:
 	elapsed = 0.0
 	_update_signal_materials()
+	for post: BreakableSignalPost in signal_root.get_children():
+		post.reset()
+	for body in parked_bodies:
+		body.damage.reset()
 	for car in traffic_cars:
+		var body: TrafficCar = car.body
+		body.damage.reset()
 		car.dist = car.start_dist
 		car.speed = car.cruise_speed * 0.6
 		car.hold = 0.0
+		car.braking = false
 		car.wheel_angle = 0.0
+		for wheel: MeshInstance3D in car.wheels:
+			wheel.rotation.x = 0.0
 		_place_traffic_car(car, 0.0)
 	for ped in pedestrians:
 		ped.dist = ped.start_dist
@@ -104,8 +455,31 @@ func signal_state(ix: int, iz: int, axis: String) -> SignalColor:
 func step_city(delta: float, player_pos: Vector3) -> void:
 	elapsed += delta
 	_update_signal_materials()
+	for post: BreakableSignalPost in signal_root.get_children():
+		post.step_fall(delta)
+	var intensity: float = get_parent().crash_effect_intensity
+	var refresh_smoke := intensity != _smoke_intensity
+	_smoke_intensity = intensity
+	var wrecks: Array[VehicleDamage] = []
+	for body in parked_bodies:
+		if refresh_smoke and body.damage.damage_ratio > 0.0:
+			body.damage._update_smoke()
+		if body.damage.wrecked:
+			body.damage.step_wreck(delta)
+			wrecks.append(body.damage)
+	var active_traffic: Array[Dictionary] = []
+	for car in traffic_cars:
+		var body: TrafficCar = car.body
+		if refresh_smoke and body.damage.damage_ratio > 0.0:
+			body.damage._update_smoke()
+		if body.damage.wrecked:
+			body.damage.step_wreck(delta)
+			car.pos = body.position
+			wrecks.append(body.damage)
+		else:
+			active_traffic.append(car)
 	_update_pedestrians(delta, player_pos)
-	_update_traffic(delta, player_pos)
+	_update_traffic(delta, player_pos, active_traffic, wrecks)
 	_update_train(delta)
 
 
@@ -122,6 +496,7 @@ func _init_shared_resources() -> void:
 	_glass_mat = _simple_mat(GLASS, 0.25, 0.15)
 	_headlight_mat = _simple_mat(Color("fff6d4"), 0.25, 0.0, Color("fff0ba"), 1.1)
 	_brake_mat = _simple_mat(Color("ff3b2f"), 0.25, 0.0, Color("ff3b2f"), 1.65)
+	_taxi_beacon_mat = _simple_mat(Color("ffedb7"), 0.3, 0.0, TAXI_YELLOW, 0.9)
 
 	for col in CAR_COLORS:
 		_car_materials.append(_simple_mat(col, 0.42, 0.08))
@@ -197,6 +572,20 @@ func _build_traffic_signals() -> void:
 	ped_box.size = Vector3(0.42, 0.68, 0.26)
 	var ped_lens := BoxMesh.new()
 	ped_lens.size = Vector3(0.28, 0.24, 0.06)
+	var stump_mesh := CylinderMesh.new()
+	stump_mesh.top_radius = 0.18
+	stump_mesh.bottom_radius = 0.20
+	stump_mesh.height = 0.33
+	stump_mesh.radial_segments = 8
+	var pole_shape := CylinderShape3D.new()
+	pole_shape.radius = 0.20
+	pole_shape.height = pole_mesh.height
+	var arm_shape := BoxShape3D.new()
+	arm_shape.size = arm_mesh.size
+	var head_shape := BoxShape3D.new()
+	head_shape.size = head_mesh.size
+	var pedestrian_head_shape := BoxShape3D.new()
+	pedestrian_head_shape.size = ped_box.size
 
 	var housing_mat := _simple_mat(Color("192329"), 0.65)
 	var pole_mat := _simple_mat(Color("34434a"), 0.65, 0.2)
@@ -216,37 +605,47 @@ func _build_traffic_signals() -> void:
 			]
 			for c_idx in range(corners.size()):
 				var c: Dictionary = corners[c_idx]
-				var post := StaticBody3D.new()
+				var post := BreakableSignalPost.new()
 				post.name = "Signal_%d_%d_%d" % [ix, iz, c_idx]
+				post.add_to_group(&"metro_city_signals")
+				post.track = get_parent()
 				post.position = c.pos
 				post.rotation.y = c.yaw
 				signal_root.add_child(post)
 
-				var col := CollisionShape3D.new()
-				var shape := CylinderShape3D.new()
-				shape.radius = 0.20
-				shape.height = 3.5
-				col.shape = shape
-				col.position.y = 1.75
-				post.add_child(col)
+				var visual := Node3D.new()
+				visual.name = "SignalAssembly"
+				post.visual = visual
+				post.add_child(visual)
+				var stump := MeshInstance3D.new()
+				stump.name = "ShearedBase"
+				stump.mesh = stump_mesh
+				stump.material_override = pole_mat
+				stump.position.y = stump_mesh.height * 0.5
+				stump.hide()
+				post.add_child(stump)
+				post.stump = stump
 
 				var pole := MeshInstance3D.new()
 				pole.mesh = pole_mesh
 				pole.material_override = pole_mat
 				pole.position.y = 3.5
-				post.add_child(pole)
+				visual.add_child(pole)
+				post.add_hull(pole_shape, pole.position)
 
 				var arm := MeshInstance3D.new()
 				arm.mesh = arm_mesh
 				arm.material_override = pole_mat
 				arm.position = Vector3(-2.5, 6.85, 0.0)
-				post.add_child(arm)
+				visual.add_child(arm)
+				post.add_hull(arm_shape, arm.position)
 
 				var head := MeshInstance3D.new()
 				head.mesh = head_mesh
 				head.material_override = housing_mat
 				head.position = Vector3(-4.35, 6.15, 0.0)
-				post.add_child(head)
+				visual.add_child(head)
+				post.add_hull(head_shape, head.position)
 
 				var axis_i: int = c.axis_i
 				var bulbs: Array = _bulb_mats[group][axis_i]
@@ -257,27 +656,28 @@ func _build_traffic_signals() -> void:
 					lens.rotation.x = PI * 0.5
 					lens.position = Vector3(-4.35, 6.72 - float(b_i) * 0.57, 0.20)
 					lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					post.add_child(lens)
+					post.add_lens(lens)
 
 				var ped_head := MeshInstance3D.new()
 				ped_head.mesh = ped_box
 				ped_head.material_override = housing_mat
 				ped_head.position = Vector3(-0.32, 2.95, 0.0)
-				post.add_child(ped_head)
+				visual.add_child(ped_head)
+				post.add_hull(pedestrian_head_shape, ped_head.position)
 
 				var p_stop := MeshInstance3D.new()
 				p_stop.mesh = ped_lens
 				p_stop.material_override = _ped_stop_mats[group][axis_i]
 				p_stop.position = Vector3(-0.32, 3.12, 0.14)
 				p_stop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				post.add_child(p_stop)
+				post.add_lens(p_stop)
 
 				var p_walk := MeshInstance3D.new()
 				p_walk.mesh = ped_lens
 				p_walk.material_override = _ped_walk_mats[group][axis_i]
 				p_walk.position = Vector3(-0.32, 2.78, 0.14)
 				p_walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				post.add_child(p_walk)
+				post.add_lens(p_walk)
 
 
 func _update_signal_materials() -> void:
@@ -319,7 +719,7 @@ func _build_parked_cars() -> void:
 	var spots := Layout.parked_spots()
 	for i in range(spots.size()):
 		var spot := spots[i]
-		var body := StaticBody3D.new()
+		var body := ParkedCar.new()
 		body.name = "ParkedCar_%02d" % i
 		body.add_to_group(&"metro_city_parked_cars")
 		body.position = spot.pos
@@ -327,13 +727,8 @@ func _build_parked_cars() -> void:
 		parked_root.add_child(body)
 		var kind: int = spot.kind
 		var col_idx: int = 0 if kind == 1 else spot.color_idx
-		var info := _populate_vehicle_visual(body, kind, _car_materials[col_idx], false)
-		var col := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = info.hull
-		col.shape = shape
-		col.position.y = info.hull.y * 0.5 + 0.14
-		body.add_child(col)
+		body.damage = _populate_vehicle(body, kind, _car_materials[col_idx], false)
+		body.damage.start_transform = body.transform
 		parked_bodies.append(body)
 
 
@@ -361,18 +756,13 @@ func _build_traffic_cars() -> void:
 			var is_bus := bool(loop_spec.bus) and j == 0
 			var kind := 5 if is_bus else (1 if rng.randf() < 0.28 else (rng.randi() % 5))
 			var col_idx := 2 if is_bus else (0 if kind == 1 else rng.randi() % CAR_COLORS.size())
-			var body := AnimatableBody3D.new()
+			var body := TrafficCar.new()
 			body.name = "TrafficCar_%02d" % car_id
 			body.sync_to_physics = false
 			body.add_to_group(&"metro_city_traffic")
 			traffic_root.add_child(body)
-			var info := _populate_vehicle_visual(body, kind, _car_materials[col_idx], true)
-			var col := CollisionShape3D.new()
-			var shape := BoxShape3D.new()
-			shape.size = info.hull
-			col.shape = shape
-			col.position.y = info.hull.y * 0.5 + 0.14
-			body.add_child(col)
+			var damage := _populate_vehicle(body, kind, _car_materials[col_idx], true)
+			body.damage = damage
 			var cruise := 9.2 if is_bus else rng.randf_range(11.0, 13.8)
 			var entry := {
 				"body": body,
@@ -383,21 +773,34 @@ func _build_traffic_cars() -> void:
 				"start_dist": start_d,
 				"speed": cruise * 0.6,
 				"cruise_speed": cruise,
-				"half_len": info.hull.z * 0.5,
-				"wheels": info.wheels,
-				"brake_lights": info.brake_lights,
+				"half_len": damage.hull.z * 0.5,
+				"wheels": damage.wheels,
+				"brake_lights": damage.brake_lights,
 				"wheel_angle": 0.0,
 				"pos": Vector3.ZERO,
 				"forward": Vector3.FORWARD,
 				"hold": 0.0,
 				"braking": false,
 			}
+			body.drive = entry
 			_place_traffic_car(entry, 0.0)
+			damage.start_transform = body.transform
 			traffic_cars.append(entry)
 			car_id += 1
 
 
-func _populate_vehicle_visual(parent: Node3D, kind: int, paint: StandardMaterial3D, active_lights: bool) -> Dictionary:
+func _populate_vehicle(body: PhysicsBody3D, kind: int, paint: StandardMaterial3D, active_lights: bool) -> VehicleDamage:
+	var damage := VehicleDamage.new()
+	damage.name = "VehicleVisual"
+	damage.track = get_parent()
+	damage.body = body
+	damage.paint = paint
+	damage.wreck_strength = VehicleDamage.BUS_WRECK_STRENGTH if kind == 5 else VehicleDamage.CAR_WRECK_STRENGTH
+	body.add_child(damage)
+	var parent := Node3D.new()
+	parent.name = "Chassis"
+	damage.add_child(parent)
+	damage.chassis = parent
 	var body_size := Vector3(1.94, 0.68, 4.35)
 	var cabin_size := Vector3(1.66, 0.60, 2.05)
 	var cabin_off := Vector3(0.0, 1.12, 0.16)
@@ -435,30 +838,43 @@ func _populate_vehicle_visual(parent: Node3D, kind: int, paint: StandardMaterial
 			wheel_z = 2.65
 			hull = Vector3(2.46, 2.65, 8.65)
 
-	_v_box(parent, body_size, Vector3(0.0, 0.28 + body_size.y * 0.5, 0.0), paint)
+	damage.paint_meshes.append(_v_box(parent, body_size, Vector3(0.0, 0.28 + body_size.y * 0.5, 0.0), paint))
 	if kind == 4:
 		_v_box(parent, Vector3(1.98, 0.72, 3.15), Vector3(0.0, 1.56, 0.74), _simple_mat(CREAM, 0.65))
 		_v_box(parent, Vector3(1.80, 0.56, 0.14), Vector3(0.0, 1.44, -2.35), _glass_mat)
 	elif kind == 5:
-		_v_box(parent, Vector3(2.46, 0.82, 8.64), Vector3(0.0, 1.98, 0.0), _simple_mat(CREAM, 0.55))
-		_v_box(parent, Vector3(2.48, 0.70, 7.80), Vector3(0.0, 1.96, -0.08), _glass_mat)
-		_v_box(parent, Vector3(2.12, 0.86, 0.12), Vector3(0.0, 1.95, -4.30), _glass_mat)
-		_v_box(parent, Vector3(1.55, 0.28, 0.12), Vector3(0.0, 2.52, -4.32), _simple_mat(TAXI_YELLOW, 0.3, 0.0, TAXI_YELLOW, 0.9))
+		var route_mat := _simple_mat(Color("ffc773"), 0.4, 0.0, Color("f5a548"), 0.9)
+		damage.lights.append(_v_box(parent, Vector3(1.44, 0.132, 0.036), Vector3(0.0, 2.434, -4.375), route_mat))
+		_traffic_label(parent, "M1  METRO PLAZA", Vector3(0.0, 2.434, -4.397), 0.0043, PI)
 	else:
-		_v_box(parent, cabin_size, cabin_off, paint)
+		damage.paint_meshes.append(_v_box(parent, cabin_size, cabin_off, paint))
 		_v_box(parent, Vector3(cabin_size.x + 0.06, cabin_size.y * 0.70, cabin_size.z - 0.22), cabin_off + Vector3(0.0, -0.02, 0.0), _glass_mat)
 		_v_box(parent, Vector3(cabin_size.x - 0.18, cabin_size.y * 0.70, cabin_size.z + 0.06), cabin_off + Vector3(0.0, -0.02, 0.0), _glass_mat)
 		if kind == 1:
-			_v_box(parent, Vector3(0.62, 0.22, 0.34), cabin_off + Vector3(0.0, cabin_size.y * 0.5 + 0.11, -0.15), _simple_mat(CREAM, 0.3, 0.0, TAXI_YELLOW, 1.1))
+			var beacon := cabin_off + Vector3(0.0, cabin_size.y * 0.5 + 0.115, -0.15)
+			damage.lights.append(_v_box(parent, Vector3(0.62, 0.17, 0.30), beacon, _taxi_beacon_mat))
+			for end: float in [-1.0, 1.0]:
+				var yaw := PI if end < 0.0 else 0.0
+				_traffic_label(parent, "TAXI", beacon + Vector3(0.0, 0.001, end * 0.153), 0.0047, yaw)
+				_traffic_label(parent, "TX-204", Vector3(0.0, 0.486, end * 2.294), 0.0028, yaw)
+
+	if kind == 1 or kind == 5:
+		if not _vehicle_details.has(kind):
+			_vehicle_details[kind] = _taxi_details(body_size, cabin_size, cabin_off) if kind == 1 else _bus_details()
+		Parts.part(parent, Vector3.ZERO, _vehicle_details[kind], null).name = "TaxiDetails" if kind == 1 else "BusDetails"
 
 	var bumper_z := body_size.z * 0.5 + 0.03
-	_v_box(parent, Vector3(body_size.x * 0.92, 0.20, 0.14), Vector3(0.0, 0.38, -bumper_z), _trim_mat)
-	_v_box(parent, Vector3(body_size.x * 0.92, 0.20, 0.14), Vector3(0.0, 0.38, bumper_z), _trim_mat)
+	var bumper_y := 0.40 if kind == 1 or kind == 5 else 0.38
+	_v_box(parent, Vector3(body_size.x * 0.92, 0.20, 0.14), Vector3(0.0, bumper_y, -bumper_z), _trim_mat)
+	_v_box(parent, Vector3(body_size.x * 0.92, 0.20, 0.14), Vector3(0.0, bumper_y, bumper_z), _trim_mat)
 
 	var hl_y := 0.72 if kind < 5 else 0.88
 	var hl_x := body_size.x * 0.34
+	var headlight_material := _headlight_mat if active_lights else _simple_mat(CREAM, 0.3)
 	for side: float in [-1.0, 1.0]:
-		_v_box(parent, Vector3(0.32, 0.16, 0.08), Vector3(side * hl_x, hl_y, -bumper_z - 0.02), _headlight_mat if active_lights else _simple_mat(CREAM, 0.3))
+		damage.lights.append(_v_box(parent, Vector3(0.32, 0.16, 0.08), Vector3(side * hl_x, hl_y, -bumper_z - 0.02), headlight_material))
+	for light in damage.lights:
+		damage.light_materials.append(light.material_override)
 
 	var brake_node := Node3D.new()
 	parent.add_child(brake_node)
@@ -467,8 +883,12 @@ func _populate_vehicle_visual(parent: Node3D, kind: int, paint: StandardMaterial
 		if active_lights:
 			_v_box(brake_node, Vector3(0.38, 0.18, 0.10), Vector3(side * hl_x, hl_y, bumper_z + 0.04), _brake_mat)
 	brake_node.visible = false
+	damage.brake_lights = brake_node
+	var main_panel := damage.paint_meshes[0]
+	damage.chassis_bounds = main_panel.transform * main_panel.get_aabb()
+	for panel: MeshInstance3D in parent.find_children("*", "MeshInstance3D", false, false):
+		damage.chassis_bounds = damage.chassis_bounds.merge(panel.transform * panel.get_aabb())
 
-	var wheels: Array[MeshInstance3D] = []
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
 			var w := MeshInstance3D.new()
@@ -476,10 +896,136 @@ func _populate_vehicle_visual(parent: Node3D, kind: int, paint: StandardMaterial
 			w.material_override = _wheel_mat
 			w.rotation.z = PI * 0.5
 			w.position = Vector3(sx * wheel_x, 0.36, sz * wheel_z)
-			parent.add_child(w)
-			wheels.append(w)
+			damage.add_child(w)
+			damage.wheels.append(w)
 
-	return {"hull": hull, "wheels": wheels, "brake_lights": brake_node}
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = hull
+	collider.shape = shape
+	collider.position.y = hull.y * 0.5 + 0.14
+	body.add_child(collider)
+	damage.collider = collider
+	damage.hull = hull
+	return damage
+
+
+func _taxi_details(body_size: Vector3, cabin_size: Vector3, cabin_off: Vector3) -> ArrayMesh:
+	var surfaces: Dictionary[Material, SurfaceTool] = {}
+	var white := _simple_mat(Color("fff9ee"), 0.54)
+	var black := _simple_mat(Color("151b1e"), 0.48)
+	var chrome := _simple_mat(Color("b9c9c9"), 0.28, 0.65)
+	var reflection := _simple_mat(Color("5b8089"), 0.32, 0.14)
+	var glass_x := (cabin_size.x + 0.06) * 0.5
+	var sign := cabin_off + Vector3(0.0, cabin_size.y * 0.5, -0.15)
+	_detail_box(surfaces, Vector3(0.72, 0.048, 0.41), sign + Vector3.UP * 0.024, _trim_mat)
+	_detail_box(surfaces, Vector3(0.72, 0.17, 0.052), Vector3(0.0, 0.735, -2.193), _trim_mat)
+	for slat in 3:
+		_detail_box(surfaces, Vector3(0.66, 0.012, 0.022), Vector3(0.0, 0.684 + slat * 0.046, -2.225), chrome)
+	for side: float in [-1.0, 1.0]:
+		for column in 28:
+			var z := (column - 13.5) * 0.134
+			for row in 2:
+				var finish := white if (column + row) % 2 == 0 else black
+				_detail_box(surfaces, Vector3(0.008, 0.084, 0.133), Vector3(side * (body_size.x * 0.5 + 0.003), 0.77 + row * 0.085, z), finish)
+		_detail_box(surfaces, Vector3(0.019, 0.028, 1.87), cabin_off + Vector3(side * (glass_x + 0.007), -0.235, 0.0), chrome)
+		_detail_box(surfaces, Vector3(0.010, 0.045, 1.81), cabin_off + Vector3(side * (glass_x + 0.005), 0.157, 0.0), reflection)
+		for pillar: Vector2 in [Vector2(-0.83, 0.22), Vector2(-0.03, 0.04), Vector2(0.83, -0.20)]:
+			var point := cabin_off + Vector3(side * (glass_x + 0.011), -0.02, pillar.x)
+			_detail_box(surfaces, Vector3(0.022, 0.421, 0.078), point, black, Basis(Vector3.RIGHT, pillar.y))
+		var glass_front := cabin_off.z - (cabin_size.z + 0.06) * 0.5
+		_detail_box(surfaces, Vector3(0.072, 0.424, 0.022), Vector3(side * 0.727, cabin_off.y - 0.02, glass_front - 0.007), _trim_mat)
+		_detail_box(surfaces, Vector3(0.19, 0.045, 0.076), Vector3(side * 0.936, 1.008, -0.67), _trim_mat)
+		_detail_box(surfaces, Vector3(0.142, 0.104, 0.195), Vector3(side * 1.019, 1.048, -0.68), _trim_mat)
+		_detail_box(surfaces, Vector3(0.102, 0.068, 0.012), Vector3(side * 1.034, 1.048, -0.582), reflection)
+		for handle_z: float in [-0.22, 0.70]:
+			_detail_box(surfaces, Vector3(0.018, 0.026, 0.14), Vector3(side * 0.976, 0.921, handle_z), chrome)
+	for end: float in [-1.0, 1.0]:
+		_detail_box(surfaces, Vector3(0.36, 0.13, 0.035), Vector3(0.0, 0.486, end * 2.264), _trim_mat)
+		_detail_box(surfaces, Vector3(0.31, 0.095, 0.016), Vector3(0.0, 0.486, end * 2.284), white)
+	return _detail_mesh(surfaces)
+
+
+func _bus_details() -> ArrayMesh:
+	var surfaces: Dictionary[Material, SurfaceTool] = {}
+	var cream := _simple_mat(CREAM, 0.55)
+	var steel := _simple_mat(Color("b4c1c0"), 0.33, 0.55)
+	var reflection := _simple_mat(Color("557b87"), 0.30, 0.15)
+	var dark := _simple_mat(INK, 0.62)
+	var rake := Basis(Vector3.RIGHT, 0.045)
+	_detail_box(surfaces, Vector3(2.45, 1.15, 8.62), Vector3(0.0, 2.0, 0.0), cream)
+	_detail_box(surfaces, Vector3(2.37, 0.075, 8.48), Vector3(0.0, 2.597, 0.0), _trim_mat)
+	_detail_box(surfaces, Vector3(2.24, 0.795, 0.055), Vector3(0.0, 1.934, -4.344), dark, rake)
+	_detail_box(surfaces, Vector3(2.11, 0.692, 0.021), Vector3(0.0, 1.932, -4.377), _glass_mat, rake)
+	_detail_box(surfaces, Vector3(2.05, 0.062, 0.016), Vector3(0.0, 2.214, -4.386), reflection, rake)
+	_detail_box(surfaces, Vector3(1.65, 0.203, 0.070), Vector3(0.0, 2.434, -4.34), dark)
+	_detail_box(surfaces, Vector3(2.04, 0.66, 0.052), Vector3(0.0, 1.943, 4.327), _trim_mat)
+	_detail_box(surfaces, Vector3(1.91, 0.55, 0.021), Vector3(0.0, 1.943, 4.356), _glass_mat)
+	_detail_box(surfaces, Vector3(1.86, 0.054, 0.012), Vector3(0.0, 2.155, 4.366), reflection)
+	_detail_box(surfaces, Vector3(1.45, 0.49, 0.047), Vector3(0.0, 1.035, 4.324), dark)
+	for slat in 5:
+		_detail_box(surfaces, Vector3(1.33, 0.024, 0.025), Vector3(0.0, 0.866 + slat * 0.080, 4.351), steel)
+	for wiper: float in [-1.0, 1.0]:
+		_detail_box(surfaces, Vector3(0.024, 0.38, 0.019), Vector3(wiper * 0.43, 1.775, -4.411), dark, Basis(Vector3.BACK, wiper * 0.87))
+	for pod_z: float in [-1.38, 1.35]:
+		_detail_box(surfaces, Vector3(1.57, 0.07, 1.36), Vector3(0.0, 2.64, pod_z), dark)
+		_detail_box(surfaces, Vector3(1.45, 0.125, 1.20), Vector3(0.0, 2.712, pod_z), cream)
+		for side: float in [-1.0, 1.0]:
+			for slat in 5:
+				_detail_box(surfaces, Vector3(0.018, 0.049, 0.098), Vector3(side * 0.726, 2.712, pod_z + (slat - 2) * 0.171), _trim_mat)
+	for side: float in [-1.0, 1.0]:
+		_detail_box(surfaces, Vector3(0.032, 0.052, 8.27), Vector3(side * 1.224, 1.425, 0.0), steel)
+		for skirt: Vector2 in [Vector2(-3.63, 1.15), Vector2(0.0, 4.42), Vector2(3.63, 1.15)]:
+			_detail_box(surfaces, Vector3(0.048, 0.301, skirt.y), Vector3(side * 1.221, 0.511, skirt.x), _trim_mat)
+		for bay in 7:
+			if side > 0.0 and (bay == 0 or bay == 3):
+				continue
+			var bay_z := (bay - 3) * 1.12
+			_detail_box(surfaces, Vector3(0.038, 0.755, 1.057), Vector3(side * 1.237, 1.956, bay_z), dark)
+			_detail_box(surfaces, Vector3(0.016, 0.632, 0.950), Vector3(side * 1.259, 1.957, bay_z), _glass_mat)
+			_detail_box(surfaces, Vector3(0.012, 0.052, 0.920), Vector3(side * 1.265, 2.190, bay_z), reflection)
+		_detail_box(surfaces, Vector3(0.27, 0.054, 0.14), Vector3(side * 1.28, 2.075, -4.11), _trim_mat)
+		_detail_box(surfaces, Vector3(0.10, 0.32, 0.187), Vector3(side * 1.369, 1.959, -4.13), _trim_mat)
+		_detail_box(surfaces, Vector3(0.070, 0.25, 0.014), Vector3(side * 1.380, 1.962, -4.032), reflection)
+	for door_z: float in [-3.36, 0.0]:
+		_detail_box(surfaces, Vector3(0.05, 1.713, 1.06), Vector3(1.247, 1.433, door_z), steel)
+		_detail_box(surfaces, Vector3(0.024, 1.614, 0.978), Vector3(1.274, 1.433, door_z), dark)
+		for leaf: float in [-1.0, 1.0]:
+			var leaf_z := door_z + leaf * 0.239
+			_detail_box(surfaces, Vector3(0.012, 1.104, 0.417), Vector3(1.291, 1.660, leaf_z), _glass_mat)
+			_detail_box(surfaces, Vector3(0.012, 0.048, 0.394), Vector3(1.298, 2.130, leaf_z), reflection)
+			_detail_box(surfaces, Vector3(0.015, 0.200, 0.031), Vector3(1.300, 1.431, door_z + leaf * 0.084), steel)
+		_detail_box(surfaces, Vector3(0.060, 0.072, 1.049), Vector3(1.265, 0.599, door_z), steel)
+	return _detail_mesh(surfaces)
+
+
+func _traffic_label(parent: Node3D, caption: String, point: Vector3, pixel_size: float, yaw: float) -> void:
+	var label := Label3D.new()
+	label.text = caption
+	label.font = TRAFFIC_FONT
+	label.font_size = 32
+	label.pixel_size = pixel_size
+	label.modulate = INK
+	label.outline_size = 0
+	label.position = point
+	label.rotation.y = yaw
+	parent.add_child(label)
+
+
+func _detail_box(surfaces: Dictionary[Material, SurfaceTool], size: Vector3, point: Vector3, finish: Material, orientation := Basis.IDENTITY) -> void:
+	if not surfaces.has(finish):
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		surface.set_material(finish)
+		surfaces[finish] = surface
+	surfaces[finish].append_from(_detail_box_mesh, 0, Transform3D(orientation.scaled_local(size), point))
+
+
+func _detail_mesh(surfaces: Dictionary[Material, SurfaceTool]) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for surface: SurfaceTool in surfaces.values():
+		surface.commit(mesh)
+	return mesh
 
 
 func _v_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
@@ -493,9 +1039,10 @@ func _v_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshI
 	return inst
 
 
-func _update_traffic(delta: float, player_pos: Vector3) -> void:
-	for i in range(traffic_cars.size()):
-		var car := traffic_cars[i]
+func _update_traffic(delta: float, player_pos: Vector3, active_traffic: Array[Dictionary], wrecks: Array[VehicleDamage]) -> void:
+	for i in range(active_traffic.size()):
+		var car := active_traffic[i]
+		var body: TrafficCar = car.body
 		var target_speed: float = car.cruise_speed
 		var pos: Vector3 = car.pos
 		var fwd: Vector3 = car.forward
@@ -508,23 +1055,24 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 		var stop_speed := _signal_speed_limit(pos, fwd, half_len, car.cruise_speed)
 		target_speed = minf(target_speed, stop_speed)
 
-		var rel_player := player_pos - pos
-		rel_player.y = 0.0
-		var p_fwd := rel_player.dot(fwd)
-		var p_lat := absf(rel_player.x * fwd.z - rel_player.z * fwd.x)
-		if p_fwd > -1.0 and p_fwd < half_len + 15.0 and p_lat < 3.1:
-			var gap := p_fwd - half_len - 2.6
-			if gap <= 2.4:
-				target_speed = 0.0
-				if p_fwd < half_len + 3.2:
-					car.hold = maxf(car.hold, 0.8)
-			else:
-				target_speed = minf(target_speed, car.cruise_speed * clampf((gap - 2.4) / 10.0, 0.0, 1.0))
+		if player_pos.y <= 4.5:
+			var rel_player := player_pos - pos
+			rel_player.y = 0.0
+			var p_fwd := rel_player.dot(fwd)
+			var p_lat := absf(rel_player.x * fwd.z - rel_player.z * fwd.x)
+			if p_fwd > -1.0 and p_fwd < half_len + 15.0 and p_lat < 3.1:
+				var gap := p_fwd - half_len - 2.6
+				if gap <= 2.4:
+					target_speed = 0.0
+					if p_fwd < half_len + 3.2:
+						car.hold = maxf(car.hold, 0.8)
+				else:
+					target_speed = minf(target_speed, car.cruise_speed * clampf((gap - 2.4) / 10.0, 0.0, 1.0))
 
-		for j in range(traffic_cars.size()):
+		for j in range(active_traffic.size()):
 			if i == j:
 				continue
-			var other := traffic_cars[j]
+			var other := active_traffic[j]
 			var rel: Vector3 = other.pos - pos
 			rel.y = 0.0
 			if rel.length_squared() > 360.0:
@@ -537,10 +1085,23 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 			var lat_lim := 2.4 if align > 0.5 else 3.2
 			if o_fwd > 0.2 and o_fwd < half_len + other_half + 13.0 and o_lat < lat_lim:
 				var gap: float = o_fwd - half_len - other_half
-				if gap <= 3.2:
-					target_speed = 0.0
-				else:
-					target_speed = minf(target_speed, float(car.cruise_speed) * clampf((gap - 3.2) / 9.5, 0.0, 1.0))
+				target_speed = minf(target_speed, _traffic_gap_speed(gap, car.cruise_speed))
+
+		var across := fwd.cross(Vector3.UP)
+		var half_width := body.damage.hull.x * 0.5
+		for wreck in wrecks:
+			var rel := (wreck.body.position - pos).slide(Vector3.UP)
+			if rel.length_squared() > 440.0 or rel.dot(fwd) <= 0.0:
+				continue
+			var pose := wreck.body.transform * wreck.wreck_hull_pose()
+			var to_hull := pose.origin - pos
+			var half := wreck.chassis_bounds.size * wreck.chassis.scale * 0.5
+			var world_to_hull := pose.basis.transposed()
+			var lateral_extent := (world_to_hull * across).abs().dot(half)
+			if absf(to_hull.dot(across)) < half_width + lateral_extent + 0.35:
+				var forward_extent := (world_to_hull * fwd).abs().dot(half)
+				var gap := to_hull.dot(fwd) - half_len - forward_extent
+				target_speed = minf(target_speed, _traffic_gap_speed(gap, car.cruise_speed))
 
 		for ped in pedestrians:
 			if ped.kind != "crosswalk":
@@ -559,6 +1120,11 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 		car.speed = move_toward(car.speed, target_speed, rate * delta)
 		car.dist = fposmod(car.dist + car.speed * delta, car.total)
 		_place_traffic_car(car, delta)
+
+
+func _traffic_gap_speed(gap: float, cruise: float) -> float:
+	var speed := cruise * clampf((gap - 3.2) / 9.5, 0.0, 1.0)
+	return 0.0 if speed < 0.5 else speed
 
 
 func _signal_speed_limit(pos: Vector3, fwd: Vector3, half_len: float, cruise: float) -> float:
@@ -779,8 +1345,11 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 	var away: Vector2 = base_2d + dodge_vec - p2
 	var dist_to_player := away.length()
 	var target_dodge := Vector2.ZERO
-	if dist_to_player < 5.0 and dist_to_player > 0.01:
-		target_dodge = away.normalized() * clampf(5.0 - dist_to_player, 0.0, 2.2)
+	var close_approach := 0.0
+	if player_pos.y <= 4.5 and dist_to_player < 5.0:
+		close_approach = 1.0 - smoothstep(0.7, 2.6, dist_to_player)
+		var dodge_direction := away.normalized() if dist_to_player > 0.01 else dir_2d.orthogonal()
+		target_dodge = dodge_direction * minf(5.0 - dist_to_player, 2.2 + close_approach * 0.4)
 		if float(ped.hop) <= 0.01:
 			ped.hop = 1.0
 	ped.dodge = dodge_vec.lerp(target_dodge, 1.0 - exp(-9.0 * delta)) if delta > 0.0 else Vector2.ZERO
@@ -792,7 +1361,7 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 	var ped_total: float = ped.total
 	var on_road := String(ped.kind) == "crosswalk" and ped_dist > 1.8 and ped_dist < ped_total - 1.8
 	var ground_y := 0.02 if on_road else 0.09
-	var hop_y := sin(float(ped.hop) * PI) * 0.34
+	var hop_y := sin(float(ped.hop) * PI) * (0.34 + close_approach * 0.22)
 	var node: Node3D = ped.node
 	node.position = Vector3(final_2d.x, ground_y + hop_y, final_2d.y)
 	node.rotation.y = atan2(-dir_2d.x, -dir_2d.y)

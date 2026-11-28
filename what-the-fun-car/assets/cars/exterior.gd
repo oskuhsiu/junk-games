@@ -94,6 +94,58 @@ static func build(vehicle: int) -> Node3D:
 				pod.rings = 6
 				PARTS.part(kit, pod_center, pod, PARTS.material(CREAM)).rotation.x = PI * 0.5
 				PARTS.cylinder(kit, pod_center, 0.225, 0.105, ORANGE, 12).rotation.x = PI * 0.5
+		32:
+			var dark := PARTS.material(DARK)
+			var orange := PARTS.material(ORANGE)
+			var fog := PARTS.material(CREAM)
+			fog.emission_enabled = true
+			fog.emission = CREAM
+			fog.emission_energy_multiplier = 0.36
+			var lens := CylinderMesh.new()
+			lens.top_radius = 0.068
+			lens.bottom_radius = 0.068
+			lens.height = 0.023
+			lens.radial_segments = 16
+			var lip := Vector3(0, 0.97, -2.16)
+			for side: float in [-1.0, 1.0]:
+				var crest := Vector3(side * 0.56, 0.966, -2.145)
+				var tip := Vector3(side * 0.78, 0.93, -2.08)
+				PARTS.block(kit, Vector3(side * 0.51, 0.931, -2.10), Vector3(0.16, 0.066, 0.16), DARK)
+				PARTS.rail(kit, lip, crest, 0.085, dark)
+				PARTS.rail(kit, crest, tip, 0.085, dark)
+				var edge := Vector3(0, 0.028, -0.035)
+				PARTS.rail(kit, lip + edge, crest + edge, 0.024, orange)
+				PARTS.rail(kit, crest + edge, tip + edge, 0.024, orange)
+				var mount := Vector3(side * 0.36, 0.443, 2.265)
+				PARTS.block(kit, mount + Vector3(0, -0.054, -0.024), Vector3(0.096, 0.076, 0.17), DARK)
+				PARTS.cylinder(kit, mount, 0.095, 0.15, DARK, 16).rotation.x = PI * 0.5
+				PARTS.cylinder(kit, mount + Vector3.BACK * 0.072, 0.082, 0.028, STEEL, 16).rotation.x = PI * 0.5
+				PARTS.part(kit, mount + Vector3.BACK * 0.085, lens, fog).rotation.x = PI * 0.5
+			var antenna := Vector3(0, 1.51, -0.78)
+			PARTS.cylinder(kit, antenna, 0.05, 0.047, DARK, 12)
+			PARTS.rail(kit, antenna, antenna + Vector3(0, 0.38, -0.14), 0.014, dark)
+		33:
+			var dark := PARTS.material(DARK)
+			var chrome := PARTS.material(Color("bdcccb"))
+			chrome.metallic = 0.7
+			chrome.roughness = 0.26
+			var pod_center := Vector3(0, 2.77, 0)
+			var fairing := SphereMesh.new()
+			fairing.radius = 0.5
+			fairing.height = 1.0
+			fairing.radial_segments = 24
+			fairing.rings = 8
+			PARTS.part(kit, pod_center, fairing, dark).scale = Vector3(1.45, 0.19, 2.24)
+			PARTS.part(kit, pod_center + Vector3.UP * 0.075, fairing, PARTS.material(STEEL)).scale = Vector3(1.37, 0.23, 2.18)
+			for side: float in [-1.0, 1.0]:
+				PARTS.block(kit, Vector3(side * 0.45, 2.711, 0), Vector3(0.16, 0.13, 1.43), DARK)
+				PARTS.rail(kit, Vector3(side * 0.42, 0.53, 4.07), Vector3(side * 0.42, 0.48, 4.32), 0.10, dark)
+				var lower := Vector3(side * 0.70, 0.45, 4.32)
+				var upper := Vector3(side * 0.63, 0.72, 4.24)
+				PARTS.rail(kit, lower, upper, 0.044, chrome)
+				PARTS.rail(kit, Vector3(side * 0.23, 0.47, 4.32), Vector3(side * 0.23, 0.65, 4.27), 0.035, chrome)
+			PARTS.rail(kit, Vector3(-0.70, 0.45, 4.32), Vector3(0.70, 0.45, 4.32), 0.048, chrome)
+			PARTS.rail(kit, Vector3(-0.63, 0.72, 4.24), Vector3(0.63, 0.72, 4.24), 0.044, chrome)
 		_:
 			var specs := preload("res://assets/cars/vehicle_bodywork.gd")
 			var chassis: Dictionary = specs.CHASSIS[vehicle]

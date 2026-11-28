@@ -5,18 +5,17 @@ signal garage_requested
 const Network = preload("res://scripts/alder_rail_network.gd")
 const Landscape = preload("res://scripts/alder_rail_landscape.gd")
 const Stock = preload("res://scripts/alder_rail_stock.gd")
+const Crossings = preload("res://scripts/alder_rail_crossings.gd")
 const Look = preload("res://scripts/alder_rail_look.gd")
 const RailHud = preload("res://scripts/alder_rail_hud.gd")
 const Service = preload("res://scripts/alder_rail_service.gd")
-const NOTCH_KPH := [-43.2, -18.0, -5.0, 0.0, 5.0, 10.0, 18.0, 28.0, 42.0, 60.0, 90.0, 126.0]
-const ACCELERATION := 1.8
-const DECELERATION := 2.8
-const BRAKING := 4.5
 
 var controls: MotionControls
 var network := Network.new()
 var look := Look.new()
 var landscape: Landscape
+var crossings: Crossings
+var train_id: int = Stock.TrainId.ALDER_27
 var stock: Stock
 var hud: RailHud
 var camera: Camera3D
@@ -26,6 +25,7 @@ var paused := false
 var cab_view := false
 var drive_notch := 0
 var service := Service.new()
+var _train_spec: Dictionary
 var _people: Dictionary[int, Node3D] = {}
 
 
@@ -34,21 +34,23 @@ func _ready() -> void:
 	landscape.name = "Vale"
 	add_child(landscape)
 	landscape.build(network)
-	stock = Stock.new()
-	stock.name = "PassengerTrain27"
-	add_child(stock)
-	stock.build()
+	crossings = Crossings.new()
+	crossings.name = "LevelCrossings"
+	add_child(crossings)
+	crossings.build(network)
+	select_train(train_id)
 	camera = Camera3D.new()
 	camera.name = "TrainCamera"
 	camera.near = 0.07
-	camera.far = 1450.0
+	camera.far = 3200.0
 	add_child(camera)
 	camera.make_current()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = RailHud.new()
 	layer.add_child(hud)
-	hud.setup(network)
+	hud.setup(network, crossings.crossings)
+	hud.set_train(train_id)
 	hud.notch_requested.connect(set_drive_notch)
 	hud.door_requested.connect(_toggle_doors)
 	hud.points_requested.connect(_throw_points)
@@ -57,6 +59,7 @@ func _ready() -> void:
 	hud.pause_requested.connect(_pause)
 	hud.restart_requested.connect(_restart)
 	hud.center_requested.connect(_centre_view)
+	hud.train_requested.connect(select_train)
 	hud.garage_requested.connect(func() -> void: garage_requested.emit())
 	_restart()
 	hud.toast("TILT TO LOOK   ·   POINTS SET YOUR ROUTE" if OS.has_feature("mobile") else "A / D   LOOK   ·   F   SWITCH POINTS")
@@ -67,18 +70,19 @@ func _physics_process(delta: float) -> void:
 		return
 	var previous := speed_mps
 	var previous_reverse := reverse
-	var target: float = NOTCH_KPH[drive_notch + 3] / 3.6
+	var target: float = _train_spec.notch_kph[drive_notch + 3] / 3.6
+	var deceleration: float = _train_spec.decel
 	if service.phase != Service.Phase.CLOSED:
 		speed_mps = 0.0
 		drive_notch = 0
 	elif controls.brake > 0.0:
-		speed_mps = move_toward(speed_mps, 0.0, controls.brake * BRAKING * delta)
+		speed_mps = move_toward(speed_mps, 0.0, controls.brake * _train_spec.brake * delta)
 	elif target != 0.0 and reverse != (target < 0.0) and speed_mps > 0.0:
-		speed_mps = move_toward(speed_mps, 0.0, DECELERATION * delta)
+		speed_mps = move_toward(speed_mps, 0.0, deceleration * delta)
 	else:
 		if target != 0.0:
 			reverse = target < 0.0
-		var rate := ACCELERATION if absf(target) > speed_mps else DECELERATION
+		var rate: float = _train_spec.accel if absf(target) > speed_mps else deceleration
 		speed_mps = move_toward(speed_mps, absf(target), rate * delta)
 	var distance := (speed_mps + previous) * 0.5 * delta
 	if distance > 0.0:
@@ -86,6 +90,8 @@ func _physics_process(delta: float) -> void:
 		network.move_train(-distance if travel_reverse else distance)
 	var earned := service.advance(delta)
 	_sync_train(earned)
+	crossings.listener_position = camera.global_position
+	crossings.update_crossings(delta, network, speed_mps, reverse, not paused)
 
 
 func _process(delta: float) -> void:
@@ -104,7 +110,7 @@ func _process(delta: float) -> void:
 
 
 func _sync_train(earned: int = 0) -> void:
-	stock.update_pose(network)
+	stock.update_pose(network, speed_mps)
 	var next := network.upcoming(reverse)
 	landscape.update_points(network, next.id)
 	hud.set_status(speed_mps * 3.6, reverse, network.edge_at(), next, network.pose_at(), cab_view)
@@ -113,15 +119,20 @@ func _sync_train(earned: int = 0) -> void:
 
 
 func _update_camera() -> void:
-	var leading := stock.coach.global_transform if reverse else stock.locomotive.global_transform
+	var leading := stock.tail_car.global_transform if reverse else stock.locomotive.global_transform
+	var express := stock.cars.size() == 4
 	var eye: Vector3
 	var sight: Vector3
 	if cab_view:
-		eye = leading * (Stock.OBSERVATION_EYE if reverse else Stock.CAB_EYE)
+		var cab_eye := Stock.OBSERVATION_EYE if reverse else Stock.CAB_EYE
+		if express:
+			cab_eye = Vector3(-0.45, 2.91, 6.16 if reverse else -6.16)
+		eye = leading * cab_eye
 		sight = (leading.basis.z if reverse else -leading.basis.z) + Vector3.DOWN * 0.055
 	else:
-		var trailing := stock.locomotive.global_transform if reverse else stock.coach.global_transform
-		eye = trailing * Vector3(2.5, 15.0, -20.0 if reverse else 20.0)
+		var trailing := stock.locomotive.global_transform if reverse else stock.tail_car.global_transform
+		var chase := Vector3(3.2, 17.5, -23.0 if reverse else 23.0) if express else Vector3(2.5, 15.0, -20.0 if reverse else 20.0)
+		eye = trailing * chase
 		var focus := trailing.origin.lerp(leading.origin, 0.5) + Vector3.UP
 		sight = focus - eye
 	var base := Basis.looking_at(sight.normalized(), Vector3.UP)
@@ -157,6 +168,7 @@ func _pause() -> void:
 func set_paused(value: bool) -> void:
 	paused = value
 	landscape.set_active(not paused)
+	crossings.set_active(not paused)
 	hud.set_paused(paused)
 	stock.update_audio(speed_mps, not paused)
 
@@ -168,12 +180,36 @@ func _restart() -> void:
 	service.reset(network.stations)
 	stock.set_doors_open(false)
 	reverse = false
-	paused = false
-	landscape.set_active(true)
-	hud.set_paused(false)
+	set_paused(false)
 	controls.sample(0.0)
 	look.center()
 	_sync_train()
+	crossings.listener_position = camera.global_position
+	crossings.reset(network)
+
+
+func select_train(new_train_id: int) -> void:
+	if stock != null and new_train_id == train_id:
+		return
+	var spec := Stock.train_spec(new_train_id)
+	if stock != null:
+		remove_child(stock)
+		stock.queue_free()
+	train_id = new_train_id
+	_train_spec = spec
+	network.set_consist_extents(_train_spec.rear_extent, _train_spec.front_extent)
+	stock = Stock.new()
+	stock.name = _train_spec.key.to_pascal_case()
+	stock.train_id = train_id
+	add_child(stock)
+	stock.build()
+	if hud == null:
+		return
+	stock.set_doors_open(service.phase != Service.Phase.CLOSED)
+	stock.update_audio(speed_mps, not paused)
+	hud.set_train(train_id)
+	_sync_train()
+	hud.toast(_train_spec.name.to_upper())
 
 
 func _centre_view() -> void:
@@ -204,7 +240,7 @@ func set_drive_notch(notch: int) -> void:
 	if paused or service.phase != Service.Phase.CLOSED:
 		return
 	drive_notch = clampi(notch, -3, 8)
-	hud.set_drive_notch(drive_notch, NOTCH_KPH[drive_notch + 3])
+	hud.set_drive_notch(drive_notch, _train_spec.notch_kph[drive_notch + 3])
 
 
 func _platform_station() -> Network.Station:
@@ -237,16 +273,18 @@ func _toggle_doors() -> void:
 
 
 func _update_service(earned: int = 0) -> void:
-	hud.set_drive_notch(drive_notch, NOTCH_KPH[drive_notch + 3])
+	hud.set_drive_notch(drive_notch, _train_spec.notch_kph[drive_notch + 3])
 	var station: Network.Station = _platform_station()
 	var station_text := ""
 	if station != null:
-		station_text = "%s  %+.1f m" % [station.label.to_upper(), station.stop_m - network.location_at().y]
+		var station_name := AppLocale.t(station.label) if AppLocale.is_zh() else station.label.to_upper()
+		station_text = "%s  %+.1f m" % [station_name, station.stop_m - network.location_at().y]
 	else:
 		var next: Dictionary = network.next_station(reverse)
 		for candidate in network.stations:
 			if candidate.id == next.station_id:
-				station_text = "%s  %d m" % [candidate.label.to_upper(), roundi(next.distance_m)]
+				var candidate_name := AppLocale.t(candidate.label) if AppLocale.is_zh() else candidate.label.to_upper()
+				station_text = "%s  %d m" % [candidate_name, roundi(next.distance_m)]
 	var status := ""
 	match service.phase:
 		Service.Phase.ALIGHTING: status = "ALIGHTING"
@@ -264,7 +302,9 @@ func _update_service(earned: int = 0) -> void:
 				if service.elapsed >= passenger.deadline_at and passenger.locked_fare != 1:
 					late += 1
 		if count > 0:
-			groups.append("%s %d%s" % [destination.label.to_upper(), count, " · %d LATE" % late if late > 0 else ""])
+			var dest_name := AppLocale.t(destination.label) if AppLocale.is_zh() else destination.label.to_upper()
+			var late_text := (" · %d 逾時" % late if AppLocale.is_zh() else " · %d LATE" % late) if late > 0 else ""
+			groups.append("%s %d%s" % [dest_name, count, late_text])
 	hud.update_service(station_text, status, "\n".join(groups), service.fare_total, service.phase != Service.Phase.CLOSED, earned)
 	_update_people()
 

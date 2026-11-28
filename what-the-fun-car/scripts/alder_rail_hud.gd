@@ -10,7 +10,10 @@ signal center_requested
 signal notch_requested(notch: int)
 signal door_requested
 signal garage_requested
+signal train_requested(train_id: int)
 
+const Stock := preload("res://scripts/alder_rail_stock.gd")
+const Crossings := preload("res://scripts/alder_rail_crossings.gd")
 const INK := Color("152d35")
 const CREAM := Color("faedce")
 const CORAL := Color("c74224")
@@ -28,7 +31,7 @@ class Throttle extends Control:
 		panel.set_border_width_all(1)
 		panel.set_corner_radius_all(6)
 		draw_style_box(panel, Rect2(Vector2.ZERO, size))
-		draw_string(BODY, Vector2(8, -9), "Throttle", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, CREAM)
+		draw_string(AppLocale.body_font(), Vector2(8, -9), AppLocale.t("Throttle"), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, CREAM)
 		for notch in range(-3, 9):
 			var y := 14.0 + (8 - notch) * (size.y - 28.0) / 11.0
 			var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
@@ -36,7 +39,7 @@ class Throttle extends Control:
 			if selected:
 				draw_style_box(panel, Rect2(4, y - 11, size.x - 8, 22))
 				draw_rect(Rect2(52, y - 8, 47, 16), CORAL)
-			draw_string(BODY, Vector2(13, y + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, GOLD if selected else CREAM)
+			draw_string(AppLocale.body_font(), Vector2(13, y + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, GOLD if selected else CREAM)
 			draw_line(Vector2(58, y), Vector2(92, y), CREAM, 2.0)
 
 
@@ -46,6 +49,9 @@ class RailMap extends Control:
 	var projected_lines: Array[PackedVector2Array] = []
 	var point_positions := PackedVector2Array()
 	var station_positions := PackedVector2Array()
+	var crossing_positions := PackedVector2Array()
+	var crossing_states: Array = []
+	var crossing_clock := 0.0
 	var bounds := Rect2()
 	var projection_scale := 1.0
 	var projection_origin := Vector2.ZERO
@@ -64,8 +70,9 @@ class RailMap extends Control:
 		panel_style.set_corner_radius_all(5)
 		resized.connect(_project_lines)
 
-	func setup(source: RefCounted) -> void:
+	func setup(source: RefCounted, states: Array = []) -> void:
 		network = source
+		crossing_states = states
 		world_lines.clear()
 		var start: Vector3 = network.curves[0].sample_baked(0.0)
 		bounds = Rect2(Vector2(start.x, start.z), Vector2.ZERO)
@@ -93,14 +100,23 @@ class RailMap extends Control:
 				line.append(map_point(point))
 			projected_lines.append(line)
 		point_positions.clear()
-		for index in 4:
+		for index in network.JUNCTIONS.size():
 			var world: Vector3 = network.junction_position(index)
 			point_positions.append(map_point(Vector2(world.x, world.z)))
 		station_positions.clear()
 		for station in network.stations:
 			var frame: Transform3D = network.edge_frame(station.edge, station.stop_m)
 			station_positions.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
+		crossing_positions.clear()
+		for crossing in network.crossings:
+			var frame: Transform3D = network.edge_frame(crossing.edge, crossing.distance_m)
+			crossing_positions.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
 		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if is_visible_in_tree():
+			crossing_clock += delta
+			queue_redraw()
 
 	func map_point(point: Vector2) -> Vector2:
 		return projection_origin + point * projection_scale
@@ -119,12 +135,27 @@ class RailMap extends Control:
 		for station: Vector2 in station_positions:
 			draw_rect(Rect2(station - Vector2(4, 4), Vector2(8, 8)), INK)
 			draw_rect(Rect2(station - Vector2(2.5, 2.5), Vector2(5, 5)), CREAM)
+		for index in crossing_positions.size():
+			var crossing := crossing_positions[index]
+			var tint := GOLD
+			if index < crossing_states.size():
+				var state: Dictionary = crossing_states[index]
+				var flashing: bool = state.phase in [Crossings.Phase.WARNING, Crossings.Phase.CLOSED] or (state.phase == Crossings.Phase.REOPENING and state.arm_fraction > 0.5)
+				if flashing:
+					tint = CORAL.lerp(Color("ffb28b"), (sin(crossing_clock * TAU / 0.72) + 1.0) * 0.5)
+			draw_circle(crossing, 4.0, INK, true, -1.0, true)
+			draw_line(crossing - Vector2(2.5, 2.5), crossing + Vector2(2.5, 2.5), tint, 1.7, true)
+			draw_line(crossing - Vector2(2.5, -2.5), crossing + Vector2(2.5, -2.5), tint, 1.7, true)
 		var marker := map_point(train_position)
 		var side := train_forward.orthogonal()
 		draw_circle(marker, 7.0, INK, true, -1.0, true)
 		draw_colored_polygon(PackedVector2Array([marker + train_forward * 8.0, marker - train_forward * 5.0 + side * 4.5, marker - train_forward * 3.0, marker - train_forward * 5.0 - side * 4.5]), Color("ff916d"))
 
 
+var _train_id := 0
+var _train_short_name := "ALDER 27"
+var _train_buttons: Array[Button] = []
+var _crossing_states: Array = []
 var _network: RefCounted
 var _deck: Control
 var _map: RailMap
@@ -186,7 +217,7 @@ func _ready() -> void:
 	_current_line = _label(_board, "ALDER VALE RAILWAY", Rect2(16, 78, 260, 24), 15, Color("b2bdb0"))
 	_map = RailMap.new()
 	_map.name = "RailMap"
-	_map.size = Vector2(250, 158)
+	_map.size = Vector2(300, 196)
 	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_deck.add_child(_map)
 	_view = _button(_deck, "View", "CAB VIEW", Vector2(128, 48), CREAM, INK, 21, view_requested)
@@ -243,7 +274,7 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	if _network != null:
-		_map.setup(_network)
+		_map.setup(_network, _crossing_states)
 	set_paused(_paused)
 
 func _build_pause() -> void:
@@ -258,22 +289,50 @@ func _build_pause() -> void:
 	_pause_layer.add_child(dim)
 	_pause_card = Panel.new()
 	_pause_card.name = "PauseCard"
-	_pause_card.size = Vector2(408, 486)
+	_pause_card.size = Vector2(408, 550)
 	_pause_card.add_theme_stylebox_override("panel", _style(CREAM))
 	_pause_layer.add_child(_pause_card)
 	_label(_pause_card, "ALL STOP", Rect2(23, 20, 362, 96), 81, INK, true)
+	var train_node_names := ["TrainAlder27", "TrainPuyuma", "TrainTaroko", "TrainEMU3000"]
+	for train_id in Stock.train_count():
+		var spec: Dictionary = Stock.train_spec(train_id)
+		var button := Button.new()
+		button.name = train_node_names[train_id]
+		button.text = AppLocale.t(spec.short_name)
+		button.position = Vector2(28 + train_id * 90, 127)
+		button.size = Vector2(82, 49)
+		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+		button.add_theme_font_override("font", AppLocale.title_font())
+		button.add_theme_font_size_override("font_size", 19)
+		button.pressed.connect(train_requested.emit.bind(train_id))
+		_pause_card.add_child(button)
+		_train_buttons.append(button)
+	set_train(_train_id)
 	_resume = _button(_pause_card, "Resume", "RESUME", Vector2(352, 65), CORAL, CREAM, 37, pause_requested)
-	_resume.position = Vector2(28, 135)
+	_resume.position = Vector2(28, 195)
 	var restart := _button(_pause_card, "Restart", "RETURN TO STATION", Vector2(352, 60), TEAL, INK, 29, restart_requested)
-	restart.position = Vector2(28, 215)
+	restart.position = Vector2(28, 275)
 	var center := _button(_pause_card, "CenterView", "CENTRE VIEW", Vector2(352, 60), TEAL, INK, 30, center_requested)
-	center.position = Vector2(28, 290)
+	center.position = Vector2(28, 350)
 	var garage := _button(_pause_card, "Garage", "GARAGE", Vector2(352, 60), INK, CREAM, 31, garage_requested)
-	garage.position = Vector2(28, 365)
-	_pause_message = _label(_pause_card, "", Rect2(28, 437, 352, 29), 21, INK)
+	garage.position = Vector2(28, 425)
+	_pause_message = _label(_pause_card, "", Rect2(28, 503, 352, 29), 21, INK)
 	_pause_message.name = "PauseMessage"
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_message.hide()
+	var controls: Array[Button] = [_resume, restart, center, garage]
+	for index in controls.size():
+		var button := controls[index]
+		button.focus_mode = Control.FOCUS_ALL
+		if index + 1 < controls.size():
+			button.focus_neighbor_bottom = button.get_path_to(controls[index + 1])
+			controls[index + 1].focus_neighbor_top = controls[index + 1].get_path_to(button)
+	for index in _train_buttons.size():
+		var button := _train_buttons[index]
+		button.focus_neighbor_left = button.get_path_to(_train_buttons[posmod(index - 1, _train_buttons.size())])
+		button.focus_neighbor_right = button.get_path_to(_train_buttons[(index + 1) % _train_buttons.size()])
+		button.focus_neighbor_bottom = button.get_path_to(_resume)
+	_resume.focus_neighbor_top = _resume.get_path_to(_train_buttons[_train_id])
 
 func _style(background: Color, border: Color = Color.TRANSPARENT) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -285,12 +344,12 @@ func _style(background: Color, border: Color = Color.TRANSPARENT) -> StyleBoxFla
 
 func _label(parent: Node, text: String, rect: Rect2, font_size: int, color: Color, display := false) -> Label:
 	var label := Label.new()
-	label.text = text
+	label.text = AppLocale.t(text)
 	label.position = rect.position
 	label.size = rect.size
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font", DISPLAY if display else BODY)
+	label.add_theme_font_override("font", AppLocale.title_font() if display else AppLocale.body_font())
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	parent.add_child(label)
@@ -299,11 +358,11 @@ func _label(parent: Node, text: String, rect: Rect2, font_size: int, color: Colo
 func _button(parent: Control, node_name: String, text: String, dimensions: Vector2, background: Color, foreground: Color, font_size: int, action: Signal) -> Button:
 	var button := Button.new()
 	button.name = node_name
-	button.text = text
+	button.text = AppLocale.t(text)
 	button.size = dimensions
 	button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_override("font", DISPLAY)
+	button.add_theme_font_override("font", AppLocale.title_font())
 	button.add_theme_font_size_override("font_size", font_size)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
 		button.add_theme_color_override(state, foreground)
@@ -319,10 +378,10 @@ func _button(parent: Control, node_name: String, text: String, dimensions: Vecto
 func _pedal(node_name: String, text: String, background: Color) -> Button:
 	var button := Button.new()
 	button.name = node_name
-	button.text = text
+	button.text = AppLocale.t(text)
 	button.size = Vector2(128, 118)
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_override("font", DISPLAY)
+	button.add_theme_font_override("font", AppLocale.title_font())
 	button.add_theme_font_size_override("font_size", 33)
 	button.add_theme_color_override("font_color", CREAM)
 	button.add_theme_color_override("font_hover_color", CREAM)
@@ -358,18 +417,40 @@ func _layout() -> void:
 	_pause_card.scale = Vector2.ONE * _interface_scale
 	_pause_card.position = (size - _pause_card.size * _interface_scale) * 0.5
 
-func setup(network: RefCounted) -> void:
+func setup(network: RefCounted, crossing_states: Array = []) -> void:
 	_network = network
+	_crossing_states = crossing_states
 	if _map != null:
-		_map.setup(network)
+		_map.setup(network, crossing_states)
+
+func set_train(train_id: int) -> void:
+	_train_id = train_id
+	_train_short_name = Stock.train_spec(train_id).short_name
+	for index in _train_buttons.size():
+		var button := _train_buttons[index]
+		var selected := index == train_id
+		var background := INK if selected else Color("e3d5b5")
+		var foreground := GOLD if selected else INK
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			button.add_theme_color_override(state, foreground)
+		button.add_theme_stylebox_override("normal", _style(background, GOLD if selected else INK))
+		button.add_theme_stylebox_override("hover", _style(background.lightened(0.09), GOLD))
+		button.add_theme_stylebox_override("pressed", _style(background.darkened(0.09), GOLD))
+		var focus := _style(background, CORAL)
+		focus.set_border_width_all(3)
+		button.add_theme_stylebox_override("focus", focus)
+	if _resume != null:
+		_resume.focus_neighbor_top = _resume.get_path_to(_train_buttons[train_id])
 
 func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Dictionary, train_pose: Transform3D, cab_view: bool) -> void:
 	_speed.text = str(roundi(absf(speed_kph)))
-	_view.text = ("OBSERVATION" if reverse else "CAB VIEW") if cab_view else "CHASE VIEW"
-	_current_line.text = "ON  " + _network.EDGE_NAMES[current_edge].to_upper()
+	_view.text = AppLocale.t(("OBSERVATION" if reverse else "CAB VIEW") if cab_view else "CHASE VIEW")
+	var current_name: String = _network.EDGE_NAMES[current_edge]
+	_current_line.text = "%s  ·  %s" % [AppLocale.t(_train_short_name), ("位於 " + AppLocale.t(current_name)) if AppLocale.is_zh() else ("ON " + current_name.to_upper())]
 	var point_id: int = upcoming.id
-	_point_name.text = "%s  ·  %d m" % [_network.POINT_NAMES[point_id].to_upper(), roundi(upcoming.distance)]
-	_destination.text = _network.EDGE_NAMES[int(upcoming.branch)]
+	var point_label: String = AppLocale.t(_network.POINT_NAMES[point_id]) if AppLocale.is_zh() else _network.POINT_NAMES[point_id].to_upper()
+	_point_name.text = "%s  ·  %d m" % [point_label, roundi(upcoming.distance)]
+	_destination.text = AppLocale.t(_network.EDGE_NAMES[int(upcoming.branch)])
 	_map.current_edge = current_edge
 	_map.next_edge = int(upcoming.branch)
 	_map.point_id = point_id
@@ -401,7 +482,7 @@ func set_opposite_bottom(opposite: bool) -> void:
 
 func toast(text: String) -> void:
 	var target := _pause_message if _paused else _message
-	target.text = text
+	target.text = AppLocale.t(text)
 	target.visible = not text.is_empty()
 	_message_remaining = 2.6
 
@@ -426,6 +507,12 @@ func _input(event: InputEvent) -> void:
 				_brake.set_pressed_no_signal(false)
 			get_viewport().set_input_as_handled()
 			return
+		for index in _train_buttons.size():
+			if _contains_touch(_train_buttons[index], event.position):
+				_touches[event.index] = false
+				get_viewport().set_input_as_handled()
+				train_requested.emit(index)
+				return
 		for button: Button in _actions:
 			if not _contains_touch(button, event.position):
 				continue
@@ -476,10 +563,10 @@ func set_drive_notch(notch: int, target_kph: float) -> void:
 
 func update_service(station_text: String, status_text: String, passenger_text: String, fare_total: int, doors_open: bool, earned: int = 0) -> void:
 	_station.text = station_text
-	_service_status.text = status_text
+	_service_status.text = AppLocale.t(status_text)
 	_passengers.text = passenger_text
 	_fare.text = "$%d" % fare_total
-	_door.text = "CLOSE DOOR" if doors_open else "OPEN DOOR"
+	_door.text = AppLocale.t("CLOSE DOOR" if doors_open else "OPEN DOOR")
 	if earned > 0:
 		_earned.text = "+%d" % earned
 		_earned_remaining = 1.6

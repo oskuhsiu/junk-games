@@ -70,7 +70,7 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	margin.add_child(column)
 	column.add_child(_status)
-	_status.add_theme_font_override("font", DrivingHud.BODY_FONT)
+	_status.add_theme_font_override("font", AppLocale.body_font())
 	_status.add_theme_color_override("font_color", DrivingHud.CREAM)
 	_status.add_theme_font_size_override("font_size", 23)
 	var row := HBoxContainer.new()
@@ -78,13 +78,13 @@ func _ready() -> void:
 	var leave := Button.new()
 	for button: Button in [_host, _join, _ready_button, leave]:
 		row.add_child(button)
-		button.add_theme_font_override("font", DrivingHud.TITLE_FONT)
+		button.add_theme_font_override("font", AppLocale.title_font())
 		button.add_theme_font_size_override("font_size", 22)
 		button.custom_minimum_size = Vector2(102, 42)
-	_host.text = "Host room"
-	_join.text = "Join room"
-	_ready_button.text = "Ready"
-	leave.text = "Garage"
+	_host.text = AppLocale.t("Host room")
+	_join.text = AppLocale.t("Join room")
+	_ready_button.text = AppLocale.t("Ready")
+	leave.text = AppLocale.t("Garage")
 	_host.pressed.connect(host_room)
 	_join.pressed.connect(join_room)
 	_ready_button.pressed.connect(ready_to_race)
@@ -99,11 +99,11 @@ func _exit_tree() -> void:
 
 func _show(next: Phase, message: String) -> void:
 	phase = next
-	_status.text = message
+	_status.text = AppLocale.t(message)
 	_host.visible = phase == Phase.MENU
 	_join.visible = phase == Phase.MENU
 	_ready_button.visible = phase in [Phase.GRID, Phase.RESULT]
-	_ready_button.text = "Race again" if phase == Phase.RESULT else "Ready"
+	_ready_button.text = AppLocale.t("Race again" if phase == Phase.RESULT else "Ready")
 	_ready_button.disabled = _ready_seats[0 if hosting else 1]
 
 

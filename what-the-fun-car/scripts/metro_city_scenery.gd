@@ -1,7 +1,10 @@
 extends RefCounted
 
 const Layout = preload("res://scripts/metro_city_layout.gd")
+const AlderLayout = preload("res://scripts/port_alder_layout.gd")
 const Textures = preload("res://scripts/metro_city_textures.gd")
+const BreakableBuilding = preload("res://scripts/breakable_building.gd")
+const DestructibleProp = preload("res://scripts/destructible_prop.gd")
 const Asphalt = preload("res://scripts/course_asphalt.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 
@@ -23,6 +26,7 @@ var _root: Node3D
 var _materials: Dictionary[String, StandardMaterial3D] = {}
 var _color_batches: Dictionary[String, Dictionary] = {}
 var _facade_batches: Array[Dictionary] = []
+var _drawing_building: BreakableBuilding
 var _box_arrays: Array
 var _cyl_arrays: Array
 var _crown_arrays: Array
@@ -53,8 +57,12 @@ func build(root: Node3D) -> void:
 	_build_ground_and_roads()
 	_build_sidewalks_and_alleys()
 	_build_road_markings()
-	_build_buildings()
-	_build_skybridge()
+	var building_colors := StandardMaterial3D.new()
+	building_colors.vertex_color_use_as_albedo = true
+	building_colors.vertex_color_is_srgb = true
+	building_colors.roughness = 0.93
+	var skybridge := _build_skybridge(building_colors)
+	_build_buildings(skybridge, building_colors)
 	_build_metro_plaza()
 	_build_uptown_park()
 	_build_street_furniture()
@@ -102,6 +110,8 @@ func _build_ground_and_roads() -> void:
 	var body := StaticBody3D.new()
 	body.name = "MetroCityGroundBody"
 	body.add_to_group(&"driving_terrain")
+	if _root.for_vehicle_flight:
+		body.collision_layer |= AlderLayout.FLIGHT_SURFACE_MASK
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(720.0, 2.0, 720.0)
 	var col := CollisionShape3D.new()
@@ -174,15 +184,15 @@ func _build_sidewalks_and_alleys() -> void:
 	var walk_mat := StandardMaterial3D.new()
 	walk_mat.albedo_texture = Textures.sidewalk_tiles()
 	walk_mat.roughness = 0.90
-	_commit_uv_batch("CitySidewalks", walk_batch, walk_mat, false)
+	_commit_batch(_root, "CitySidewalks", walk_batch, walk_mat, false)
 
 	var cobble_mat := StandardMaterial3D.new()
 	cobble_mat.albedo_texture = Textures.alley_cobble()
 	cobble_mat.roughness = 0.92
-	_commit_uv_batch("OldTownAlleys", cobble_batch, cobble_mat, false)
+	_commit_batch(_root, "OldTownAlleys", cobble_batch, cobble_mat, false)
 
 	var slate_mat := _mat("alley_slate", Color("484d52"), 0.93)
-	_commit_uv_batch("ServiceAlleys", slate_batch, slate_mat, false)
+	_commit_batch(_root, "ServiceAlleys", slate_batch, slate_mat, false)
 
 
 func _add_top_slab(batch: Dictionary, rect: Rect2, y: float, tile_m: float) -> void:
@@ -304,13 +314,11 @@ func _build_road_markings() -> void:
 				_batch_box("gold_paint", GOLD, Vector3(end_val, y + 0.004, alley.coord), Vector3(0.32, h, 6.6))
 
 
-func _build_buildings() -> void:
+func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMaterial3D) -> void:
 	var buildings_root := Node3D.new()
 	buildings_root.name = "CityBuildings"
 	_root.add_child(buildings_root)
-	var signs_root := Node3D.new()
-	signs_root.name = "CitySigns"
-	_root.add_child(signs_root)
+	var destructible: bool = not _root.for_flight or _root.for_vehicle_flight
 
 	var list := Layout.buildings()
 	for i in range(list.size()):
@@ -320,26 +328,42 @@ func _build_buildings() -> void:
 		var style: int = b.style
 		var is_backdrop: bool = b.get("backdrop", false)
 		var podium_h := 0.0 if is_backdrop else 4.8
+		var body: StaticBody3D
 
 		if not is_backdrop:
-			var body := StaticBody3D.new()
+			var base_tint: Color = [CHARCOAL, Color("c4b396"), Color("783a30"), Color("8e8e88"), Color("b88b4c"), Color("1e282e")][style]
+			if destructible:
+				_drawing_building = BreakableBuilding.new()
+				_drawing_building.owner_track = _root
+				_drawing_building.wreck_material = wreck_material
+				_drawing_building.kind = "city_low" if size.y < 35.0 else ("city_mid" if size.y < 59.0 else "city_tower")
+				_drawing_building.size = size
+				_drawing_building.paint = base_tint
+				_drawing_building.add_to_group(&"breakable_buildings")
+				_root.road_objects_reset.connect(_drawing_building.reset)
+				if b.hero:
+					_drawing_building.collapsed.connect(func() -> void:
+						skybridge.apply_crash_impact(skybridge.break_strength, Vector3.DOWN, skybridge.global_position))
+				body = _drawing_building
+			else:
+				body = StaticBody3D.new()
 			body.name = "CityBuilding_%03d" % i
+			body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 			body.add_to_group(&"metro_city_buildings")
 			body.set_meta(&"impact_sound_cue", &"wall_hit")
-			body.position = Vector3(center.x, size.y * 0.5, center.y)
-			var shape := BoxShape3D.new()
-			shape.size = size
-			var col := CollisionShape3D.new()
-			col.shape = shape
-			body.add_child(col)
+			body.position = Vector3(center.x, 0.0, center.y)
+			var hull_size := size + Vector3.UP * 0.5
+			_add_building_hull(body, hull_size, hull_size.y * 0.5)
 			buildings_root.add_child(body)
 
-			var base_tint: Color = [CHARCOAL, Color("c4b396"), Color("783a30"), Color("8e8e88"), Color("b88b4c"), Color("1e282e")][style]
 			_batch_box("podium_%d" % style, base_tint, Vector3(center.x, podium_h * 0.5, center.y), Vector3(size.x + 0.14, podium_h, size.z + 0.14))
 			_batch_box("cornice", Color("c4bba8"), Vector3(center.x, podium_h, center.y), Vector3(size.x + 0.42, 0.34, size.z + 0.42))
 			_add_storefront_windows(center, size, podium_h, b)
 
-		_add_textured_tower(_facade_batches[style], center, size.x, size.z, podium_h, size.y)
+		var facade_batch := _facade_batches[style]
+		var first_vertex: int = facade_batch.v.size()
+		var first_index: int = facade_batch.idx.size()
+		_add_textured_tower(facade_batch, center, size.x, size.z, podium_h, size.y)
 		_batch_box("roof_cap", Color("576066"), Vector3(center.x, size.y + 0.25, center.y), Vector3(size.x + 0.36, 0.50, size.z + 0.36))
 
 		var roof_top := size.y + 0.5
@@ -347,13 +371,18 @@ func _build_buildings() -> void:
 			var top_w := size.x * 0.68
 			var top_d := size.z * 0.68
 			var top_h := clampf(size.y * 0.22, 7.0, 16.0)
-			_add_textured_tower(_facade_batches[style], center, top_w, top_d, size.y, size.y + top_h)
+			_add_textured_tower(facade_batch, center, top_w, top_d, size.y, size.y + top_h)
 			_batch_box("roof_cap", Color("576066"), Vector3(center.x, size.y + top_h + 0.25, center.y), Vector3(top_w + 0.36, 0.50, top_d + 0.36))
+			if not is_backdrop:
+				_add_building_hull(body, Vector3(top_w, top_h, top_d), roof_top + top_h * 0.5)
 			roof_top = size.y + top_h + 0.5
+		_record_building_span(facade_batch, style, first_vertex, first_index)
 
 		if b.spire:
 			_batch_cyl("steel", STEEL, Vector3(center.x, roof_top + 6.5, center.y), Vector3(0.45, 13.0, 0.45))
 			_batch_box("beacon_red", CORAL, Vector3(center.x, roof_top + 13.3, center.y), Vector3(0.75, 0.75, 0.75), true)
+			if not is_backdrop:
+				_add_building_hull(body, Vector3(0.45, 13.0, 0.45), roof_top + 6.5)
 		elif b.helipad:
 			_batch_cyl("helipad_pad", CHARCOAL, Vector3(center.x, roof_top + 0.2, center.y), Vector3(minf(size.x, size.z) * 0.48, 0.36, minf(size.x, size.z) * 0.48))
 			_batch_box("cream_paint", CREAM, Vector3(center.x - 1.5, roof_top + 0.42, center.y), Vector3(0.55, 0.08, 4.2))
@@ -370,16 +399,26 @@ func _build_buildings() -> void:
 			_batch_box("charcoal", CHARCOAL, Vector3(center.x + size.x * 0.20, roof_top + 0.85, center.y - size.z * 0.18), Vector3(2.4, 1.7, 2.4))
 
 		if not is_backdrop and not String(b.sign).is_empty():
-			_place_store_sign(signs_root, center, size, int(b.sign_face), String(b.sign), style, bool(b.hero))
+			_place_store_sign(body, center, size, int(b.sign_face), String(b.sign), style, bool(b.hero))
 		if not is_backdrop and not String(b.alley_sign).is_empty() and int(b.alley_face) >= 0:
-			_place_alley_neon_sign(signs_root, center, size, int(b.alley_face), String(b.alley_sign), i)
+			_place_alley_neon_sign(body, center, size, int(b.alley_face), String(b.alley_sign), i)
+		_drawing_building = null
 
 	for style in range(6):
 		var mat := StandardMaterial3D.new()
 		mat.albedo_texture = Textures.facade(style)
 		mat.roughness = 0.42 if style in [0, 5] else 0.86
 		mat.metallic = 0.22 if style in [0, 5] else 0.0
-		_commit_uv_batch("CityFacadeStyle_%d" % style, _facade_batches[style], mat, true)
+		_commit_batch(_root, "CityFacadeStyle_%d" % style, _facade_batches[style], mat, true)
+
+
+func _add_building_hull(body: StaticBody3D, size: Vector3, y: float) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position.y = y
+	body.add_child(col)
 
 
 func _add_storefront_windows(center: Vector2, size: Vector3, podium_h: float, b: Dictionary) -> void:
@@ -425,7 +464,7 @@ func _place_store_sign(parent: Node3D, center: Vector2, size: Vector3, face: int
 	label.modulate = GOLD if hero else CREAM
 	label.outline_size = 0
 	label.visibility_range_end = 175.0
-	label.transform = Transform3D(rot, Vector3(pos_2d.x + normal.x * 0.12, y, pos_2d.y + normal.y * 0.12))
+	label.transform = Transform3D(rot, Vector3(pos_2d.x + normal.x * 0.12, y, pos_2d.y + normal.y * 0.12) - parent.position)
 	parent.add_child(label)
 
 
@@ -449,7 +488,7 @@ func _place_alley_neon_sign(parent: Node3D, center: Vector2, size: Vector3, face
 		label.outline_size = 0
 		label.visibility_range_end = 120.0
 		var n_side := side_rot.z
-		label.transform = Transform3D(side_rot, Vector3(pos_2d.x + n_side.x * 0.13, 5.4, pos_2d.y + n_side.z * 0.13))
+		label.transform = Transform3D(side_rot, Vector3(pos_2d.x + n_side.x * 0.13, 5.4, pos_2d.y + n_side.z * 0.13) - parent.position)
 		parent.add_child(label)
 
 
@@ -500,15 +539,34 @@ func _append_uv_quad(batch: Dictionary, a: Vector3, b: Vector3, c: Vector3, d: V
 	batch.idx = indices
 
 
-func _build_skybridge() -> void:
-	var y := 19.0
-	var z := -24.5
-	_batch_box("steel", STEEL, Vector3(0.0, y - 1.9, z), Vector3(13.2, 0.65, 5.2))
-	_batch_box("steel", STEEL, Vector3(0.0, y + 1.9, z), Vector3(13.2, 0.55, 5.2))
-	_batch_box("sky_glass", Color("7ab3bf"), Vector3(0.0, y, z), Vector3(12.6, 3.2, 4.6))
+func _build_skybridge(material: StandardMaterial3D) -> DestructibleProp:
+	var bridge := DestructibleProp.new()
+	bridge.name = "Skybridge"
+	bridge.position = Vector3(0.0, 19.0, -24.5)
+	bridge.track = _root
+	bridge.footprint = Vector2(13.2, 5.2)
+	bridge.break_strength = 36000.0
+	bridge.paint = Color("7ab3bf")
+	bridge.hit_cue = &"wall_hit"
+	bridge.break_cue = &"wall_collapse"
+	bridge.add_to_group(&"breakable_buildings")
+	bridge.collision_layer |= Layout.WRECK_OBSTACLE_MASK
+	_add_building_hull(bridge, Vector3(13.2, 4.45, 5.2), -0.025)
+	var art := SurfaceTool.new()
+	art.begin(Mesh.PRIMITIVE_TRIANGLES)
+	art.set_material(material)
+	_root._prop_part(art, "box", Vector3(13.2, 0.65, 5.2), Vector3.DOWN * 1.9, STEEL)
+	_root._prop_part(art, "box", Vector3(13.2, 0.55, 5.2), Vector3.UP * 1.9, STEEL)
+	_root._prop_part(art, "box", Vector3(12.6, 3.2, 4.6), Vector3.ZERO, bridge.paint)
 	for i in range(-2, 3):
-		_batch_box("charcoal", CHARCOAL, Vector3(float(i) * 2.5, y, z + 2.38), Vector3(0.22, 3.8, 0.22))
-		_batch_box("charcoal", CHARCOAL, Vector3(float(i) * 2.5, y, z - 2.38), Vector3(0.22, 3.8, 0.22))
+		for side: float in [-1.0, 1.0]:
+			_root._prop_part(art, "box", Vector3(0.22, 3.8, 0.22), Vector3(i * 2.5, 0.0, side * 2.38), CHARCOAL)
+	var visual := MeshInstance3D.new()
+	visual.mesh = art.commit()
+	bridge.intact_visual.add_child(visual)
+	_root.add_child(bridge)
+	_root.road_objects_reset.connect(bridge.reset)
+	return bridge
 
 
 func _build_metro_plaza() -> void:
@@ -521,6 +579,7 @@ func _build_metro_plaza() -> void:
 
 	var body := StaticBody3D.new()
 	body.name = "MetroPlazaFountain"
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	body.set_meta(&"impact_sound_cue", &"wall_hit")
 	body.position = Vector3(c.x, 0.55, c.z)
 	var col := CollisionShape3D.new()
@@ -568,6 +627,7 @@ func _build_uptown_park() -> void:
 		_batch_cyl("cream_paint", CREAM, Vector3(pc.x + cos(a) * 3.6, 2.0, pc.y + sin(a) * 3.6), Vector3(0.32, 3.8, 0.32))
 	var gazebo_body := StaticBody3D.new()
 	gazebo_body.name = "UptownParkGazebo"
+	gazebo_body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	gazebo_body.position = Vector3(pc.x, 1.8, pc.y)
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
@@ -649,6 +709,7 @@ func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D)
 	_batch_box("lamp_glow", Color("fff1c4"), pos + Vector3(arm_x * 2.1, 6.95, arm_z * 2.1), Vector3(0.68, 0.18, 0.42), true)
 	var body := StaticBody3D.new()
 	body.position = pos + Vector3(0.0, 1.8, 0.0)
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.18
@@ -668,6 +729,7 @@ func _place_bus_stop(pos: Vector3, yaw: float, parent: Node3D) -> void:
 	_batch_box("gold_paint", GOLD, pos + rot * Vector3(2.55, 2.65, 0.5), Vector3(0.85, 0.55, 0.12), true, rot)
 	var body := StaticBody3D.new()
 	body.position = pos + rot * Vector3(0.0, 1.4, -0.5)
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	body.basis = rot
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -746,6 +808,7 @@ func _build_viaduct() -> void:
 		_batch_box("curb", CURB, Vector3(px, vy - 0.8, vz), Vector3(3.8, 0.9, 7.6))
 		var body := StaticBody3D.new()
 		body.position = Vector3(px, vy * 0.5, vz)
+		body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = Vector3(2.8, vy, 3.6)
@@ -777,6 +840,7 @@ func _add_road_barrier(parent: Node3D, pos: Vector3, size: Vector3) -> void:
 		_batch_box("barrier_coral" if i % 2 == 0 else "cream_paint", CORAL if i % 2 == 0 else CREAM, pos + off, s)
 	var body := StaticBody3D.new()
 	body.set_meta(&"impact_sound_cue", &"wall_hit")
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	body.position = pos
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -809,6 +873,7 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 	var norms: PackedVector3Array = b.n
 	var indices: PackedInt32Array = b.idx
 	var offset := verts.size()
+	var first_index := indices.size()
 	var sv: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
 	var sn: PackedVector3Array = source[Mesh.ARRAY_NORMAL]
 	var si: PackedInt32Array = source[Mesh.ARRAY_INDEX]
@@ -821,6 +886,23 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 	b.v = verts
 	b.n = norms
 	b.idx = indices
+	_record_building_span(b, batch_key, offset, first_index)
+
+
+func _record_building_span(batch: Dictionary, key: Variant, first_vertex: int, first_index: int) -> void:
+	if _drawing_building == null:
+		return
+	var span: BreakableBuilding.BatchSpan = _drawing_building.spans.get(key)
+	if span == null:
+		span = BreakableBuilding.BatchSpan.new()
+		span.first_vertex = first_vertex
+		span.first_index = first_index
+		_drawing_building.spans[key] = span
+		if not batch.has("spans"):
+			batch.spans = []
+		batch.spans.append(span)
+	span.end_vertex = batch.v.size()
+	span.end_index = batch.idx.size()
 
 
 func _flush_batches() -> void:
@@ -829,42 +911,31 @@ func _flush_batches() -> void:
 	_root.add_child(static_root)
 	for key: String in _color_batches:
 		var b: Dictionary = _color_batches[key]
-		if (b.v as PackedVector3Array).is_empty():
-			continue
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = b.v
-		arrays[Mesh.ARRAY_NORMAL] = b.n
-		arrays[Mesh.ARRAY_INDEX] = b.idx
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		var inst := MeshInstance3D.new()
-		inst.name = "Batch_" + key
-		inst.mesh = mesh
 		var em_energy := 0.55 if key.begins_with("neon_") else (1.10 if b.emissive else 0.0)
 		var mat := _mat("batch_" + key, b.color, 0.84, 0.08 if key == "steel" else 0.0, b.color if b.emissive else Color.BLACK, em_energy)
-		inst.material_override = mat
-		if key.ends_with("_paint") or key == "curb" or b.emissive or key == "plaza_tile" or key == "park_grass":
-			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		static_root.add_child(inst)
+		var cast_shadow: bool = not (key.ends_with("_paint") or key == "curb" or b.emissive or key == "plaza_tile" or key == "park_grass")
+		_commit_batch(static_root, "Batch_" + key, b, mat, cast_shadow)
 	_color_batches.clear()
 
 
-func _commit_uv_batch(node_name: String, batch: Dictionary, material: Material, cast_shadow: bool) -> void:
+func _commit_batch(parent: Node3D, node_name: String, batch: Dictionary, material: Material, cast_shadow: bool) -> void:
 	if (batch.v as PackedVector3Array).is_empty():
 		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = batch.v
 	arrays[Mesh.ARRAY_NORMAL] = batch.n
-	arrays[Mesh.ARRAY_TEX_UV] = batch.uv
+	arrays[Mesh.ARRAY_TEX_UV] = batch.get("uv")
 	arrays[Mesh.ARRAY_INDEX] = batch.idx
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE if batch.has("spans") else 0)
 	var inst := MeshInstance3D.new()
 	inst.name = node_name
 	inst.mesh = mesh
 	inst.material_override = material
 	if not cast_shadow:
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_root.add_child(inst)
+	parent.add_child(inst)
+	for span: BreakableBuilding.BatchSpan in batch.get("spans", []):
+		span.batch = inst
+		span.arrays = arrays

@@ -4,7 +4,6 @@ signal impact(strength: float, cue: StringName)
 signal cannon_fired
 
 const Crash = preload("res://scripts/flight_crash.gd")
-const Building = preload("res://scripts/breakable_building.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
 const CANNON_INTERVAL := 0.075
 const BOMB_INTERVAL := 0.95
@@ -142,7 +141,7 @@ func _hit_with_round(hit: Dictionary, direction: Vector3) -> void:
 	var point: Vector3 = hit.position
 	if target is RigidBody3D and not target.freeze:
 		target.apply_impulse(direction * 10.0, point - target.global_position)
-	if target is Building:
+	if target.has_method(&"apply_cannon_hit"):
 		var into_wall: Vector3 = -hit.normal if hit.normal != Vector3.ZERO else direction
 		impact.emit(2.0, target.apply_cannon_hit(into_wall, point))
 	elif target.has_method(&"apply_crash_impact"):

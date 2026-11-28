@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Textures = preload("res://scripts/sunlit_room_textures.gd")
+const PortAlder = preload("res://scripts/port_alder.gd")
+const DestructibleProp = preload("res://scripts/destructible_prop.gd")
 const TITLE_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT = preload("res://assets/type/Barlow-SemiBold.ttf")
 
@@ -30,11 +32,11 @@ const LEAF_BRIGHT := Color("70aa59")
 const GOLD := Color("e8b948")
 const DARK_CABLE := Color("2d2624")
 
-var _root: Node3D
+var _root: PortAlder
 var _materials: Dictionary[String, StandardMaterial3D] = {}
 
 
-func build(root: Node3D) -> void:
+func build(root: PortAlder) -> void:
 	_root = root
 	_build_room_shell()
 	_build_windowsill()
@@ -44,6 +46,23 @@ func build(root: Node3D) -> void:
 	_build_book_mountain()
 	_build_under_desk_valley()
 	_build_south_wall_corner()
+
+
+func _destructible(parent: Node3D, node_name: String, pos: Vector3, footprint: Vector2, strength: float, paint: Color, hit_cue := &"crate_hit", break_cue := &"crate_break") -> DestructibleProp:
+	var body := DestructibleProp.new()
+	body.name = node_name
+	body.position = pos
+	body.footprint = footprint
+	body.break_strength = strength
+	body.hit_cue = hit_cue
+	body.break_cue = break_cue
+	body.paint = paint
+	body.track = _root
+	body.add_to_group(&"breakable_buildings")
+	body.add_to_group(&"sunlit_room_destructibles")
+	parent.add_child(body, true)
+	_root.road_objects_reset.connect(body.reset)
+	return body
 
 
 func _mat(key: String, color: Color, roughness := 0.88, metallic := 0.0) -> StandardMaterial3D:
@@ -83,19 +102,12 @@ func _add_box(parent: Node3D, node_name: String, size: Vector3, pos: Vector3, ma
 	var box := BoxMesh.new()
 	box.size = size
 	var basis := Basis.from_euler(rot)
-	var inst := _add_mesh(parent, node_name, box, material, Transform3D(basis, pos), cast_shadow)
+	var pose := Transform3D(basis, pos)
+	var inst := _add_mesh(parent, node_name, box, material, pose, cast_shadow)
 	if collide:
-		var body := StaticBody3D.new()
-		body.name = node_name + "Body"
-		body.transform = Transform3D(basis, pos)
-		if terrain:
-			body.add_to_group(&"driving_terrain")
 		var shape := BoxShape3D.new()
 		shape.size = size
-		var col := CollisionShape3D.new()
-		col.shape = shape
-		body.add_child(col)
-		parent.add_child(body)
+		_add_collision(parent, node_name, shape, pose, terrain)
 	return inst
 
 
@@ -107,19 +119,36 @@ func _add_cylinder(parent: Node3D, node_name: String, r_top: float, r_bottom: fl
 	cyl.radial_segments = segments
 	cyl.rings = 0
 	var basis := Basis.from_euler(rot)
-	var inst := _add_mesh(parent, node_name, cyl, material, Transform3D(basis, pos), cast_shadow)
+	var pose := Transform3D(basis, pos)
+	var inst := _add_mesh(parent, node_name, cyl, material, pose, cast_shadow)
 	if collide:
-		var body := StaticBody3D.new()
-		body.name = node_name + "Body"
-		body.transform = Transform3D(basis, pos)
 		var shape := CylinderShape3D.new()
 		shape.radius = maxf(r_top, r_bottom)
 		shape.height = height
-		var col := CollisionShape3D.new()
-		col.shape = shape
-		body.add_child(col)
-		parent.add_child(body)
+		_add_collision(parent, node_name, shape, pose)
 	return inst
+
+
+func _add_collision(parent: Node3D, node_name: String, shape: Shape3D, pose: Transform3D, terrain := false) -> void:
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	if parent.get_parent() is DestructibleProp:
+		col.transform = pose
+		parent.get_parent().add_child(col)
+		return
+	var body := StaticBody3D.new()
+	body.name = node_name + "Body"
+	body.transform = pose
+	if terrain:
+		_mark_driving_terrain(body)
+	body.add_child(col)
+	parent.add_child(body)
+
+
+func _mark_driving_terrain(body: StaticBody3D) -> void:
+	body.add_to_group(&"driving_terrain")
+	if _root.for_vehicle_flight:
+		body.collision_layer |= PortAlder.Layout.FLIGHT_SURFACE_MASK
 
 
 func _add_label(parent: Node3D, text: String, pos: Vector3, rot: Vector3, font_size: int, pixel_size: float, color: Color, use_title := true) -> Label3D:
@@ -150,7 +179,7 @@ func _build_room_shell() -> void:
 	_add_box(shell, "SouthWall", Vector3(HALF_X * 2.0 + 4.0, WALL_H, 2.0), Vector3(0.0, WALL_H * 0.5, HALF_Z + 1.0), wall_mat, Vector3.ZERO, true, false, false)
 	_add_box(shell, "WestWall", Vector3(2.0, WALL_H, HALF_Z * 2.0 + 4.0), Vector3(-HALF_X - 1.0, WALL_H * 0.5, 0.0), wall_short_mat, Vector3.ZERO, true, false, false)
 	_add_box(shell, "EastWall", Vector3(2.0, WALL_H, HALF_Z * 2.0 + 4.0), Vector3(HALF_X + 1.0, WALL_H * 0.5, 0.0), wall_short_mat, Vector3.ZERO, true, false, false)
-	_add_box(shell, "Ceiling", Vector3(HALF_X * 2.0 + 4.0, 2.0, HALF_Z * 2.0 + 4.0), Vector3(0.0, WALL_H + 1.0, 0.0), ceiling_mat, Vector3.ZERO, false, false, false)
+	_add_box(shell, "Ceiling", Vector3(HALF_X * 2.0 + 4.0, 2.0, HALF_Z * 2.0 + 4.0), Vector3(0.0, WALL_H + 1.0, 0.0), ceiling_mat, Vector3.ZERO, _root.for_flight, false, false)
 	for beam_z: float in [-70.0, -10.0, 50.0]:
 		_add_box(shell, "CeilingBeam", Vector3(HALF_X * 2.0, 2.6, 3.2), Vector3(0.0, WALL_H - 1.3, beam_z), _mat("beam_wood", Color("cfa675"), 0.86), Vector3.ZERO, false, false, false)
 
@@ -260,20 +289,19 @@ func _build_windowsill() -> void:
 	_build_water_glass(sill, Vector3(-62.0, SILL_Y, -101.0))
 	_build_lookout_landmark(sill, LOOKOUT_POS)
 	_build_pencil(sill, Vector3(-92.0, SILL_Y + 1.15, -100.0), Vector3(0.0, 0.42, PI * 0.5), 24.0, 1.15, CORAL)
-	_add_box(sill, "WindowsillEraser", Vector3(8.0, 2.4, 4.6), Vector3(-84.0, SILL_Y + 1.2, -92.0), _mat("eraser_pink", Color("e4938c"), 0.90), Vector3(0.0, -0.35, 0.0), true, false, true)
-	_add_box(sill, "WindowsillEraserSleeve", Vector3(4.2, 2.52, 4.75), Vector3(-82.5, SILL_Y + 1.2, -92.6), _mat("eraser_sleeve", Color("3d6c82"), 0.86), Vector3(0.0, -0.35, 0.0), false, false, false)
+	var pink := Color("e4938c")
+	var eraser := _destructible(sill, "WindowsillEraser", Vector3(-84.0, SILL_Y + 1.2, -92.0), Vector2(8.0, 4.6), 8500.0, pink)
+	_add_box(eraser.intact_visual, "EraserCore", Vector3(8.0, 2.4, 4.6), Vector3.ZERO, _mat("eraser_pink", pink, 0.90), Vector3(0.0, -0.35, 0.0), true)
+	_add_box(eraser.intact_visual, "WindowsillEraserSleeve", Vector3(4.2, 2.52, 4.75), Vector3(1.5, 0.0, -0.6), _mat("eraser_sleeve", Color("3d6c82"), 0.86), Vector3(0.0, -0.35, 0.0), true, false, false)
 
 
 func _build_flowerpot(parent: Node3D, base_pos: Vector3, s: float) -> void:
-	var pot := Node3D.new()
-	pot.name = "TerracottaPot"
-	pot.position = base_pos
-	parent.add_child(pot)
+	var pot := _destructible(parent, "TerracottaPot", base_pos, Vector2.ONE * 16.0 * s, 20000.0, TERRACOTTA).intact_visual
 	var clay := _mat("terracotta", TERRACOTTA, 0.88)
 	var clay_rim := _mat("terracotta_rim", Color("d4714b"), 0.86)
 	var soil := _mat("soil", Color("4d3625"), 0.96)
 	_add_cylinder(pot, "PotBody", 7.8 * s, 5.6 * s, 11.4 * s, Vector3(0.0, 5.7 * s, 0.0), clay, Vector3.ZERO, 24, true, true)
-	_add_cylinder(pot, "PotRim", 8.6 * s, 8.3 * s, 2.4 * s, Vector3(0.0, 11.2 * s, 0.0), clay_rim, Vector3.ZERO, 24, false, true)
+	_add_cylinder(pot, "PotRim", 8.6 * s, 8.3 * s, 2.4 * s, Vector3(0.0, 11.2 * s, 0.0), clay_rim, Vector3.ZERO, 24, true, true)
 	_add_cylinder(pot, "PotSoil", 7.4 * s, 7.4 * s, 0.5 * s, Vector3(0.0, 11.9 * s, 0.0), soil, Vector3.ZERO, 18, false, false)
 	var stem_mat := _mat("plant_stem", Color("3f703d"), 0.86)
 	var leaf_a := _mat("plant_leaf_a", LEAF, 0.80)
@@ -302,10 +330,7 @@ func _build_flowerpot(parent: Node3D, base_pos: Vector3, s: float) -> void:
 
 
 func _build_water_glass(parent: Node3D, base_pos: Vector3) -> void:
-	var glass := Node3D.new()
-	glass.name = "WaterGlass"
-	glass.position = base_pos
-	parent.add_child(glass)
+	var glass := _destructible(parent, "WaterGlass", base_pos, Vector2(11.6, 11.6), 8000.0, Color("acd8dd")).intact_visual
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.92, 0.97, 0.99, 0.26)
 	glass_mat.roughness = 0.08
@@ -415,8 +440,10 @@ func _build_carpet_meadow() -> void:
 	_build_thread_spool(meadow, Vector3(-98.0, 0.0, 14.0), 5.2, 11.4, CORAL)
 	_build_thread_spool(meadow, Vector3(-112.0, 0.0, -14.0), 4.4, 9.4, TEAL)
 
-	_add_box(meadow, "CarpetToyBlockRed", Vector3(15.0, 9.5, 9.5), Vector3(-96.0, 4.75, -42.0), _mat("block_red", CORAL, 0.85), Vector3(0.0, 0.14, 0.0), true, false, true)
-	_add_box(meadow, "CarpetToyBlockTrim", Vector3(15.4, 2.2, 9.9), Vector3(-96.0, 8.2, -42.0), _mat("block_cream", CREAM, 0.86), Vector3(0.0, 0.14, 0.0), false, false, false)
+	var block := _destructible(meadow, "CarpetToyBlockRed", Vector3(-96.0, 0.0, -42.0), Vector2(15.4, 9.9), 20000.0, CORAL)
+	block.rotation.y = 0.14
+	_add_box(block.intact_visual, "BlockCore", Vector3(15.0, 9.5, 9.5), Vector3(0.0, 4.75, 0.0), _mat("block_red", CORAL, 0.85), Vector3.ZERO, true)
+	_add_box(block.intact_visual, "CarpetToyBlockTrim", Vector3(15.4, 2.2, 9.9), Vector3(0.0, 8.2, 0.0), _mat("block_cream", CREAM, 0.86), Vector3.ZERO, true, false, false)
 
 	var cone_trees := [
 		[Vector3(-51.0, 0.0, 24.0), 4.2, SAGE],
@@ -434,18 +461,12 @@ func _build_carpet_meadow() -> void:
 
 
 func _build_arch_tunnel(parent: Node3D, center: Vector3, span: float, height: float, length: float) -> void:
-	var tunnel := Node3D.new()
-	tunnel.name = "CardboardArchTunnel"
-	tunnel.position = center
-	parent.add_child(tunnel)
+	var tunnel := _destructible(parent, "CardboardArchTunnel", center, Vector2(span, length), 18000.0, Color("b98654"), &"wall_hit", &"wall_collapse").intact_visual
 	var outer_mat := _textured_mat("arch_outer", Textures.corrugated_arch(), Vector3(1.0, 1.8, 1.0), 0.90)
 	var segments := 16
 	var thickness := 0.85
 	var rx := span * 0.5
 	var ry := height
-	var body := StaticBody3D.new()
-	body.name = "ArchTunnelBody"
-	tunnel.add_child(body)
 	for i in range(segments):
 		var a0 := PI * float(i) / float(segments)
 		var a1 := PI * float(i + 1) / float(segments)
@@ -461,10 +482,7 @@ func _build_arch_tunnel(parent: Node3D, center: Vector3, span: float, height: fl
 		_add_mesh(tunnel, "ArchSeg", plank, outer_mat, pose, true)
 		var shape := BoxShape3D.new()
 		shape.size = Vector3(seg_len, thickness, length)
-		var col := CollisionShape3D.new()
-		col.shape = shape
-		col.transform = pose
-		body.add_child(col)
+		_add_collision(tunnel, "ArchSeg", shape, pose)
 		if i == 0 or i == segments - 1:
 			var foot_x := rx if i == 0 else -rx
 			_add_box(tunnel, "ArchFoot", Vector3(1.4, 0.5, length + 0.4), Vector3(foot_x, 0.25, 0.0), _mat("arch_foot", OAK_TRIM, 0.86), Vector3.ZERO, false, false, false)
@@ -491,25 +509,20 @@ func _build_giant_button(parent: Node3D, pos: Vector3, radius: float, color: Col
 
 
 func _build_thread_spool(parent: Node3D, pos: Vector3, radius: float, height: float, thread_color: Color) -> void:
-	var spool := Node3D.new()
-	spool.name = "ThreadSpool"
-	spool.position = pos
-	parent.add_child(spool)
+	var spool := _destructible(parent, "ThreadSpool", pos, Vector2.ONE * radius * 2.0, 18000.0, thread_color).intact_visual
 	var wood := _mat("spool_wood", MAPLE, 0.80)
 	var thread := _mat("spool_thread_" + thread_color.to_html(), thread_color, 0.90)
 	_add_cylinder(spool, "SpoolBottom", radius, radius, 1.2, Vector3(0.0, 0.6, 0.0), wood, Vector3.ZERO, 20, true, true)
 	_add_cylinder(spool, "SpoolCore", radius * 0.80, radius * 0.80, height - 2.4, Vector3(0.0, height * 0.5, 0.0), thread, Vector3.ZERO, 20, true, true)
-	_add_cylinder(spool, "SpoolTop", radius, radius, 1.2, Vector3(0.0, height - 0.6, 0.0), wood, Vector3.ZERO, 20, false, true)
+	_add_cylinder(spool, "SpoolTop", radius, radius, 1.2, Vector3(0.0, height - 0.6, 0.0), wood, Vector3.ZERO, 20, true, true)
 	_add_cylinder(spool, "SpoolBore", radius * 0.28, radius * 0.28, 0.3, Vector3(0.0, height + 0.04, 0.0), _mat("spool_bore", OAK_DARK, 0.92), Vector3.ZERO, 14, false, false)
 
 
 func _build_cone_tree(parent: Node3D, pos: Vector3, height: float, color: Color) -> void:
-	var tree := Node3D.new()
-	tree.name = "ToyConeTree"
-	tree.position = pos
-	parent.add_child(tree)
+	var tree := _destructible(parent, "ToyConeTree", pos, Vector2.ONE * height * 0.68, 7000.0, color, &"trunk_hit", &"trunk_break").intact_visual
 	_add_cylinder(tree, "Trunk", 0.34, 0.42, height * 0.28, Vector3(0.0, height * 0.14, 0.0), _mat("toy_trunk", OAK_TRIM, 0.84), Vector3.ZERO, 10, true, true)
-	_add_cylinder(tree, "Canopy", 0.06, height * 0.34, height * 0.82, Vector3(0.0, height * 0.62, 0.0), _mat("cone_tree_" + color.to_html(), color, 0.80), Vector3.ZERO, 14, false, true)
+	var canopy := _add_cylinder(tree, "Canopy", 0.06, height * 0.34, height * 0.82, Vector3(0.0, height * 0.62, 0.0), _mat("cone_tree_" + color.to_html(), color, 0.80), Vector3.ZERO, 14, false, true)
+	_add_collision(tree, "Canopy", canopy.mesh.create_convex_shape(), canopy.transform)
 
 
 func _build_block_canyon() -> void:
@@ -538,12 +551,16 @@ func _build_block_canyon() -> void:
 		[Vector3(44.2, s, 13.8), "S", SAGE, -0.04],
 		[Vector3(36.4, s * 2.0, 24.0), "W", OCHRE, 0.03],
 	]
+	var bodies: Array[DestructibleProp] = []
 	for b: Array in blocks:
-		_build_alphabet_block(canyon, b[0], s, b[1], b[2], float(b[3]))
-
-	_build_roof_prism(canyon, Vector3(-15.2, s * 2.0, 22.0), s * 1.06, 5.4, CORAL, 0.02)
-	_build_roof_prism(canyon, Vector3(36.4, s * 3.0, 24.0), s * 1.06, 5.6, CORAL, 0.03)
-	_build_roof_prism(canyon, Vector3(44.2, s * 2.0, 13.8), s * 1.02, 5.2, CORAL, -0.04)
+		bodies.append(_build_alphabet_block(canyon, b[0], s, b[1], b[2], float(b[3])))
+	var supports := {4: [0, 1], 5: [2], 14: [6, 7], 15: [7, 8], 16: [9, 10], 17: [10, 11], 18: [14, 15]}
+	for upper: int in supports:
+		for lower: int in supports[upper]:
+			bodies[lower].dependents.append(bodies[upper])
+	bodies[4].dependents.append(_build_roof_prism(canyon, Vector3(-15.2, s * 2.0, 22.0), s * 1.06, 5.4, CORAL, 0.02))
+	bodies[18].dependents.append(_build_roof_prism(canyon, Vector3(36.4, s * 3.0, 24.0), s * 1.06, 5.6, CORAL, 0.03))
+	bodies[17].dependents.append(_build_roof_prism(canyon, Vector3(44.2, s * 2.0, 13.8), s * 1.02, 5.2, CORAL, -0.04))
 
 	_build_pencil(canyon, Vector3(-25.0, 17.5, 13.0), Vector3(0.08, 0.0, -0.06), 35.0, 1.35, OCHRE)
 	_build_pencil(canyon, Vector3(51.5, 18.5, 19.0), Vector3(-0.07, 0.0, 0.05), 37.0, 1.4, CORAL)
@@ -567,12 +584,10 @@ func _build_block_canyon() -> void:
 		_add_mesh(canyon, "GiantMarble", sphere, marble_mat, Transform3D(Basis.IDENTITY, m[0]), true)
 
 
-func _build_alphabet_block(parent: Node3D, base_pos: Vector3, size: float, letter: String, accent: Color, yaw: float) -> void:
-	var block := Node3D.new()
-	block.name = "AlphabetBlock_" + letter
-	block.position = base_pos + Vector3(0.0, size * 0.5, 0.0)
-	block.rotation.y = yaw
-	parent.add_child(block)
+func _build_alphabet_block(parent: Node3D, base_pos: Vector3, size: float, letter: String, accent: Color, yaw: float) -> DestructibleProp:
+	var body := _destructible(parent, "AlphabetBlock_" + letter, base_pos + Vector3.UP * size * 0.5, Vector2.ONE * size, 18000.0, accent)
+	body.rotation.y = yaw
+	var block := body.intact_visual
 	var wood := _mat("block_maple", MAPLE, 0.80)
 	var panel := _mat("block_panel_" + accent.to_html(), accent, 0.84)
 	_add_box(block, "BlockCore", Vector3(size, size, size), Vector3.ZERO, wood, Vector3.ZERO, true, false, true)
@@ -586,21 +601,24 @@ func _build_alphabet_block(parent: Node3D, base_pos: Vector3, size: float, lette
 	_add_label(block, letter, Vector3(0.0, 0.0, -face_dist), Vector3(0.0, PI, 0.0), 96, pixel, CREAM)
 	_add_label(block, letter, Vector3(face_dist, 0.0, 0.0), Vector3(0.0, PI * 0.5, 0.0), 96, pixel, CREAM)
 	_add_label(block, letter, Vector3(-face_dist, 0.0, 0.0), Vector3(0.0, -PI * 0.5, 0.0), 96, pixel, CREAM)
+	return body
 
 
-func _build_roof_prism(parent: Node3D, base_pos: Vector3, width: float, height: float, color: Color, yaw: float) -> void:
+func _build_roof_prism(parent: Node3D, base_pos: Vector3, width: float, height: float, color: Color, yaw: float) -> DestructibleProp:
+	var body := _destructible(parent, "RoofPrism", base_pos + Vector3.UP * height * 0.5, Vector2.ONE * width, 11000.0, color)
+	body.rotation.y = yaw
 	var prism := PrismMesh.new()
 	prism.size = Vector3(width, height, width)
-	var pose := Transform3D(Basis(Vector3.UP, yaw), base_pos + Vector3(0.0, height * 0.5, 0.0))
-	_add_mesh(parent, "RoofPrism", prism, _mat("roof_" + color.to_html(), color, 0.84), pose, true)
+	_add_mesh(body.intact_visual, "Roof", prism, _mat("roof_" + color.to_html(), color, 0.84), Transform3D.IDENTITY)
+	_add_collision(body.intact_visual, "Roof", prism.create_convex_shape(), Transform3D.IDENTITY)
+	return body
 
 
 func _build_pencil(parent: Node3D, pos: Vector3, rot: Vector3, length: float, radius: float, color: Color) -> void:
-	var pencil := Node3D.new()
-	pencil.name = "ColoredPencil"
-	pencil.position = pos
-	pencil.rotation = rot
-	parent.add_child(pencil)
+	var footprint := Vector2(length, radius * 2.0) if absf(rot.z) > 1.0 else Vector2.ONE * radius * 2.0
+	var body := _destructible(parent, "ColoredPencil", pos, footprint, 8500.0, color, &"trunk_hit", &"trunk_break")
+	body.rotation = rot
+	var pencil := body.intact_visual
 	var body_len := length * 0.78
 	var cone_len := length * 0.16
 	var tip_len := length * 0.06
@@ -609,10 +627,10 @@ func _build_pencil(parent: Node3D, pos: Vector3, rot: Vector3, length: float, ra
 	var ferrule_mat := _mat("pencil_brass", Color("d2b163"), 0.35, 0.55)
 	var eraser_mat := _mat("pencil_eraser", Color("e5968e"), 0.88)
 	_add_cylinder(pencil, "Barrel", radius, radius, body_len, Vector3.ZERO, barrel_mat, Vector3.ZERO, 6, true, true)
-	_add_cylinder(pencil, "WoodCone", radius * 0.28, radius, cone_len, Vector3(0.0, (body_len + cone_len) * 0.5, 0.0), wood_mat, Vector3.ZERO, 12, false, true)
-	_add_cylinder(pencil, "LeadTip", 0.04, radius * 0.28, tip_len, Vector3(0.0, body_len * 0.5 + cone_len + tip_len * 0.5, 0.0), barrel_mat, Vector3.ZERO, 10, false, false)
-	_add_cylinder(pencil, "Ferrule", radius * 1.03, radius * 1.03, 1.4, Vector3(0.0, -body_len * 0.5 - 0.7, 0.0), ferrule_mat, Vector3.ZERO, 12, false, false)
-	_add_cylinder(pencil, "Eraser", radius * 0.96, radius * 0.96, 1.8, Vector3(0.0, -body_len * 0.5 - 2.2, 0.0), eraser_mat, Vector3.ZERO, 12, false, false)
+	_add_cylinder(pencil, "WoodCone", radius * 0.28, radius, cone_len, Vector3(0.0, (body_len + cone_len) * 0.5, 0.0), wood_mat, Vector3.ZERO, 12, true, true)
+	_add_cylinder(pencil, "LeadTip", 0.04, radius * 0.28, tip_len, Vector3(0.0, body_len * 0.5 + cone_len + tip_len * 0.5, 0.0), barrel_mat, Vector3.ZERO, 10, true, false)
+	_add_cylinder(pencil, "Ferrule", radius * 1.03, radius * 1.03, 1.4, Vector3(0.0, -body_len * 0.5 - 0.7, 0.0), ferrule_mat, Vector3.ZERO, 12, true, false)
+	_add_cylinder(pencil, "Eraser", radius * 0.96, radius * 0.96, 1.8, Vector3(0.0, -body_len * 0.5 - 2.2, 0.0), eraser_mat, Vector3.ZERO, 12, true, false)
 
 
 func _build_book_mountain() -> void:
@@ -626,24 +644,34 @@ func _build_book_mountain() -> void:
 	_add_box(mountain, "RedBookRibbon", Vector3(2.4, 0.10, 9.0), Vector3(34.8, 4.65, -34.0), _mat("ribbon_gold", GOLD, 0.76), Vector3(0.0, 0.25, 0.0), false, false, false)
 	_add_box(mountain, "RedBookRibbonDrop", Vector3(2.4, 4.5, 0.12), Vector3(36.05, 2.35, -34.0), _mat("ribbon_gold", GOLD, 0.76), Vector3(0.0, PI * 0.5, 0.0), false, false, false)
 
-	_build_giant_book(mountain, "BotanyBaseBook", Vector3(-35.0, 0.0, -40.0), Vector3(40.0, 3.8, 38.0), OCHRE, "BOTANY", 0.0, false)
+	_build_giant_book(mountain, "BotanyBaseBook", Vector3(-35.0, 0.0, -40.0), Vector3(40.0, 3.8, 38.0), OCHRE, "BOTANY", 0.0, true)
 	_build_giant_book(mountain, "StarAtlasBook", Vector3(-35.0, 3.8, -40.0), Vector3(38.0, 3.8, 36.0), TEAL, "STAR ATLAS", 0.0, true)
 
-	_build_giant_book(mountain, "CliffBookBase", Vector3(38.0, 0.0, -70.0), Vector3(30.0, 4.8, 22.0), NAVY, "SEA STORIES", 0.10, false)
-	_build_giant_book(mountain, "CliffBookMid", Vector3(37.0, 4.8, -71.0), Vector3(27.0, 4.4, 20.0), OCHRE, "ATLAS", -0.06, false)
-	_build_giant_book(mountain, "CliffBookTop", Vector3(38.5, 9.2, -71.5), Vector3(24.0, 4.2, 18.0), BURGUNDY, "FAIRY TALES", 0.14, false)
+	var cliff_base := _build_giant_book(mountain, "CliffBookBase", Vector3(38.0, 0.0, -70.0), Vector3(30.0, 4.8, 22.0), NAVY, "SEA STORIES", 0.10, false) as DestructibleProp
+	var cliff_mid := _build_giant_book(mountain, "CliffBookMid", Vector3(37.0, 4.8, -71.0), Vector3(27.0, 4.4, 20.0), OCHRE, "ATLAS", -0.06, false) as DestructibleProp
+	var cliff_top := _build_giant_book(mountain, "CliffBookTop", Vector3(38.5, 9.2, -71.5), Vector3(24.0, 4.2, 18.0), BURGUNDY, "FAIRY TALES", 0.14, false) as DestructibleProp
+	cliff_base.dependents.append(cliff_mid)
+	cliff_mid.dependents.append(cliff_top)
 
 	_build_ruler_ramp(mountain, "RulerRamp1", Vector3(14.0, 0.0, 2.0), Vector3(14.0, 4.6, -22.0), 10.8, "NO. 12 MAPLE")
 	_build_ruler_ramp(mountain, "BookBridgeRamp", Vector3(0.0, 4.6, -40.0), Vector3(-16.0, 7.6, -40.0), 11.2, "WORKSHOP RULER")
 	_build_ruler_ramp(mountain, "RulerRamp2", Vector3(-34.0, 7.6, -56.0), Vector3(-34.0, SILL_Y, SILL_Z_FRONT), 10.8, "BORROWED WORKSHOP RULER - NO. 12 MAPLE")
 
 
-func _build_giant_book(parent: Node3D, node_name: String, base_pos: Vector3, size: Vector3, cover_color: Color, title: String, yaw: float, drivable_top: bool) -> void:
-	var book := Node3D.new()
-	book.name = node_name
-	book.position = base_pos
-	book.rotation.y = yaw
-	parent.add_child(book)
+func _build_giant_book(parent: Node3D, node_name: String, base_pos: Vector3, size: Vector3, cover_color: Color, title: String, yaw: float, drivable: bool) -> Node3D:
+	var holder: Node3D
+	var book: Node3D
+	if drivable:
+		holder = Node3D.new()
+		holder.name = node_name
+		holder.position = base_pos
+		parent.add_child(holder)
+		book = holder
+	else:
+		var prop := _destructible(parent, node_name, base_pos, Vector2(size.x, size.z), 40000.0, cover_color, &"wall_hit", &"wall_collapse")
+		holder = prop
+		book = prop.intact_visual
+	holder.rotation.y = yaw
 	var cover := _mat("book_" + cover_color.to_html(), cover_color, 0.80)
 	var gold_inlay := _mat("book_gold", GOLD, 0.45, 0.35)
 	var pages := _textured_mat("book_pages", Textures.book_pages(), Vector3(1.0, 2.0, 1.0), 0.92)
@@ -663,17 +691,10 @@ func _build_giant_book(parent: Node3D, node_name: String, base_pos: Vector3, siz
 		_add_box(book, "InlayH", Vector3(size.x * 0.84, 0.05, 0.35), Vector3(0.0, size.y + 0.025, edge_z), gold_inlay, Vector3.ZERO, false, false, false)
 	_add_label(book, title, Vector3(0.5, size.y + 0.06, -size.z * 0.14), Vector3(-PI * 0.5, 0.0, 0.0), 112, 0.042, Color("f6e0a2"))
 
-	var body := StaticBody3D.new()
-	body.name = node_name + "Body"
-	if drivable_top:
-		body.add_to_group(&"driving_terrain")
 	var shape := BoxShape3D.new()
 	shape.size = size
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	col.position = Vector3(0.0, size.y * 0.5, 0.0)
-	body.add_child(col)
-	book.add_child(body)
+	_add_collision(book, node_name, shape, Transform3D(Basis.IDENTITY, Vector3.UP * size.y * 0.5), drivable)
+	return holder
 
 
 func _build_ruler_ramp(parent: Node3D, node_name: String, bottom_edge: Vector3, top_edge: Vector3, width: float, inscription: String) -> void:
@@ -709,7 +730,7 @@ func _build_ruler_ramp(parent: Node3D, node_name: String, bottom_edge: Vector3, 
 
 	var body := StaticBody3D.new()
 	body.name = node_name + "Body"
-	body.add_to_group(&"driving_terrain")
+	_mark_driving_terrain(body)
 	body.transform = shifted_pose
 	var col_shape := BoxShape3D.new()
 	col_shape.size = Vector3(width, thickness, length + 0.9)
@@ -799,13 +820,15 @@ func _build_under_desk_valley() -> void:
 	wonders.position = Vector3(119.0, 9.6, 28.0)
 	wonders.rotation = Vector3(0.0, -0.32, 0.42)
 	valley.add_child(wonders)
-	_build_giant_book(wonders, "WondersBook", Vector3(0.0, -9.0, 0.0), Vector3(5.2, 22.0, 26.0), BURGUNDY, "WONDERS", 0.0, false)
-	_add_label(wonders, "WONDERS", Vector3(-2.75, 2.5, 0.0), Vector3(0.0, -PI * 0.5, 0.0), 104, 0.04, Color("f6e0a2"))
+	var wonders_book := _build_giant_book(wonders, "WondersBook", Vector3(0.0, -9.0, 0.0), Vector3(5.2, 22.0, 26.0), BURGUNDY, "WONDERS", 0.0, false) as DestructibleProp
+	_add_label(wonders_book.intact_visual, "WONDERS", Vector3(-2.75, 11.5, 0.0), Vector3(0.0, -PI * 0.5, 0.0), 104, 0.04, Color("f6e0a2"))
 
 	var s := 7.6
-	_build_alphabet_block(valley, Vector3(114.0, 0.0, -4.0), s, "O", CORAL, -0.18)
-	_build_alphabet_block(valley, Vector3(114.5, 0.0, -13.0), s, "P", OCHRE, 0.12)
-	_build_alphabet_block(valley, Vector3(113.5, s, -8.5), s, "M", TEAL, -0.06)
+	var block_o := _build_alphabet_block(valley, Vector3(114.0, 0.0, -4.0), s, "O", CORAL, -0.18)
+	var block_p := _build_alphabet_block(valley, Vector3(114.5, 0.0, -13.0), s, "P", OCHRE, 0.12)
+	var block_m := _build_alphabet_block(valley, Vector3(113.5, s, -8.5), s, "M", TEAL, -0.06)
+	block_o.dependents.append(block_m)
+	block_p.dependents.append(block_m)
 	_build_alphabet_block(valley, Vector3(105.0, 0.0, -56.0), s, "S", SAGE, 0.24)
 
 
@@ -842,10 +865,8 @@ func _build_catenary_cable(parent: Node3D, a: Vector3, b: Vector3, sag: float, r
 
 
 func _build_glowing_lamp(parent: Node3D, base_pos: Vector3) -> void:
-	var lamp := Node3D.new()
-	lamp.name = "GlowingLampOrb"
-	lamp.position = base_pos
-	parent.add_child(lamp)
+	var body := _destructible(parent, "GlowingLampOrb", base_pos, Vector2.ONE * 9.6, 18000.0, Color("ffc65c"))
+	var lamp := body.intact_visual
 	_add_cylinder(lamp, "LampBase", 4.0, 4.8, 1.4, Vector3(0.0, 0.7, 0.0), _mat("lamp_base", Color("5e3d24"), 0.75), Vector3.ZERO, 20, true, true)
 	var orb_mat := StandardMaterial3D.new()
 	orb_mat.albedo_color = Color("ffe7a3")
@@ -870,15 +891,9 @@ func _build_glowing_lamp(parent: Node3D, base_pos: Vector3) -> void:
 	halo.radial_segments = 18
 	halo.rings = 10
 	_add_mesh(lamp, "LampHalo", halo, glow_mat, Transform3D(Basis.IDENTITY, Vector3(0.0, 5.4, 0.0)), false)
-	var body := StaticBody3D.new()
-	body.name = "LampOrbBody"
 	var shape := SphereShape3D.new()
 	shape.radius = 4.6
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	col.position = Vector3(0.0, 5.4, 0.0)
-	body.add_child(col)
-	lamp.add_child(body)
+	_add_collision(lamp, "LampOrb", shape, Transform3D(Basis.IDENTITY, Vector3(0.0, 5.4, 0.0)))
 	var light := OmniLight3D.new()
 	light.name = "LampGlow"
 	light.position = Vector3(0.0, 6.4, 0.0)
@@ -887,19 +902,18 @@ func _build_glowing_lamp(parent: Node3D, base_pos: Vector3) -> void:
 	light.omni_range = 48.0
 	light.omni_attenuation = 1.1
 	lamp.add_child(light)
+	body.light = light
 
 
 func _build_stationery_box(parent: Node3D, base_pos: Vector3) -> void:
-	var box := Node3D.new()
-	box.name = "StationeryBox"
-	box.position = base_pos
-	parent.add_child(box)
-	_add_box(box, "BoxBody", Vector3(12.4, 4.6, 10.2), Vector3(0.0, 2.3, 0.0), _mat("stat_teal", Color("458686"), 0.72), Vector3.ZERO, true, false, true)
+	var teal := Color("458686")
+	var box := _destructible(parent, "StationeryBox", base_pos, Vector2(12.9, 10.7), 18000.0, teal).intact_visual
+	_add_box(box, "BoxCore", Vector3(12.4, 4.6, 10.2), Vector3(0.0, 2.3, 0.0), _mat("stat_teal", teal, 0.72), Vector3.ZERO, true)
 	var lid := _mat("stat_lid", Color("f4efe3"), 0.35)
 	lid.emission_enabled = true
 	lid.emission = Color("fff6dc")
 	lid.emission_energy_multiplier = 0.24
-	_add_box(box, "BoxLid", Vector3(12.9, 0.85, 10.7), Vector3(0.0, 4.95, 0.0), lid, Vector3.ZERO, false, false, true)
+	_add_box(box, "BoxLid", Vector3(12.9, 0.85, 10.7), Vector3(0.0, 4.95, 0.0), lid, Vector3.ZERO, true)
 
 
 func _build_paperclip(parent: Node3D, center: Vector3) -> void:
@@ -954,11 +968,13 @@ func _build_south_wall_corner() -> void:
 	_root.add_child(corner)
 	var s := 8.0
 	_build_alphabet_block(corner, Vector3(-36.0, 0.0, 104.0), s, "F", TEAL, 0.08)
-	_build_alphabet_block(corner, Vector3(-27.2, 0.0, 104.0), s, "U", CORAL, -0.05)
+	var block_u := _build_alphabet_block(corner, Vector3(-27.2, 0.0, 104.0), s, "U", CORAL, -0.05)
 	_build_alphabet_block(corner, Vector3(-18.4, 0.0, 104.0), s, "N", OCHRE, 0.04)
-	_build_alphabet_block(corner, Vector3(-27.2, s, 104.0), s, "C", SAGE, 0.02)
-	_build_roof_prism(corner, Vector3(-27.2, s * 2.0, 104.0), s * 1.05, 5.2, CORAL, 0.02)
-	_build_giant_book(corner, "SouthStoryBookBase", Vector3(-68.0, 0.0, 98.0), Vector3(32.0, 4.4, 22.0), NAVY, "TALES", -0.08, false)
-	_build_giant_book(corner, "SouthStoryBookTop", Vector3(-69.0, 4.4, 98.5), Vector3(28.0, 4.0, 20.0), BURGUNDY, "ATLAS", 0.06, false)
+	var block_c := _build_alphabet_block(corner, Vector3(-27.2, s, 104.0), s, "C", SAGE, 0.02)
+	block_u.dependents.append(block_c)
+	block_c.dependents.append(_build_roof_prism(corner, Vector3(-27.2, s * 2.0, 104.0), s * 1.05, 5.2, CORAL, 0.02))
+	var story_base := _build_giant_book(corner, "SouthStoryBookBase", Vector3(-68.0, 0.0, 98.0), Vector3(32.0, 4.4, 22.0), NAVY, "TALES", -0.08, false) as DestructibleProp
+	var story_top := _build_giant_book(corner, "SouthStoryBookTop", Vector3(-69.0, 4.4, 98.5), Vector3(28.0, 4.0, 20.0), BURGUNDY, "ATLAS", 0.06, false) as DestructibleProp
+	story_base.dependents.append(story_top)
 	_build_pencil(corner, Vector3(-12.0, 15.0, 105.0), Vector3(-0.08, 0.0, 0.06), 30.0, 1.25, OCHRE)
 	_build_thread_spool(corner, Vector3(-48.0, 0.0, 103.0), 4.6, 10.0, TEAL)

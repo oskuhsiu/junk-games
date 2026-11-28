@@ -1,12 +1,16 @@
 extends StaticBody3D
 
+signal collapsed
+
 const COLLAPSE := {
 	"home": 65000.0, "shop": 76000.0, "barn": 54000.0, "cannery": 100000.0,
 	"market_hall": 105000.0, "hangar": 88000.0, "water_tower": 86000.0,
 	"grain_silo": 95000.0, "lodge": 62000.0, "lookout": 50000.0,
-	"scale_house": 70000.0, "headframe": 110000.0, "ore_hoppers": 90000.0
+	"scale_house": 70000.0, "headframe": 110000.0, "ore_hoppers": 90000.0,
+	"city_low": 75000.0, "city_mid": 98000.0, "city_tower": 125000.0
 }
 const OPEN_FRAMES := ["water_tower", "grain_silo", "lookout", "headframe", "ore_hoppers"]
+const CITY_KINDS := ["city_low", "city_mid", "city_tower"]
 const CRACKS := [
 	[Vector2(-0.16, -0.06), Vector2(-0.53, 0.18), Vector2(-0.69, 0.11), Vector2(-1.16, 0.51)],
 	[Vector2(-0.05, -0.06), Vector2(0.18, -0.31), Vector2(0.30, -0.29), Vector2(0.53, -0.79)],
@@ -36,8 +40,10 @@ static var _unit_box := BoxMesh.new()
 var kind: String
 var size: Vector3
 var paint: Color
+var owner_track: Node3D
+var wreck_material: StandardMaterial3D
 var damage_stage := 0
-var spans: Dictionary[Vector3i, BatchSpan] = {}
+var spans: Dictionary = {}
 var damage_art: Node3D
 var _ruin_hulls: Array[CollisionShape3D] = []
 var _displayed_stage := 0
@@ -112,11 +118,21 @@ func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:
 		var wreck := MeshInstance3D.new()
 		wreck.name = "FallenStructure"
 		wreck.mesh = _wreck_builder.commit()
-		wreck.material_override = spans.values()[0].batch.material_override
+		wreck.material_override = _damage_material()
 		damage_art.add_child(wreck)
 		_wreck_builder = null
 	_displayed_stage = stage
-	get_parent().spawn_crash_debris(to_global(contact), global_basis * -outward, paint, [0.0, 0.16, 0.38, 0.53][stage])
+	_track().spawn_crash_debris(to_global(contact), global_basis * -outward, paint, [0.0, 0.16, 0.38, 0.53][stage])
+	if stage == 3:
+		collapsed.emit()
+
+
+func _track() -> Node3D:
+	return owner_track if owner_track != null else get_parent_node_3d()
+
+
+func _damage_material() -> Material:
+	return wreck_material if wreck_material != null else spans.values()[0].batch.material_override
 
 
 func _clear_damage() -> void:
@@ -192,7 +208,7 @@ func _add_cracks(contact: Vector3, normal: Vector3) -> void:
 	if drawn:
 		var scar := MeshInstance3D.new()
 		scar.mesh = art.commit()
-		scar.material_override = spans.values()[0].batch.material_override
+		scar.material_override = _damage_material()
 		damage_art.add_child(scar)
 
 
@@ -202,11 +218,15 @@ func _add_cut_mesh(span: BatchSpan, plane: Plane, bay_planes: Array[Plane]) -> v
 	var local := global_transform.affine_inverse() * span.batch.global_transform
 	var positions: PackedVector3Array = span.arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = span.arrays[Mesh.ARRAY_NORMAL]
-	var colors: PackedColorArray = span.arrays[Mesh.ARRAY_COLOR]
+	var colors: Variant = span.arrays[Mesh.ARRAY_COLOR]
+	var uvs: Variant = span.arrays[Mesh.ARRAY_TEX_UV]
 	var indices: PackedInt32Array = span.arrays[Mesh.ARRAY_INDEX]
 	var drawn := false
 	for i in range(span.first_index, span.end_index, 3):
-		var face := PackedVector3Array([local * positions[indices[i]], local * positions[indices[i + 1]], local * positions[indices[i + 2]]])
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		var face := PackedVector3Array([local * positions[a], local * positions[b], local * positions[c]])
 		var polygons: Array[PackedVector3Array] = []
 		if plane.is_point_over(face[0]) or plane.is_point_over(face[1]) or plane.is_point_over(face[2]):
 			polygons.append(Geometry3D.clip_polygon(face, plane))
@@ -220,8 +240,12 @@ func _add_cut_mesh(span: BatchSpan, plane: Plane, bay_planes: Array[Plane]) -> v
 		for polygon in polygons:
 			for k in range(1, polygon.size() - 1):
 				for vertex: Vector3 in [polygon[0], polygon[k], polygon[k + 1]]:
-					art.set_normal(local.basis * normals[indices[i]])
-					art.set_color(colors[indices[i]])
+					var weights := Geometry3D.get_triangle_barycentric_coords(vertex, face[0], face[1], face[2])
+					art.set_normal((local.basis * (normals[a] * weights.x + normals[b] * weights.y + normals[c] * weights.z)).normalized())
+					if colors != null:
+						art.set_color(colors[a] * weights.x + colors[b] * weights.y + colors[c] * weights.z)
+					if uvs != null:
+						art.set_uv(uvs[a] * weights.x + uvs[b] * weights.y + uvs[c] * weights.z)
 					art.add_vertex(vertex)
 					drawn = true
 	if drawn:
@@ -294,11 +318,12 @@ func _broken_bay(frame: Basis, width: float, depth: float, cut: float, center: f
 		return
 	var front := depth * 0.5
 	var recess := front - cut
-	var timber := Color("a47a4e")
+	var city := kind in CITY_KINDS
+	var beam := Color("66757a") if city else Color("a47a4e")
 	var inside := Color("63574d")
 	var masonry := kind in ["shop", "market_hall", "cannery", "scale_house"]
-	var core := Color("a4684b") if masonry else timber
-	var light_core := Color("ce9273") if masonry else Color("cba474")
+	var core := Color("a4684b") if masonry else beam
+	var light_core := Color("a8a69c") if city else (Color("ce9273") if masonry else Color("cba474"))
 	_piece(frame, Vector3(center, size.y * 0.5, cut - 0.09), Vector3(opening + 0.4, size.y, 0.18), inside)
 	_piece(frame, Vector3(center, 0.05, cut + recess * 0.5), Vector3(opening, 0.12, recess), inside.lightened(0.27))
 	for side: float in [-1.0, 1.0]:
@@ -313,16 +338,16 @@ func _broken_bay(frame: Basis, width: float, depth: float, cut: float, center: f
 			_piece(frame, Vector3(offset + side * reach * 0.09, (row + 0.5) * step, front + 0.16), Vector3(reach * 0.80, step * 0.95, 0.05), paint)
 		var hanging := opening * (0.19 if side > 0 else 0.11)
 		var broken_tilt := Basis(Vector3.BACK, side * 0.42)
-		_piece(frame, Vector3(x - side * hanging * 0.40, size.y - hanging * 0.33, front - 0.12), Vector3(hanging, 0.23, 0.42), timber, broken_tilt)
+		_piece(frame, Vector3(x - side * hanging * 0.40, size.y - hanging * 0.33, front - 0.12), Vector3(hanging, 0.23, 0.42), beam, broken_tilt)
 		var upright := size.y * (0.68 if side < 0 else 0.42)
-		_piece(frame, Vector3(x - side * 0.17, upright * 0.5, front - 0.43), Vector3(0.25, upright, 0.28), timber.lightened(0.1), Basis(Vector3.BACK, side * 0.13))
+		_piece(frame, Vector3(x - side * 0.17, upright * 0.5, front - 0.43), Vector3(0.25, upright, 0.28), beam.lightened(0.1), Basis(Vector3.BACK, side * 0.13))
 	for i in 5:
 		var x := center + (i - 2.0) * opening * 0.18
 		var overhang: float = recess * [0.61, 0.31, 0.49, 0.72, 0.37][i]
 		var pitch: float = [0.14, 0.36, 0.62, 0.24, 0.09][i]
 		var tilt := Basis(Vector3.RIGHT, pitch)
 		var joint := Vector3(x, size.y - 0.15, cut)
-		_piece(frame, joint + tilt * Vector3(0, 0, overhang * 0.5), Vector3(0.20, 0.27, overhang), timber, tilt)
+		_piece(frame, joint + tilt * Vector3(0, 0, overhang * 0.5), Vector3(0.20, 0.27, overhang), beam, tilt)
 		if i in [0, 3, 4]:
 			_piece(frame, joint + tilt * Vector3(0, 0.16, overhang * 0.35), Vector3(opening * 0.18, 0.15, overhang * 0.72), _roof_color(), tilt)
 	var beam_tilt := Basis(Vector3.BACK, -0.53)
@@ -333,7 +358,7 @@ func _broken_bay(frame: Basis, width: float, depth: float, cut: float, center: f
 	var roof_pos := Vector3(center + opening * 0.28, 0.23 + roof_length * 0.25, cut + recess * 0.49)
 	_piece(frame, roof_pos, Vector3(opening * 0.30, 0.20, roof_length), _roof_color(), roof_tilt, true)
 	for x: float in [-0.10, 0.11]:
-		_piece(frame, roof_pos + roof_tilt * Vector3(opening * x, 0.15, 0), Vector3(0.14, 0.14, roof_length), timber, roof_tilt)
+		_piece(frame, roof_pos + roof_tilt * Vector3(opening * x, 0.15, 0), Vector3(0.14, 0.14, roof_length), beam, roof_tilt)
 	for i in 7:
 		var t := float(i) / 6.0
 		var x := center - opening * 0.38 + fmod(i * 0.29, 0.77) * opening
@@ -402,18 +427,20 @@ func _fallen_frame(frame: Basis, x: float, side: float, span: float, length: flo
 
 func _ground_chip(frame: Basis, point: Vector2, dimensions: Vector3, tint: Color, yaw: float, floor_height := -INF) -> void:
 	var world := to_global(frame * Vector3(point.x, 0, point.y))
-	var ground: float = get_parent().ground_height(Vector2(world.x, world.z)) - global_position.y
+	var ground: float = _track().ground_height(Vector2(world.x, world.z)) - global_position.y
 	var y := maxf(ground, floor_height) + dimensions.y * 0.48
 	_piece(frame, Vector3(point.x, y, point.y), dimensions, tint, Basis(Vector3.UP, yaw))
 
 
 func _roof_color() -> Color:
+	if kind in CITY_KINDS:
+		return Color("576066")
 	return Color("535e62") if kind in ["hangar", "scale_house", "headframe", "ore_hoppers", "water_tower"] else Color("794a40")
 
 
 func _piece(frame: Basis, center: Vector3, dimensions: Vector3, tint: Color, orientation := Basis.IDENTITY, solid := false) -> void:
 	var pose := Transform3D(frame * orientation, frame * center)
-	get_parent()._prop_geometry(_wreck_builder, _unit_box, pose.scaled_local(dimensions), tint)
+	_track()._prop_geometry(_wreck_builder, _unit_box, pose.scaled_local(dimensions), tint)
 	if solid:
 		var shape := BoxShape3D.new()
 		shape.size = dimensions

@@ -14,6 +14,7 @@ const FIELDS := {
 	&"audio_volume": {"default": 100, "min": 0, "max": 100, "step": 10},
 	&"music_volume": {"default": 50, "min": 0, "max": 100, "step": 10},
 	&"dynamic_music": {"default": 100, "min": 0, "max": 100, "step": 100},
+	&"language": {"default": 0, "min": 0, "max": 2, "step": 1},
 }
 
 var values: Dictionary[StringName, int]

@@ -29,6 +29,10 @@ func _run() -> void:
 	game.hud.free_drive_requested.emit()
 	await _frames(40)
 	_check(game.running and game.free_drive and RacingGame.VEHICLE_IDS[game.vehicle_index] == "family_sedan", "Garage starts Free Drive in the Family Sedan")
+	var hud := game.hud
+	var brake_top := hud._brake.position.y + (DrivingHud.PEDAL_TEXTURE_SIZE.y - DrivingHud.PEDAL_HIT_SIZE.y) * hud._brake.scale.y * 0.5
+	_check(hud._horn_button.visible and hud._horn_button.position.x == 25.0 and hud._horn_button.get_rect().end.y < brake_top, "Horn sits above the Brake hit area on the left")
+	_check(not hud._wreck_reset_button.visible, "An intact car has no Reset button")
 	for building: StaticBody3D in get_nodes_in_group("port_alder_buildings"):
 		if Vector2(building.position.x, building.position.z).is_equal_approx(Layout.CRASHABLE_FARMHOUSE_POINT):
 			farmhouse = building
@@ -185,6 +189,7 @@ func _wreck_from_view(view: int, effects: int) -> void:
 	var view_name := "cockpit" if view == 0 else "chase"
 	var preferences := DrivingPreferences.new()
 	preferences.values[&"effect_intensity"] = effects
+	preferences.values[&"hud_size"] = 1 if view == 0 else 0
 	game.hud.preferences_applied.emit(preferences)
 	if game.camera_mode != view:
 		game.hud.view_requested.emit()
@@ -196,6 +201,9 @@ func _wreck_from_view(view: int, effects: int) -> void:
 		_check(false, "%s reaches total failure from separate real contacts" % view_name)
 		await _restart_and_check(view, view_name)
 		return
+	var hud := game.hud
+	var reset := hud._wreck_reset_button
+	_check(game._wreck_elapsed < RacingGame.WRECK_PULLBACK_SECONDS and not reset.visible, "%s Reset is hidden when the pullback starts" % view_name)
 	var crash_position := game.car.global_position
 	var start := game.camera.global_transform
 	var previous := camera_before_impact
@@ -207,7 +215,8 @@ func _wreck_from_view(view: int, effects: int) -> void:
 		await physics_frame
 	var middle := game.camera.global_transform
 	_check(largest_step < 1.5, "%s camera starts pullback without a position jump" % view_name)
-	_check(game.running and game.hud._best.text == "ENGINE DISABLED", "%s keeps the drive HUD with an engine failure status" % view_name)
+	_check(game.running and hud._best.text == "ENGINE DISABLED", "%s keeps the drive HUD with an engine failure status" % view_name)
+	_check(game._wreck_elapsed < RacingGame.WRECK_PULLBACK_SECONDS and not reset.visible, "%s Reset stays hidden during pullback" % view_name)
 	if view == 0:
 		game.hud.pause_requested.emit()
 		await _frames(25)
@@ -217,6 +226,9 @@ func _wreck_from_view(view: int, effects: int) -> void:
 		await _frames(2)
 		_check(game.running and game.car.damage == 1.0 and game.camera.global_position.distance_to(middle.origin) < 0.2, "Resume continues the pullback from the paused pose")
 	await _frames(130)
+	var speed_top := hud._speed_group.get_global_transform() * Vector2.ZERO
+	_check(game._wreck_elapsed >= RacingGame.WRECK_PULLBACK_SECONDS and reset.is_visible_in_tree() and not hud._work_button.visible, "%s offers Reset after the pullback with no Work button" % view_name)
+	_check(is_equal_approx(reset.get_rect().get_center().x, hud.size.x * 0.5) and reset.get_global_rect().end.y <= speed_top.y - 19.0, "%s Reset is centered and clears the speed readout" % view_name)
 	var rest := game.car.global_transform
 	var hold := game.camera.global_transform
 	var deformed := 0
@@ -261,7 +273,11 @@ func _wreck_from_view(view: int, effects: int) -> void:
 		game.controls.update_from_gravity(Vector3(0.0, -9.8, 0.0))
 		await _frames(3)
 		_check(not game.hud._opposite_bottom and game.camera.global_basis.is_equal_approx(hold.basis), "The original landscape edge restores the wreck horizon")
-	await _restart_and_check(view, view_name)
+	_tap(hud._top_actions.get_child(1))
+	_check(hud._overlay_kind == "pause" and not reset.visible, "%s Pause hides Reset" % view_name)
+	_tap(hud._resume_button)
+	_check(hud._overlay_kind == "hidden" and reset.visible, "%s Resume restores Reset" % view_name)
+	await _restart_and_check(view, view_name, true)
 
 
 func _disable_car() -> bool:
@@ -300,8 +316,11 @@ func _record_impact(body: PhysicsBody3D, strength: float, _normal: Vector3) -> v
 		wall_impact = strength
 
 
-func _restart_and_check(view: int, context: String) -> void:
-	game.hud.restart_requested.emit()
+func _restart_and_check(view: int, context: String, use_reset_button := false) -> void:
+	if use_reset_button:
+		_tap(game.hud._wreck_reset_button)
+	else:
+		game.hud.restart_requested.emit()
 	await _frames(40)
 	var restored := true
 	for panel: MeshInstance3D in panels:
@@ -310,6 +329,15 @@ func _restart_and_check(view: int, context: String) -> void:
 		restored = restored and wheel.position.is_equal_approx(wheel_positions[wheel])
 	_check(game.running and game.car.damage == 0.0 and restored and not game.car._engine_smoke.emitting, "%s restores original panels, wheels and engine" % context)
 	_check(game.camera_mode == view and game.car.visible == (view == 1) and game.car.global_position.distance_to(Layout.SPAWN) < 3.0, "%s restores the chosen driving view at spawn" % context)
+	_check(not game.hud._wreck_reset_button.visible, "%s hides Reset after respawning" % context)
+
+
+func _tap(button: Button) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = button.get_global_transform_with_canvas() * (button.size * 0.5)
+		event.pressed = pressed
+		root.push_input(event, true)
 
 
 func _frames(count: int) -> void:

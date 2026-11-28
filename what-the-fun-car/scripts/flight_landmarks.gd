@@ -1,6 +1,5 @@
 extends Node3D
 
-const Layout = preload("res://scripts/port_alder_layout.gd")
 const CLOUD_SHADER = preload("res://assets/flight_cloud.gdshader")
 const GRID_WIDTH := 8
 const GRID_DEPTH := 6
@@ -11,21 +10,27 @@ const GRID_REACH := Vector3i(3, 4, 3)
 const GRID_CAPACITY := (2 * GRID_REACH.x + 1) * (2 * GRID_REACH.y + 1) * (2 * GRID_REACH.z + 1)
 const STREAM_DISTANCE_SQUARED := (LANDMARK_DISTANCE + CHASE_CAMERA_MARGIN + CLOUD_OFFSET_MARGIN) ** 2
 const APPROACH_CLOUDS := [
-	[Vector3(-15.0, 57.0, 112.0), Vector3(41.0, 20.0, 28.0), 0.14],
-	[Vector3(-83.0, 72.0, 53.0), Vector3(29.0, 16.0, 21.0), -0.47],
-	[Vector3(29.0, 98.0, -35.0), Vector3(49.0, 24.0, 28.0), 0.22]
+	[Vector3(-15.0, 39.0, 112.0), Vector3(41.0, 20.0, 28.0), 0.14],
+	[Vector3(-83.0, 54.0, 53.0), Vector3(29.0, 16.0, 21.0), -0.47],
+	[Vector3(29.0, 80.0, -35.0), Vector3(49.0, 24.0, 28.0), 0.22]
 ]
 const APPROACH_BEACONS := [
-	Vector3(-45.0, 56.0, 151.0), Vector3(-22.0, 56.0, 113.0), Vector3(29.0, 78.0, 12.0)
+	Vector3(-45.0, 38.0, 151.0), Vector3(-22.0, 38.0, 113.0), Vector3(29.0, 60.0, 12.0)
 ]
 
 var _clouds: MultiMesh
 var _beacons: MultiMesh
 var _cell := Vector3i(-9999, -9999, -9999)
 var _random := RandomNumberGenerator.new()
-var _bounds := Layout.BOUNDS.grow(64.0)
-var _cell_size := Vector3(_bounds.size.x / GRID_WIDTH, 96.0, _bounds.size.y / GRID_DEPTH)
-var _grid_origin := Vector3(_bounds.position.x, 18.0, _bounds.position.y)
+var _bounds: Rect2
+var _cell_size: Vector3
+var _grid_origin: Vector3
+
+
+func configure(bounds: Rect2, altitude: float) -> void:
+	_bounds = bounds
+	_cell_size = Vector3(bounds.size.x / GRID_WIDTH, 96.0, bounds.size.y / GRID_DEPTH)
+	_grid_origin = Vector3(bounds.position.x, altitude, bounds.position.y)
 
 
 func _ready() -> void:
@@ -82,10 +87,12 @@ func update_near(pilot_position: Vector3) -> void:
 				cloud_count += 1
 	for cloud in APPROACH_CLOUDS:
 		var shape := Basis(Vector3.UP, cloud[2]).scaled_local(cloud[1])
-		_clouds.set_instance_transform(cloud_count, Transform3D(shape, _wrap_near(cloud[0], middle)))
+		var position: Vector3 = cloud[0] + Vector3.UP * _grid_origin.y
+		_clouds.set_instance_transform(cloud_count, Transform3D(shape, _wrap_near(position, middle)))
 		cloud_count += 1
-	for beacon in APPROACH_BEACONS:
-		_beacons.set_instance_transform(beacon_count, Transform3D(Basis.IDENTITY, _wrap_near(beacon, middle)))
+	for beacon: Vector3 in APPROACH_BEACONS:
+		var position := beacon + Vector3.UP * _grid_origin.y
+		_beacons.set_instance_transform(beacon_count, Transform3D(Basis.IDENTITY, _wrap_near(position, middle)))
 		beacon_count += 1
 	_clouds.visible_instance_count = cloud_count
 	_beacons.visible_instance_count = beacon_count

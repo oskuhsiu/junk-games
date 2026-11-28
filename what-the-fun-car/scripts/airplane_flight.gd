@@ -13,8 +13,8 @@ const PortAlder = preload("res://scripts/port_alder.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const Weapons = preload("res://scripts/flight_weapons.gd")
 const AIR_START := Vector3(-32.0, 54.0, 194.0)
-const AIRSPEED := 37.0
-const BIRD_AIRSPEED := 18.0
+const AIRSPEED := PortAlder.FLIGHT_VEHICLE_AIRSPEED
+const BIRD_AIRSPEED := PortAlder.FLIGHT_BIRD_AIRSPEED
 const FULL_BANK := deg_to_rad(42.0)
 const FULL_PITCH := deg_to_rad(34.0)
 const TURN_RATE := deg_to_rad(42.0)
@@ -30,10 +30,11 @@ const OBSTACLE_RELEASE := 0.15
 const HEAVY_VEHICLE_MASS := 2500.0
 
 var controls: MotionControls
+var world: PortAlder
 var vehicle: ArcadeCar
 var bird: BirdVisual
 var phase := Phase.AIRBORNE
-var airspeed := AIRSPEED
+var airspeed: float
 var camera: Camera3D
 var plane: CharacterBody3D
 var landmarks: Landmarks
@@ -62,7 +63,7 @@ var _garage_pose: Transform3D
 var _flight_mask: int
 var _flight_exclusions: Array[RID] = []
 var _velocity := Vector3.ZERO
-var _altitude := AIR_START.y
+var _altitude: float
 var _recovering := false
 var _landing_ready := false
 var _landing_touchdown_pending := false
@@ -92,7 +93,6 @@ func _ready() -> void:
 		plane.add_child(bird)
 		_visual = bird
 		_chase_scale = bird.wingspan / 7.5
-		airspeed = BIRD_AIRSPEED
 		var body := CapsuleShape3D.new()
 		body.radius = bird.wingspan * 0.08
 		body.height = bird.wingspan * 0.43
@@ -121,9 +121,11 @@ func _ready() -> void:
 	if bird != null:
 		_burst.scale = Vector3.ONE * _chase_scale
 	plane.add_child(_burst)
-	landmarks = Landmarks.new()
-	landmarks.name = "FlightLandmarks"
-	add_child(landmarks)
+	if world.flight_show_landmarks():
+		landmarks = Landmarks.new()
+		landmarks.name = "FlightLandmarks"
+		landmarks.configure(world.flight_bounds(), world.flight_landmark_altitude())
+		add_child(landmarks)
 	camera = Camera3D.new()
 	camera.name = "FlightCamera"
 	camera.fov = 66.0
@@ -286,8 +288,8 @@ func _physics_process(delta: float) -> void:
 			vehicle.advance_flight_visual(delta)
 	if crashed:
 		return
-	if not _driving:
-		var bounds := Layout.BOUNDS.grow(64.0)
+	if not _driving and world.flight_wrap_bounds():
+		var bounds := world.flight_bounds()
 		if not bounds.has_point(Vector2(plane.position.x, plane.position.z)):
 			plane.position = Vector3(
 				wrapf(plane.position.x, bounds.position.x, bounds.end.x),
@@ -299,7 +301,8 @@ func _physics_process(delta: float) -> void:
 		var tapped := attack_pressed or Input.is_action_just_pressed(&"flight_attack")
 		if tapped or (not bomb and (_attack_held or Input.is_action_pressed(&"flight_attack"))):
 			_weapons.fire(plane.global_transform, _velocity, bomb)
-	landmarks.update_near(vehicle.position if _driving else plane.position)
+	if landmarks != null:
+		landmarks.update_near(vehicle.position if _driving else plane.position)
 	_chase_camera(true)
 
 
@@ -350,7 +353,7 @@ func _fly(stick: Vector2, delta: float) -> void:
 		_landing_ready = (
 			stick.y <= 0.22
 			and _velocity.y > -8.8 and _velocity.y <= 0.45
-			and _velocity.dot(-plane.global_basis.z) > 0.0 and airspeed <= AIRSPEED + 3.0
+			and _velocity.dot(-plane.global_basis.z) > 0.0 and airspeed <= world.flight_airspeed(false) + 3.0
 			and absf(_pitch) < deg_to_rad(14.0) and absf(_bank) < 1.65 * vehicle.flight_profile.max_bank
 			and _approach_supported(surface)
 			and _gear_clearance(surface) > _descent_stopping_distance(surface.normal) + SWEEP_MARGIN
@@ -365,7 +368,7 @@ func _fly(stick: Vector2, delta: float) -> void:
 
 func _cruise(stick: Vector2, delta: float) -> void:
 	_steer(stick.y * FULL_PITCH, -stick.x * FULL_BANK, delta)
-	var target := -plane.global_basis.z * AIRSPEED
+	var target := -plane.global_basis.z * world.flight_airspeed(false)
 	_velocity = _velocity.move_toward(target, 13.0 * delta) if _recovering else target
 	_recovering = _velocity != target
 
@@ -702,6 +705,7 @@ func set_paused(value: bool) -> void:
 	if value == paused:
 		return
 	paused = value
+	world.process_mode = Node.PROCESS_MODE_DISABLED if value else Node.PROCESS_MODE_INHERIT
 	_attack_held = false
 	_attack_queued = false
 	if _driving and not _road_staged:
@@ -723,21 +727,23 @@ func calibrate() -> void:
 func restart(reset_scenery := false) -> void:
 	if _driving:
 		_leave_ground()
+	set_paused(false)
 	if vehicle != null:
 		vehicle.repair_damage()
 		if reset_scenery:
 			_weapons.clear()
-			(get_node("PortAlder") as PortAlder).reset_road_props()
-	paused = false
+	if reset_scenery:
+		world.reset_road_props()
 	crashed = false
 	phase = Phase.AIRBORNE
 	_crash_time = 0.0
 	_pitch = 0.0
 	_bank = 0.0
 	_heading = 0.0
-	airspeed = AIRSPEED if vehicle != null else BIRD_AIRSPEED
+	var start := world.flight_start_position()
+	airspeed = world.flight_airspeed(bird != null)
 	_velocity = Vector3.FORWARD * airspeed
-	_altitude = AIR_START.y
+	_altitude = start.y
 	_recovering = false
 	_landing_ready = false
 	_landing_touchdown_pending = false
@@ -752,11 +758,12 @@ func restart(reset_scenery := false) -> void:
 	_attack_held = false
 	_attack_queued = false
 	plane.collision_mask = _flight_mask
-	plane.transform = Transform3D(Basis.IDENTITY, AIR_START)
+	plane.transform = Transform3D(Basis.IDENTITY, start)
 	plane.reset_physics_interpolation()
 	if bird != null:
 		bird.reset_pose()
 	_visual.show()
 	_burst.hide()
-	landmarks.update_near(plane.position)
+	if landmarks != null:
+		landmarks.update_near(plane.position)
 	_chase_camera(false)

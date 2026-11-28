@@ -24,6 +24,7 @@ const DEFAULT_PAINT: Array[Color] = [
 	Color("25b5ac"), Color("e45035"), Color("fff0cd"), Color("f8bb39"),
 	Color("e45035"), Color("f8bb39"), Color("f8bb39"), Color("25b5ac"),
 	Color("fff0cd"), Color("4f6050"),
+	Color("f8bb39"), Color("25b5ac"),
 ]
 const AIRCRAFT_KINDS := {
 	10: AIRPLANE.Kind.SINGLE, 11: AIRPLANE.Kind.BIPLANE,
@@ -49,6 +50,7 @@ const FLIGHT_SPEEDS: Array[Vector2] = [
 	Vector2(7.5, 6), Vector2(13, 15), Vector2(7, 5.5), Vector2(14, 16),
 	Vector2(14, 16), Vector2(10.5, 9), Vector2(13, 15), Vector2(4.2, 3),
 	Vector2(5.5, 4), Vector2(10.5, 9), Vector2(13, 15), Vector2(16, 18),
+	Vector2(17, 19), Vector2(13, 15),
 ]
 const BOOST_VEHICLES := [
 	VEHICLE_BODYWORK.Kind.BAGGAGE_TUG, VEHICLE_BODYWORK.Kind.STREET_SWEEPER,
@@ -340,14 +342,21 @@ func _ready() -> void:
 		_steering_response = maxf(6.0, size.z * 1.7)
 		_wheel_radius = spec.radius
 		_body_lean = spec.lean
-		_road_grip = 11.5 if vehicle_index == VEHICLE_BODYWORK.Kind.FAMILY_SEDAN else 9.0
-		if vehicle_index == VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
-			_grip_axle_z = -float(spec.rear_axle)
-		elif vehicle_index == VEHICLE_BODYWORK.Kind.FORKLIFT:
-			_grip_axle_z = -float(spec.front_axle)
+		match vehicle_index:
+			VEHICLE_BODYWORK.Kind.FAMILY_SEDAN:
+				_road_grip = 11.5
+			VEHICLE_BODYWORK.Kind.PASSENGER_VAN:
+				_grip_axle_z = -float(spec.rear_axle)
+			VEHICLE_BODYWORK.Kind.FORKLIFT:
+				_grip_axle_z = -float(spec.front_axle)
+			VEHICLE_BODYWORK.Kind.METRO_TAXI:
+				_road_grip = 11.2
+			VEHICLE_BODYWORK.Kind.METRO_BUS:
+				_road_grip = 8.6
+				_sliding_grip = 2.2
 		_speed_limit = spec.get("speed_limit", INF)
-		chase_scale = clampf(size.z / 4.35, 0.96, 1.52)
-		cockpit_eye = Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92)
+		chase_scale = spec.get("chase_scale", clampf(size.z / 4.35, 0.96, 1.52))
+		cockpit_eye = spec.get("cockpit_eye", Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92))
 	flight_profile = FlightProfile.new(vehicle_index, size.z)
 	if not _paint_selected:
 		_paint_color = DEFAULT_PAINT[vehicle_index]

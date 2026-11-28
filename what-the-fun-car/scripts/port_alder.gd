@@ -13,6 +13,8 @@ const SAND := Color("e9cf9b")
 const PAINT := Color("fff0ce")
 const GOLD := Color("e6b659")
 const FLIGHT_DEPTH_STEP := 4.0 / 16777216.0
+const FLIGHT_VEHICLE_AIRSPEED := 37.0
+const FLIGHT_BIRD_AIRSPEED := 18.0
 const ISLAND_SURFACE_Y := -0.04
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
@@ -252,6 +254,30 @@ func destination_shore() -> Array:
 
 func destination_bounds() -> Rect2:
 	return Layout.BOUNDS
+
+
+func flight_start_position() -> Vector3:
+	return Vector3(-32.0, 54.0, 194.0)
+
+
+func flight_bounds() -> Rect2:
+	return Layout.BOUNDS.grow(64.0)
+
+
+func flight_wrap_bounds() -> bool:
+	return true
+
+
+func flight_show_landmarks() -> bool:
+	return true
+
+
+func flight_landmark_altitude() -> float:
+	return 18.0
+
+
+func flight_airspeed(is_bird: bool) -> float:
+	return FLIGHT_BIRD_AIRSPEED if is_bird else FLIGHT_VEHICLE_AIRSPEED
 
 
 func district_at(point: Vector2) -> String:

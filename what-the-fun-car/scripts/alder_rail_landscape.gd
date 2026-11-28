@@ -3,7 +3,11 @@ extends Node3D
 const Stock = preload("res://scripts/alder_rail_stock.gd")
 const Water = preload("res://scripts/course_water.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
-const CELL_SIZE := 96.0
+const CELL_SIZE := 128.0
+const CLEARANCE_CELL := 24.0
+const PLATFORM_CENTER := 18.0
+const PLATFORM_LENGTH := 56.0
+const ALDER_PLATFORM_LENGTH := 60.0
 const CREAM := Color("fff0cc")
 const INK := Color("203d43")
 const TEAL := Color("3f7771")
@@ -15,9 +19,11 @@ const STEEL := Color("b1bbb5")
 const GAUGE_HALF := 0.7575
 
 var _queue_frames: Dictionary[String, Transform3D] = {}
-var _orchard_platform: Transform3D
+var _shore: PackedVector2Array
 var _cells: Dictionary = {}
 var _primitives: Dictionary = {}
+var _clearance_grid: Dictionary[Vector2i, Array] = {}
+var _footprint_grid: Dictionary[Vector2i, Array] = {}
 var _points: Array[Node3D] = []
 var _blades: Array[Array] = []
 var _paddles: Array[Node3D] = []
@@ -28,6 +34,8 @@ var _network: RefCounted
 var _material: StandardMaterial3D
 var _rng := RandomNumberGenerator.new()
 var _sail_pivot: Node3D
+var _smoke_pivots: Array[Node3D] = []
+var _animation_clock := 0.0
 
 
 func build(network: RefCounted) -> void:
@@ -37,17 +45,13 @@ func build(network: RefCounted) -> void:
 	_material.vertex_color_use_as_albedo = true
 	_material.vertex_color_is_srgb = true
 	_material.roughness = 0.86
+	_build_clearance_grid()
 	_ground()
 	_tracks(network)
 	_diamonds(network)
-	_station(network.curves[0])
 	_service_stations(network)
-	_orchard()
-	_brickworks()
-	_harbour()
-	_marsh()
+	_river()
 	_landscape()
-	_farm_details()
 	_flush()
 	_build_points(network)
 	update_points(network, -1)
@@ -55,7 +59,8 @@ func build(network: RefCounted) -> void:
 
 
 func _part(kind: int, tint: Color, center: Vector3, size: Vector3, orientation := Basis.IDENTITY, detail := false) -> void:
-	if not _primitives.has(kind):
+	var key := Vector2i(kind, tint.to_rgba32())
+	if not _primitives.has(key):
 		var primitive: PrimitiveMesh
 		if kind == 0:
 			primitive = BoxMesh.new()
@@ -67,57 +72,52 @@ func _part(kind: int, tint: Color, center: Vector3, size: Vector3, orientation :
 			cylinder.bottom_radius = 0.5
 			cylinder.height = 1.0
 			primitive = cylinder
-		_primitives[kind] = primitive.get_mesh_arrays()
-	_append(_primitives[kind], Transform3D(orientation * Basis.from_scale(size), center), tint, detail)
+		var arrays := primitive.get_mesh_arrays()
+		var colors := PackedColorArray()
+		colors.resize(arrays[Mesh.ARRAY_VERTEX].size())
+		colors.fill(tint)
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_TEX_UV] = null
+		arrays[Mesh.ARRAY_TANGENT] = null
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_primitives[key] = mesh
+	_append_mesh(_primitives[key], Transform3D(orientation * Basis.from_scale(size), center), detail)
 
 
 func _append(source: Array, transform: Transform3D, tint: Color, detail: bool) -> void:
+	var colors := PackedColorArray()
+	var vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
+	var input_colors: PackedColorArray = source[Mesh.ARRAY_COLOR] if source[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+	for index in vertices.size():
+		colors.append(tint if input_colors.is_empty() else input_colors[index] * tint)
+	source[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, source)
+	_append_mesh(mesh, transform, detail)
+
+
+func _append_mesh(mesh: ArrayMesh, transform: Transform3D, detail: bool) -> void:
 	var key := Vector3i(floori(transform.origin.x / CELL_SIZE), floori(transform.origin.z / CELL_SIZE), int(detail))
 	if not _cells.has(key):
-		_cells[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(), "i": PackedInt32Array()}
-	var cell: Dictionary = _cells[key]
-	var vertices: PackedVector3Array = cell.v
-	var normals: PackedVector3Array = cell.n
-	var colors: PackedColorArray = cell.c
-	var indices: PackedInt32Array = cell.i
-	var offset := vertices.size()
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_cells[key] = surface
 	var origin := Vector3((key.x + 0.5) * CELL_SIZE, 0, (key.y + 0.5) * CELL_SIZE)
-	var normal_basis := transform.basis.inverse().transposed()
-	var input_vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
-	var input_normals: PackedVector3Array = source[Mesh.ARRAY_NORMAL]
-	var input_colors: PackedColorArray = source[Mesh.ARRAY_COLOR] if source[Mesh.ARRAY_COLOR] != null else PackedColorArray()
-	for index in input_vertices.size():
-		vertices.append(transform * input_vertices[index] - origin)
-		normals.append((normal_basis * input_normals[index]).normalized())
-		colors.append(tint if input_colors.is_empty() else input_colors[index] * tint)
-	var input_indices: PackedInt32Array = source[Mesh.ARRAY_INDEX]
-	for index in input_indices:
-		indices.append(offset + index)
-	cell.v = vertices
-	cell.n = normals
-	cell.c = colors
-	cell.i = indices
+	transform.origin -= origin
+	_cells[key].append_from(mesh, 0, transform)
 
 
 func _flush() -> void:
 	for key: Vector3i in _cells:
-		var cell: Dictionary = _cells[key]
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = cell.v
-		arrays[Mesh.ARRAY_NORMAL] = cell.n
-		arrays[Mesh.ARRAY_COLOR] = cell.c
-		arrays[Mesh.ARRAY_INDEX] = cell.i
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var instance := MeshInstance3D.new()
 		instance.name = "RailDetail_%d_%d" % [key.x, key.y] if key.z == 1 else "RailLandscape_%d_%d" % [key.x, key.y]
 		instance.position = Vector3((key.x + 0.5) * CELL_SIZE, 0, (key.y + 0.5) * CELL_SIZE)
-		instance.mesh = mesh
+		instance.mesh = _cells[key].commit()
 		instance.material_override = _material
 		if key.z == 1:
-			instance.visibility_range_end = 165.0
-			instance.visibility_range_end_margin = 18.0
+			instance.visibility_range_end = 205.0
+			instance.visibility_range_end_margin = 25.0
 		add_child(instance)
 	_cells.clear()
 	_primitives.clear()
@@ -134,20 +134,24 @@ func _ground() -> void:
 	var sea := MeshInstance3D.new()
 	sea.name = "AlderSound"
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(2400, 2100)
+	plane.size = Vector2(7000, 5600)
 	sea.mesh = plane
 	sea.material_override = ocean
 	sea.position.y = -1.45
 	add_child(sea)
-	var outline := PackedVector2Array([
-		Vector2(-438, -166), Vector2(-388, -210), Vector2(-218, -221), Vector2(-84, -200),
-		Vector2(59, -209), Vector2(229, -220), Vector2(389, -201), Vector2(438, -132),
-		Vector2(445, 18), Vector2(428, 174), Vector2(341, 239), Vector2(143, 248),
-		Vector2(-39, 237), Vector2(-228, 246), Vector2(-385, 225), Vector2(-445, 132)
+	_shore = PackedVector2Array([
+		Vector2(-1320, -260), Vector2(-1250, -540), Vector2(-1040, -670), Vector2(-840, -720),
+		Vector2(-650, -650), Vector2(-420, -730), Vector2(-130, -690), Vector2(100, -760),
+		Vector2(360, -680), Vector2(570, -730), Vector2(830, -670), Vector2(980, -580),
+		Vector2(1210, -500), Vector2(1320, -230), Vector2(1270, 30), Vector2(1320, 210),
+		Vector2(1200, 480), Vector2(1040, 670), Vector2(800, 710), Vector2(570, 650),
+		Vector2(330, 750), Vector2(80, 690), Vector2(-170, 760), Vector2(-390, 680),
+		Vector2(-620, 730), Vector2(-870, 670), Vector2(-1060, 610), Vector2(-1180, 430),
+		Vector2(-1290, 260), Vector2(-1230, 80)
 	])
-	_landform(outline, Vector3.ZERO, Vector2(1.025, -2.6), Vector2(1.0, -0.08), Color("d2c29b"), Color("9ead7e"), false)
-	_landform(outline, Vector3.ZERO, Vector2(1.045, -3.7), Vector2(1.025, -2.6), Color("647c75"), Color("bcb18d"))
-	_field_ground(outline)
+	_landform(_shore, Vector3.ZERO, Vector2(1.025, -2.6), Vector2(1.0, -0.08), Color("d2c29b"), Color("9ead7e"), false)
+	_landform(_shore, Vector3.ZERO, Vector2(1.045, -3.7), Vector2(1.025, -2.6), Color("647c75"), Color("bcb18d"))
+	_field_ground(_shore)
 
 
 func _landform(outline: PackedVector2Array, center: Vector3, lower: Vector2, upper: Vector2, side: Color, top: Color, cap := true) -> void:
@@ -190,31 +194,29 @@ func _landform(outline: PackedVector2Array, center: Vector3, lower: Vector2, upp
 
 
 func _field_ground(outline: PackedVector2Array) -> void:
-	var parcels := [
-		[PackedVector2Array([Vector2(-206, 165), Vector2(-67, 120), Vector2(122, 166), Vector2(178, 239), Vector2(-202, 237)]), Color("c0b579")],
-		[PackedVector2Array([Vector2(-146, 83), Vector2(-36, 21), Vector2(77, 58), Vector2(103, 129), Vector2(-22, 149)]), Color("85986c")],
-		[PackedVector2Array([Vector2(174, -140), Vector2(341, -164), Vector2(409, -85), Vector2(390, 127), Vector2(252, 141), Vector2(215, 24)]), Color("b3b77d")],
-		[PackedVector2Array([Vector2(-401, -128), Vector2(-272, -171), Vector2(-167, -112), Vector2(-189, -42), Vector2(-324, -32)]), Color("829a7b")],
-		[PackedVector2Array([Vector2(-122, -171), Vector2(30, -186), Vector2(173, -137), Vector2(117, -77), Vector2(-30, -93)]), Color("a5b68d")],
-		[PackedVector2Array([Vector2(-72, -40), Vector2(103, -54), Vector2(142, 38), Vector2(9, 54), Vector2(-82, 11)]), Color("b4ac7f")]
-	]
-	for x in range(-450, 450, 18):
-		for z in range(-234, 252, 18):
-			var tile := PackedVector2Array([Vector2(x,z), Vector2(x + 18,z), Vector2(x + 18,z + 18), Vector2(x,z + 18)])
-			for polygon: PackedVector2Array in Geometry2D.intersect_polygons(outline, tile):
+	for x in range(-1344, 1344, 48):
+		for z in range(-768, 768, 48):
+			var tile := PackedVector2Array([Vector2(x, z), Vector2(x + 48, z), Vector2(x + 48, z + 48), Vector2(x, z + 48)])
+			var inside := 0
+			for corner in tile:
+				inside += int(Geometry2D.is_point_in_polygon(corner, outline))
+			var polygons: Array[PackedVector2Array] = []
+			if inside == 4:
+				polygons.append(tile)
+			else:
+				polygons = Geometry2D.intersect_polygons(outline, tile)
+			for polygon in polygons:
 				var vertices := PackedVector3Array()
 				var normals := PackedVector3Array()
 				var colors := PackedColorArray()
 				for point in polygon:
-					var color := Color("9ead7e")
-					for parcel: Array in parcels:
-						if Geometry2D.is_point_in_polygon(point, parcel[0]):
-							color = parcel[1]
-					var shore_distance := 10000.0
-					for edge in outline.size():
-						shore_distance = minf(shore_distance, point.distance_to(Geometry2D.get_closest_point_to_segment(point, outline[edge], outline[(edge + 1) % outline.size()])))
-					color = Color("d5c59e").lerp(color, smoothstep(5.0, 18.0, shore_distance))
-					vertices.append(Vector3(point.x, -0.08, point.y))
+					var color := _ground_color(point)
+					if inside < 4:
+						var shore_distance := INF
+						for edge in outline.size():
+							shore_distance = minf(shore_distance, point.distance_to(Geometry2D.get_closest_point_to_segment(point, outline[edge], outline[(edge + 1) % outline.size()])))
+						color = Color("d5c59e").lerp(color, smoothstep(8.0, 25.0, shore_distance))
+					vertices.append(Vector3(point.x - x - 24, -0.08, point.y - z - 24))
 					normals.append(Vector3.UP)
 					colors.append(color)
 				var arrays: Array = []
@@ -223,7 +225,32 @@ func _field_ground(outline: PackedVector2Array) -> void:
 				arrays[Mesh.ARRAY_NORMAL] = normals
 				arrays[Mesh.ARRAY_COLOR] = colors
 				arrays[Mesh.ARRAY_INDEX] = Geometry2D.triangulate_polygon(polygon)
-				_append(arrays, Transform3D.IDENTITY, Color.WHITE, false)
+				_append(arrays, Transform3D(Basis.IDENTITY, Vector3(x + 24, 0, z + 24)), Color.WHITE, false)
+
+
+func _ground_color(point: Vector2) -> Color:
+	var color := Color("91a67c")
+	if point.x < -860.0:
+		color = Color("b7b798")
+	elif point.y > 320.0:
+		if point.x > 240.0 and point.x < 840.0:
+			color = Color("c7b96f")
+		elif point.x > -840.0 and point.x < -240.0:
+			color = Color("93ad72")
+		elif absf(point.x) <= 240.0:
+			color = Color("b5b68d")
+	elif point.y < -280.0:
+		color = Color("668579") if point.x < -240.0 else Color("536f61")
+	elif point.x > 540.0 and point.x < 920.0 and absf(point.y) < 220.0:
+		color = Color("bc9d71")
+	elif point.x < -540.0 and point.x > -860.0 and absf(point.y) < 220.0:
+		color = Color("899b79")
+	elif absf(point.x) < 220.0 and point.y < -70.0:
+		color = Color("a99b7b")
+	elif point.y > -80.0 and point.y < 220.0:
+		color = Color("9cb48a")
+	var variation := sin(point.x * 0.025) * cos(point.y * 0.033) * 0.025
+	return color.lightened(variation)
 
 
 func set_active(active: bool) -> void:
@@ -231,118 +258,181 @@ func set_active(active: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	_animation_clock += delta
 	_sail_pivot.rotate_z(delta * 0.16)
-
-
-func _frame(curve: Curve3D, distance: float) -> Transform3D:
-	var length := curve.get_baked_length()
-	var position := curve.sample_baked(clampf(distance, 0, length), true)
-	var ahead := curve.sample_baked(clampf(distance + 0.5, 0, length), true)
-	var behind := curve.sample_baked(clampf(distance - 0.5, 0, length), true)
-	return Transform3D(Basis.looking_at((ahead - behind).normalized()), position)
+	for index in _smoke_pivots.size():
+		var puff := _smoke_pivots[index]
+		puff.position.y = puff.get_meta("base_y") + fposmod(_animation_clock * 1.3 + index * 1.8, 12.0)
+		puff.position.x = sin(_animation_clock * 0.3 + index) * 2.0
+		puff.scale = Vector3.ONE * (1.0 + fposmod(_animation_clock * 0.16 + index * 0.2, 1.0))
 
 
 func _tracks(network: RefCounted) -> void:
-	var sleeper_positions: Dictionary = {}
+	var sleeper_positions: Dictionary[Vector2i, bool] = {}
+	var sleeper_cells: Dictionary[Vector2i, Array] = {}
+	var rail_cells: Dictionary[Vector2i, Array] = {}
 	for edge in network.curves.size():
 		var curve: Curve3D = network.curves[edge]
-		var length := curve.get_baked_length()
-		var count := ceili(length / 2.5)
-		for step in count:
-			var a := _frame(curve, float(step) * length / count)
-			var b := _frame(curve, float(step + 1) * length / count)
-			_beam(Color("9b9d88"), a.origin + Vector3.DOWN * 0.22, b.origin + Vector3.DOWN * 0.22, 3.4, 0.17)
-			for side: float in [-1.0, 1.0]:
-				var from := a.origin + a.basis.x * GAUGE_HALF * side
-				var to := b.origin + b.basis.x * GAUGE_HALF * side
-				_beam(INK, from + Vector3.DOWN * 0.09, to + Vector3.DOWN * 0.09, 0.14, 0.11)
-				_beam(STEEL, from + Vector3.DOWN * 0.025, to + Vector3.DOWN * 0.025, 0.08, 0.05)
+		var length: float = network.lengths[edge]
+		var count := ceili(length / 4.0)
+		var start := curve.sample_baked(0.0)
+		for step in range(1, count + 1):
+			var end := curve.sample_baked(step * length / count)
+			var direction := end - start
+			var basis := Basis.looking_at(direction.normalized()).scaled_local(Vector3(1, 1, direction.length()))
+			_store_track_part(rail_cells, Transform3D(basis, (start + end) * 0.5))
+			start = end
+		var previous := curve.sample_baked(0.0)
+		var current := previous
 		for step in ceili(length / 0.84):
-			var pose := _frame(curve, step * 0.84)
-			var key := Vector2i(roundi(pose.origin.x * 2.0), roundi(pose.origin.z * 2.0))
-			if sleeper_positions.has(key):
-				continue
-			sleeper_positions[key] = true
-			_part(0, WOOD, pose.origin + Vector3.DOWN * 0.185, Vector3(2.62, 0.14, 0.22), pose.basis, true)
-		for step in range(1, floori(length / 90.0)):
-			var pose := _frame(curve, step * 90.0)
+			var next := curve.sample_baked(minf((step + 1) * 0.84, length))
+			var key := Vector2i(roundi(current.x * 2.0), roundi(current.z * 2.0))
+			if not sleeper_positions.has(key):
+				sleeper_positions[key] = true
+				var basis := Basis.looking_at((next - previous).normalized())
+				_store_track_part(sleeper_cells, Transform3D(basis, current + Vector3.DOWN * 0.185))
+			previous = current
+			current = next
+		for step in range(1, floori(length / 120.0)):
+			var pose: Transform3D = network.edge_frame(edge, step * 120.0)
 			_part(0, CREAM, pose * Vector3(3.0, 0.29, 0), Vector3(0.18, 1.2, 0.18), pose.basis, true)
 			_part(0, INK, pose * Vector3(3.0, 0.80, 0), Vector3(0.22, 0.18, 0.22), pose.basis, true)
 
+	var sleeper_mesh := BoxMesh.new()
+	sleeper_mesh.size = Vector3(2.62, 0.14, 0.22)
+	var sleeper_material := StandardMaterial3D.new()
+	sleeper_material.albedo_color = WOOD
+	sleeper_material.roughness = 0.88
+	_flush_track_parts(rail_cells, _rail_section(), _material, "RailAlignment", 0.0)
+	_flush_track_parts(sleeper_cells, sleeper_mesh, sleeper_material, "RailSleepers", 205.0)
+
+
+func _rail_section() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sections: Array[Array] = [[Vector3(0, -0.22, 0), Vector3(3.4, 0.17, 1.015), Color("9b9d88")]]
+	for side: float in [-1.0, 1.0]:
+		sections.append([Vector3(GAUGE_HALF * side, -0.09, 0), Vector3(0.14, 0.11, 1.015), INK])
+		sections.append([Vector3(GAUGE_HALF * side, -0.025, 0), Vector3(0.08, 0.05, 1.015), STEEL])
+	for section in sections:
+		var box := BoxMesh.new()
+		box.size = section[1]
+		var arrays := box.get_mesh_arrays()
+		var colors := PackedColorArray()
+		colors.resize(arrays[Mesh.ARRAY_VERTEX].size())
+		colors.fill(section[2])
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_TEX_UV] = null
+		arrays[Mesh.ARRAY_TANGENT] = null
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		surface.append_from(mesh, 0, Transform3D(Basis.IDENTITY, section[0]))
+	return surface.commit()
+
+
+func _store_track_part(cells: Dictionary[Vector2i, Array], pose: Transform3D) -> void:
+	var cell := Vector2i(floori(pose.origin.x / CELL_SIZE), floori(pose.origin.z / CELL_SIZE))
+	if not cells.has(cell):
+		cells[cell] = []
+	pose.origin -= Vector3((cell.x + 0.5) * CELL_SIZE, 0, (cell.y + 0.5) * CELL_SIZE)
+	cells[cell].append(pose)
+
+
+func _flush_track_parts(cells: Dictionary[Vector2i, Array], mesh: Mesh, material: StandardMaterial3D, node_name: String, view_distance: float) -> void:
+	for cell in cells:
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = mesh
+		var transforms: Array = cells[cell]
+		instances.instance_count = transforms.size()
+		for index in transforms.size():
+			instances.set_instance_transform(index, transforms[index])
+		var batch := MultiMeshInstance3D.new()
+		batch.name = "%s_%d_%d" % [node_name, cell.x, cell.y]
+		batch.multimesh = instances
+		batch.material_override = material
+		batch.position = Vector3((cell.x + 0.5) * CELL_SIZE, 0, (cell.y + 0.5) * CELL_SIZE)
+		batch.visibility_range_end = view_distance
+		batch.visibility_range_end_margin = 25.0
+		add_child(batch)
+
 
 func _diamonds(network: RefCounted) -> void:
-	var first: Curve3D = network.curves[2]
-	var second: Curve3D = network.curves[5]
-	var previous := Vector3.INF
-	for metre in ceili(first.get_baked_length()):
-		var frame := _frame(first, float(metre))
-		var other := second.get_closest_point(frame.origin)
-		if frame.origin.distance_to(other) > 0.65 or frame.origin.distance_to(previous) < 30.0:
-			continue
-		previous = frame.origin
-		_part(0, WOOD, frame.origin + Vector3.DOWN * 0.16, Vector3(5.5, 0.12, 7.5), frame.basis, true)
-		var second_frame := _frame(second, second.get_closest_offset(other))
-		for path_frame: Transform3D in [frame, second_frame]:
+	for crossing: Dictionary in network.find_diamond_crossings():
+		var first: Transform3D = network.edge_frame(crossing.edge_a, crossing.dist_a)
+		var second: Transform3D = network.edge_frame(crossing.edge_b, crossing.dist_b)
+		_part(0, WOOD, crossing.position + Vector3.DOWN * 0.16, Vector3(7.2, 0.12, 9.0), first.basis, true)
+		for frame: Transform3D in [first, second]:
 			for side: float in [-1.0, 1.0]:
-				var center := path_frame.origin + path_frame.basis.x * side * 0.51 + Vector3.DOWN * 0.035
-				_beam(STEEL, center + path_frame.basis.z * 2.2, center - path_frame.basis.z * 2.2, 0.07, 0.05, true)
-
-
-func _station(curve: Curve3D) -> void:
-	var pose := _frame(curve, curve.get_baked_length() - 62.0)
-	var origin := pose * Vector3(7.0, -0.32, 0)
-	_part(0, Color("b6ab8e"), origin + Vector3.UP * 0.31, Vector3(9.0, 0.62, 54.0), pose.basis)
-	_part(0, CREAM, origin + pose.basis.x * -4.24 + Vector3.UP * 0.65, Vector3(0.40, 0.09, 54.0), pose.basis)
-	var canopy := origin + pose.basis.x * 2.55
-	for distance: float in [-20.0, -6.0, 8.0, 20.0]:
-		_part(1, TEAL, canopy + pose.basis.z * distance + Vector3.UP * 2.6, Vector3(0.22, 4.0, 0.22))
-	_part(0, TEAL, canopy + Vector3.UP * 4.72, Vector3(3.5, 0.28, 47.0), pose.basis)
-	_part(0, CREAM, canopy + Vector3.UP * 4.47, Vector3(3.5, 0.12, 47.0), pose.basis)
-	var house := origin + pose.basis.x * 5.8 + pose.basis.z * 7.0
-	_building(house, Vector3(9.0, 5.0, 14.0), CREAM, CORAL, pose.basis)
-	for distance: float in [-17.0, 15.0]:
-		_part(0, WOOD, origin + pose.basis.z * distance + pose.basis.x * 1.5 + Vector3.UP * 1.05, Vector3(1.4, 0.16, 3.3), pose.basis, true)
-		for end: float in [-1.2, 1.2]:
-			_part(0, INK, origin + pose.basis.z * (distance + end) + pose.basis.x * 1.5 + Vector3.UP * 0.85, Vector3(0.15, 0.6, 0.15), pose.basis, true)
-	var tower := house + pose.basis.z * 21.0
-	for side: float in [-1.0, 1.0]:
-		for back: float in [-1.0, 1.0]:
-			_part(0, INK, tower + Vector3(side * 2.1, 3.4, back * 2.1), Vector3(0.26, 6.8, 0.26))
-	_part(1, TEAL, tower + Vector3.UP * 8.1, Vector3(6.1, 3.0, 6.1))
-	_part(2, INK, tower + Vector3.UP * 10.2, Vector3(6.5, 1.3, 6.5))
+				var center := frame.origin + frame.basis.x * side * 0.51 + Vector3.DOWN * 0.035
+				_beam(STEEL, center + frame.basis.z * 3.1, center - frame.basis.z * 3.1, 0.07, 0.05, true)
 
 
 func _service_stations(network: RefCounted) -> void:
-	var boarding_paint := StandardMaterial3D.new()
-	boarding_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	boarding_paint.albedo_color = OCHRE
-	var boarding_line := PlaneMesh.new()
-	boarding_line.size = Vector2(2.56, 0.32)
-	boarding_line.material = boarding_paint
 	for station in network.stations:
 		var stop: Transform3D = network.edge_frame(station.edge, station.stop_m)
-		if station.id != "alder":
-			var platform := stop * Vector3(5.35, -0.01, 0)
-			_part(0, Color("b6ab8e"), platform, Vector3(5.3, 0.62, 36.0), stop.basis)
-			_part(0, CREAM, stop * Vector3(2.9, 0.345, 0), Vector3(0.4, 0.05, 36.0), stop.basis)
-			for along: float in [-13.0, 13.0]:
-				_part(0, TEAL, stop * Vector3(7.3, 1.15, along), Vector3(0.14, 2.3, 0.14), stop.basis)
-			if station.id == "orchard":
-				_orchard_platform = stop
-		_sign(station.label.to_upper(), stop * Vector3(6.2, 2.35, -10.0), Vector2(4.1, 0.8), stop.basis)
+		var length := ALDER_PLATFORM_LENGTH if station.id == "alder" else PLATFORM_LENGTH
+		for segment in ceili(length / 4.0):
+			var along := PLATFORM_CENTER - length * 0.5 + (segment + 0.5) * 4.0
+			var deck: Transform3D = network.edge_frame(station.edge, station.stop_m - along)
+			_part(0, WOOD if station.kind in ["lagoon", "marsh"] else Color("b6ab8e"), deck * Vector3(5.35, -0.01, 0), Vector3(5.3, 0.62, 4.10), deck.basis)
+			_part(0, CREAM, deck * Vector3(2.9, 0.325, 0), Vector3(0.4, 0.05, 4.10), deck.basis)
+		var town: bool = station.kind in ["town", "harbour"]
+		var tint := TEAL if town else WOOD
+		var roof_tint := tint
+		match station.kind:
+			"industrial":
+				tint = CORAL
+				roof_tint = INK
+			"quarry":
+				tint = OCHRE
+				roof_tint = INK
+			"valley":
+				tint = Color("a5a18c")
+				roof_tint = WOOD
+			"lagoon": roof_tint = TEAL
+			"forest": roof_tint = Color("374d4a")
+			"marsh": roof_tint = Color("8a9181")
+		var canopy_length := 46.0 if town else 15.0
+		var canopy_center := stop * Vector3(5.5, 4.25 if town else 3.7, 12.0)
+		for along: float in [-0.4, 0.4]:
+			for across: float in [-1.8, 1.8]:
+				var leg := canopy_center + stop.basis * Vector3(across, 0, along * canopy_length)
+				var leg_height := canopy_center.y - 0.62
+				leg.y = 0.62 + leg_height * 0.5
+				_part(1, tint, leg, Vector3(0.16, leg_height, 0.16), stop.basis)
+		_part(0, roof_tint, canopy_center, Vector3(5.5, 0.25, canopy_length + 2.0), stop.basis)
+		_part(0, CREAM, canopy_center + Vector3.DOWN * 0.16, Vector3(5.5, 0.10, canopy_length + 2.0), stop.basis)
+		for along: float in [-8.0, 21.0]:
+			var bench := stop * Vector3(6.3, 0.95, along)
+			_part(0, WOOD, bench, Vector3(1.1, 0.18, 3.4), stop.basis, true)
+			_part(0, tint, bench + stop.basis.x * 0.5 + Vector3.UP * 0.35, Vector3(0.14, 0.7, 3.4), stop.basis, true)
+			for end: float in [-1.3, 1.3]:
+				_part(0, INK, bench + stop.basis.z * end + Vector3.DOWN * 0.20, Vector3(0.65, 0.4, 0.14), stop.basis, true)
+			_part(1, INK, stop * Vector3(7.6, 2.3, along + 4), Vector3(0.13, 4.0, 0.13), stop.basis)
+			_part(1, CREAM, stop * Vector3(7.6, 4.4, along + 4), Vector3(0.65, 0.35, 0.65), stop.basis)
+		_sign(station.label.to_upper(), stop * Vector3(6.2, 2.35, -10.0), Vector2(5.3, 0.8), stop.basis)
 		var line: Transform3D = network.edge_frame(station.edge, station.stop_m + network.FRONT_EXTENT)
 		var line_center := line * Vector3(5.0, 0.312, 0)
 		line_center.y = 0.632
 		_part(0, Color.WHITE, line_center, Vector3(3.6, 0.024, 0.27), line.basis)
 		var queue: Transform3D = network.edge_frame(station.edge, station.stop_m + Stock.COACH_OFFSET - Stock.SERVICE_DOOR_SILL.z)
-		_queue_frames[station.id] = Transform3D(queue.basis, queue * Vector3(3.25, 0.30, 0))
-		var queue_center := _queue_frames[station.id] * Vector3(1.25, 0.012, 0)
-		_part(0, INK, queue_center, Vector3(2.8, 0.024, 0.44), queue.basis)
-		var stripe := MeshInstance3D.new()
-		stripe.mesh = boarding_line
-		stripe.transform = Transform3D(queue.basis, queue_center + Vector3.UP * 0.016)
-		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(stripe)
+		var mouth := queue * Vector3(3.25, 0.30, 0)
+		mouth.y = 0.62
+		_queue_frames[station.id] = Transform3D(queue.basis, mouth)
+		var stripe := mouth + queue.basis.x * 1.25 + Vector3.UP * 0.025
+		_part(0, INK, stripe, Vector3(2.8, 0.024, 0.44), queue.basis)
+		_part(0, OCHRE, stripe + Vector3.UP * 0.014, Vector3(2.56, 0.024, 0.32), queue.basis)
+		match station.kind:
+			"town": _town(stop, station.id)
+			"harbour": _harbour(stop)
+			"rural": _farm(stop, station.id)
+			"forest": _highland(stop)
+			"lagoon": _lagoon(stop)
+			"industrial": _brickworks(stop)
+			"valley": _valley(stop)
+			"marsh": _marsh(stop)
+			"quarry": _quarry(stop)
 
 
 func queue_mouth(station_id: String) -> Vector3:
@@ -353,140 +443,317 @@ func queue_direction(station_id: String) -> Vector3:
 	return (global_basis * _queue_frames[station_id].basis.x).normalized()
 
 
-func _building(origin: Vector3, size: Vector3, tint: Color, roof: Color, orientation := Basis.IDENTITY) -> void:
+func _building(origin: Vector3, size: Vector3, tint: Color, roof: Color, orientation := Basis.IDENTITY) -> bool:
+	if not Geometry2D.is_point_in_polygon(Vector2(origin.x, origin.z), _shore) or not _clearance(origin, Vector2(size.x, size.z).length() * 0.5 + 15.0):
+		return false
 	_part(0, tint, origin + Vector3.UP * size.y * 0.5, size, orientation)
 	for side: float in [-1.0, 1.0]:
 		var roof_basis := orientation * Basis(Vector3.FORWARD, side * 0.34)
 		_part(0, roof, origin + orientation * Vector3(side * size.x * 0.25, size.y + size.x * 0.085, 0), Vector3(size.x * 0.56, 0.3, size.z + 0.8), roof_basis)
 		for along: float in [-0.32, 0.0, 0.32]:
-			_part(0, INK, origin + orientation * Vector3(side * (size.x * 0.5 + 0.03), size.y * 0.58, size.z * along), Vector3(0.08, size.y * 0.35, size.z * 0.15), orientation, true)
+			_part(0, INK, origin + orientation * Vector3(side * (size.x * 0.5 + 0.03), size.y * 0.58, size.z * along), Vector3(0.08, minf(size.y * 0.35, 2.2), size.z * 0.15), orientation, true)
+	return true
 
 
-func _tree(origin: Vector3, height: float, fruit := false) -> void:
-	_part(1, WOOD, origin + Vector3.UP * height * 0.25, Vector3(0.4, height * 0.5, 0.4))
-	_part(1, LEAF, origin + Vector3.UP * height * 0.70, Vector3(height * 0.8, height * 0.68, height * 0.8))
-	_part(2, Color("769258"), origin + Vector3.UP * height * 1.04, Vector3(height * 0.68, height * 0.4, height * 0.68))
-	if fruit:
+func _tree(origin: Vector3, height: float, species := "orchard") -> void:
+	if not Geometry2D.is_point_in_polygon(Vector2(origin.x, origin.z), _shore) or not _clearance(origin, height * 0.48 + 10.0):
+		return
+	_part(1, Color("d1c9ad") if species == "birch" else WOOD, origin + Vector3.UP * height * 0.25, Vector3(0.45, height * 0.5, 0.45))
+	match species:
+		"pine":
+			for layer in range(3):
+				var breadth := height * (0.63 - layer * 0.14)
+				_part(2, Color("284b45").lightened(layer * 0.055), origin + Vector3.UP * height * (0.42 + layer * 0.23), Vector3(breadth, height * 0.52, breadth))
+		"birch":
+			_part(1, OCHRE if int(origin.x) % 2 == 0 else CORAL, origin + Vector3.UP * height * 0.75, Vector3(height * 0.48, height * 0.7, height * 0.48))
+			for band in range(4):
+				_part(0, INK, origin + Vector3.UP * (1.0 + band * height * 0.1), Vector3(0.48, 0.10, 0.48), Basis.IDENTITY, true)
+		"willow":
+			_part(1, Color("708e74"), origin + Vector3.UP * height * 0.70, Vector3(height * 0.95, height * 0.55, height * 0.95))
+			for side: float in [-1.0, 1.0]:
+				_part(2, Color("8da584"), origin + Vector3(side * height * 0.31, height * 0.51, 0), Vector3(height * 0.4, height * 0.75, height * 0.45), Basis(Vector3.RIGHT, PI))
+		_:
+			_part(1, LEAF, origin + Vector3.UP * height * 0.70, Vector3(height * 0.8, height * 0.68, height * 0.8))
+			_part(2, Color("769258"), origin + Vector3.UP * height * 1.04, Vector3(height * 0.68, height * 0.4, height * 0.68))
+			for side: float in [-1.0, 1.0]:
+				_part(1, OCHRE, origin + Vector3(side * height * 0.28, height * 0.69, height * 0.2), Vector3(0.35, 0.38, 0.35), Basis.IDENTITY, true)
+
+
+func _town(frame: Transform3D, id: String) -> void:
+	_building(frame * Vector3(38, -0.32, 12), Vector3(9, 5.5, 19), CREAM, CORAL, frame.basis)
+	for street in range(2):
+		var x := 57.0 + street * 42.0
+		_part(0, Color("858982"), frame * Vector3(x, -0.28, 5), Vector3(9, 0.08, 150), frame.basis)
+		for block in range(6):
+			var at := frame * Vector3(x + 17.0, -0.32, -58 + block * 26)
+			var height := 7.0 + float((block + street) % 3) * 3.8
+			var size := Vector3(12, height, 16)
+			if _building(at, size, [CREAM, Color("d5bb9c"), TEAL, Color("c7bd9e")][(block + street) % 4], INK, frame.basis):
+				_part(0, CORAL if block % 2 == 0 else OCHRE, at + frame.basis * Vector3(-7, 3, 0), Vector3(3.2, 0.15, 13), frame.basis, true)
+				_part(0, INK, at + frame.basis * Vector3(-6.1, 1.5, 0), Vector3(0.12, 2.4, 10), frame.basis, true)
+			var parked := frame * Vector3(x - 2.6, 0.25, -52 + block * 25)
+			if _clearance(parked, 13.0):
+				_car(parked, CORAL if block % 2 == 0 else TEAL, frame.basis)
+	var landmark := frame * Vector3(55, -0.32, 112)
+	if not _clearance(landmark, 24.0):
+		return
+	if id == "east":
+		_lighthouse(landmark)
+	else:
+		_part(0, CREAM, landmark + Vector3.UP * 13, Vector3(7, 26, 7), frame.basis)
+		_part(2, INK, landmark + Vector3.UP * 28, Vector3(11, 7, 11), frame.basis)
 		for side: float in [-1.0, 1.0]:
-			_part(1, OCHRE, origin + Vector3(side * height * 0.28, height * 0.69, height * 0.2), Vector3(0.35, 0.38, 0.35), Basis.IDENTITY, true)
+			var face := landmark + frame.basis * Vector3(0, 22, side * 3.58)
+			_part(1, OCHRE, face, Vector3(3.4, 0.14, 3.4), frame.basis * Basis(Vector3.RIGHT, PI * 0.5))
+			_part(0, INK, face + frame.basis.z * side * 0.09, Vector3(0.12, 1.25, 0.10), frame.basis)
+			_part(0, INK, face + frame.basis.z * side * 0.10 + frame.basis.x * 0.4, Vector3(0.9, 0.12, 0.10), frame.basis)
 
 
-func _orchard() -> void:
-	for row in range(5):
-		for column in range(12):
-			var origin := Vector3(-124.0 + column * 18.0, 0, 181.0 + row * 10.0)
-			_tree(origin, 5.0 + float((row + column) % 3) * 0.5, true)
-	_building(Vector3(145, 0, 205), Vector3(23, 8, 17), CORAL, INK)
-	_sign("ALDER ORCHARDS", Vector3(145, 5, 196.3), Vector2(13, 1.65), Basis.IDENTITY)
-	var mill := Vector3(-167, 0, 199)
-	_part(1, CREAM, mill + Vector3.UP * 7.0, Vector3(7.0, 14.0, 7.0))
-	_part(2, CORAL, mill + Vector3.UP * 15.5, Vector3(8.1, 3.0, 8.1))
-	_part(1, INK, mill + Vector3(0, 11, -3.8), Vector3(0.4, 1.2, 0.4), Basis(Vector3.RIGHT, PI * 0.5))
+func _car(at: Vector3, color: Color, orientation: Basis) -> void:
+	_part(0, color, at + Vector3.UP * 0.6, Vector3(1.9, 0.8, 4.3), orientation, true)
+	_part(0, Color("39585b"), at + Vector3.UP * 1.25, Vector3(1.6, 0.65, 2.25), orientation, true)
+	for side: float in [-1.0, 1.0]:
+		for along: float in [-1.35, 1.35]:
+			_part(1, INK, at + orientation * Vector3(side * 0.93, 0.32, along), Vector3(0.65, 0.2, 0.65), orientation * Basis(Vector3.FORWARD, PI * 0.5), true)
+
+
+func _farm(frame: Transform3D, id: String) -> void:
+	var barn := frame * Vector3(47, -0.32, 28)
+	_building(barn, Vector3(21, 8, 18), CORAL, INK, frame.basis)
+	for silo in range(2):
+		var at := frame * Vector3(49 + silo * 10, 4.4, 56)
+		if _clearance(at, 20.0):
+			_part(1, STEEL, at, Vector3(6.4, 9.4, 6.4))
+			_part(2, INK, at + Vector3.UP * 5.3, Vector3(6.8, 1.8, 6.8))
+	for row in range(6):
+		for column in range(10):
+			var at := frame * Vector3(35 + row * 15, -0.32, -65 - column * 14)
+			if id == "orchard":
+				_tree(at, 5.0 + float(column % 3) * 0.4)
+			elif _clearance(at, 14.0):
+				_part(0, OCHRE.lightened(row * 0.012), at + Vector3.UP * 0.3, Vector3(9, 0.6, 11), frame.basis, true)
+	for index in range(8):
+		var at := frame * Vector3(27, 0.38, -54 + index * 17)
+		if _clearance(at, 13.0):
+			_part(0, WOOD, at, Vector3(0.2, 1.5, 0.2), frame.basis)
+			for height: float in [0.0, 0.5]:
+				_part(0, CREAM, at + Vector3.UP * height, Vector3(0.12, 0.13, 15), frame.basis)
+	for index in range(7):
+		var at := frame * Vector3(77 + index * 6, 0.9, 25)
+		if _clearance(at, 13.0):
+			_part(1, OCHRE, at, Vector3(3.4, 2.2, 3.4), frame.basis * Basis(Vector3.RIGHT, PI * 0.5))
+	if id == "orchard":
+		_windmill(frame * Vector3(95, -0.32, 70))
+
+
+func _windmill(at: Vector3) -> void:
+	while not _clearance(at, 22.0):
+		at.x += 24.0
+	_part(1, CREAM, at + Vector3.UP * 7, Vector3(7, 14, 7))
+	_part(2, CORAL, at + Vector3.UP * 15.5, Vector3(8.1, 3, 8.1))
 	_sail_pivot = Node3D.new()
 	_sail_pivot.name = "OrchardWindmillSails"
-	_sail_pivot.position = mill + Vector3(0, 11, -4.3)
+	_sail_pivot.position = at + Vector3(0, 11, -4.3)
 	add_child(_sail_pivot)
-	var sail_surface := SurfaceTool.new()
-	sail_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for blade in range(4):
-		var angle := TAU * blade / 4.0 + 0.28
-		var basis := Basis(Vector3.BACK, angle)
-		for frame in [false, true]:
-			var box := BoxMesh.new()
-			box.size = Vector3(0.35, 9.2, 0.28) if frame else Vector3(1.3, 7.0, 0.15)
-			var source := box.get_mesh_arrays()
-			var source_vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
-			var source_normals: PackedVector3Array = source[Mesh.ARRAY_NORMAL]
-			var offset := basis * Vector3(0 if frame else 0.6, 4.3, 0)
-			for index: int in source[Mesh.ARRAY_INDEX]:
-				sail_surface.set_color(INK if frame else OCHRE)
-				sail_surface.set_normal(basis * source_normals[index])
-				sail_surface.add_vertex(basis * source_vertices[index] + offset)
+		var box := BoxMesh.new()
+		box.size = Vector3(1.15, 8.5, 0.2)
+		var arrays := box.get_mesh_arrays()
+		var colors := PackedColorArray()
+		colors.resize(arrays[Mesh.ARRAY_VERTEX].size())
+		colors.fill(OCHRE)
+		arrays[Mesh.ARRAY_COLOR] = colors
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var orientation := Basis(Vector3.BACK, blade * PI * 0.5 + 0.28)
+		surface.append_from(mesh, 0, Transform3D(orientation, orientation * Vector3(0, 4.3, 0)))
 	var sails := MeshInstance3D.new()
-	sails.mesh = sail_surface.commit()
+	sails.mesh = surface.commit()
 	sails.material_override = _material
 	_sail_pivot.add_child(sails)
-	for x: float in [-192.0, -174.0, 188.0]:
-		_part(1, OCHRE, Vector3(x, 1.25, 176), Vector3(3.8, 2.5, 3.8), Basis(Vector3.RIGHT, PI * 0.5))
 
 
-func _brickworks() -> void:
-	var origin := Vector3(60, 0, 0)
-	_part(0, Color("b6ad88"), origin + Vector3.DOWN * 0.015, Vector3(82, 0.10, 52))
-	_building(origin + Vector3(5, 0, 5), Vector3(30, 10, 19), CORAL, Color("754f43"))
-	_building(origin + Vector3(-23, 0, 6), Vector3(14, 6.0, 19), OCHRE, INK)
+func _highland(frame: Transform3D) -> void:
+	for index in range(12):
+		var at := frame * Vector3(38 + index % 3 * 28, -0.32, -70 + index / 3 * 31)
+		_building(at, Vector3(12, 5.8, 16), WOOD, Color("374d4a"), frame.basis)
+	for index in range(65):
+		var at := frame * Vector3(_rng.randf_range(18, 170), -0.32, _rng.randf_range(-160, 160))
+		_tree(at, _rng.randf_range(11, 23), "pine")
+
+
+func _lighthouse(at: Vector3) -> void:
+	if not _clearance(at, 15.0):
+		return
+	for section in range(5):
+		_part(1, CREAM if section % 2 == 0 else CORAL, at + Vector3.UP * (2 + section * 4), Vector3(6, 4, 6))
+	_part(1, INK, at + Vector3.UP * 20.4, Vector3(8, 0.6, 8))
+	_part(1, OCHRE, at + Vector3.UP * 22, Vector3(5.2, 2.5, 5.2))
+	_part(2, INK, at + Vector3.UP * 24.3, Vector3(7.1, 2.2, 7.1))
+
+
+func _harbour(frame: Transform3D) -> void:
+	_town(frame, "quay")
+	var basin := frame * Vector3(125, -0.355, -141)
+	if _clearance(basin, 55.0):
+		_part(0, Color("609fa1"), basin, Vector3(104, 0.08, 98), frame.basis)
+		_part(0, Color("79b1ae"), basin + frame.basis.z * 46.0 + Vector3.UP * 0.012, Vector3(98, 0.08, 6), frame.basis)
+	var at := frame * Vector3(73, -0.32, -105)
+	if _clearance(at, 45.0):
+		_part(0, WOOD, at, Vector3(65, 0.5, 20), frame.basis)
+		for index in range(8):
+			_part(1, INK, at + frame.basis * Vector3(-28 + index * 8, -1, 8), Vector3(0.6, 4, 0.6))
+		_building(at + frame.basis * Vector3(0, 0, -18), Vector3(27, 6, 12), TEAL, INK, frame.basis)
+		_lighthouse(at + frame.basis * Vector3(44, 0, 0))
+	for index in range(4):
+		var boat := frame * Vector3(100 + index * 15, -0.4, -130 - index * 12)
+		if _clearance(boat, 18.0):
+			_part(1, CREAM, boat, Vector3(4.7, 1.3, 13.5), frame.basis)
+			_part(0, TEAL if index % 2 == 0 else CORAL, boat + Vector3.UP, Vector3(4.1, 0.9, 6.5), frame.basis)
+			_beam(INK, boat + Vector3.UP, boat + Vector3.UP * 13, 0.13, 0.13)
+			_part(0, CREAM, boat + frame.basis * Vector3(1.5, 8, 0), Vector3(3, 9, 0.12), frame.basis)
+
+
+func _lagoon(frame: Transform3D) -> void:
+	var at := frame * Vector3(53, -0.36, 30)
+	if _clearance(at, 35.0):
+		_part(1, Color("70a69b"), at, Vector3(75, 0.10, 47))
+		_part(1, Color("87b7a6"), at + Vector3.UP * 0.02, Vector3(53, 0.10, 30))
+		_part(0, WOOD, at + Vector3.UP * 0.35, Vector3(3.5, 0.3, 45), frame.basis)
+		for index in range(8):
+			_part(0, WOOD, at + frame.basis * Vector3(1.6, 1.1, -20 + index * 6), Vector3(0.12, 1.4, 0.12), frame.basis, true)
+	_building(frame * Vector3(36, -0.32, -30), Vector3(8, 4, 11), WOOD, TEAL, frame.basis)
+
+
+func _brickworks(frame: Transform3D) -> void:
+	var at := frame * Vector3(64, -0.32, 18)
+	_building(at, Vector3(30, 10, 19), CORAL, Color("754f43"), frame.basis)
+	_building(at + frame.basis * Vector3(-28, 0, 5), Vector3(14, 6, 19), OCHRE, INK, frame.basis)
 	for chimney in range(3):
-		var point := origin + Vector3(-16 + chimney * 17, 0, -14)
+		var point := at + frame.basis * Vector3(-16 + chimney * 17, 0, -25)
+		if not _clearance(point, 18.0):
+			continue
 		var height := 22.0 + chimney * 5.0
 		_part(1, CORAL, point + Vector3.UP * height * 0.5, Vector3(3.6, height, 3.6))
 		for collar: float in [0.18, 0.77, 0.96]:
-			_part(1, OCHRE, point + Vector3.UP * height * collar, Vector3(4.0, 0.42, 4.0))
+			_part(1, OCHRE, point + Vector3.UP * height * collar, Vector3(4, 0.42, 4))
+		var smoke_root := Node3D.new()
+		smoke_root.name = "KilnSmoke%d" % chimney
+		smoke_root.position = point
+		add_child(smoke_root)
+		for index in range(3):
+			var puff := MeshInstance3D.new()
+			var shape := SphereMesh.new()
+			shape.radius = 1.7 + index * 0.5
+			shape.height = shape.radius * 1.6
+			shape.radial_segments = 8
+			shape.rings = 4
+			puff.mesh = shape
+			var material := StandardMaterial3D.new()
+			material.albedo_color = Color("b9b8a7")
+			material.roughness = 1
+			puff.material_override = material
+			puff.set_meta("base_y", height + 1.0)
+			puff.position.y = height + 1 + index * 3
+			smoke_root.add_child(puff)
+			_smoke_pivots.append(puff)
 	for row in range(3):
-		for column in range(5):
-			_part(0, CORAL if column % 2 == 0 else OCHRE, origin + Vector3(-30 + column * 8, 1.2, 25 + row * 4), Vector3(5, 2.4, 2.8))
-	_sign("ALDER BRICK & TILE", origin + Vector3(4, 7, 14.7), Vector2(24, 2), Basis.IDENTITY)
+		for column in range(6):
+			var point := at + frame.basis * Vector3(-30 + column * 9, 1.2, 29 + row * 5)
+			if _clearance(point, 14.0):
+				_part(0, CORAL if column % 2 == 0 else OCHRE, point, Vector3(5, 2.4, 2.8), frame.basis)
 
 
-func _harbour() -> void:
-	var beacon := Vector3(194, -0.08, -209)
-	_part(1, Color("a8a087"), beacon + Vector3.DOWN * 1.0, Vector3(34, 3.0, 28))
-	for section in range(5):
-		_part(1, CREAM if section % 2 == 0 else CORAL, beacon + Vector3.UP * (2.0 + section * 4.0), Vector3(6.0, 4.0, 6.0))
-	_part(1, INK, beacon + Vector3.UP * 20.4, Vector3(8.0, 0.6, 8.0))
-	_part(1, OCHRE, beacon + Vector3.UP * 22.0, Vector3(5.2, 2.5, 5.2))
-	_part(2, INK, beacon + Vector3.UP * 24.3, Vector3(7.1, 2.2, 7.1))
-	for side: float in [-1.0, 1.0]:
-		_part(0, INK, beacon + Vector3(side * 2.55, 22.0, 0), Vector3(0.18, 2.5, 5.2))
-	var wharf := Vector3(-58, -0.24, -212)
-	_part(0, WOOD, wharf, Vector3(78, 0.5, 20))
-	for index in range(9):
-		var x := wharf.x - 36 + index * 9
-		_part(1, INK, Vector3(x, -1.1, -220), Vector3(0.65, 4, 0.65))
-		_part(1, CREAM, Vector3(x, 0.65, -220), Vector3(0.8, 0.4, 0.8))
-	_building(Vector3(-58, 0, -192), Vector3(26, 6, 10), TEAL, INK)
-	_sign("NORTH QUAY", Vector3(-58, 3.7, -186.8), Vector2(17, 1.4), Basis.IDENTITY)
-	for index in range(5):
-		var origin := Vector3(-187 + index * 68.0, -0.9, -259 - (index % 2) * 31)
-		_part(1, CREAM, origin, Vector3(4.7, 1.3, 13.5), Basis.IDENTITY)
-		_part(0, TEAL if index % 2 == 0 else CORAL, origin + Vector3.UP * 1.05, Vector3(4.1, 0.9, 6.5))
-		_beam(INK, origin + Vector3.UP * 1.2, origin + Vector3.UP * 13.4, 0.13, 0.13)
-		_part(0, CREAM, origin + Vector3(1.55, 8, 0), Vector3(3.1, 9.5, 0.12), Basis(Vector3.UP, 0.38))
+func _valley(frame: Transform3D) -> void:
+	_building(frame * Vector3(35, -0.32, 24), Vector3(12, 5, 12), Color("a5a18c"), WOOD, frame.basis)
+	for index in range(32):
+		var point := frame * Vector3(_rng.randf_range(20, 115), -0.32, _rng.randf_range(-90, 90))
+		if _clearance(point, 12.0):
+			_part(1, Color("819967"), point + Vector3.UP * 0.25, Vector3(2.1, 0.5, 1.6), Basis.IDENTITY, true)
+			for flower in range(3):
+				_part(1, [CREAM, OCHRE, CORAL][flower], point + Vector3(flower * 0.35 - 0.35, 0.6, 0.1), Vector3(0.2, 0.1, 0.2), Basis.IDENTITY, true)
 
 
-func _marsh() -> void:
-	_part(1, Color("708e81"), Vector3(-228, 0.13, -1), Vector3(106, 0.05, 49))
-	_part(1, Color("779f94"), Vector3(-229, 0.19, 0), Vector3(79, 0.04, 33))
-	for index in range(85):
-		var angle := TAU * index / 85.0
-		var point := Vector3(-229 + cos(angle) * _rng.randf_range(40, 53), 0, sin(angle) * _rng.randf_range(18, 25))
-		for stalk in range(3):
-			var center := point + Vector3(stalk * 0.28, 0.6 + stalk * 0.15, 0)
-			_part(0, Color("929967"), center, Vector3(0.07, 1.2 + stalk * 0.3, 0.07), Basis(Vector3.FORWARD, 0.12), true)
-			_part(1, WOOD, center + Vector3.UP * (0.48 + stalk * 0.08), Vector3(0.14, 0.31, 0.14), Basis.IDENTITY, true)
+func _marsh(frame: Transform3D) -> void:
+	var at := frame * Vector3(48, -0.32, 35)
+	if _clearance(at, 28.0):
+		_part(1, Color("708e81"), at, Vector3(50, 0.10, 29))
+		for index in range(40):
+			var angle := TAU * index / 40.0
+			var point := at + Vector3(cos(angle) * 27, 0, sin(angle) * 16)
+			if _clearance(point, 11.0):
+				_part(0, OCHRE, point + Vector3.UP, Vector3(0.08, 2.1, 0.08), Basis.IDENTITY, true)
+				_part(1, WOOD, point + Vector3.UP * 1.9, Vector3(0.18, 0.5, 0.18), Basis.IDENTITY, true)
+	var tower := frame * Vector3(46, -0.32, -40)
+	if _clearance(tower, 21.0):
+		for x: float in [-2.5, 2.5]:
+			for z: float in [-2.5, 2.5]:
+				_part(0, WOOD, tower + Vector3(x, 4.3, z), Vector3(0.4, 8.6, 0.4))
+		_part(0, WOOD, tower + Vector3.UP * 8.5, Vector3(6.2, 0.4, 6.2))
+		_part(2, TEAL, tower + Vector3.UP * 11, Vector3(8, 3, 8))
+	for index in range(50):
+		_tree(frame * Vector3(_rng.randf_range(20, 140), -0.32, _rng.randf_range(-120, 120)), _rng.randf_range(8, 15), "birch")
+
+
+func _quarry(frame: Transform3D) -> void:
+	var at := frame * Vector3(80, -0.32, 25)
+	for terrace in range(4):
+		var center := at + frame.basis * Vector3(terrace * 17, terrace * 6, 0)
+		if _clearance(center, 90.0):
+			_part(0, Color("c8b58c").darkened(terrace * 0.055), center, Vector3(26, 12, 140 - terrace * 16), frame.basis)
+	_building(frame * Vector3(35, -0.32, -40), Vector3(16, 8, 24), Color("a89a7c"), INK, frame.basis)
+	var conveyor := frame * Vector3(68, 3.5, -45)
+	if _clearance(conveyor, 30.0):
+		_part(0, INK, conveyor, Vector3(35, 0.5, 3.5), frame.basis * Basis(Vector3.FORWARD, -0.2))
+		for x: float in [-11.0, 0.0, 11.0]:
+			_part(0, STEEL, conveyor + frame.basis * Vector3(x, -2.0, 0), Vector3(0.35, 4, 0.35))
+
+
+func _river() -> void:
+	var previous := Vector3(75 + sin(-650.0 * 0.007) * 75, -0.035, -650)
+	for z in range(-630, 651, 20):
+		var point := Vector3(75 + sin(z * 0.007) * 75, -0.035, z)
+		_beam(Color("569fba"), previous, point, 9.0, 0.035)
+		var direction := (point - previous).normalized()
+		var across := Vector3(-direction.z, 0, direction.x)
+		for side: float in [-1.0, 1.0]:
+			var bank := (previous + point) * 0.5 + across * side * 6.0
+			if _clearance(bank, 10.0):
+				_beam(Color("a5ad94"), previous + across * side * 6, point + across * side * 6, 2.6, 0.16)
+			if z % 60 == 30:
+				_tree(bank + across * side * 11, _rng.randf_range(8, 13), "willow")
+		previous = point
 
 
 func _landscape() -> void:
-	for index in range(30):
-		var point := Vector3(_rng.randf_range(-390, 390), 0, _rng.randf_range(-175, 207))
-		if not _clearance(point, 15.0):
-			continue
-		if point.distance_to(Vector3(60, 0, 0)) < 65.0 or point.distance_to(Vector3(-229, 0, 0)) < 65.0:
-			continue
-		_tree(point, _rng.randf_range(6, 11))
-	for index in range(9):
-		var center := Vector3(-573 + index * 149.0, -2.6, 420 + sin(index * 1.7) * 80)
-		var outline := PackedVector2Array()
-		for corner in range(9):
-			var angle := TAU * corner / 9.0
-			outline.append(Vector2(cos(angle) * _rng.randf_range(65, 110), sin(angle) * _rng.randf_range(60, 90)))
-		if index % 3 == 0:
-			_ridge(center, 140.0, 82.0, 56.0 + index * 4.0)
+	for index in range(900):
+		var point := Vector3(_rng.randf_range(-1210, 1210), 0, _rng.randf_range(-610, 610))
+		var species := "orchard"
+		if point.z < -280.0 and absf(point.x) < 380.0:
+			species = "pine"
+		elif point.x < -520.0 and absf(point.z) < 240.0:
+			species = "birch"
+		elif absf(point.z) < 220.0:
+			species = "willow"
+		if point.x > 540.0 and absf(point.z) < 220.0:
+			if _clearance(point, 16.0):
+				_part(1, Color("9c987e"), point + Vector3.UP * 1.5, Vector3(4.5, 3.7, 3.5), Basis(Vector3.UP, index * 0.6))
 		else:
-			_landform(outline, center, Vector2(1, 0), Vector2(0.25 + index * 0.015, _rng.randf_range(35, 63)), Color("788e7b"), Color("8fa084"))
-	for index in range(6):
-		var center := Vector3(-400 + index * 173.0, -1.5, -451 - index % 3 * 47)
+			_tree(point, _rng.randf_range(7, 16), species)
+	for side: float in [-1.0, 1.0]:
+		for index in range(12):
+			var center := Vector3(-1650 + index * 300, -2.6, side * (1120 + sin(index * 1.7) * 150))
+			_ridge(center, 450.0, 300.0, 170.0 + float(index % 4) * 48.0)
+			_ridge(center + Vector3(130, 0, side * 180), 410.0, 270.0, 240.0 + float(index % 3) * 57.0)
+	for index in range(10):
+		var center := Vector3(-1610 - index % 3 * 150, -1.5, -650 + index * 155)
 		var outline := PackedVector2Array([Vector2(-43, 0), Vector2(-17, -30), Vector2(26, -28), Vector2(47, 10), Vector2(9, 32)])
-		_landform(outline, center, Vector2(1, 0), Vector2(0.50, 16 + index * 3), Color("8d9d8c"), Color("a2ad90"))
+		_landform(outline, center, Vector2(1.7, 0), Vector2(0.50, 16 + index * 4), Color("8d9d8c"), Color("a2ad90"))
+	for index in range(8):
+		var center := Vector3(1450 + index % 3 * 90, -1.0, -450 + index * 120)
+		_part(2, Color("8a9482"), center + Vector3.UP * (12 + index), Vector3(26, 26 + index * 2, 24))
 
 
 func _ridge(center: Vector3, width: float, depth: float, height: float) -> void:
@@ -514,54 +781,74 @@ func _ridge(center: Vector3, width: float, depth: float, height: float) -> void:
 	_append(arrays, Transform3D(Basis.IDENTITY, center), Color("7e947e"), false)
 
 
-func _farm_details() -> void:
-	for strip in range(8):
-		var z := 164.0 + strip * 2.2
-		for section in range(8):
-			var point := Vector3(-111 + section * 12.0, 0, z)
-			var footprint := PackedVector2Array()
-			for corner: Vector3 in [Vector3(-5.8, 0, -0.325), Vector3(5.8, 0, -0.325), Vector3(5.8, 0, 0.325), Vector3(-5.8, 0, 0.325)]:
-				var local := _orchard_platform.affine_inverse() * (point + corner)
-				footprint.append(Vector2(local.x, local.z))
-			var platform := PackedVector2Array([Vector2(2.7, -18), Vector2(8.0, -18), Vector2(8.0, 18), Vector2(2.7, 18)])
-			if _clearance(point, 5.5) and Geometry2D.intersect_polygons(footprint, platform).is_empty():
-				_part(0, Color("a1985e") if strip % 2 == 0 else Color("b4ab6c"), point + Vector3.UP * 0.04, Vector3(11.6, 0.24, 0.65), Basis.IDENTITY, true)
-	for fence: Array in [[Vector3(-183,0,139), Vector3(-134,0,155)], [Vector3(126,0,167), Vector3(191,0,167)], [Vector3(-85,0,-178), Vector3(-4,0,-185)]]:
-		var start: Vector3 = fence[0]
-		var finish: Vector3 = fence[1]
-		var count := ceili(start.distance_to(finish) / 4.5)
-		for step in count:
-			var a := start.lerp(finish, float(step) / count)
-			var b := start.lerp(finish, float(step + 1) / count)
-			if not _clearance(a, 6.0) or not _clearance(b, 6.0):
-				continue
-			_part(0, WOOD, a + Vector3.UP * 0.65, Vector3(0.19, 1.45, 0.19))
-			for level: float in [0.52, 1.02]:
-				_beam(Color("b5a581"), a + Vector3.UP * level, b + Vector3.UP * level, 0.13, 0.15)
-	for beat: Vector3 in [Vector3(-203,0,119), Vector3(112,0,146), Vector3(-93,0,-127), Vector3(207,0,-133), Vector3(-282,0,55)]:
-		for clump in range(8):
-			var point := beat + Vector3(_rng.randf_range(-9,9),0,_rng.randf_range(-5,5))
-			if not _clearance(point, 6.0):
-				continue
-			_part(1, Color("718b61"), point + Vector3.UP * 0.42, Vector3(2.3,0.95,1.7), Basis.IDENTITY, true)
-			for flower in range(3):
-				_part(1, CREAM if flower % 2 == 0 else OCHRE, point + Vector3(flower * 0.35 - 0.35,0.95,0.1), Vector3(0.15,0.08,0.15), Basis.IDENTITY, true)
+func _build_clearance_grid() -> void:
+	for edge in _network.curves.size():
+		var length: float = _network.lengths[edge]
+		for step in ceili(length / 4.0) + 1:
+			var frame: Transform3D = _network.edge_frame(edge, minf(step * 4.0, length))
+			var point := Vector2(frame.origin.x, frame.origin.z)
+			var key := Vector2i(floori(point.x / CLEARANCE_CELL), floori(point.y / CLEARANCE_CELL))
+			if not _clearance_grid.has(key):
+				_clearance_grid[key] = []
+			_clearance_grid[key].append(point)
+	for station in _network.stations:
+		var length := ALDER_PLATFORM_LENGTH if station.id == "alder" else PLATFORM_LENGTH
+		for segment in ceili(length / 8.0):
+			var along := PLATFORM_CENTER - length * 0.5 + (segment + 0.5) * 8.0
+			var frame: Transform3D = _network.edge_frame(station.edge, station.stop_m - along)
+			_register_footprint(frame, Vector2(5.35, 0), Vector2(2.8, 4.2))
+	for crossing in _network.crossings:
+		var frame: Transform3D = _network.edge_frame(crossing.edge, crossing.distance_m)
+		_register_footprint(frame, Vector2.ZERO, Vector2(crossing.road_length * 0.5 + 3.0, 4.65))
+
+
+func _register_footprint(frame: Transform3D, center: Vector2, half: Vector2) -> void:
+	var at := frame * Vector3(center.x, 0.0, center.y)
+	var bounds := frame.basis.x.abs() * half.x + frame.basis.z.abs() * half.y
+	var low := Vector2i(floori((at.x - bounds.x) / CLEARANCE_CELL), floori((at.z - bounds.z) / CLEARANCE_CELL))
+	var high := Vector2i(floori((at.x + bounds.x) / CLEARANCE_CELL), floori((at.z + bounds.z) / CLEARANCE_CELL))
+	var footprint := {"inverse": frame.affine_inverse(), "center": center, "half": half}
+	for x in range(low.x, high.x + 1):
+		for z in range(low.y, high.y + 1):
+			var key := Vector2i(x, z)
+			if not _footprint_grid.has(key):
+				_footprint_grid[key] = []
+			_footprint_grid[key].append(footprint)
 
 
 func _clearance(point: Vector3, distance: float) -> bool:
-	for curve: Curve3D in _network.curves:
-		if curve.get_closest_point(point).distance_squared_to(point) < distance * distance:
-			return false
+	var at := Vector2(point.x, point.z)
+	var radius := distance + 2.0
+	var radius_squared := radius * radius
+	var distance_squared := distance * distance
+	var low := Vector2i(floori((point.x - radius) / CLEARANCE_CELL), floori((point.z - radius) / CLEARANCE_CELL))
+	var high := Vector2i(floori((point.x + radius) / CLEARANCE_CELL), floori((point.z + radius) / CLEARANCE_CELL))
+	for x in range(low.x, high.x + 1):
+		for z in range(low.y, high.y + 1):
+			var key := Vector2i(x, z)
+			if _clearance_grid.has(key):
+				for sample: Vector2 in _clearance_grid[key]:
+					if sample.distance_squared_to(at) < radius_squared:
+						return false
+			if _footprint_grid.has(key):
+				for footprint in _footprint_grid[key]:
+					var local: Vector3 = footprint.inverse * point
+					var offset := (Vector2(local.x, local.z) - Vector2(footprint.center)).abs() - Vector2(footprint.half)
+					if offset.max(Vector2.ZERO).length_squared() < distance_squared:
+						return false
 	return true
 
 
 func _sign(text: String, center: Vector3, size: Vector2, orientation: Basis) -> void:
 	_part(0, INK, center, Vector3(size.x, size.y, 0.14), orientation)
+	var display := AppLocale.t(text)
+	var sign_font := AppLocale.title_font()
+	var width := maxf(sign_font.get_string_size(display, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x, 1.0)
 	var label := Label3D.new()
-	label.text = text
-	label.font = SIGN_FONT
+	label.text = display
+	label.font = sign_font
 	label.font_size = 64
-	label.pixel_size = minf(size.x / maxf(float(text.length()) * 35.0, 1.0), size.y / 75.0)
+	label.pixel_size = minf((size.x * 0.90) / width, size.y / 78.0)
 	label.modulate = CREAM
 	label.outline_size = 0
 	label.no_depth_test = false
@@ -573,11 +860,10 @@ func _sign(text: String, center: Vector3, size: Vector2, orientation: Basis) -> 
 
 
 func _build_points(network: RefCounted) -> void:
-	for index in range(4):
+	for index in network.JUNCTIONS.size():
 		var edges: Vector2i = network.branch_edges(index)
-		var curve: Curve3D = network.curves[edges.x]
-		var reverse := index == 1 or index == 3
-		var frame := _frame(curve, curve.get_baked_length() if reverse else 0.0)
+		var reverse: bool = not network.JUNCTION_IS_SPLIT[index]
+		var frame: Transform3D = network.edge_frame(edges.x, network.lengths[edges.x] if reverse else 0.0)
 		if reverse:
 			frame.basis = frame.basis.rotated(Vector3.UP, PI)
 		var point := Node3D.new()
@@ -618,22 +904,23 @@ func _build_points(network: RefCounted) -> void:
 		_paddles.append(paddle)
 		var panel := MeshInstance3D.new()
 		var panel_mesh := BoxMesh.new()
-		panel_mesh.size = Vector3(2.6, 1.2, 0.16)
+		panel_mesh.size = Vector3(3.4, 1.2, 0.16)
 		panel.mesh = panel_mesh
 		var panel_material := StandardMaterial3D.new()
 		panel_material.albedo_color = INK
 		panel.material_override = panel_material
 		paddle.add_child(panel)
 		var label := Label3D.new()
-		label.font = SIGN_FONT
+		label.font = AppLocale.title_font()
 		label.font_size = 56
-		label.pixel_size = 0.011
+		label.pixel_size = 0.009
 		label.outline_size = 0
 		label.position = Vector3(0, 0, 0.10)
 		label.modulate = CREAM
 		paddle.add_child(label)
 		_point_labels.append(label)
-	_selection = [false, false, false, false]
+	_selection.resize(network.JUNCTIONS.size())
+	_selection.fill(false)
 	_active = -2
 
 
@@ -642,12 +929,11 @@ func update_points(network: RefCounted, active_id: int) -> void:
 		return
 	_active = active_id
 	_selection.assign(network.selected)
-	for index in range(4):
+	for index in network.JUNCTIONS.size():
 		var edges: Vector2i = network.branch_edges(index)
 		var branch := edges.y if network.selected[index] else edges.x
-		var curve: Curve3D = network.curves[branch]
-		var reverse := index == 1 or index == 3
-		var sample := _frame(curve, curve.get_baked_length() - 10.0 if reverse else 10.0)
+		var reverse: bool = not network.JUNCTION_IS_SPLIT[index]
+		var sample: Transform3D = network.edge_frame(branch, network.lengths[branch] - 10.0 if reverse else 10.0)
 		var target := _points[index].to_local(sample.origin)
 		var direction := Vector3(target.x, 0, target.z).normalized()
 		var basis := Basis.looking_at(direction)
@@ -656,6 +942,6 @@ func update_points(network: RefCounted, active_id: int) -> void:
 			blade.basis = basis
 			blade.position = direction * 5.1 + basis.x * GAUGE_HALF * (-1.0 if side == 0 else 1.0) + Vector3.UP * 0.025
 		var label := _point_labels[index]
-		label.text = "CUT" if network.selected[index] else ("ORCHARD" if index < 2 else "HARBOUR")
+		label.text = AppLocale.t(network.EDGE_SHORT_NAMES[branch])
 		label.modulate = OCHRE if index == active_id else CREAM
 		_paddles[index].rotation.z = -0.15 if network.selected[index] else 0.0

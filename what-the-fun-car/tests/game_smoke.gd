@@ -4,7 +4,7 @@ const CircuitDriver = preload("res://tools/circuit_driver.gd")
 
 const COURSE_KEYS := ["breakwater_bay_v1", "red_mesa_v1"]
 const VEHICLE_KEYS := RacingGame.VEHICLE_IDS
-const SLOW_APPROACH_VEHICLES := ["fire_engine", "city_bus", "alder_locomotive", "twin_turboprop", "jet_airliner"]
+const SLOW_APPROACH_VEHICLES := ["fire_engine", "city_bus", "alder_locomotive", "twin_turboprop", "jet_airliner", "metro_bus"]
 const SLOW_STAMP_VEHICLES := ["refuse_truck", "mobile_crane", "concrete_mixer", "broadcast_truck"]
 const EVENT_KEYS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
 const LEGACY_SECONDS := 61.75

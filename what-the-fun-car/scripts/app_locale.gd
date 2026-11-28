@@ -1,0 +1,548 @@
+class_name AppLocale
+extends RefCounted
+
+enum LanguageMode { AUTO, ZH_TW, EN }
+
+const TITLE_BASE := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
+const BODY_BASE := preload("res://assets/type/Barlow-SemiBold.ttf")
+const CJK_FAMILIES := [
+	"PingFang TC", "Heiti TC", "Noto Sans CJK TC", "Noto Sans TC",
+	"Source Han Sans TC", "Hiragino Sans", "Microsoft JhengHei",
+	"Droid Sans Fallback", "sans-serif"
+]
+
+static var mode: int = LanguageMode.AUTO
+static var system_locale_override := ""
+static var _title_font: FontVariation
+static var _body_font: FontVariation
+
+const EXACT_ZH := {
+	"POSTCARD RALLY": "明信片拉力賽",
+	"WHAT THE": "這是什麼",
+	"FUN CAR": "好玩小車",
+	"COURSE": "賽道",
+	"CAR": "車輛",
+	"EVENT": "賽事",
+	"ROUTE": "路線",
+	"MAP": "地圖",
+	"DRIVE  ››": "出發  ››",
+	"RACE  ››": "開賽  ››",
+	"EXPLORE  ››": "探索  ››",
+	"ROOM  ››": "對戰房  ››",
+	"TEST DRIVE  ››": "試駕  ››",
+	"TAKE CALL  ››": "出勤  ››",
+	"TAKE JOB  ››": "接單  ››",
+	"FREE DRIVE": "自由駕駛",
+	"EVENTS": "賽事模式",
+	"ALDER VALE RAILWAY": "阿爾德谷鐵路",
+	"FLY  ›": "飛行  ›",
+	"FLY": "飛行模式",
+	"RAILWAY": "鐵路模式",
+	"GARAGE": "車庫",
+	"INSPECT": "賞車",
+	"PHOTO MODE": "拍照模式",
+	"BACK": "返回",
+	"RESET": "重生",
+	"RESET VIEW": "重設視角",
+	"SHOW HUD": "顯示介面",
+	"HIDE HUD": "隱藏介面",
+	"SETTINGS": "設定",
+	"DRIVING SETTINGS": "遊戲設定",
+	"CONTROLS": "操控",
+	"COMFORT": "畫面與語言",
+	"CANCEL": "取消",
+	"DEFAULTS": "恢復預設",
+	"APPLY": "套用",
+	"PAUSED": "已暫停",
+	"RESUME": "繼續",
+	"RESTART": "重新開始",
+	"CALIBRATE": "校正",
+	"PAINT": "塗裝",
+	"BODY KIT": "外觀套件",
+	"CHANGE EVENT": "切換賽事",
+	"CHANGE MAP": "切換地圖",
+	"CENTRE CONTROLS": "校正操控",
+	"FINISH": "完賽",
+	"RETRY": "再試一次",
+	"REMATCH": "再戰一局",
+	"NEXT STAGE": "下一賽段",
+	"START CUP": "開始盃賽",
+	"START CUP OVER": "重開盃賽",
+	"START LESSON": "開始駕訓",
+	"REPLAY BEST LAP": "重播最佳單圈",
+	"REPLAY UNAVAILABLE": "尚無重播",
+	"PLAY": "播放",
+	"PAUSE": "暫停",
+	"RESULT": "成績",
+	"TIME UP": "時間到",
+	"TRY AGAIN": "再接再厲",
+	"PASSED": "通過考驗",
+	"DUTY LOG": "勤務紀錄",
+	"COAST & CANYON CUP": "海岸峽谷盃",
+	"CUP TOTAL": "盃賽總計",
+	"STAGE 1": "第 1 賽段",
+	"STAGE 2": "第 2 賽段",
+	"HOT SEAT": "雙人輪流",
+	"PASS IT": "換手駕駛",
+	"PLAYER A": "玩家 A",
+	"PLAYER B": "玩家 B",
+	"RETRY A": "重跑玩家 A",
+	"START PLAYER B": "換玩家 B 出發",
+	"TIE": "平手",
+	"A WINS": "玩家 A 獲勝",
+	"B WINS": "玩家 B 獲勝",
+	"LESSON COMPLETE": "駕訓完成",
+	"PRACTISE AGAIN": "再次練習",
+	"RETRY STEP": "重試此步驟",
+	"FIRST": "緊急",
+	"RESPONSE": "出勤",
+	"FLEET": "車隊",
+	"DISPATCH": "派遣",
+	"ROAD": "道路",
+	"TRIAL": "考驗",
+	"DRIFT!": "甩尾！",
+	"BRAKE": "煞車",
+	"GO": "油門",
+	"HORN": "喇叭",
+	"FIRST PERSON": "第一人稱",
+	"CHASE CAM": "跟隨視角",
+	"WHEEL CENTRED": "方向盤已置中",
+	"ENGINE DISABLED": "引擎故障",
+	"REPAIRED": "修復完成",
+	"TUNE   STOCK": "調校  原廠",
+	"TUNE   GRIP": "調校  抓地",
+	"STOCK TUNE": "原廠調校",
+	"GRIP TUNE": "抓地調校",
+	"ITEMS   ON": "道具  開啟",
+	"ITEMS   OFF": "道具  關閉",
+	"TAILWIND ACTIVE": "順風加速中",
+	"NO TAILWIND": "尚無順風",
+	"USE TAILWIND": "使用順風",
+	"USE TAILWIND  /  F": "使用順風 / F",
+	"PACE   CLUB": "難度  俱樂部",
+	"PACE   EXPERT": "難度  專家",
+	"GHOST  OFF": "影子車  關",
+	"GHOST   OFF": "影子車  關",
+	"GHOST  PREVIOUS": "影子車  上次",
+	"GHOST   PREVIOUS": "影子車  上次",
+	"GHOST  BEST": "影子車  最佳",
+	"GHOST   BEST": "影子車  最佳",
+	"GHOST  UNAVAILABLE": "無影子車紀錄",
+	"GHOST   UNAVAILABLE": "無影子車紀錄",
+	"TILT BACK TO CLIMB   ·   FORWARD TO DIVE   ·   LEAN TO TURN": "後仰爬升  ·  前傾俯衝  ·  側傾轉彎",
+	"W / S   CLIMB & DIVE     ·     A / D   TURN": "W / S 爬升俯衝  ·  A / D 轉彎",
+	"TILT TO STEER   ·   SLIDE GO UP FOR SPEED, DOWN TO REVERSE": "傾斜轉向  ·  上滑油門加速、下滑倒車",
+	"A/D  STEER    W/2/3  DRIVE    S  REVERSE    SPACE  BRAKE": "A/D 轉向   W/2/3 加速   S 倒車   空白鍵 煞車",
+	"LANDING": "降落",
+	"TAKE OFF": "起飛",
+	"BOOST TAKE OFF": "加速起飛",
+	"DROP BOMB": "投彈",
+	"CANNON": "機砲",
+	"FELL OFF COURSE": "駛離賽道",
+	"MISSED THE GATE": "錯過檢查門",
+	"RAIL CROSSING  /  PREPARE TO STOP": "前方平交道  /  準備停車",
+	"TRAIN CROSSING  /  WAIT": "列車通過中  /  請稍候",
+	"CROSSING CLEAR": "平交道已淨空",
+	"Steering sensitivity": "轉向靈敏度",
+	"Steering dead zone": "轉向死區",
+	"Pedal height": "踏板高度",
+	"Pedal size": "踏板大小",
+	"Pedal opacity": "踏板透明度",
+	"Camera motion": "鏡頭動態",
+	"Field of view offset": "視野調整",
+	"Visual effects": "視覺特效",
+	"HUD size": "介面大小",
+	"Audio volume": "音效音量",
+	"Music volume": "音樂音量",
+	"Dynamic music": "動態配樂",
+	"Language": "語言",
+	"Reduced": "減輕",
+	"Full": "完整",
+	"Off": "關閉",
+	"On": "開啟",
+	"Standard": "標準",
+	"Large": "大尺寸",
+	"Auto": "系統",
+	"Breakwater Bay": "防波堤海灣",
+	"BREAKWATER BAY": "防波堤海灣",
+	"Red Mesa": "紅岩台地",
+	"RED MESA": "紅岩台地",
+	"Port Alder": "阿爾德港",
+	"PORT ALDER": "阿爾德港",
+	"Copper Basin": "紅銅盆地",
+	"COPPER BASIN": "紅銅盆地",
+	"Pine Pass": "松林山口",
+	"PINE PASS": "松林山口",
+	"Sunlit Room": "陽光玩具房",
+	"SUNLIT ROOM": "陽光玩具房",
+	"Metro City": "都會城市",
+	"METRO CITY": "都會城市",
+	"Island streets, orchard hills and coastal switchbacks.": "島嶼街區、果園丘陵與濱海髮夾彎。",
+	"Quarry terraces, red rock and haul roads.": "階梯採石場、紅岩峽谷與礦區道路。",
+	"Forested climbs, an alpine pass and a meadow trail.": "森林爬坡、高山隘口與草原小徑。",
+	"Giant sunlit room with blocks, books and ruler ramps.": "巨大陽光房間，充滿積木、書堆與長尺坡道。",
+	"High-rise avenues, back alleys, signals and traffic.": "高樓大道、後巷、號誌燈與都會車流。",
+	"Taxi the runway or follow the marked taxiway into town.": "沿跑道滑行，或順著滑行道駛入小鎮。",
+	"RIDGE ASCENT": "山脊爬坡挑戰",
+	"MEADOW RUN": "草原奔馳挑戰",
+	"Seagull": "海鷗",
+	"SEAGULL": "海鷗",
+	"Pigeon": "鴿子",
+	"PIGEON": "鴿子",
+	"Eagle": "老鷹",
+	"EAGLE": "老鷹",
+	"Time Trial": "計時賽",
+	"Stamp Run": "集章挑戰",
+	"Dispatch Duty": "勤務派遣",
+	"Road Trial": "道路考驗",
+	"Reverse Time Trial": "逆向計時賽",
+	"3-Lap Time Trial": "三圈計時賽",
+	"Circuit Race": "巡迴賽",
+	"3-Lap Circuit Race": "三圈巡迴賽",
+	"Drift Challenge": "甩尾挑戰",
+	"Signal Practice": "號誌練習",
+	"Rail Crossing": "平交道考驗",
+	"Coastal Fog": "海岸濃霧",
+	"Coast & Canyon Cup": "海岸峽谷盃",
+	"Hot Seat": "雙人輪流",
+	"First Driving Lesson": "新手駕訓課",
+	"Local Race": "雙人連線賽",
+	"Postcard Editor": "明信片編輯器",
+	"Seeded Postcard": "序號明信片",
+	"Steer through all three stamp gates. +5 s per miss.": "穿過全部三個集章門，漏門加罰 5 秒。",
+	"One timed lap across three sectors.": "三個計時區段的一圈競速。",
+	"Stop at the flashing lights. Cross once the gates rise.": "閃燈時停車等候，遮斷桿升起後再通過。",
+	"Two circuits. One lap each.": "兩條賽道，各跑一圈。",
+	"One lap each. Pass the controls between turns.": "每人一圈，輪流交接操作。",
+	"Two desktop windows. One lap. Both drivers ready to start.": "雙視窗區域連線，一圈競速，雙方就緒後開賽。",
+	"Tap the brake into a turn. Score on the road for 45 seconds.": "入彎輕點煞車甩尾，限時 45 秒累積分數。",
+	"Cross the stop line on green, then park in the teal box across the junction.": "綠燈時通過停止線，再停進路口對面的青色格內。",
+	"Cross the stop line on green": "綠燈時通過停止線",
+	"Stop in the teal box": "停進青色方格內",
+	"Hold the iPad level with both hands.": "雙手將裝置保持水平。",
+	"Centre the steering.": "將方向回正置中。",
+	"Hold GO to reach 20 km/h.": "按住油門加速到 20 km/h。",
+	"Hold GO (W) to reach 20 km/h.": "按住油門（W）加速到 20 km/h。",
+	"Hold GO, then add BRAKE to stop.": "按住油門後再按煞車停下。",
+	"Hold GO (W), then add BRAKE (Space) to stop.": "按住油門（W），再按煞車（空白鍵）停下。",
+	"Release both pedals.": "放開油門與煞車。",
+	"Press GO again and steer through the gate.": "再次踩油門並轉向穿過閘門。",
+	"Press GO (W) again. Steer through the gate with A/D.": "再次按住油門（W），用 A/D 轉向穿過閘門。",
+	"Rally Pickup": "拉力皮卡",
+	"Comet GT": "彗星 GT",
+	"Patrol Car": "警車",
+	"Fire Engine": "消防車",
+	"Ambulance": "救護車",
+	"Box Truck": "廂型貨車",
+	"Road Roller": "壓路機",
+	"City Bus": "城市公車",
+	"Parade Tank": "遊行坦克",
+	"Alder Vale Locomotive": "阿爾德柴油機車",
+	"Airplane": "螺旋槳飛機",
+	"Biplane": "雙翼機",
+	"Twin Turboprop": "雙發螺旋槳機",
+	"Jet Airliner": "噴射客機",
+	"Passenger Van": "商旅廂車",
+	"Family SUV": "家庭休旅車",
+	"City Hatch": "都會掀背車",
+	"Family Sedan": "家庭房車",
+	"Flatbed Tow": "拖吊車",
+	"Mail Van": "郵務車",
+	"Baggage Tug": "行李牽引車",
+	"Refuse Truck": "垃圾車",
+	"Street Sweeper": "掃街車",
+	"Snowplow": "鏟雪車",
+	"Bucket Truck": "高空作業車",
+	"Mobile Crane": "吊車",
+	"Concrete Mixer": "水泥攪拌車",
+	"Excavator": "挖掘機",
+	"Forklift": "堆高機",
+	"Farm Tractor": "農用曳引機",
+	"Broadcast Truck": "轉播車",
+	"Offroad Pickup": "越野皮卡",
+	"Metro Taxi": "都會計程車",
+	"METRO TAXI": "都會計程車",
+	"Metro Bus": "都會巴士",
+	"METRO BUS": "都會巴士",
+	"GOLD": "金黃",
+	"LAGOON": "潟湖青",
+	"VERMILION": "朱紅",
+	"IVORY": "象牙白",
+	"OLIVE": "橄欖綠",
+	"Alder Vale 27": "阿爾德 27 號",
+	"ALDER VALE 27": "阿爾德 27 號",
+	"ALDER 27": "27號車",
+	"2-CAR DIESEL  ·  126 KM/H": "2 節柴油列車  ·  極速 126 km/h",
+	"Puyuma Express": "普悠瑪號",
+	"PUYUMA EXPRESS": "普悠瑪號",
+	"PUYUMA": "普悠瑪",
+	"4-CAR TILTING EMU  ·  140 KM/H": "4 節傾斜式電聯車  ·  極速 140 km/h",
+	"Taroko Express": "太魯閣號",
+	"TAROKO EXPRESS": "太魯閣號",
+	"TAROKO": "太魯閣",
+	"Tengyun EMU3000": "騰雲號 EMU3000",
+	"TENGYUN EMU3000": "騰雲號 EMU3000",
+	"EMU3000": "騰雲號",
+	"4-CAR INTERCITY EMU  ·  150 KM/H": "4 節城際電聯車  ·  極速 150 km/h",
+	"Acorn Town": "橡果小鎮",
+	"ACORN TOWN": "橡果小鎮",
+	"Apple Mill": "蘋果風車",
+	"APPLE MILL": "蘋果風車",
+	"Bubble Brook": "泡泡溪小鎮",
+	"BUBBLE BROOK": "泡泡溪小鎮",
+	"Woolly Meadow": "綿羊牧場",
+	"WOOLLY MEADOW": "綿羊牧場",
+	"Seagull Cape": "海鷗燈塔",
+	"SEAGULL CAPE": "海鷗燈塔",
+	"Crab Quay": "螃蟹碼頭",
+	"CRAB QUAY": "螃蟹碼頭",
+	"Squirrel Woods": "松鼠森林",
+	"SQUIRREL WOODS": "松鼠森林",
+	"Seashell Bay": "貝殼海灣",
+	"SEASHELL BAY": "貝殼海灣",
+	"Puffing Kiln": "紅磚煙囪",
+	"PUFFING KILN": "紅磚煙囪",
+	"Butterfly Vale": "蝴蝶花谷",
+	"BUTTERFLY VALE": "蝴蝶花谷",
+	"Frog Pond": "青蛙蘆葦塘",
+	"FROG POND": "青蛙蘆葦塘",
+	"Pebble Canyon": "積木石頭谷",
+	"PEBBLE CANYON": "積木石頭谷",
+	"West Coast Return": "橡果西岸環線",
+	"Orchard Line": "蘋果風車線",
+	"Kiln West Cut": "紅磚西支線",
+	"Sunbrook Line": "泡泡溪主線",
+	"Meadow Line": "綿羊牧場線",
+	"Quarry Loop": "積木石谷線",
+	"East Cliff Return": "海鷗海角環線",
+	"Harbour Line": "螃蟹碼頭線",
+	"Reed East Cut": "花谷東支線",
+	"Highland Line": "松鼠森林線",
+	"Lagoon Line": "貝殼海灣線",
+	"Marsh Loop": "青蛙蘆葦線",
+	"Kiln North Cut": "紅磚北線",
+	"Valley South Dip": "南谷穿越線",
+	"Kiln East Cut": "紅磚東支線",
+	"River South Cut": "蝴蝶花谷線",
+	"Valley North Arch": "北谷拱橋線",
+	"Reed West Cut": "蘆葦西支線",
+	"ACORN": "橡果鎮",
+	"APPLE": "蘋果村",
+	"KILN CUT": "紅磚線",
+	"BROOK": "泡泡溪",
+	"WOOLLY": "綿羊場",
+	"PEBBLE": "石頭谷",
+	"CAPE": "海鷗角",
+	"CRAB": "螃蟹港",
+	"VALLEY": "花谷線",
+	"SQUIRREL": "松鼠林",
+	"SHELL": "貝殼灣",
+	"FROG": "青蛙塘",
+	"KILN": "紅磚窯",
+	"SOUTH DIP": "南谷線",
+	"EAST CUT": "東支線",
+	"BUTTERFLY": "蝴蝶谷",
+	"NORTH ARCH": "北谷線",
+	"WEST CUT": "西支線",
+	"West Point": "西口道岔",
+	"Orchard Merge": "果園會合口",
+	"Sunbrook Fork": "泡泡溪岔口",
+	"Meadow East": "牧場東口",
+	"Harbour East": "碼頭東口",
+	"Quay Merge": "港灣會合口",
+	"Pine Fork": "松林岔口",
+	"Harbour West": "碼頭西口",
+	"Kiln West": "磚窯西口",
+	"Kiln East": "磚窯東口",
+	"Valley East": "花谷東口",
+	"Valley West": "花谷西口",
+	"Throttle": "電門",
+	"POINTS  ⇄": "道岔  ⇄",
+	"OPEN DOOR": "開門",
+	"CLOSE DOOR": "關門",
+	"CAB VIEW": "駕駛室",
+	"CHASE VIEW": "跟隨視角",
+	"OBSERVATION": "車尾瞭望",
+	"ALL STOP": "全車暫停",
+	"RETURN TO STATION": "返回起點站",
+	"CENTRE VIEW": "置中視角",
+	"VIEW CENTRED": "視角已置中",
+	"STOP TRAIN": "請先停車",
+	"AT PLATFORM ONLY": "僅限月台開門",
+	"ALIGHTING": "乘客下車中",
+	"BOARDING": "乘客上車中",
+	"ALIGN DOOR": "請對齊車門",
+	"FULL": "座位已滿",
+	"TILT TO LOOK   ·   POINTS SET YOUR ROUTE": "傾斜檢視風景  ·  按道岔切換路線",
+	"A / D   LOOK   ·   F   SWITCH POINTS": "A / D 轉頭看風景  ·  F 切換道岔",
+	"POSTCARD EDITOR": "明信片編輯器",
+	"SEEDED POSTCARD": "序號明信片",
+	"CLEAR": "清除",
+	"SAVE DRAFT": "儲存草稿",
+	"TEST LAP  ›": "試跑一圈  ›",
+	"LEFT": "左側",
+	"CENTRE": "中央",
+	"RIGHT": "右側",
+	"METRO PLAZA  ·  FINANCIAL CORE": "都會廣場  ·  金融核心區",
+	"Shift complete": "勤務完成",
+	"UNMUTE SIREN": "開啟警笛聲",
+	"MUTE SIREN": "靜音警笛",
+	"PAINT PACK": "塗裝包",
+	"CHOOSE JSON": "選擇 JSON",
+	"Host room": "建立房間",
+	"Join room": "加入房間",
+	"Ready": "準備完成",
+	"Race again": "再跑一局",
+	"Garage": "車庫",
+	"Local private race · Breakwater Bay": "區域雙人賽 · 防波堤海灣",
+	"Local Private Race": "雙人連線賽",
+	"Coastal Time Trial": "海岸計時賽",
+	"Parade Escort": "遊行前導",
+	"Dock Fire": "碼頭滅火",
+	"Smooth Transfer": "平穩接送",
+	"Apron Reverse": "停機坪倒車",
+	"Drain & Deliver": "疏通與清運",
+}
+
+
+static func is_chinese_locale(locale_name: String) -> bool:
+	return locale_name.to_lower().begins_with("zh")
+
+
+static func active_locale() -> String:
+	if mode == LanguageMode.ZH_TW:
+		return "zh_TW"
+	if mode == LanguageMode.EN:
+		return "en"
+	var sys := system_locale_override
+	if sys.is_empty():
+		sys = OS.get_environment("LC_ALL")
+	if sys.is_empty():
+		sys = OS.get_locale()
+	return "zh_TW" if is_chinese_locale(sys) else "en"
+
+
+static func is_zh() -> bool:
+	return active_locale() == "zh_TW"
+
+
+static func set_mode(new_mode: int) -> void:
+	mode = clampi(new_mode, LanguageMode.AUTO, LanguageMode.EN)
+	TranslationServer.set_locale(active_locale())
+
+
+static func language_value_label(value: int) -> String:
+	match value:
+		LanguageMode.ZH_TW:
+			return "繁體中文"
+		LanguageMode.EN:
+			return "English"
+		_:
+			return "系統" if is_zh() else "Auto"
+
+
+static func title_font() -> Font:
+	if _title_font == null:
+		var cjk := SystemFont.new()
+		cjk.font_names = PackedStringArray(CJK_FAMILIES)
+		cjk.font_weight = 800
+		_title_font = FontVariation.new()
+		_title_font.base_font = TITLE_BASE
+		_title_font.fallbacks = [cjk]
+	return _title_font
+
+
+static func body_font() -> Font:
+	if _body_font == null:
+		var cjk := SystemFont.new()
+		cjk.font_names = PackedStringArray(CJK_FAMILIES)
+		cjk.font_weight = 600
+		_body_font = FontVariation.new()
+		_body_font.base_font = BODY_BASE
+		_body_font.fallbacks = [cjk]
+	return _body_font
+
+
+static func t(source: String) -> String:
+	if not is_zh() or source.is_empty():
+		return source
+	if EXACT_ZH.has(source):
+		return EXACT_ZH[source]
+	var upper := source.to_upper()
+	if EXACT_ZH.has(upper):
+		return EXACT_ZH[upper]
+	if source.begins_with("PAINT  /  "):
+		return "塗裝  /  " + t(source.substr(10))
+	if source.begins_with("BODY KIT  /  "):
+		var suffix := source.substr(13)
+		return "套件  /  " + ("已安裝" if suffix == "FITTED" else "原廠")
+	if source.begins_with("RIVALS   "):
+		return "對手  " + source.substr(9)
+	if source.begins_with("DAMAGE   "):
+		return "損傷  " + source.substr(9)
+	if source.begins_with("ALT   "):
+		return "高度  " + source.substr(6)
+	if source.begins_with("BEST   "):
+		return "最佳  " + t(source.substr(7))
+	if source.begins_with("NEW BEST   "):
+		return "新紀錄  " + t(source.substr(11))
+	if source.begins_with("CUP BEST   "):
+		return "盃賽最佳  " + source.substr(11)
+	if source.begins_with("NEW CUP BEST   "):
+		return "盃賽新紀錄  " + source.substr(15)
+	if source.begins_with("ELAPSED  "):
+		return "時間  " + source.substr(9)
+	if source.begins_with("SIREN VOLUME  "):
+		return "警笛音量  " + source.substr(14)
+	if source.begins_with("SIREN ON"):
+		return source.replace("SIREN ON", "警笛 開").replace("MUTED", "靜音")
+	if source.begins_with("SIREN OFF"):
+		return source.replace("SIREN OFF", "警笛 關").replace("MUTED", "靜音")
+	if source.begins_with("WEATHER   ‹   "):
+		return "天氣  ‹  " + ("微霧" if "FOG" in source else "晴朗") + "  ›"
+	if source.begins_with("SECTOR ") or source.begins_with("LAP "):
+		return source.replace("SECTOR ", "區段 ").replace("LAP ", "第 ").replace("STAMPS ", "集章 ")
+	if source.begins_with("GATE "):
+		return source.replace("GATE ", "閘門 ")
+	if source.begins_with("PLACE   "):
+		return "名次  " + source.substr(8)
+	if source.begins_with("STAMPS   "):
+		return "集章  " + source.substr(9)
+	if source.begins_with("STAMP ") and source.ends_with("COLLECTED"):
+		return source.replace("STAMP ", "集章 ").replace("COLLECTED", "已收集")
+	if source.begins_with("MISSED STAMP"):
+		return "錯過集章  /  +5 秒"
+	if source.ends_with(" FINISHED"):
+		return t(source.substr(0, source.length() - 9)) + " 已完賽"
+	var shortcut := source.right(6)
+	if shortcut in ["  /  F", "  /  G", "  /  R"]:
+		return t(source.substr(0, source.length() - 6)) + shortcut
+	if "    /    " in source:
+		var parts := source.split("    /    ")
+		var translated := PackedStringArray()
+		for part in parts:
+			translated.append(t(part))
+		return "  /  ".join(translated)
+	if "   /   " in source:
+		var parts := source.split("   /   ")
+		var translated := PackedStringArray()
+		for part in parts:
+			translated.append(t(part))
+		return "  /  ".join(translated)
+	if "  ·  " in source:
+		var parts := source.split("  ·  ")
+		var translated := PackedStringArray()
+		for part in parts:
+			if part.begins_with("ON "):
+				translated.append("位於 " + t(part.substr(3)))
+			else:
+				translated.append(t(part))
+		return "  ·  ".join(translated)
+	if "    " in source:
+		var parts := source.split("    ", false)
+		if parts.size() >= 2:
+			var translated := PackedStringArray()
+			for part in parts:
+				translated.append(t(part))
+			return "    ".join(translated)
+	return source

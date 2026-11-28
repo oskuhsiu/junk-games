@@ -10,6 +10,7 @@ const ALLEY_MARGIN := 1.2
 const ALLEY_CLEAR := 5.0
 const HALF_EXTENT := 246.0
 const BARRIER_LIMIT := 238.0
+const WRECK_OBSTACLE_MASK := 4
 const VIADUCT_Z := -204.0
 const VIADUCT_Y := 10.6
 

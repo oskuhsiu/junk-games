@@ -97,6 +97,26 @@ func destination_bounds() -> Rect2:
 	return BOUNDS
 
 
+func flight_start_position() -> Vector3:
+	return Vector3(0.0, 48.0, 82.0)
+
+
+func flight_bounds() -> Rect2:
+	return BOUNDS
+
+
+func flight_wrap_bounds() -> bool:
+	return false
+
+
+func flight_show_landmarks() -> bool:
+	return false
+
+
+func flight_airspeed(is_bird: bool) -> float:
+	return 16.0 if is_bird else 29.0
+
+
 func district_at(point: Vector2) -> String:
 	if point.y < -82.0:
 		return "Sunlit Windowsill"
@@ -198,6 +218,8 @@ func _build_floor() -> void:
 	var body := StaticBody3D.new()
 	body.name = "RoomFloorBody"
 	body.add_to_group(&"driving_terrain")
+	if for_vehicle_flight:
+		body.collision_layer |= Layout.FLIGHT_SURFACE_MASK
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(Props.HALF_X * 2.0 + 8.0, 2.0, Props.HALF_Z * 2.0 + 8.0)
 	var col := CollisionShape3D.new()

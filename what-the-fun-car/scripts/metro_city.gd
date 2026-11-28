@@ -41,6 +41,18 @@ func destination_bounds() -> Rect2:
 	return CityLayout.BOUNDS
 
 
+func flight_start_position() -> Vector3:
+	return Vector3(60.0, 88.0, 205.0)
+
+
+func flight_bounds() -> Rect2:
+	return CityLayout.BOUNDS.grow(110.0)
+
+
+func flight_landmark_altitude() -> float:
+	return 132.0
+
+
 func district_at(point: Vector2) -> String:
 	return CityLayout.district_at(point)
 

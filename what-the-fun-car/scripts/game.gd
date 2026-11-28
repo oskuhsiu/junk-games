@@ -48,6 +48,7 @@ const VEHICLE_NAMES := [
 	"Street Sweeper", "Snowplow", "Bucket Truck", "Mobile Crane",
 	"Concrete Mixer", "Excavator", "Forklift", "Farm Tractor",
 	"Broadcast Truck", "Offroad Pickup",
+	"Metro Taxi", "Metro Bus",
 ]
 const VEHICLE_IDS := [
 	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
@@ -58,6 +59,7 @@ const VEHICLE_IDS := [
 	"street_sweeper", "snowplow", "bucket_truck", "mobile_crane",
 	"concrete_mixer", "excavator", "forklift", "farm_tractor",
 	"broadcast_truck", "offroad_pickup",
+	"metro_taxi", "metro_bus",
 ]
 const EVENT_NAMES := ["Time Trial", "Stamp Run", "Dispatch Duty"]
 const EVENT_IDS := ["time_trial_1lap_v1", "stamp_run_1lap_v1"]
@@ -182,7 +184,7 @@ var _wreck_entry_fov := 0.0
 var _wreck_normal := Vector3.ZERO
 var _wreck_offset := Vector3.ZERO
 var _paint_indices := [0, 1, 1, 0, 2, 3, 0, 1, 1, 1, 0, 2, 1, 3,
-	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3, 4]
+	3, 1, 0, 2, 0, 3, 0, 1, 1, 2, 3, 0, 2, 0, 0, 1, 3, 4, 0, 1]
 var _preview_paint_pack: LocalPaintPack
 var _active_paint_pack: LocalPaintPack
 var _paint_pack_files: Dictionary[String, String]
@@ -401,7 +403,9 @@ func _is_desert() -> bool:
 
 
 func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
-	if not open_landscape and free_drive and hud.selected_free_drive_map == DrivingHud.Destination.SUNLIT_ROOM:
+	var area: RacingTrack = flight.world if flight != null else track
+	var show_map_lighting := flight != null or not open_landscape
+	if show_map_lighting and area is SunlitRoom:
 		_sky_material.set_shader_parameter("mesa", 0.35)
 		_environment.ambient_light_color = Color("f2d8b4")
 		_environment.ambient_light_energy = 0.50
@@ -415,7 +419,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.light_energy = 0.80
 		_sun.directional_shadow_max_distance = 220.0
 		return
-	if not open_landscape and free_drive and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY:
+	if show_map_lighting and area is MetroCity:
 		_sky_material.set_shader_parameter("mesa", 0.14)
 		_environment.ambient_light_color = Color("d8e8f2")
 		_environment.ambient_light_energy = 0.46
@@ -792,6 +796,7 @@ func _prepare_attempt() -> void:
 	if previous_lap != null and (free_drive or previous_lap.route_id != COURSE_IDS[course_index] or previous_lap.vehicle_id != VEHICLE_IDS[vehicle_index]):
 		previous_lap = null
 	hud.set_driving_enabled(false)
+	hud.set_wreck_reset_visible(false)
 	controls.clear_gamepad()
 	controls.sample(0.0)
 	audio.reset_vehicle_effects()
@@ -1119,6 +1124,8 @@ func enter_railway() -> void:
 	if _started or railway != null or flight != null:
 		return
 	_set_road_active(false)
+	_environment.fog_density = 0.00045
+	_sun.directional_shadow_max_distance = 220.0
 	hud.hide()
 	hud.process_mode = Node.PROCESS_MODE_DISABLED
 	audio.score.update_score(&"silent", 0.0, 0.0)
@@ -1129,11 +1136,13 @@ func enter_railway() -> void:
 	railway = Railway.new()
 	railway.name = "AlderValeRailway"
 	railway.controls = controls
+	railway.train_id = hud.selected_train_id
 	railway.garage_requested.connect(_leave_railway)
 	add_child(railway)
 
 
 func _leave_railway() -> void:
+	hud.selected_train_id = railway.train_id
 	remove_child(railway)
 	railway.queue_free()
 	railway = null
@@ -1148,10 +1157,15 @@ func _leave_railway() -> void:
 func enter_flight(bird_species: int) -> void:
 	if _started or railway != null or flight != null:
 		return
-	_set_road_active(false)
 	flight = Flight.new()
 	flight.name = "AirplaneFlight"
 	flight.controls = controls
+	var map := hud.selected_flight_map
+	match map:
+		DrivingHud.Destination.PORT_ALDER: flight.world = PortAlder.new()
+		DrivingHud.Destination.SUNLIT_ROOM: flight.world = SunlitRoom.new()
+		DrivingHud.Destination.METRO_CITY: flight.world = MetroCity.new()
+	_set_road_active(false)
 	if bird_species == -1:
 		flight.vehicle = car
 		hud.set_flight_subject(VEHICLE_NAMES[vehicle_index])
@@ -1163,11 +1177,11 @@ func enter_flight(bird_species: int) -> void:
 	flight.ground_impact.connect(audio.play_impact.bind(18.0))
 	flight.attack_impact.connect(audio.play_impact)
 	flight.cannon_fired.connect(audio.play_cannon)
-	var island := PortAlder.new()
-	island.name = "PortAlder"
-	island.for_flight = true
-	island.for_vehicle_flight = flight.vehicle != null
-	flight.add_child(island)
+	flight.world.name = DrivingHud.FREE_DRIVE_MAP_NAMES[map].replace(" ", "")
+	flight.world.for_flight = true
+	flight.world.for_vehicle_flight = flight.vehicle != null
+	flight.world.crash_effect_intensity = _effect_intensity
+	flight.add_child(flight.world)
 	add_child(flight)
 	hud.show_overlay("flight")
 	_update_flight_hud(flight.uses_road_controls())
@@ -1678,6 +1692,9 @@ func _process(delta: float) -> void:
 	if flight != null:
 		var active := not flight.paused and not flight.crashed
 		var on_road := active and flight.uses_road_controls()
+		if not flight.paused and flight.world is MetroCity:
+			var player_pos := flight.vehicle.global_position if flight.uses_road_controls() else flight.plane.global_position
+			(flight.world as MetroCity).update_city(player_pos, delta)
 		_update_flight_hud(on_road)
 		var speed_kph := car.speed_kph if on_road else flight.airspeed * 3.6
 		var load := car.engine_load if on_road else 0.55
@@ -1838,6 +1855,7 @@ func _update_wreck_camera(delta: float) -> void:
 	if _wreck_offset.is_zero_approx():
 		_wreck_offset = _choose_wreck_offset(subject)
 	_wreck_elapsed = minf(_wreck_elapsed + delta, WRECK_PULLBACK_SECONDS)
+	hud.set_wreck_reset_visible(_wreck_elapsed >= WRECK_PULLBACK_SECONDS)
 	var blend := smoothstep(0.0, WRECK_PULLBACK_SECONDS, _wreck_elapsed)
 	var eye := _wreck_entry_pose.origin.lerp(subject + _wreck_offset, blend)
 	eye = _clear_camera_position(subject, eye)
@@ -2005,6 +2023,8 @@ func _toggle_motion() -> void:
 
 func _apply_driving_preferences() -> void:
 	var values := _driving_preferences.values
+	var previous_zh := AppLocale.is_zh()
+	AppLocale.set_mode(values[&"language"])
 	controls.steering_sensitivity = values[&"steering_sensitivity"] / 100.0
 	controls.steering_deadzone = deg_to_rad(values[&"steering_deadzone"])
 	_motion_scale = values[&"camera_motion"] / 100.0
@@ -2016,6 +2036,9 @@ func _apply_driving_preferences() -> void:
 	audio.set_volume(values[&"audio_volume"] / 100.0)
 	audio.score.configure(values[&"music_volume"] / 100.0, values[&"dynamic_music"] > 0)
 	hud.set_preferences(_driving_preferences)
+	hud.refresh_language()
+	if previous_zh != AppLocale.is_zh() and not _started and railway == null and flight == null and track != null:
+		_enter_grid()
 
 
 func _save_driving_preferences(preferences: DrivingPreferences) -> void:
@@ -2109,7 +2132,7 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 			_wreck_offset = Vector3.ZERO
 			_stop_driving_feedback()
 			hud.set_driving_enabled(false)
-			hud.show_message("PAUSE TO RESTART")
+			hud.set_wreck_reset_visible(false)
 
 
 func _on_collision(impact: float, direction: Vector3) -> void:
@@ -2365,6 +2388,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if hud.is_choosing_free_drive_map():
 		if event.physical_keycode == KEY_ESCAPE:
 			hud.close_free_drive_maps()
+		get_viewport().set_input_as_handled()
+		return
+	if hud.is_choosing_railway():
+		if event.physical_keycode == KEY_ESCAPE:
+			hud.show_overlay("start")
 		get_viewport().set_input_as_handled()
 		return
 	if hud.is_choosing_flight():

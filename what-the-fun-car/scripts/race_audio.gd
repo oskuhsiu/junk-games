@@ -34,6 +34,7 @@ const ROAD_ENGINES := {
 	"family_suv": preload("res://assets/audio/family_suv_motor.wav"),
 	"city_hatch": preload("res://assets/audio/city_hatch_motor.wav"),
 	"family_sedan": preload("res://assets/audio/family_sedan_motor.wav"),
+	"metro_taxi": preload("res://assets/audio/family_sedan_motor.wav"),
 }
 const MARKET_IDENT_NOTES := [
 	Vector3(0.00, 65, 0.31), Vector3(0.16, 69, 0.30), Vector3(0.32, 74, 0.42),
@@ -166,7 +167,7 @@ func set_road_vehicle(vehicle_id: String) -> void:
 	_engine.volume_db = -80.0
 	_wind.stop()
 	_wind.pitch_scale = 1.0
-	_wind.stream = preload("res://assets/audio/sedan_tire.wav") if vehicle_id == "family_sedan" else _wind_stream
+	_wind.stream = preload("res://assets/audio/sedan_tire.wav") if vehicle_id in ["family_sedan", "metro_taxi"] else _wind_stream
 	_wind.volume_db = -80.0
 	reset_vehicle_effects()
 
@@ -226,7 +227,7 @@ func update_car(speed_kph: float, load: float, drift: float, active: bool, delta
 			pitch = 0.82 + speed * 1.04 + load * 0.23
 		"city_hatch":
 			pitch = 0.80 + speed * 1.70 + load * 0.46
-		"family_sedan":
+		"family_sedan", "metro_taxi":
 			pitch = 0.80 + speed * 1.09 + load * 0.23
 			wind_pitch = 0.65 + speed * 0.73
 			wind_target = -60.0 + sqrt(speed) * 47.0
@@ -320,7 +321,7 @@ func _horn_for(vehicle_id: String) -> Horn:
 	match vehicle_id:
 		"rally_pickup_v1", "offroad_pickup", "passenger_van", "family_suv", "ambulance", "flatbed_tow", "mail_van", "baggage_tug", "forklift":
 			return Horn.LIGHT_UTILITY
-		"fire_engine", "box_truck", "road_roller", "city_bus", "parade_tank", "refuse_truck", "street_sweeper", "snowplow", "bucket_truck", "mobile_crane", "concrete_mixer", "excavator", "farm_tractor", "broadcast_truck":
+		"fire_engine", "box_truck", "road_roller", "city_bus", "metro_bus", "parade_tank", "refuse_truck", "street_sweeper", "snowplow", "bucket_truck", "mobile_crane", "concrete_mixer", "excavator", "farm_tractor", "broadcast_truck":
 			return Horn.HEAVY_UTILITY
 		"airfield_plane", "biplane", "twin_turboprop", "jet_airliner":
 			return Horn.AIRCRAFT
