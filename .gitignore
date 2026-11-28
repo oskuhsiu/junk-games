@@ -1,4 +1,7 @@
 .agents/
+/issues/
+/plan/
+/plans/
 
 .DS_Store
 Thumbs.db
