@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Layout = preload("res://scripts/metro_city_layout.gd")
+const Roads = preload("res://scripts/metro_city_roads.gd")
+const Transit = preload("res://scripts/metro_city_transit.gd")
 const AlderLayout = preload("res://scripts/port_alder_layout.gd")
 const Textures = preload("res://scripts/metro_city_textures.gd")
 const BreakableBuilding = preload("res://scripts/breakable_building.gd")
@@ -8,6 +10,9 @@ const DestructibleProp = preload("res://scripts/destructible_prop.gd")
 const Asphalt = preload("res://scripts/course_asphalt.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 
+const GROUND_HALF := 700.0
+const CIVIC_ISLAND_RADIUS := Roads.CIVIC_RADIUS - 13.0
+const BOTANICAL_LAWN_RADII := Roads.PARK_RADII - Vector2(17.0, 17.0)
 const INK := Color("1d2d35")
 const CHARCOAL := Color("2b353b")
 const STEEL := Color("6d7a82")
@@ -27,12 +32,14 @@ var _materials: Dictionary[String, StandardMaterial3D] = {}
 var _color_batches: Dictionary[String, Dictionary] = {}
 var _facade_batches: Array[Dictionary] = []
 var _drawing_building: BreakableBuilding
+var _building_frame := Transform3D.IDENTITY
 var _box_arrays: Array
 var _cyl_arrays: Array
 var _crown_arrays: Array
+var _transit_signs: Dictionary[Label3D, String]
 
 
-func build(root: Node3D) -> void:
+func build(root: Node3D) -> Dictionary[Label3D, String]:
 	_root = root
 	var box := BoxMesh.new()
 	_box_arrays = box.get_mesh_arrays()
@@ -55,7 +62,7 @@ func build(root: Node3D) -> void:
 		_facade_batches.append(_empty_uv_batch())
 
 	_build_ground_and_roads()
-	_build_sidewalks_and_alleys()
+	_build_sidewalks()
 	_build_road_markings()
 	var building_colors := StandardMaterial3D.new()
 	building_colors.vertex_color_use_as_albedo = true
@@ -65,11 +72,26 @@ func build(root: Node3D) -> void:
 	_build_buildings(skybridge, building_colors)
 	_build_metro_plaza()
 	_build_uptown_park()
+	_build_civic_circle()
+	_build_harborfront()
+	_build_arts_museum()
 	_build_street_furniture()
 	_build_alley_details()
 	_build_viaduct()
 	_build_perimeter_barriers()
 	_flush_batches()
+	return _transit_signs
+
+
+static func localize_transit_signs(signs: Dictionary[Label3D, String]) -> void:
+	for sign: Label3D in signs:
+		sign.text = AppLocale.t(signs[sign], sign.name == &"StopName")
+		var dimensions := sign.font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size)
+		match sign.name:
+			&"StopName", &"RouteCodes":
+				sign.pixel_size = minf(0.011, minf(3.15 / dimensions.x, 0.43 / dimensions.y))
+			&"BusGroundMarking":
+				sign.pixel_size = minf(0.009, (Transit.BAY_SIZE.x - 0.4) / dimensions.x)
 
 
 func _empty_uv_batch() -> Dictionary:
@@ -96,16 +118,34 @@ func _mat(key: String, color: Color, roughness := 0.86, metallic := 0.0, emissio
 
 
 func _build_ground_and_roads() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(720.0, 720.0)
+	var asphalt_batch := _empty_uv_batch()
+	var cobble_batch := _empty_uv_batch()
+	var slate_batch := _empty_uv_batch()
+	var pavement := Roads.pavement_polygons()
+	for edge in Roads.edges():
+		var batch := asphalt_batch
+		if edge.road_class == "alley":
+			batch = cobble_batch if edge.cobble else slate_batch
+		for polygon: PackedVector2Array in pavement[edge.id]:
+			_add_ground_polygon(batch, polygon, 0.0, 3.2)
+
+	var shore := Roads.coastline()
+	var limit := Roads.HALF_EXTENT
+	var apron := [
+		Rect2(-GROUND_HALF, -GROUND_HALF, GROUND_HALF * 2.0, GROUND_HALF - limit),
+		Rect2(-GROUND_HALF, -limit, GROUND_HALF - limit, GROUND_HALF + limit),
+		Rect2(-limit, limit, shore[-1].x + limit, GROUND_HALF - limit),
+		Rect2(limit, -limit, GROUND_HALF - limit, shore[0].y + limit),
+	]
+	for slab: Rect2 in apron:
+		_add_ground_polygon(asphalt_batch, PackedVector2Array([
+			slab.position, Vector2(slab.end.x, slab.position.y), slab.end, Vector2(slab.position.x, slab.end.y),
+		]), 0.0, 3.2)
+
 	var asphalt := ShaderMaterial.new()
 	asphalt.shader = Asphalt
 	asphalt.set_shader_parameter("asphalt", Color("3a4248"))
-	var ground := MeshInstance3D.new()
-	ground.name = "MetroCityTerrain"
-	ground.mesh = plane
-	ground.material_override = asphalt
-	_root.add_child(ground)
+	var ground := _commit_batch(_root, "MetroCityTerrain", asphalt_batch, asphalt, false)
 
 	var body := StaticBody3D.new()
 	body.name = "MetroCityGroundBody"
@@ -113,205 +153,193 @@ func _build_ground_and_roads() -> void:
 	if _root.for_vehicle_flight:
 		body.collision_layer |= AlderLayout.FLIGHT_SURFACE_MASK
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(720.0, 2.0, 720.0)
+	shape.size = Vector3(GROUND_HALF * 2.0, 2.0, GROUND_HALF * 2.0)
 	var col := CollisionShape3D.new()
 	col.shape = shape
 	col.position = Vector3(0.0, -1.0, 0.0)
 	body.add_child(col)
 	ground.add_child(body)
 
-
-func _build_sidewalks_and_alleys() -> void:
-	var walk_batch := _empty_uv_batch()
-	var cobble_batch := _empty_uv_batch()
-	var slate_batch := _empty_uv_batch()
-	var curb_h := 0.09
-
-	for block in Layout.inner_blocks():
-		var wr: Rect2 = block.walk_rect
-		var mx: float = block.mx
-		var mz: float = block.mz
-		var ah := Layout.ALLEY_HALF
-		var quads := [
-			Rect2(wr.position.x, wr.position.y, (mx - ah) - wr.position.x, (mz - ah) - wr.position.y),
-			Rect2(mx + ah, wr.position.y, wr.end.x - (mx + ah), (mz - ah) - wr.position.y),
-			Rect2(wr.position.x, mz + ah, (mx - ah) - wr.position.x, wr.end.y - (mz + ah)),
-			Rect2(mx + ah, mz + ah, wr.end.x - (mx + ah), wr.end.y - (mz + ah)),
-		]
-		for qr: Rect2 in quads:
-			_add_top_slab(walk_batch, qr, curb_h, 3.6)
-			_add_curb_rim(qr, curb_h)
-
-	var outer_edge := 180.0 + Layout.OUTER_HALF
-	var outer_limit := Layout.HALF_EXTENT + 10.0
-	var spans := [
-		[-outer_limit, -180.0 - Layout.OUTER_HALF],
-		[-180.0 + Layout.OUTER_HALF, -60.0 - Layout.BOULEVARD_HALF],
-		[-60.0 + Layout.BOULEVARD_HALF, 60.0 - Layout.BOULEVARD_HALF],
-		[60.0 + Layout.BOULEVARD_HALF, 180.0 - Layout.OUTER_HALF],
-		[180.0 + Layout.OUTER_HALF, outer_limit],
-	]
-	for span in spans:
-		var a: float = span[0]
-		var b: float = span[1]
-		var len_s := b - a
-		var r_n := Rect2(a, -outer_limit, len_s, outer_limit - outer_edge)
-		var r_s := Rect2(a, outer_edge, len_s, outer_limit - outer_edge)
-		_add_top_slab(walk_batch, r_n, curb_h, 3.6)
-		_add_top_slab(walk_batch, r_s, curb_h, 3.6)
-		_add_curb_rim(r_n, curb_h)
-		_add_curb_rim(r_s, curb_h)
-	for span_i in range(1, 4):
-		var a: float = spans[span_i][0]
-		var b: float = spans[span_i][1]
-		var len_s := b - a
-		var r_w := Rect2(-outer_limit, a, outer_limit - outer_edge, len_s)
-		var r_e := Rect2(outer_edge, a, outer_limit - outer_edge, len_s)
-		_add_top_slab(walk_batch, r_w, curb_h, 3.6)
-		_add_top_slab(walk_batch, r_e, curb_h, 3.6)
-		_add_curb_rim(r_w, curb_h)
-		_add_curb_rim(r_e, curb_h)
-
-	for alley in Layout.alleys():
-		var rect: Rect2
-		if alley.axis == "z":
-			rect = Rect2(alley.coord - Layout.ALLEY_HALF, alley.start, Layout.ALLEY_HALF * 2.0, alley.end - alley.start)
-		else:
-			rect = Rect2(alley.start, alley.coord - Layout.ALLEY_HALF, alley.end - alley.start, Layout.ALLEY_HALF * 2.0)
-		var target := cobble_batch if alley.cobble else slate_batch
-		_add_top_slab(target, rect, 0.014, 3.2)
-
-	var walk_mat := StandardMaterial3D.new()
-	walk_mat.albedo_texture = Textures.sidewalk_tiles()
-	walk_mat.roughness = 0.90
-	_commit_batch(_root, "CitySidewalks", walk_batch, walk_mat, false)
-
 	var cobble_mat := StandardMaterial3D.new()
 	cobble_mat.albedo_texture = Textures.alley_cobble()
 	cobble_mat.roughness = 0.92
 	_commit_batch(_root, "OldTownAlleys", cobble_batch, cobble_mat, false)
-
-	var slate_mat := _mat("alley_slate", Color("484d52"), 0.93)
-	_commit_batch(_root, "ServiceAlleys", slate_batch, slate_mat, false)
+	_commit_batch(_root, "ServiceAlleys", slate_batch, _mat("alley_slate", Color("484d52"), 0.93), false)
 
 
-func _add_top_slab(batch: Dictionary, rect: Rect2, y: float, tile_m: float) -> void:
-	var x0 := rect.position.x
-	var x1 := rect.end.x
-	var z0 := rect.position.y
-	var z1 := rect.end.y
+func _build_sidewalks() -> void:
+	var walk_batch := _empty_uv_batch()
+	var curb_batch := _empty_uv_batch()
+	var walk_faces := PackedVector3Array()
+	var lawn := _ellipse(Roads.PARK_CENTER, BOTANICAL_LAWN_RADII)
+	var civic := _ellipse(Roads.CIVIC_CENTER, Vector2.ONE * CIVIC_ISLAND_RADIUS)
+	for polygon: PackedVector2Array in Roads.land_polygons():
+		var pavement: Array[PackedVector2Array] = [polygon]
+		if Geometry2D.is_point_in_polygon(Roads.PARK_CENTER, polygon):
+			pavement = _around_inset(polygon, lawn, Roads.PARK_CENTER.x)
+		elif Geometry2D.is_point_in_polygon(Roads.CIVIC_CENTER, polygon):
+			pavement = _around_inset(polygon, civic, Roads.CIVIC_CENTER.x)
+		for patch in pavement:
+			_add_ground_polygon(walk_batch, patch, 0.09, 3.6)
+		var triangles := Geometry2D.triangulate_polygon(polygon)
+		for index in triangles:
+			var point := polygon[index]
+			walk_faces.append(Vector3(point.x, 0.09, point.y))
+		for i in range(polygon.size()):
+			var a := polygon[i]
+			var b := polygon[(i + 1) % polygon.size()]
+			var midpoint := (a + b) * 0.5
+			var road := Roads.distance_to_roads(midpoint)
+			if absf(float(road.dist_asphalt)) < 0.45:
+				var normal := Roads.right_of(a.direction_to(b))
+				if normal.dot(road.closest_point - midpoint) < 0.0:
+					var start := a
+					a = b
+					b = start
+					normal = -normal
+				_append_uv_quad(curb_batch, Vector3(a.x, 0.0, a.y), Vector3(b.x, 0.0, b.y),
+					Vector3(b.x, 0.09, b.y), Vector3(a.x, 0.09, a.y), Vector3(normal.x, 0.0, normal.y), 1.0, 1.0)
+	var walk_mat := StandardMaterial3D.new()
+	walk_mat.albedo_texture = Textures.sidewalk_tiles()
+	walk_mat.albedo_color = Color("aaa69b")
+	walk_mat.roughness = 0.90
+	_commit_batch(_root, "CitySidewalks", walk_batch, walk_mat, false)
+	_commit_batch(_root, "CityCurbs", curb_batch, _mat("road_curb", CURB), false)
+	var walk_body := StaticBody3D.new()
+	walk_body.name = "CitySidewalkBody"
+	walk_body.add_to_group(&"driving_terrain")
+	if _root.for_vehicle_flight:
+		walk_body.collision_layer |= AlderLayout.FLIGHT_SURFACE_MASK
+	var walk_shape := ConcavePolygonShape3D.new()
+	walk_shape.set_faces(walk_faces)
+	var collider := CollisionShape3D.new()
+	collider.shape = walk_shape
+	walk_body.add_child(collider)
+	_root.add_child(walk_body)
+
+
+func _ellipse(center: Vector2, radii: Vector2) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in range(64):
+		points.append(center + Vector2.from_angle(TAU * i / 64.0) * radii)
+	return points
+
+
+func _around_inset(outer: PackedVector2Array, inset: PackedVector2Array, split_x: float) -> Array[PackedVector2Array]:
+	var border: Array[PackedVector2Array] = []
+	for side: float in [-1.0, 1.0]:
+		var x := side * GROUND_HALF
+		var half := PackedVector2Array([
+			Vector2(split_x, -GROUND_HALF), Vector2(x, -GROUND_HALF),
+			Vector2(x, GROUND_HALF), Vector2(split_x, GROUND_HALF),
+		])
+		var inner := Geometry2D.intersect_polygons(inset, half)
+		for patch in Geometry2D.intersect_polygons(outer, half):
+			border.append_array(Geometry2D.clip_polygons(patch, inner[0]))
+	return border
+
+
+func _add_ground_polygon(batch: Dictionary, polygon: PackedVector2Array, y: float, tile_m: float) -> void:
+	var triangles := Geometry2D.triangulate_polygon(polygon)
 	var verts: PackedVector3Array = batch.v
 	var norms: PackedVector3Array = batch.n
 	var uvs: PackedVector2Array = batch.uv
 	var indices: PackedInt32Array = batch.idx
 	var base := verts.size()
-	verts.append_array(PackedVector3Array([
-		Vector3(x0, y, z0), Vector3(x1, y, z0),
-		Vector3(x1, y, z1), Vector3(x0, y, z1),
-	]))
-	norms.append_array(PackedVector3Array([
-		Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP,
-	]))
-	var u0 := x0 / tile_m
-	var u1 := x1 / tile_m
-	var v0 := z0 / tile_m
-	var v1 := z1 / tile_m
-	uvs.append_array(PackedVector2Array([
-		Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1),
-	]))
-	indices.append_array(PackedInt32Array([
-		base, base + 1, base + 2, base, base + 2, base + 3
-	]))
+	for point in polygon:
+		verts.append(Vector3(point.x, y, point.y))
+		norms.append(Vector3.UP)
+		uvs.append(point / tile_m)
+	for i in range(0, triangles.size(), 3):
+		var a := triangles[i]
+		var b := triangles[i + 1]
+		var c := triangles[i + 2]
+		if (polygon[b] - polygon[a]).cross(polygon[c] - polygon[a]) > 0.0:
+			indices.append_array(PackedInt32Array([base + a, base + b, base + c]))
+		else:
+			indices.append_array(PackedInt32Array([base + a, base + c, base + b]))
 	batch.v = verts
 	batch.n = norms
 	batch.uv = uvs
 	batch.idx = indices
 
 
-func _add_curb_rim(rect: Rect2, h: float) -> void:
-	var t := 0.24
-	var cx := rect.get_center().x
-	var cz := rect.get_center().y
-	_batch_box("curb", CURB, Vector3(cx, h * 0.5, rect.position.y + t * 0.5), Vector3(rect.size.x, h, t))
-	_batch_box("curb", CURB, Vector3(cx, h * 0.5, rect.end.y - t * 0.5), Vector3(rect.size.x, h, t))
-	_batch_box("curb", CURB, Vector3(rect.position.x + t * 0.5, h * 0.5, cz), Vector3(t, h, rect.size.y))
-	_batch_box("curb", CURB, Vector3(rect.end.x - t * 0.5, h * 0.5, cz), Vector3(t, h, rect.size.y))
+func _batch_line(key: String, color: Color, a: Vector2, b: Vector2, y: float, width: float, height := 0.012) -> void:
+	var direction := b - a
+	var center := (a + b) * 0.5
+	var orientation := Basis(Vector3.UP, atan2(direction.x, direction.y))
+	_batch_box(key, color, Vector3(center.x, y, center.y), Vector3(width, height, direction.length()), false, orientation)
 
 
 func _build_road_markings() -> void:
-	var y := 0.022
-	var h := 0.012
-	var coords := Layout.AVENUE_COORDS
+	var gold := _empty_uv_batch()
+	var cream := _empty_uv_batch()
+	for edge in Roads.edges():
+		var begin := Roads.junction_clearance(edge, true)
+		var end := float(edge.length) - Roads.junction_clearance(edge, false)
+		var half := float(edge.width) * 0.5
+		if end - begin < 0.2:
+			continue
+		if edge.road_class == "alley":
+			if end - begin > 6.0:
+				for distance: float in [begin + 1.4, end - 1.4]:
+					var sample := Roads.sample_edge(edge, distance)
+					var across: Vector2 = sample.right * (half - 0.5)
+					_paint_stroke(gold, PackedVector2Array([sample.pos - across, sample.pos + across]), 0.0, 0.24)
+			continue
+		var centerline := _edge_section(edge, begin, end)
+		for side: float in [-1.0, 1.0]:
+			_paint_stroke(cream, centerline, side * (half - 0.85), 0.11)
+			if not edge.one_way:
+				_paint_stroke(gold, centerline, side * 0.2, 0.14)
+		if edge.one_way or edge.width >= 18.0:
+			var distance := begin + 1.5
+			while distance + 3.8 < end:
+				var dash := _edge_section(edge, distance, distance + 3.8)
+				if edge.one_way:
+					_paint_stroke(cream, dash, 0.0, 0.14)
+				else:
+					for side: float in [-1.0, 1.0]:
+						_paint_stroke(cream, dash, side * half * 0.46, 0.13)
+				distance += 8.5
+		if edge.one_way:
+			var sample := Roads.sample_edge(edge, float(edge.length) * 0.5)
+			for lane: float in [-3.0, 3.0]:
+				var nose: Vector2 = sample.pos + sample.right * lane
+				var tail: Vector2 = nose - sample.dir * 2.6
+				var side: Vector2 = sample.right * 0.95
+				_paint_stroke(cream, PackedVector2Array([tail - side, nose, tail + side]), 0.0, 0.28)
+	for intersection in Roads.signal_intersections():
+		for approach: Dictionary in intersection.approaches:
+			var direction: Vector2 = approach.dir
+			var across := Roads.right_of(direction)
+			var half: float = approach.half_width
+			var crossing: Vector2 = approach.cross_pos
+			var stripes := int((half * 2.0 - 1.4) / 1.45)
+			for i in range(stripes):
+				var stripe := crossing + across * ((float(i) - float(stripes - 1) * 0.5) * 1.45)
+				_paint_stroke(cream, PackedVector2Array([stripe - direction * 1.6, stripe + direction * 1.6]), 0.0, 0.68)
+			var stop: Vector2 = approach.stop_pos
+			_paint_stroke(cream, PackedVector2Array([stop - across * (half - 0.65), stop - across * 0.5]), 0.0, 0.44)
+	_commit_batch(_root, "CityCenterlines", gold, _mat("centerline_paint", GOLD), false)
+	_commit_batch(_root, "CityLaneMarkings", cream, _mat("lane_paint", CREAM), false)
 
-	for ax in coords:
-		var hw := Layout.avenue_half(ax)
-		var segs := [[-Layout.BARRIER_LIMIT + 4.0, coords[0]], [coords[0], coords[1]], [coords[1], coords[2]], [coords[2], coords[3]], [coords[3], Layout.BARRIER_LIMIT - 4.0]]
-		for s in segs:
-			var a: float = s[0] + (16.5 if s[0] in coords else 0.0)
-			var b: float = s[1] - (16.5 if s[1] in coords else 0.0)
-			if b <= a + 2.0:
-				continue
-			var mid := (a + b) * 0.5
-			var length := b - a
-			for side: float in [-1.0, 1.0]:
-				_batch_box("gold_paint", GOLD, Vector3(ax + side * 0.20, y, mid), Vector3(0.14, h, length))
-				if hw > 10.0:
-					var z := a + 3.0
-					while z < b - 3.0:
-						_batch_box("cream_paint", CREAM, Vector3(ax + side * 4.0, y, z), Vector3(0.13, h, 3.6))
-						z += 8.5
-				var p_edge := hw - 3.0
-				_batch_box("cream_paint", CREAM, Vector3(ax + side * p_edge, y, mid), Vector3(0.11, h, length))
 
-	for az in coords:
-		var hd := Layout.avenue_half(az)
-		var segs := [[-Layout.BARRIER_LIMIT + 4.0, coords[0]], [coords[0], coords[1]], [coords[1], coords[2]], [coords[2], coords[3]], [coords[3], Layout.BARRIER_LIMIT - 4.0]]
-		for s in segs:
-			var a: float = s[0] + (16.5 if s[0] in coords else 0.0)
-			var b: float = s[1] - (16.5 if s[1] in coords else 0.0)
-			if b <= a + 2.0:
-				continue
-			var mid := (a + b) * 0.5
-			var length := b - a
-			for side: float in [-1.0, 1.0]:
-				_batch_box("gold_paint", GOLD, Vector3(mid, y, az + side * 0.20), Vector3(length, h, 0.14))
-				if hd > 10.0:
-					var x := a + 3.0
-					while x < b - 3.0:
-						_batch_box("cream_paint", CREAM, Vector3(x, y, az + side * 4.0), Vector3(3.6, h, 0.13))
-						x += 8.5
-				var p_edge := hd - 3.0
-				_batch_box("cream_paint", CREAM, Vector3(mid, y, az + side * p_edge), Vector3(length, h, 0.11))
+func _edge_section(edge: Dictionary, start: float, finish: float) -> PackedVector2Array:
+	var points := PackedVector2Array([Roads.sample_edge(edge, start).pos])
+	var distances: PackedFloat32Array = edge.distances
+	for i in range(distances.bsearch(start + 0.001), distances.bsearch(finish - 0.001)):
+		points.append(edge.points[i])
+	points.append(Roads.sample_edge(edge, finish).pos)
+	return points
 
-	for cx in coords:
-		var hw := Layout.avenue_half(cx)
-		for cz in coords:
-			var hd := Layout.avenue_half(cz)
-			for side: float in [-1.0, 1.0]:
-				var z_cross := cz + side * (hd + 2.0)
-				var stripes_x := int((hw * 2.0 - 1.6) / 1.45)
-				for i in range(stripes_x):
-					var sx := cx + (float(i) - (stripes_x - 1) * 0.5) * 1.45
-					_batch_box("cream_paint", CREAM, Vector3(sx, y, z_cross), Vector3(0.68, h, 3.2))
-				var stop_z := cz + side * (hd + 4.35)
-				var stop_x := cx + (hw * 0.44 if side > 0.0 else -hw * 0.44)
-				_batch_box("cream_paint", CREAM, Vector3(stop_x, y, stop_z), Vector3(hw * 0.78, h, 0.44))
 
-				var x_cross := cx + side * (hw + 2.0)
-				var stripes_z := int((hd * 2.0 - 1.6) / 1.45)
-				for i in range(stripes_z):
-					var sz := cz + (float(i) - (stripes_z - 1) * 0.5) * 1.45
-					_batch_box("cream_paint", CREAM, Vector3(x_cross, y, sz), Vector3(3.2, h, 0.68))
-				var stop_x2 := cx + side * (hw + 4.35)
-				var stop_z2 := cz + (-hd * 0.44 if side > 0.0 else hd * 0.44)
-				_batch_box("cream_paint", CREAM, Vector3(stop_x2, y, stop_z2), Vector3(0.44, h, hd * 0.78))
-
-	for alley in Layout.alleys():
-		for end_val: float in [alley.start + 0.8, alley.end - 0.8]:
-			if alley.axis == "z":
-				_batch_box("gold_paint", GOLD, Vector3(alley.coord, y + 0.004, end_val), Vector3(6.6, h, 0.32))
-			else:
-				_batch_box("gold_paint", GOLD, Vector3(end_val, y + 0.004, alley.coord), Vector3(0.32, h, 6.6))
+func _paint_stroke(batch: Dictionary, points: PackedVector2Array, offset: float, width: float) -> void:
+	var near_side := Roads.offset_points(points, offset - width * 0.5)
+	var far_side := Roads.offset_points(points, offset + width * 0.5)
+	far_side.reverse()
+	near_side.append_array(far_side)
+	_add_ground_polygon(batch, near_side, 0.024, 1.0)
 
 
 func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMaterial3D) -> void:
@@ -325,6 +353,9 @@ func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMater
 		var b := list[i]
 		var center: Vector2 = b.center
 		var size: Vector3 = b.size
+		var center_3d := Vector3(center.x, 0.0, center.y)
+		var orientation := Basis(Vector3.UP, float(b.yaw))
+		_building_frame = Transform3D(orientation, center_3d - orientation * center_3d)
 		var style: int = b.style
 		var is_backdrop: bool = b.get("backdrop", false)
 		var podium_h := 0.0 if is_backdrop else 4.8
@@ -351,7 +382,8 @@ func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMater
 			body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 			body.add_to_group(&"metro_city_buildings")
 			body.set_meta(&"impact_sound_cue", &"wall_hit")
-			body.position = Vector3(center.x, 0.0, center.y)
+			body.position = center_3d
+			body.rotation.y = b.yaw
 			var hull_size := size + Vector3.UP * 0.5
 			_add_building_hull(body, hull_size, hull_size.y * 0.5)
 			buildings_root.add_child(body)
@@ -403,6 +435,7 @@ func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMater
 		if not is_backdrop and not String(b.alley_sign).is_empty() and int(b.alley_face) >= 0:
 			_place_alley_neon_sign(body, center, size, int(b.alley_face), String(b.alley_sign), i)
 		_drawing_building = null
+		_building_frame = Transform3D.IDENTITY
 
 	for style in range(6):
 		var mat := StandardMaterial3D.new()
@@ -525,8 +558,9 @@ func _append_uv_quad(batch: Dictionary, a: Vector3, b: Vector3, c: Vector3, d: V
 	var uvs: PackedVector2Array = batch.uv
 	var indices: PackedInt32Array = batch.idx
 	var base := verts.size()
-	verts.append_array(PackedVector3Array([a, b, c, d]))
-	norms.append_array(PackedVector3Array([normal, normal, normal, normal]))
+	verts.append_array(PackedVector3Array([_building_frame * a, _building_frame * b, _building_frame * c, _building_frame * d]))
+	var transformed_normal := _building_frame.basis * normal
+	norms.append_array(PackedVector3Array([transformed_normal, transformed_normal, transformed_normal, transformed_normal]))
 	uvs.append_array(PackedVector2Array([
 		Vector2(0.0, v_max), Vector2(u_max, v_max), Vector2(u_max, 0.0), Vector2(0.0, 0.0)
 	]))
@@ -616,99 +650,380 @@ func _build_metro_plaza() -> void:
 
 
 func _build_uptown_park() -> void:
-	var pc := Vector2(-96.0, -96.0)
-	_batch_box("park_grass", Color("5f8c54"), Vector3(pc.x, 0.11, pc.y), Vector3(36.0, 0.06, 36.0))
-	_batch_box("plaza_tile", Color("b8b0a0"), Vector3(pc.x, 0.13, pc.y), Vector3(36.0, 0.05, 4.4))
-	_batch_box("plaza_tile", Color("b8b0a0"), Vector3(pc.x, 0.13, pc.y), Vector3(4.4, 0.05, 36.0))
-	_batch_cyl("plaza_tile", Color("b8b0a0"), Vector3(pc.x, 0.20, pc.y), Vector3(11.0, 0.22, 11.0))
-	_batch_cyl("teal_roof", TEAL, Vector3(pc.x, 4.1, pc.y), Vector3(8.8, 1.1, 8.8))
-	for idx in range(6):
-		var a := TAU * float(idx) / 6.0
-		_batch_cyl("cream_paint", CREAM, Vector3(pc.x + cos(a) * 3.6, 2.0, pc.y + sin(a) * 3.6), Vector3(0.32, 3.8, 0.32))
+	var park := Node3D.new()
+	park.name = "UptownBotanicalPark"
+	_root.add_child(park)
+	var center: Vector2 = Roads.PARK_CENTER
+	var lawn_outline := _ellipse(center, BOTANICAL_LAWN_RADII)
+	var path_outer := _ellipse(center, Layout.PARK_WALK_RADII + Vector2.ONE * 1.7)
+	var path_inner := _ellipse(center, Layout.PARK_WALK_RADII - Vector2.ONE * 1.7)
+	var pond_center := center + Vector2(-18.0, -7.0)
+	var pond_outline := _ellipse(pond_center, Vector2(23.0, 16.0))
+	var lawn := _empty_uv_batch()
+	for patch in _around_inset(lawn_outline, path_outer, center.x) + _around_inset(path_inner, pond_outline, pond_center.x):
+		_add_ground_polygon(lawn, patch, 0.09, 8.0)
+	_commit_batch(park, "BotanicalLawn", lawn, _mat("park_grass", Color("5b8754")), false)
+	var trail := _empty_uv_batch()
+	for patch in _around_inset(path_outer, path_inner, center.x):
+		_add_ground_polygon(trail, patch, 0.09, 3.6)
+	_commit_batch(park, "BotanicalTrail", trail, _mat("park_path", Color("c1b396")), false)
+	var pond := _empty_uv_batch()
+	_add_ground_polygon(pond, pond_outline, 0.09, 5.0)
+	_commit_batch(park, "BotanicalPond", pond, _mat("park_water", Color("378a9e"), 0.18, 0.22), false)
+	var gazebo := center + Vector2(31.0, 9.0)
+	_batch_cyl("plaza_tile", Color("b8b0a0"), Vector3(gazebo.x, 0.20, gazebo.y), Vector3(12.5, 0.22, 12.5))
+	_batch_cyl("teal_roof", TEAL, Vector3(gazebo.x, 4.6, gazebo.y), Vector3(10.8, 1.2, 10.8))
+	for i in range(8):
+		var angle := TAU * float(i) / 8.0
+		var support := gazebo + Vector2(cos(angle), sin(angle)) * 4.5
+		_batch_cyl("cream_paint", CREAM, Vector3(support.x, 2.2, support.y), Vector3(0.35, 4.2, 0.35))
 	var gazebo_body := StaticBody3D.new()
 	gazebo_body.name = "UptownParkGazebo"
 	gazebo_body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
-	gazebo_body.position = Vector3(pc.x, 1.8, pc.y)
-	var col := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = 3.9
-	shape.height = 3.6
-	col.shape = shape
-	gazebo_body.add_child(col)
-	_root.add_child(gazebo_body)
+	gazebo_body.position = Vector3(gazebo.x, 2.0, gazebo.y)
+	var gazebo_shape := CylinderShape3D.new()
+	gazebo_shape.radius = 4.9
+	gazebo_shape.height = 4.0
+	var gazebo_collider := CollisionShape3D.new()
+	gazebo_collider.shape = gazebo_shape
+	gazebo_body.add_child(gazebo_collider)
+	park.add_child(gazebo_body)
+	for i in range(34):
+		var angle := TAU * float(i) / 34.0
+		var point := center + Vector2(cos(angle), sin(angle)) * (Roads.PARK_RADII - Vector2(22.0, 21.0))
+		if float(Roads.distance_to_roads(point).dist_asphalt) > 3.5:
+			_place_tree(point, 1.0 + float(i % 4) * 0.13)
+	for i in range(6):
+		var point := center + Vector2(-7.0 + float(i) * 3.0, 26.0)
+		_batch_box("botanical_bed", Color("4f734a"), Vector3(point.x, 0.25, point.y), Vector3(2.0, 0.3, 6.0))
+		for offset: float in [-1.8, 0.0, 1.8]:
+			_batch_cyl("garden_flower", CORAL, Vector3(point.x, 0.58, point.y + offset), Vector3(0.8, 0.6, 0.8))
 
-	for pt in [
-		Vector2(-12, -12), Vector2(-12, -5), Vector2(-5, -12),
-		Vector2(12, -12), Vector2(12, -5), Vector2(5, -12),
-		Vector2(-12, 12), Vector2(-5, 12),
-		Vector2(12, 12), Vector2(5, 12),
-	]:
-		_place_tree(pc + pt, 1.05 + fmod(absf(pt.x + pt.y), 0.35))
+
+func _build_civic_circle() -> void:
+	var center: Vector2 = Roads.CIVIC_CENTER
+	var monument := Node3D.new()
+	monument.name = "CivicCircleMonument"
+	_root.add_child(monument)
+	var island := _empty_uv_batch()
+	var outline := _ellipse(center, Vector2.ONE * CIVIC_ISLAND_RADIUS)
+	_add_ground_polygon(island, outline, 0.13, 5.0)
+	_commit_batch(monument, "CivicIslandPlaza", island, _mat("civic_stone", Color("b6af9e")), false)
+	for i in range(outline.size()):
+		_batch_line("curb", CURB, outline[i], outline[(i + 1) % outline.size()], 0.16, 0.42, 0.22)
+	var origin := Vector3(center.x, 0.0, center.y)
+	_batch_cyl("civic_stone", Color("d5ccba"), origin + Vector3.UP * 0.5, Vector3(20.0, 0.85, 20.0))
+	_batch_cyl("fountain_water", Color("3f9da8"), origin + Vector3.UP * 0.97, Vector3(17.8, 0.13, 17.8))
+	_batch_cyl("civic_stone", Color("d5ccba"), origin + Vector3.UP * 1.8, Vector3(8.0, 2.4, 8.0))
+	_batch_cyl("fountain_water", Color("3f9da8"), origin + Vector3.UP * 3.05, Vector3(7.0, 0.14, 7.0))
+	_solid_box(monument, "CivicObeliskBase", origin + Vector3.UP * 3.0, Vector3(5.5, 6.0, 5.5), "civic_stone", Color("d5ccba"))
+	_solid_box(monument, "CivicObelisk", origin + Vector3.UP * 12.5, Vector3(2.4, 15.0, 2.4), "civic_stone", Color("d5ccba"))
+	_batch_cyl("civic_gold", GOLD, origin + Vector3.UP * 21.0, Vector3(3.4, 2.6, 3.4), true)
+	for i in range(12):
+		var angle := TAU * float(i) / 12.0
+		var point := center + Vector2(cos(angle), sin(angle)) * 24.0
+		_place_tree(point, 1.10)
+		var jet := center + Vector2(cos(angle), sin(angle)) * 8.0
+		_batch_cyl("fountain_jet", Color("a8eef2"), Vector3(jet.x, 1.9, jet.y), Vector3(0.17, 2.0, 0.17), true)
+
+
+func _build_harborfront() -> void:
+	var bay := Node3D.new()
+	bay.name = "HarborfrontBay"
+	_root.add_child(bay)
+	var coastline := Roads.coastline()
+	var water_outline := PackedVector2Array(coastline)
+	water_outline.append_array(PackedVector2Array([Vector2(coastline[-1].x, GROUND_HALF), Vector2(GROUND_HALF, GROUND_HALF), Vector2(GROUND_HALF, coastline[0].y)]))
+	var water := _empty_uv_batch()
+	_add_ground_polygon(water, water_outline, 0.0, 14.0)
+	var water_shader := Shader.new()
+	water_shader.code = """shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+varying vec2 water_position;
+void vertex() {
+	water_position = VERTEX.xz;
+}
+void fragment() {
+	float swell = sin(dot(water_position, vec2(0.19, 0.13)) + TIME * 0.72 + sin(water_position.y * 0.21) * 1.4);
+	float ripple = sin(dot(water_position, vec2(0.49, -0.39)) - TIME * 0.91 + sin(water_position.x * 0.17) * 1.2);
+	float sparkle = smoothstep(0.8, 1.0, swell * 0.72 + ripple * 0.28);
+	ALBEDO = mix(vec3(0.08, 0.24, 0.31), vec3(0.16, 0.41, 0.47), swell * 0.34 + ripple * 0.16 + 0.5);
+	ALBEDO += vec3(0.15, 0.21, 0.19) * sparkle * sparkle;
+	ROUGHNESS = 0.22;
+	METALLIC = 0.15;
+}
+"""
+	var water_material := ShaderMaterial.new()
+	water_material.shader = water_shader
+	_commit_batch(bay, "HarborWater", water, water_material, false)
+	var road_point: Vector2 = Roads.node_by_id("harbor_pier").pos
+	var closest := coastline[0]
+	var tangent := Vector2.DOWN
+	var best_distance := INF
+	for i in range(coastline.size() - 1):
+		var point := Geometry2D.get_closest_point_to_segment(road_point, coastline[i], coastline[i + 1])
+		var distance := road_point.distance_squared_to(point)
+		if distance < best_distance:
+			best_distance = distance
+			closest = point
+			tangent = (coastline[i + 1] - coastline[i]).normalized()
+	var seawall := Node3D.new()
+	seawall.name = "HarborSeawall"
+	bay.add_child(seawall)
+	for i in range(coastline.size() - 1):
+		var a := coastline[i]
+		var b := coastline[i + 1]
+		var direction := (b - a).normalized()
+		var outward := Vector2(direction.y, -direction.x)
+		var center := (a + b) * 0.5
+		var rotation := Basis(Vector3.UP, atan2(direction.x, direction.y))
+		_batch_line("harbor_boardwalk", Color("967451"), a - outward * 1.0, b - outward * 1.0, 0.16, 6.0, 0.10)
+		var start := (a - closest).dot(tangent)
+		var end := (b - closest).dot(tangent)
+		var spans: Array[Vector2] = [Vector2(0.0, 1.0)]
+		if start < 8.75 and end > -8.75:
+			spans = [Vector2(0.0, clampf(inverse_lerp(start, end, -8.75), 0.0, 1.0)),
+				Vector2(clampf(inverse_lerp(start, end, 8.75), 0.0, 1.0), 1.0)]
+		for span in spans:
+			var wall_start := a.lerp(b, span.x)
+			var wall_end := a.lerp(b, span.y)
+			var length := wall_start.distance_to(wall_end)
+			if length < 0.01:
+				continue
+			var wall_center := (wall_start + wall_end) * 0.5 + outward * 2.6
+			_solid_box(seawall, "Seawall_%02d_%d" % [i, int(span.y == 1.0)], Vector3(wall_center.x, 0.46, wall_center.y),
+				Vector3(0.9, 0.9, length + 0.12), "harbor_seawall", Color("b0b2a7"), rotation)
+			_batch_line("steel", STEEL, wall_start + outward * 2.15, wall_end + outward * 2.15, 1.2, 0.12, 0.12)
+			for endpoint: Vector2 in [wall_start, (wall_start + wall_end) * 0.5]:
+				var post := endpoint + outward * 2.15
+				_batch_box("steel", STEEL, Vector3(post.x, 0.72, post.y), Vector3(0.13, 1.3, 0.13))
+		var glint := center + outward * (12.0 + float(i % 5) * 5.0)
+		_batch_line("water_glint", Color("83c6cc"), glint - direction * 1.5, glint + direction * 1.5, 0.025, 0.17)
+	var pier := Node3D.new()
+	pier.name = "HarborPier"
+	bay.add_child(pier)
+	var outward := Vector2(tangent.y, -tangent.x)
+	var pier_rotation := Basis(Vector3.UP, atan2(outward.x, outward.y))
+	var pier_center := closest + outward * 22.0
+	_solid_box(pier, "PierDeck", Vector3(pier_center.x, 0.22, pier_center.y), Vector3(18.0, 0.36, 52.0), "harbor_boardwalk", Color("967451"), pier_rotation)
+	var pier_end := closest + outward * 47.0
+	_solid_box(pier, "PierEndRail", Vector3(pier_end.x, 0.8, pier_end.y), Vector3(17.4, 0.8, 0.18), "pier_rail", CREAM, pier_rotation)
+	for side: float in [-1.0, 1.0]:
+		var edge_a := closest - outward * 3.0 + tangent * side * 8.5
+		var edge_b := pier_end + tangent * side * 8.5
+		var edge_center := (edge_a + edge_b) * 0.5
+		_solid_box(pier, "PierSideRail_%d" % int(side), Vector3(edge_center.x, 0.8, edge_center.y),
+			Vector3(0.18, 0.8, 50.0), "pier_rail", CREAM, pier_rotation)
+		for j in range(10):
+			var point := edge_a.lerp(edge_b, float(j) / 9.0)
+			_batch_box("wood", WOOD, Vector3(point.x, 0.68, point.y), Vector3(0.25, 1.3, 0.25))
+	var beacon := closest + outward * 42.0
+	var lighthouse := StaticBody3D.new()
+	lighthouse.name = "HarborBeacon"
+	lighthouse.position = Vector3(beacon.x, 6.0, beacon.y)
+	lighthouse.collision_layer |= Layout.WRECK_OBSTACLE_MASK
+	var beacon_shape := CylinderShape3D.new()
+	beacon_shape.radius = 2.5
+	beacon_shape.height = 12.0
+	var beacon_collider := CollisionShape3D.new()
+	beacon_collider.shape = beacon_shape
+	lighthouse.add_child(beacon_collider)
+	pier.add_child(lighthouse)
+	_batch_cyl("cream_paint", CREAM, Vector3(beacon.x, 6.0, beacon.y), Vector3(5.0, 12.0, 5.0))
+	for height: float in [3.0, 8.0]:
+		_batch_cyl("harbor_beacon_red", CORAL, Vector3(beacon.x, height, beacon.y), Vector3(5.08, 1.8, 5.08))
+	_batch_cyl("charcoal", CHARCOAL, Vector3(beacon.x, 12.3, beacon.y), Vector3(6.5, 0.55, 6.5))
+	_batch_cyl("beacon_glow", Color("ffedb7"), Vector3(beacon.x, 13.6, beacon.y), Vector3(3.4, 2.2, 3.4), true)
+	_batch_cyl("harbor_beacon_red", CORAL, Vector3(beacon.x, 15.0, beacon.y), Vector3(5.0, 0.65, 5.0))
+	var boats := Node3D.new()
+	boats.name = "HarborBoats"
+	bay.add_child(boats)
+	for i in range(5):
+		var point := closest + outward * (18.0 + float(i % 2) * 15.0) + tangent * (22.0 + float(i) * 13.0)
+		var boat := Node3D.new()
+		boat.name = "MooredBoat_%02d" % i
+		boat.position = Vector3(point.x, 0.0, point.y)
+		boats.add_child(boat)
+		_batch_cyl("boat_hull", Color("dce0d2"), Vector3(point.x, 0.65, point.y), Vector3(5.0, 1.2, 12.0), false, pier_rotation)
+		_batch_box("boat_trim", CORAL, Vector3(point.x, 1.2, point.y), Vector3(4.5, 0.45, 10.0), false, pier_rotation)
+		_batch_box("cream_paint", CREAM, Vector3(point.x, 2.0, point.y), Vector3(3.2, 1.5, 4.5), false, pier_rotation)
+		_batch_box("boat_window", GLASS, Vector3(point.x, 2.35, point.y), Vector3(3.24, 0.75, 3.4), false, pier_rotation)
+		_batch_cyl("steel", STEEL, Vector3(point.x, 5.4, point.y), Vector3(0.16, 7.0, 0.16))
+
+
+func _build_arts_museum() -> void:
+	var plaza := Node3D.new()
+	plaza.name = "ArtsMuseumPlaza"
+	_root.add_child(plaza)
+	var center: Vector2 = Roads.MUSEUM_CENTER
+	var base := Vector3(center.x, 0.0, center.y)
+	_batch_box("museum_stone", Color("d9d4c4"), base + Vector3.UP * 0.15, Vector3(76.0, 0.12, 62.0))
+	_solid_box(plaza, "MuseumLowerHall", base + Vector3(0.0, 5.3, -10.0), Vector3(58.0, 10.4, 27.0), "museum_white", Color("eee9d9"))
+	_solid_box(plaza, "MuseumTerrace", base + Vector3(4.0, 12.2, -12.0), Vector3(43.0, 4.0, 21.0), "museum_white", Color("eee9d9"))
+	_solid_box(plaza, "MuseumUpperHall", base + Vector3(8.0, 16.5, -14.0), Vector3(28.0, 5.0, 15.0), "museum_white", Color("eee9d9"))
+	_batch_box("museum_glass", Color("497b89"), base + Vector3(0.0, 4.5, 3.62), Vector3(45.0, 6.0, 0.15))
+	for i in range(8):
+		_batch_box("museum_white", Color("eee9d9"), base + Vector3(float(i) * 6.0 - 21.0, 4.8, 4.0), Vector3(0.8, 8.6, 1.0))
+	for i in range(5):
+		_batch_box("museum_stone", Color("d9d4c4"), base + Vector3(0.0, 0.20 + float(i) * 0.15, 8.0 + float(4 - i) * 1.1), Vector3(48.0, 0.22, 1.15))
+	for offset: Vector2 in [Vector2(-24.0, 20.0), Vector2(24.0, 20.0)]:
+		var sculpture := base + Vector3(offset.x, 1.0, offset.y)
+		_solid_box(plaza, "SculpturePlinth", sculpture, Vector3(5.2, 1.6, 5.2), "museum_white", Color("eee9d9"))
+		_batch_box("sculpture_gold", GOLD, sculpture + Vector3.UP * 4.3, Vector3(1.2, 7.0, 1.2), false, Basis(Vector3.FORWARD, 0.42))
+		_batch_box("sculpture_teal", TEAL, sculpture + Vector3.UP * 4.3, Vector3(5.8, 1.1, 1.1), false, Basis(Vector3.FORWARD, -0.42))
+	for offset: Vector2 in [Vector2(-33.0, 18.0), Vector2(-33.0, -20.0), Vector2(33.0, 18.0), Vector2(33.0, -20.0)]:
+		_place_tree(center + offset, 1.25)
+
+
+func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector3, key: String, color: Color, orientation := Basis.IDENTITY) -> StaticBody3D:
+	_batch_box(key, color, center, size, false, orientation)
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.transform = Transform3D(orientation, center)
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
+	body.set_meta(&"impact_sound_cue", &"wall_hit")
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	parent.add_child(body)
+	return body
 
 
 func _build_street_furniture() -> void:
 	var furniture := Node3D.new()
 	furniture.name = "StreetFurniture"
 	_root.add_child(furniture)
-
-	for ax in Layout.AVENUE_COORDS:
-		var hw := Layout.avenue_half(ax)
-		for seg in range(3):
-			var z0 := Layout.AVENUE_COORDS[seg] + 24.0
-			var z1 := Layout.AVENUE_COORDS[seg + 1] - 24.0
-			var mid := Layout.BLOCK_MIDS[seg]
+	for edge: Dictionary in Roads.edges():
+		if edge.road_class == "alley":
+			continue
+		var distance := maxf(25.0, Roads.junction_clearance(edge, true) + 10.0)
+		var end := float(edge.length) - maxf(25.0, Roads.junction_clearance(edge, false) + 10.0)
+		var index := 0
+		while distance < end:
+			var sample := Roads.sample_edge(edge, distance)
 			for side: float in [-1.0, 1.0]:
-				var lx := ax + side * (hw + 1.15)
-				var z := z0 + 2.0
-				var toggle := 0
-				while z <= z1 - 2.0:
-					if absf(z - mid) > 9.0:
-						if toggle % 2 == 0:
-							_place_streetlamp(Vector3(lx, 0.09, z), -side, 0.0, furniture)
-						else:
-							_place_tree(Vector2(ax + side * (hw + 2.5), z), 0.92)
-						toggle += 1
-					z += 16.0
-				_batch_cyl("hydrant", CORAL, Vector3(ax + side * (hw + 1.25), 0.50, z0 - 2.0), Vector3(0.36, 0.82, 0.36))
-				_batch_cyl("hydrant_cap", CREAM, Vector3(ax + side * (hw + 1.25), 0.94, z0 - 2.0), Vector3(0.42, 0.14, 0.42))
+				var point: Vector2 = sample.pos + sample.right * side * (float(edge.width) * 0.5 + 3.1)
+				if Layout.curb_reserved(point, 3.0) or Layout.landmark_reserved(point, 3.0):
+					continue
+				if float(Roads.distance_to_roads(point).dist_asphalt) < 2.8:
+					continue
+				if index % 2 == 0:
+					var inward: Vector2 = -sample.right * side
+					_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture)
+				else:
+					_place_tree(point, 1.0)
+			index += 1
+			distance += 32.0
+	for anchor: Dictionary in Roads.bus_stop_anchors():
+		var direction: Vector2 = anchor.dir
+		var outward := Vector2(-direction.y, direction.x)
+		var point: Vector2 = anchor.curb_pos + outward * 2.5
+		var shelter := Node3D.new()
+		shelter.name = "BusShelter_" + String(anchor.id)
+		shelter.set_meta(&"edge_id", anchor.edge_id)
+		shelter.set_meta(&"curb_pos", anchor.curb_pos)
+		furniture.add_child(shelter)
+		_place_bus_stop(Vector3(point.x, 0.09, point.y), atan2(direction.y, -direction.x), shelter)
+		_place_bus_bay(anchor, shelter)
+		_place_bus_sign(anchor, shelter)
 
-	for az in Layout.AVENUE_COORDS:
-		var hd := Layout.avenue_half(az)
-		for seg in range(3):
-			var x0 := Layout.AVENUE_COORDS[seg] + 24.0
-			var x1 := Layout.AVENUE_COORDS[seg + 1] - 24.0
-			var mid := Layout.BLOCK_MIDS[seg]
-			for side: float in [-1.0, 1.0]:
-				var lz := az + side * (hd + 1.15)
-				var x := x0 + 4.0
-				var toggle := 0
-				while x <= x1 - 4.0:
-					if absf(x - mid) > 9.0:
-						if toggle % 2 == 0:
-							_place_streetlamp(Vector3(x, 0.09, lz), 0.0, -side, furniture)
-						else:
-							_place_tree(Vector2(x, az + side * (hd + 2.5)), 0.92)
-						toggle += 1
-					x += 18.0
 
-	var bus_stops := [
-		[Vector3(60.0 + 13.8, 0.09, 26.0), -PI * 0.5],
-		[Vector3(60.0 - 13.8, 0.09, -26.0), PI * 0.5],
-		[Vector3(-60.0 + 13.8, 0.09, -92.0), -PI * 0.5],
-		[Vector3(-60.0 - 13.8, 0.09, 92.0), PI * 0.5],
-		[Vector3(26.0, 0.09, 60.0 + 13.8), PI],
-		[Vector3(-26.0, 0.09, -60.0 - 13.8), 0.0],
-	]
-	for stop in bus_stops:
-		_place_bus_stop(stop[0], stop[1], furniture)
+func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
+	var center: Vector2 = anchor.pos
+	var direction: Vector2 = anchor.dir
+	var right := Roads.right_of(direction)
+	var half := Transit.BAY_SIZE * 0.5 - Vector2.ONE * 0.09
+	var corners := PackedVector2Array([
+		center - direction * half.y - right * half.x,
+		center + direction * half.y - right * half.x,
+		center + direction * half.y + right * half.x,
+		center - direction * half.y + right * half.x,
+	])
+	var paint := _empty_uv_batch()
+	for index in corners.size():
+		_paint_stroke(paint, PackedVector2Array([corners[index], corners[(index + 1) % corners.size()]]), 0.0, 0.18)
+	for index in range(8):
+		var along := -5.2 + float(index) * 1.4
+		_paint_stroke(paint, PackedVector2Array([
+			center + direction * along + right * 1.30,
+			center + direction * (along + 0.65) + right * (half.x - 0.12),
+		]), 0.0, 0.12)
+	var bay := _commit_batch(parent, "DesignatedStopBay", paint, _mat("bus_bay_paint", Color("ffd349"), 0.78, 0.0, GOLD, 0.18), false)
+	bay.set_meta(&"stop_id", anchor.id)
+	bay.set_meta(&"center", center)
+	bay.set_meta(&"size", Transit.BAY_SIZE)
+	var marking := Label3D.new()
+	marking.name = "BusGroundMarking"
+	marking.text = "BUS STOP"
+	marking.font = AppLocale.title_font()
+	marking.font_size = 96
+	marking.modulate = Color("ffd349")
+	marking.outline_size = 0
+	marking.visibility_range_end = 140.0
+	marking.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marking.transform = Transform3D(Basis(Vector3(right.x, 0.0, right.y), Vector3(direction.x, 0.0, direction.y), Vector3.UP), Vector3(center.x, 0.026, center.y))
+	parent.add_child(marking)
+	_transit_signs[marking] = marking.text
+
+
+func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
+	var direction: Vector2 = anchor.dir
+	var right := Roads.right_of(direction)
+	var point: Vector2 = anchor.curb_pos + right * 1.8 + direction * 3.6
+	var origin := Vector3(point.x, 0.09, point.y)
+	var facing := Basis(Vector3.UP, atan2(-right.x, -right.y))
+	var sign := Node3D.new()
+	sign.name = "IlluminatedBusStopSign"
+	sign.position = origin
+	parent.add_child(sign)
+	_batch_cyl("steel", STEEL, origin + Vector3.UP * 2.05, Vector3(0.22, 4.1, 0.22))
+	_batch_box("bus_sign_board", INK, origin + Vector3.UP * 4.25, Vector3(3.65, 1.34, 0.20), false, facing)
+	_batch_box("bus_sign_glow", CREAM, origin + Vector3.UP * 4.25 + facing.z * 0.115, Vector3(3.43, 1.12, 0.035), true, facing)
+	_batch_box("bus_sign_gold", Color("ffd349"), origin + Vector3.UP * 4.96, Vector3(3.65, 0.10, 0.26), true, facing)
+	var routes: PackedStringArray = []
+	for route: Dictionary in Transit.BusService.ROUTES.values():
+		if anchor.id in route.stops:
+			routes.append(route.code)
+	for line: Dictionary in [
+		{"name": "StopName", "text": String(anchor.name).to_upper(), "y": 4.47, "color": INK},
+		{"name": "RouteCodes", "text": " · ".join(routes), "y": 4.00, "color": TEAL},
+	]:
+		var label := Label3D.new()
+		label.name = line.name
+		label.text = line.text
+		label.font = AppLocale.title_font()
+		label.font_size = 64
+		label.modulate = line.color
+		label.outline_size = 0
+		label.visibility_range_end = 160.0
+		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		label.transform = Transform3D(facing, Vector3.UP * float(line.y) + facing.z * 0.15)
+		sign.add_child(label)
+		_transit_signs[label] = label.text
+	var body := StaticBody3D.new()
+	body.name = "SignpostBody"
+	body.position.y = 2.05
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
+	var collider := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.14
+	shape.height = 4.1
+	collider.shape = shape
+	body.add_child(collider)
+	sign.add_child(body)
 
 
 func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D) -> void:
-	_batch_cyl("charcoal", CHARCOAL, pos + Vector3(0.0, 3.6, 0.0), Vector3(0.22, 7.2, 0.22))
-	_batch_box("charcoal", CHARCOAL, pos + Vector3(arm_x * 1.1, 7.15, arm_z * 1.1), Vector3(2.3 if arm_x != 0.0 else 0.18, 0.18, 2.3 if arm_z != 0.0 else 0.18))
-	_batch_box("lamp_glow", Color("fff1c4"), pos + Vector3(arm_x * 2.1, 6.95, arm_z * 2.1), Vector3(0.68, 0.18, 0.42), true)
+	var arm := Vector3(arm_x, 0.0, arm_z)
+	var rotation := Basis(Vector3.UP, atan2(arm_x, arm_z))
+	_batch_cyl("charcoal", CHARCOAL, pos + Vector3.UP * 3.6, Vector3(0.22, 7.2, 0.22))
+	_batch_box("charcoal", CHARCOAL, pos + Vector3.UP * 7.15 + arm * 1.1, Vector3(0.18, 0.18, 2.3), false, rotation)
+	_batch_box("lamp_glow", Color("fff1c4"), pos + Vector3.UP * 6.95 + arm * 2.1, Vector3(0.68, 0.18, 0.42), true, rotation)
 	var body := StaticBody3D.new()
-	body.position = pos + Vector3(0.0, 1.8, 0.0)
+	body.name = "Streetlamp"
+	body.position = pos + Vector3.UP * 1.8
 	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
@@ -726,7 +1041,6 @@ func _place_bus_stop(pos: Vector3, yaw: float, parent: Node3D) -> void:
 	for sx: float in [-2.15, 2.15]:
 		_batch_box("charcoal", CHARCOAL, pos + rot * Vector3(sx, 1.4, -0.82), Vector3(0.16, 2.8, 0.16), false, rot)
 	_batch_box("wood", WOOD, pos + rot * Vector3(0.0, 0.52, -0.35), Vector3(3.2, 0.14, 0.56), false, rot)
-	_batch_box("gold_paint", GOLD, pos + rot * Vector3(2.55, 2.65, 0.5), Vector3(0.85, 0.55, 0.12), true, rot)
 	var body := StaticBody3D.new()
 	body.position = pos + rot * Vector3(0.0, 1.4, -0.5)
 	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
@@ -748,85 +1062,104 @@ func _place_tree(pt: Vector2, scale_f: float) -> void:
 
 
 func _build_alley_details() -> void:
-	var props_root := Node3D.new()
-	props_root.name = "AlleyDetails"
-	_root.add_child(props_root)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 6612
-
-	for alley in Layout.alleys():
-		var along_z: bool = alley.axis == "z"
-		var start_v: float = alley.start + 9.0
-		var end_v: float = alley.end - 9.0
-		var v := start_v
-		var step_i := 0
-		while v <= end_v:
-			if absf(v - (Layout.BLOCK_MIDS[alley.bz + 1] if along_z else Layout.BLOCK_MIDS[alley.bx + 1])) > 8.5:
-				var side := -1.0 if step_i % 2 == 0 else 1.0
-				var edge := Layout.ALLEY_HALF + 0.62
-				var pos := Vector3(alley.coord + side * edge, 0.09, v) if along_z else Vector3(v, 0.09, alley.coord + side * edge)
-				var rot := Basis(Vector3.UP, 0.0 if along_z else PI * 0.5)
-				if step_i % 3 == 0:
-					_batch_box("dumpster", Color("2d5247"), pos + Vector3(0.0, 0.68, 0.0), Vector3(1.05, 1.25, 2.1), false, rot)
-					_batch_box("charcoal", CHARCOAL, pos + Vector3(0.0, 1.34, 0.0), Vector3(1.10, 0.12, 2.15), false, rot)
-				elif step_i % 3 == 1:
-					var vcol := CORAL if rng.randf() < 0.5 else TEAL
-					_batch_box("vending_%d" % (step_i % 2), vcol, pos + Vector3(0.0, 1.05, 0.0), Vector3(0.85, 2.05, 1.15), false, rot)
-					_batch_box("vending_glow", Color("fff4d4"), pos + rot * Vector3(-side * 0.44, 1.25, 0.0), Vector3(0.08, 1.05, 0.82), true, rot)
-				else:
-					_batch_box("steel", STEEL, pos + Vector3(0.0, 3.2, 0.0), Vector3(0.75, 0.85, 1.15), false, rot)
-				if alley.lanterns and step_i % 2 == 0:
-					for lamp_i in range(-2, 3):
-						var frac := float(lamp_i) * 1.8
-						var sag := 0.55 - 0.055 * frac * frac
-						var lp := Vector3(alley.coord + frac, 6.2 - sag, v) if along_z else Vector3(v, 6.2 - sag, alley.coord + frac)
-						_batch_box("lantern_glow", Color("ffcf6e") if (lamp_i + step_i) % 2 == 0 else Color("ff7854"), lp, Vector3(0.36, 0.46, 0.36), true)
-					var wire_pos := Vector3(alley.coord, 6.25, v) if along_z else Vector3(v, 6.25, alley.coord)
-					var wire_size := Vector3(10.0, 0.07, 0.07) if along_z else Vector3(0.07, 0.07, 10.0)
-					_batch_box("charcoal", CHARCOAL, wire_pos, wire_size)
-				step_i += 1
-			v += 11.5
+	var details := Node3D.new()
+	details.name = "AlleyDetails"
+	_root.add_child(details)
+	for edge: Dictionary in Roads.edges():
+		if edge.road_class != "alley":
+			continue
+		var distance := maxf(12.0, Roads.junction_clearance(edge, true) + 5.0)
+		var end := float(edge.length) - maxf(12.0, Roads.junction_clearance(edge, false) + 5.0)
+		var index := 0
+		while distance < end:
+			var sample := Roads.sample_edge(edge, distance)
+			var side := -1.0 if index % 2 == 0 else 1.0
+			var point: Vector2 = sample.pos + sample.right * side * (float(edge.width) * 0.5 + 0.85)
+			var direction: Vector2 = sample.dir
+			var rotation := Basis(Vector3.UP, atan2(direction.x, direction.y))
+			if not Layout.curb_reserved(point, 1.5) and float(Roads.distance_to_roads(point).dist_asphalt) > 0.65:
+				var origin := Vector3(point.x, 0.09, point.y)
+				if index % 3 == 0:
+					_batch_box("dumpster", Color("2d5247"), origin + Vector3.UP * 0.68, Vector3(1.05, 1.25, 2.1), false, rotation)
+					_batch_box("charcoal", CHARCOAL, origin + Vector3.UP * 1.34, Vector3(1.10, 0.12, 2.15), false, rotation)
+				elif index % 3 == 1:
+					_batch_box("alley_vending", CORAL, origin + Vector3.UP * 1.05, Vector3(0.85, 2.05, 1.15), false, rotation)
+					_batch_box("vending_glow", Color("fff4d4"), origin + rotation * Vector3(-side * 0.44, 1.25, 0.0), Vector3(0.08, 1.05, 0.82), true, rotation)
+				if edge.cobble:
+					var span: Vector2 = sample.right * (float(edge.width) * 0.5 + 0.5)
+					_batch_line("charcoal", CHARCOAL, sample.pos - span, sample.pos + span, 6.25, 0.06, 0.06)
+					for lamp in range(-2, 3):
+						var point_on_wire: Vector2 = sample.pos + sample.right * float(lamp) * 1.4
+						var height := 5.7 + float(lamp * lamp) * 0.10
+						_batch_box("lantern_glow", Color("ffcf6e"), Vector3(point_on_wire.x, height, point_on_wire.y), Vector3(0.36, 0.46, 0.36), true)
+			index += 1
+			distance += 17.5
 
 
 func _build_viaduct() -> void:
 	var vz := Layout.VIADUCT_Z
 	var vy := Layout.VIADUCT_Y
-	_batch_box("viaduct_deck", Color("9a9c99"), Vector3(0.0, vy, vz), Vector3(530.0, 1.35, 8.6))
+	var length := Layout.VIADUCT_LENGTH
+	_batch_box("viaduct_deck", Color("9a9c99"), Vector3(0.0, vy, vz), Vector3(length, 1.35, 8.6))
 	for side: float in [-1.0, 1.0]:
-		_batch_box("steel", STEEL, Vector3(0.0, vy + 1.05, vz + side * 4.1), Vector3(530.0, 0.85, 0.32))
-		_batch_box("charcoal", CHARCOAL, Vector3(0.0, vy + 0.78, vz + side * 1.15), Vector3(530.0, 0.14, 0.16))
-	_batch_box("teal_roof", TEAL, Vector3(0.0, vy + 5.8, vz), Vector3(44.0, 0.45, 11.5))
-	for sx in [-20.0, 0.0, 20.0]:
+		_batch_box("steel", STEEL, Vector3(0.0, vy + 1.05, vz + side * 4.1), Vector3(length, 0.85, 0.32))
+		_batch_box("charcoal", CHARCOAL, Vector3(0.0, vy + 0.78, vz + side * 1.15), Vector3(length, 0.14, 0.16))
+	var terminal := Node3D.new()
+	terminal.name = "CentralTerminal"
+	_root.add_child(terminal)
+	_batch_box("teal_roof", TEAL, Vector3(0.0, vy + 6.3, vz), Vector3(72.0, 0.6, 15.0))
+	_batch_box("terminal_platform", CREAM, Vector3(0.0, vy + 0.8, vz - 6.0), Vector3(76.0, 0.5, 3.2))
+	_batch_box("terminal_platform", CREAM, Vector3(0.0, vy + 0.8, vz + 6.0), Vector3(76.0, 0.5, 3.2))
+	for x: float in [-32.0, -16.0, 0.0, 16.0, 32.0]:
 		for side: float in [-1.0, 1.0]:
-			_batch_box("steel", STEEL, Vector3(sx, vy + 3.2, vz + side * 4.6), Vector3(0.45, 5.2, 0.45))
-
-	var piers_root := Node3D.new()
-	piers_root.name = "MetroViaductPiers"
-	_root.add_child(piers_root)
-	for px: float in [-214.0, -148.0, -96.0, -28.0, 28.0, 96.0, 148.0, 214.0]:
-		_batch_box("viaduct_deck", Color("8f918d"), Vector3(px, vy * 0.5, vz), Vector3(2.8, vy, 3.6))
-		_batch_box("curb", CURB, Vector3(px, vy - 0.8, vz), Vector3(3.8, 0.9, 7.6))
-		var body := StaticBody3D.new()
-		body.position = Vector3(px, vy * 0.5, vz)
-		body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
-		var col := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(2.8, vy, 3.6)
-		col.shape = shape
-		body.add_child(col)
-		piers_root.add_child(body)
+			_batch_box("steel", STEEL, Vector3(x, vy + 3.5, vz + side * 6.2), Vector3(0.45, 5.4, 0.45))
+	_solid_box(terminal, "TerminalConcourse", Vector3(0.0, 5.0, -390.0), Vector3(54.0, 10.0, 22.0), "terminal_white", Color("dbd9cb"))
+	_batch_box("terminal_glass", GLASS, Vector3(0.0, 4.4, -378.85), Vector3(45.0, 6.0, 0.15))
+	_batch_box("teal_roof", TEAL, Vector3(0.0, 10.5, -390.0), Vector3(59.0, 0.6, 25.0))
+	var sign := Label3D.new()
+	sign.name = "TerminalName"
+	sign.text = "CENTRAL TERMINAL"
+	sign.font = AppLocale.title_font()
+	sign.font_size = 68
+	sign.pixel_size = 0.035
+	sign.position = Vector3(0.0, 8.4, -378.6)
+	sign.modulate = GOLD
+	sign.outline_size = 0
+	sign.visibility_range_end = 220.0
+	terminal.add_child(sign)
+	_transit_signs[sign] = sign.text
+	var piers := Node3D.new()
+	piers.name = "MetroViaductPiers"
+	_root.add_child(piers)
+	for i in range(21):
+		var x := -420.0 + float(i) * 42.0
+		for side: float in [-1.0, 1.0]:
+			var point := Vector2(x, vz + side * 15.0)
+			if float(Roads.distance_to_roads(point).dist_asphalt) < 2.2 or Layout.curb_reserved(point, 2.0):
+				continue
+			_solid_box(piers, "ViaductPier_%02d_%d" % [i, int(side)], Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
+			_batch_box("viaduct_deck", Color("9a9c99"), Vector3(point.x, vy - 1.0, vz + side * 8.0), Vector3(3.0, 1.3, 15.5))
 
 
 func _build_perimeter_barriers() -> void:
 	var barriers := Node3D.new()
 	barriers.name = "CityPerimeterBarriers"
 	_root.add_child(barriers)
-	var lim := Layout.BARRIER_LIMIT
-	for coord in Layout.AVENUE_COORDS:
-		var hw := Layout.avenue_half(coord)
-		for side: float in [-1.0, 1.0]:
-			_add_road_barrier(barriers, Vector3(coord, 0.65, side * lim), Vector3(hw * 2.0 + 4.0, 1.3, 1.2))
-			_add_road_barrier(barriers, Vector3(side * lim, 0.65, coord), Vector3(1.2, 1.3, hw * 2.0 + 4.0))
+	var limit := Layout.BARRIER_LIMIT
+	var south_end := limit
+	var east_end := limit
+	var coast := Roads.coastline()
+	for i in range(coast.size() - 1):
+		var south: Variant = Geometry2D.segment_intersects_segment(coast[i], coast[i + 1], Vector2(-limit, limit), Vector2(limit, limit))
+		if south != null:
+			south_end = south.x
+		var east: Variant = Geometry2D.segment_intersects_segment(coast[i], coast[i + 1], Vector2(limit, -limit), Vector2(limit, limit))
+		if east != null:
+			east_end = east.y
+	_add_road_barrier(barriers, Vector3(0.0, 0.65, -limit), Vector3(limit * 2.0, 1.3, 1.2))
+	_add_road_barrier(barriers, Vector3(-limit, 0.65, 0.0), Vector3(1.2, 1.3, limit * 2.0))
+	_add_road_barrier(barriers, Vector3((south_end + 5.0 - limit) * 0.5, 0.65, limit), Vector3(south_end + 5.0 + limit, 1.3, 1.2))
+	_add_road_barrier(barriers, Vector3(limit, 0.65, (east_end + 5.0 - limit) * 0.5), Vector3(1.2, 1.3, east_end + 5.0 + limit))
 
 
 func _add_road_barrier(parent: Node3D, pos: Vector3, size: Vector3) -> void:
@@ -859,6 +1192,7 @@ func _batch_cyl(key: String, color: Color, center: Vector3, size: Vector3, emiss
 
 
 func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, emissive: bool) -> void:
+	xform = _building_frame * xform
 	var batch_key := key + ("_em" if emissive else "")
 	if not _color_batches.has(batch_key):
 		_color_batches[batch_key] = {
@@ -918,9 +1252,9 @@ func _flush_batches() -> void:
 	_color_batches.clear()
 
 
-func _commit_batch(parent: Node3D, node_name: String, batch: Dictionary, material: Material, cast_shadow: bool) -> void:
+func _commit_batch(parent: Node3D, node_name: String, batch: Dictionary, material: Material, cast_shadow: bool) -> MeshInstance3D:
 	if (batch.v as PackedVector3Array).is_empty():
-		return
+		return null
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = batch.v
@@ -939,3 +1273,4 @@ func _commit_batch(parent: Node3D, node_name: String, batch: Dictionary, materia
 	for span: BreakableBuilding.BatchSpan in batch.get("spans", []):
 		span.batch = inst
 		span.arrays = arrays
+	return inst

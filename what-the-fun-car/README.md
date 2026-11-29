@@ -44,13 +44,16 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
 - **Sunlit Room** is a giant-scale indoor bedroom with five zones (Block Canyon, Carpet Meadow, Book Mountain Ruins, Under-Desk Valley and Sunlit Windowsill), ten golden relics, climbable wooden ruler ramps, and a panoramic windowsill lookout.
-- **Metro City** is a dense high-rise metropolis with five districts (Midtown Strip, Financial Core, Old Town Alleys, Uptown Park and Transit Quarter), wide boulevards, narrow lantern-lit alleys, synchronized traffic signals, moving AI traffic, walking and crosswalk pedestrians, roadside parked cars, an elevated commuter train, and a Metro Plaza lookout.
+- **Metro City** spans about 1.0 × 1.0 km across Midtown Strip, Financial Core, Civic Circle, Uptown Park, Old Town Alleys, Transit Quarter, Arts District and Harborfront. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. The commuter train runs above Transit Quarter, and **Panorama** at Metro Plaza opens Photo Mode.
+  - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Stop in a yellow bay to let passengers off and board automatically. Each passenger delivered to their stop pays $1.
+  - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
+  - **Route Assist** shows road arrows, a minimap path and turn prompts. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle.
 
 Choose **Ridge Ascent** or **Meadow Run** from the Free Drive map picker to take the Rally Pickup through timed gates. Park the whole pickup inside the finish lines to set a time. In desktop Port Alder Free Drive, a standard controller uses the left stick to steer, the right trigger for throttle and the left trigger to brake.
 
 In Port Alder, pause and choose **Photo Mode** to compose a shot around your vehicle. Drag to orbit, then pinch or use the mouse wheel to zoom. **Show HUD** toggles the instruments. **Back** returns to the pause menu.
 
-On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On the other two maps, all vehicles start at the trailhead. The **Alder Vale Railway** button in the Garage boards the train on its tracks.
+On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On Copper Basin and Pine Pass, all vehicles start at the trailhead. The **Alder Vale Railway** button in the Garage boards the train on its tracks.
 
 All 803 loose objects on Port Alder can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. A heavier vehicle delivers a stronger hit at the same closing speed.
 
@@ -110,11 +113,13 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Toggle emergency siren | Siren | H |
 | Operate equipment, hand off cargo or use a Tailwind ticket | Context button above GO | F |
 | Horn | Horn icon beside BRAKE | B |
+| Toggle Metro City GPS | GPS button | N |
+| Cycle bus route / taxi fare / landmark | Button below GPS | L |
 | Siren level / mute | Pause → Siren Volume / Mute Siren | Same pause controls |
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
-Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects, HUD size and audio. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. Turn **Dynamic music** on to bring in a rhythm part as you gain speed. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
+Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects, HUD size and audio. Under **Language**, choose Auto, Traditional Chinese or English. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. Turn **Dynamic music** on to bring in a rhythm part as you gain speed. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
 
 In a debug build, select the Rally Pickup and open **Inspect → Paint Pack → Choose JSON**. Try [the example paint pack](tools/examples/paint-pack.json) to preview the paint and view its author, source and license. **Enable** applies it to the pickup for the current session. **Disable** restores the saved paint. Version 1 accepts the `rally_pickup_v1` vehicle and six hexadecimal color digits.
 

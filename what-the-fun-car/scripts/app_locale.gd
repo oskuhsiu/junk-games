@@ -12,6 +12,12 @@ static var system_locale_override := ""
 static var _title_font: FontVariation
 static var _body_font: FontVariation
 
+const METRO_STOP_ZH := {
+	"FINANCIAL CORE": "金融中心",
+	"CIVIC CIRCLE": "凱旋圓環",
+	"UPTOWN PARK": "上城公園",
+}
+
 const EXACT_ZH := {
 	"POSTCARD RALLY": "明信片拉力賽",
 	"WHAT THE": "這是什麼",
@@ -173,11 +179,88 @@ const EXACT_ZH := {
 	"SUNLIT ROOM": "陽光玩具房",
 	"Metro City": "都會城市",
 	"METRO CITY": "都會城市",
+	"MIDTOWN STRIP": "中城商業區",
+	"FINANCIAL CORE": "金融核心區",
+	"CIVIC CIRCLE": "凱旋圓環區",
+	"UPTOWN PARK": "上城公園區",
+	"OLD TOWN ALLEYS": "舊城巷弄區",
+	"TRANSIT QUARTER": "轉運站區",
+	"ARTS DISTRICT": "東城藝文區",
+	"HARBORFRONT": "海濱港灣區",
+	"MIDTOWN PLAZA": "中城廣場",
+	"CENTRAL TERMINAL": "中央轉運站",
+	"ARTS MUSEUM": "美術館廣場",
+	"HARBOR PIER": "海濱碼頭",
+	"OLD TOWN MARKET": "舊城市場",
+	"MID": "中城",
+	"FIN": "金融",
+	"CIVIC": "圓環",
+	"UPT": "公園",
+	"CENT": "轉運",
+	"ARTS": "藝文",
+	"PIER": "碼頭",
+	"OLD": "舊城",
+	"BUS STOP": "公車停靠區",
+	"M1 CITY LOOP": "M1 都會環線",
+	"M2 DIAGONAL EXPRESS": "M2 對角快線",
+	"M3 HARBOR RING": "M3 海濱環城線",
+	"METRO PLAZA": "大都會廣場",
+	"APEX PLAZA": "頂峰廣場",
+	"MIDTOWN CINEMA": "中城戲院",
+	"GRAND HOTEL": "大飯店",
+	"CIVIC GALLERY": "市民藝廊",
+	"LIBERTY CAFE": "自由咖啡館",
+	"BOTANICAL GATE": "植物園入口",
+	"POND WALK": "池畔步道",
+	"MARKET HALL": "市場大廳",
+	"LANTERN LANE": "燈籠巷",
+	"TERMINAL WEST": "轉運站西口",
+	"RAILWAY HOTEL": "鐵道旅館",
+	"SCULPTURE COURT": "雕塑廣場",
+	"ARTS BOOKSHOP": "藝文書店",
+	"BEACON WALK": "燈塔步道",
+	"HARBOR CAFE": "港灣咖啡館",
+	"TURN LEFT": "左轉",
+	"TURN RIGHT": "右轉",
+	"ROUNDABOUT": "進入圓環",
+	"STRAIGHT": "直行",
+	"ARRIVING": "即將抵達",
+	"GPS ON": "GPS 開",
+	"GPS OFF": "GPS 關",
+	"DEST": "地標",
+	"FARE": "找乘客",
+	"BUS FULL": "公車已滿",
+	"ALL ABOARD": "全員上車",
+	"PERFECT STOP": "完美停靠",
+	"RUSH HOUR": "尖峰人潮",
+	"HOLD ON!": "抓緊了！",
+	"ROUGH BUMP": "猛烈碰撞",
+	"TAXI": "計程車",
+	"VACANT": "空車",
+	"LATE": "已超時",
+	"PICKING UP": "接客中",
+	"DROPPING OFF": "乘客下車中",
+	"PASSENGER ABOARD": "乘客已上車",
+	"CAREFUL!": "小心駕駛！",
+	"ROUGH RIDE": "行車顛簸",
+	"LATE FARE": "超時車資",
+	"ARRIVED": "已抵達",
+	"TAXI!": "計程車！",
+	"SHORT": "短程",
+	"CROSS": "跨區",
+	"VIP": "特快",
+	"DROP · %s": "下車 · %s",
+	"HAILERS": "位乘客招手",
+	"FAST": "快速",
+	"TIMELY": "準時",
+	"SMOOTH": "平穩",
+	"STREAK": "連勝",
+	"%d s": "%d 秒",
 	"Island streets, orchard hills and coastal switchbacks.": "島嶼街區、果園丘陵與濱海髮夾彎。",
 	"Quarry terraces, red rock and haul roads.": "階梯採石場、紅岩峽谷與礦區道路。",
 	"Forested climbs, an alpine pass and a meadow trail.": "森林爬坡、高山隘口與草原小徑。",
 	"Giant sunlit room with blocks, books and ruler ramps.": "巨大陽光房間，充滿積木、書堆與長尺坡道。",
-	"High-rise avenues, back alleys, signals and traffic.": "高樓大道、後巷、號誌燈與都會車流。",
+	"Roundabout, diagonals, waterfront promenade.\nBus stops, taxi fares and GPS route assist.": "圓環、對角大道與海濱步道。\n公車站、計程車載客與 GPS 路線輔助。",
 	"Taxi the runway or follow the marked taxiway into town.": "沿跑道滑行，或順著滑行道駛入小鎮。",
 	"RIDGE ASCENT": "山脊爬坡挑戰",
 	"MEADOW RUN": "草原奔馳挑戰",
@@ -379,7 +462,7 @@ const EXACT_ZH := {
 	"LEFT": "左側",
 	"CENTRE": "中央",
 	"RIGHT": "右側",
-	"METRO PLAZA  ·  FINANCIAL CORE": "都會廣場  ·  金融核心區",
+	"METRO PLAZA  ·  FINANCIAL CORE": "大都會廣場  ·  金融核心區",
 	"Shift complete": "勤務完成",
 	"UNMUTE SIREN": "開啟警笛聲",
 	"MUTE SIREN": "靜音警笛",
@@ -459,12 +542,14 @@ static func _font_with_cjk(base_font: Font, cjk_weight: int) -> FontVariation:
 	return font
 
 
-static func t(source: String) -> String:
+static func t(source: String, stop_names := false) -> String:
 	if not is_zh() or source.is_empty():
 		return source
+	var upper := source.to_upper()
+	if stop_names and METRO_STOP_ZH.has(upper):
+		return METRO_STOP_ZH[upper]
 	if EXACT_ZH.has(source):
 		return EXACT_ZH[source]
-	var upper := source.to_upper()
 	if EXACT_ZH.has(upper):
 		return EXACT_ZH[upper]
 	if source.begins_with("PAINT  /  "):
@@ -511,29 +596,20 @@ static func t(source: String) -> String:
 	if source.ends_with(" FINISHED"):
 		return t(source.substr(0, source.length() - 9)) + " 已完賽"
 	var shortcut := source.right(6)
-	if shortcut in ["  /  F", "  /  G", "  /  R"]:
-		return t(source.substr(0, source.length() - 6)) + shortcut
-	if "    /    " in source:
-		var parts := source.split("    /    ")
-		var translated := PackedStringArray()
-		for part in parts:
-			translated.append(t(part))
-		return "  /  ".join(translated)
-	if "   /   " in source:
-		var parts := source.split("   /   ")
-		var translated := PackedStringArray()
-		for part in parts:
-			translated.append(t(part))
-		return "  /  ".join(translated)
-	if "  ·  " in source:
-		var parts := source.split("  ·  ")
-		var translated := PackedStringArray()
-		for part in parts:
-			if part.begins_with("ON "):
-				translated.append("位於 " + t(part.substr(3)))
-			else:
-				translated.append(t(part))
-		return "  ·  ".join(translated)
+	if shortcut in ["  /  F", "  /  G", "  /  R", "  /  N", "  /  L"]:
+		return t(source.substr(0, source.length() - 6), stop_names) + shortcut
+	if source.begins_with("DROP · "):
+		return t("DROP · %s") % t(source.trim_prefix("DROP · "))
+	for separator: String in ["    /    ", "   /   ", "  ·  ", " · ", " + "]:
+		if separator in source:
+			var translated := PackedStringArray()
+			for part in source.split(separator):
+				if separator == "  ·  " and part.begins_with("ON "):
+					translated.append("位於 " + t(part.substr(3), stop_names))
+				else:
+					translated.append(t(part, stop_names))
+			var translated_separator := "  /  " if "/" in separator else separator
+			return translated_separator.join(translated)
 	if "    " in source:
 		var parts := source.split("    ", false)
 		if parts.size() >= 2:
@@ -541,4 +617,15 @@ static func t(source: String) -> String:
 			for part in parts:
 				translated.append(t(part))
 			return "    ".join(translated)
+	var space := source.find(" ")
+	if space > 0:
+		var first := source.left(space)
+		var rest := source.substr(space + 1)
+		var amount := first.trim_prefix("$")
+		if (amount.is_valid_int() or amount == "%d") and rest in ["HAILERS", "FAST", "TIMELY", "SMOOTH", "STREAK"]:
+			return first + " " + t(rest)
+		if first.is_valid_int() and rest == "s":
+			return t("%d s") % int(first)
+		if (rest.begins_with("×") or rest.begins_with("$")) and rest.substr(1).is_valid_int():
+			return t(first) + " " + rest
 	return source

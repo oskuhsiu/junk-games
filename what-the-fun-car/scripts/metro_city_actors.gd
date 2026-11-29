@@ -1,6 +1,7 @@
 extends Node3D
 
 const Layout = preload("res://scripts/metro_city_layout.gd")
+const Roads = preload("res://scripts/metro_city_roads.gd")
 const Parts = preload("res://assets/cars/rally_bodywork.gd")
 const TRAFFIC_FONT = preload("res://assets/type/Barlow-SemiBold.ttf")
 
@@ -374,6 +375,8 @@ var traffic_cars: Array[Dictionary] = []
 var pedestrians: Array[Dictionary] = []
 var parked_bodies: Array[ParkedCar] = []
 
+var _crosswalk_pedestrians: Array[Dictionary] = []
+var _signal_states := PackedInt32Array([-1, -1, -1, -1])
 var _bulb_mats: Array = []
 var _ped_walk_mats: Array = []
 var _ped_stop_mats: Array = []
@@ -388,7 +391,7 @@ var _detail_box_mesh := BoxMesh.new()
 var _vehicle_details: Dictionary[int, ArrayMesh] = {}
 var _car_materials: Array[StandardMaterial3D] = []
 var _ped_part_meshes: Dictionary = {}
-var _train_x := -180.0
+var _train_x := -380.0
 var _train_dir := 1.0
 var _train_dwell := 0.0
 var _smoke_intensity := 1.0
@@ -430,19 +433,18 @@ func reset_actors() -> void:
 		ped.hop = 0.0
 		ped.stride = 0.0
 		_place_pedestrian(ped, 0.0, Vector3(9999.0, 0.0, 9999.0))
-	_train_x = -180.0
+	_train_x = -380.0
 	_train_dir = 1.0
 	_train_dwell = 0.0
 	if train_root != null:
 		train_root.position = Vector3(_train_x, Layout.VIADUCT_Y + 0.72, Layout.VIADUCT_Z)
 
 
-func signal_state(ix: int, iz: int, axis: String) -> SignalColor:
-	var group := (ix + iz) % 2
+func signal_state(group: int, axis: int) -> SignalColor:
 	var phase := fposmod(elapsed + (HALF_CYCLE if group == 1 else 0.0), CYCLE_SECONDS)
-	var ns_window := phase < HALF_CYCLE
-	var local_t := phase if ns_window else (phase - HALF_CYCLE)
-	var active := (axis == "z" and ns_window) or (axis == "x" and not ns_window)
+	var first_window := phase < HALF_CYCLE
+	var local_t := phase if first_window else (phase - HALF_CYCLE)
+	var active := (axis == 0 and first_window) or (axis == 1 and not first_window)
 	if not active:
 		return SignalColor.RED
 	if local_t < GREEN_SECONDS:
@@ -590,94 +592,86 @@ func _build_traffic_signals() -> void:
 	var housing_mat := _simple_mat(Color("192329"), 0.65)
 	var pole_mat := _simple_mat(Color("34434a"), 0.65, 0.2)
 
-	for ix in range(4):
-		var cx := Layout.AVENUE_COORDS[ix]
-		var hw := Layout.avenue_half(cx)
-		for iz in range(4):
-			var cz := Layout.AVENUE_COORDS[iz]
-			var hd := Layout.avenue_half(cz)
-			var group := (ix + iz) % 2
-			var corners := [
-				{"pos": Vector3(cx + hw + 1.45, 0.09, cz + hd + 1.45), "yaw": 0.0, "axis_i": 0},
-				{"pos": Vector3(cx - hw - 1.45, 0.09, cz - hd - 1.45), "yaw": PI, "axis_i": 0},
-				{"pos": Vector3(cx + hw + 1.45, 0.09, cz - hd - 1.45), "yaw": PI * 0.5, "axis_i": 1},
-				{"pos": Vector3(cx - hw - 1.45, 0.09, cz + hd + 1.45), "yaw": -PI * 0.5, "axis_i": 1},
-			]
-			for c_idx in range(corners.size()):
-				var c: Dictionary = corners[c_idx]
-				var post := BreakableSignalPost.new()
-				post.name = "Signal_%d_%d_%d" % [ix, iz, c_idx]
-				post.add_to_group(&"metro_city_signals")
-				post.track = get_parent()
-				post.position = c.pos
-				post.rotation.y = c.yaw
-				signal_root.add_child(post)
+	for intersection in Roads.signal_intersections():
+		var group: int = intersection.signal_group
+		var approaches: Array = intersection.approaches
+		for c_idx in range(approaches.size()):
+			var approach: Dictionary = approaches[c_idx]
+			var post_pos: Vector2 = approach.post_pos
+			var outward: Vector2 = approach.dir
+			var post := BreakableSignalPost.new()
+			post.name = "Signal_%s_%d" % [intersection.id, c_idx]
+			post.add_to_group(&"metro_city_signals")
+			post.track = get_parent()
+			post.position = Vector3(post_pos.x, 0.09, post_pos.y)
+			post.rotation.y = atan2(outward.x, outward.y)
+			signal_root.add_child(post)
 
-				var visual := Node3D.new()
-				visual.name = "SignalAssembly"
-				post.visual = visual
-				post.add_child(visual)
-				var stump := MeshInstance3D.new()
-				stump.name = "ShearedBase"
-				stump.mesh = stump_mesh
-				stump.material_override = pole_mat
-				stump.position.y = stump_mesh.height * 0.5
-				stump.hide()
-				post.add_child(stump)
-				post.stump = stump
+			var visual := Node3D.new()
+			visual.name = "SignalAssembly"
+			post.visual = visual
+			post.add_child(visual)
+			var stump := MeshInstance3D.new()
+			stump.name = "ShearedBase"
+			stump.mesh = stump_mesh
+			stump.material_override = pole_mat
+			stump.position.y = stump_mesh.height * 0.5
+			stump.hide()
+			post.add_child(stump)
+			post.stump = stump
 
-				var pole := MeshInstance3D.new()
-				pole.mesh = pole_mesh
-				pole.material_override = pole_mat
-				pole.position.y = 3.5
-				visual.add_child(pole)
-				post.add_hull(pole_shape, pole.position)
+			var pole := MeshInstance3D.new()
+			pole.mesh = pole_mesh
+			pole.material_override = pole_mat
+			pole.position.y = 3.5
+			visual.add_child(pole)
+			post.add_hull(pole_shape, pole.position)
 
-				var arm := MeshInstance3D.new()
-				arm.mesh = arm_mesh
-				arm.material_override = pole_mat
-				arm.position = Vector3(-2.5, 6.85, 0.0)
-				visual.add_child(arm)
-				post.add_hull(arm_shape, arm.position)
+			var arm := MeshInstance3D.new()
+			arm.mesh = arm_mesh
+			arm.material_override = pole_mat
+			arm.position = Vector3(-2.5, 6.85, 0.0)
+			visual.add_child(arm)
+			post.add_hull(arm_shape, arm.position)
 
-				var head := MeshInstance3D.new()
-				head.mesh = head_mesh
-				head.material_override = housing_mat
-				head.position = Vector3(-4.35, 6.15, 0.0)
-				visual.add_child(head)
-				post.add_hull(head_shape, head.position)
+			var head := MeshInstance3D.new()
+			head.mesh = head_mesh
+			head.material_override = housing_mat
+			head.position = Vector3(-4.35, 6.15, 0.0)
+			visual.add_child(head)
+			post.add_hull(head_shape, head.position)
 
-				var axis_i: int = c.axis_i
-				var bulbs: Array = _bulb_mats[group][axis_i]
-				for b_i in range(3):
-					var lens := MeshInstance3D.new()
-					lens.mesh = bulb_mesh
-					lens.material_override = bulbs[b_i]
-					lens.rotation.x = PI * 0.5
-					lens.position = Vector3(-4.35, 6.72 - float(b_i) * 0.57, 0.20)
-					lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					post.add_lens(lens)
+			var axis_i: int = approach.axis
+			var bulbs: Array = _bulb_mats[group][axis_i]
+			for b_i in range(3):
+				var lens := MeshInstance3D.new()
+				lens.mesh = bulb_mesh
+				lens.material_override = bulbs[b_i]
+				lens.rotation.x = PI * 0.5
+				lens.position = Vector3(-4.35, 6.72 - float(b_i) * 0.57, 0.20)
+				lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				post.add_lens(lens)
 
-				var ped_head := MeshInstance3D.new()
-				ped_head.mesh = ped_box
-				ped_head.material_override = housing_mat
-				ped_head.position = Vector3(-0.32, 2.95, 0.0)
-				visual.add_child(ped_head)
-				post.add_hull(pedestrian_head_shape, ped_head.position)
+			var ped_head := MeshInstance3D.new()
+			ped_head.mesh = ped_box
+			ped_head.material_override = housing_mat
+			ped_head.position = Vector3(-0.32, 2.95, 0.0)
+			visual.add_child(ped_head)
+			post.add_hull(pedestrian_head_shape, ped_head.position)
 
-				var p_stop := MeshInstance3D.new()
-				p_stop.mesh = ped_lens
-				p_stop.material_override = _ped_stop_mats[group][axis_i]
-				p_stop.position = Vector3(-0.32, 3.12, 0.14)
-				p_stop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				post.add_lens(p_stop)
+			var p_stop := MeshInstance3D.new()
+			p_stop.mesh = ped_lens
+			p_stop.material_override = _ped_stop_mats[group][1 - axis_i]
+			p_stop.position = Vector3(-0.32, 3.12, 0.14)
+			p_stop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			post.add_lens(p_stop)
 
-				var p_walk := MeshInstance3D.new()
-				p_walk.mesh = ped_lens
-				p_walk.material_override = _ped_walk_mats[group][axis_i]
-				p_walk.position = Vector3(-0.32, 2.78, 0.14)
-				p_walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				post.add_lens(p_walk)
+			var p_walk := MeshInstance3D.new()
+			p_walk.mesh = ped_lens
+			p_walk.material_override = _ped_walk_mats[group][1 - axis_i]
+			p_walk.position = Vector3(-0.32, 2.78, 0.14)
+			p_walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			post.add_lens(p_walk)
 
 
 func _update_signal_materials() -> void:
@@ -685,8 +679,11 @@ func _update_signal_materials() -> void:
 	var lit_colors := [Color("ff2f24"), Color("ffab12"), Color("22e66b")]
 	for g in range(2):
 		for axis_i in range(2):
-			var axis_name := "z" if axis_i == 0 else "x"
-			var st := signal_state(g, 0, axis_name)
+			var st := signal_state(g, axis_i)
+			var state_index := g * 2 + axis_i
+			if _signal_states[state_index] == st:
+				continue
+			_signal_states[state_index] = st
 			var active_idx := 2 if st == SignalColor.GREEN else (1 if st == SignalColor.AMBER else 0)
 			var bulbs: Array = _bulb_mats[g][axis_i]
 			for b_i in range(3):
@@ -748,11 +745,11 @@ func _build_traffic_cars() -> void:
 			var a := pts[i]
 			var b := pts[(i + 1) % pts.size()]
 			var d := a.distance_to(b)
-			seg_lens.append(d)
 			total += d
+			seg_lens.append(total)
 		var count: int = loop_spec.count
 		for j in range(count):
-			var start_d := fposmod((float(j) + 0.35) * (total / float(count)), total)
+			var start_d := fposmod((float(j) + float(loop_spec.phase)) * (total / float(count)), total)
 			var is_bus := bool(loop_spec.bus) and j == 0
 			var kind := 5 if is_bus else (1 if rng.randf() < 0.28 else (rng.randi() % 5))
 			var col_idx := 2 if is_bus else (0 if kind == 1 else rng.randi() % CAR_COLORS.size())
@@ -766,6 +763,7 @@ func _build_traffic_cars() -> void:
 			var cruise := 9.2 if is_bus else rng.randf_range(11.0, 13.8)
 			var entry := {
 				"body": body,
+				"loop_id": loop_spec.id,
 				"pts": pts,
 				"segs": seg_lens,
 				"total": total,
@@ -1103,9 +1101,7 @@ func _update_traffic(delta: float, player_pos: Vector3, active_traffic: Array[Di
 				var gap := to_hull.dot(fwd) - half_len - forward_extent
 				target_speed = minf(target_speed, _traffic_gap_speed(gap, car.cruise_speed))
 
-		for ped in pedestrians:
-			if ped.kind != "crosswalk":
-				continue
+		for ped in _crosswalk_pedestrians:
 			var ppos: Vector3 = ped.node.position
 			var rel := ppos - pos
 			rel.y = 0.0
@@ -1128,29 +1124,30 @@ func _traffic_gap_speed(gap: float, cruise: float) -> float:
 
 
 func _signal_speed_limit(pos: Vector3, fwd: Vector3, half_len: float, cruise: float) -> float:
-	var along_z := absf(fwd.z) > 0.82
-	var along_x := absf(fwd.x) > 0.82
-	if not along_z and not along_x:
-		return cruise
-	var axis := "z" if along_z else "x"
+	var point := Vector2(pos.x, pos.z)
+	var heading := Vector2(fwd.x, fwd.z)
 	var best_limit := cruise
-	for ix in range(4):
-		var cx := Layout.AVENUE_COORDS[ix]
-		if along_z and absf(pos.x - cx) > 12.0:
+	for intersection in Roads.signal_intersections():
+		var center: Vector2 = intersection.pos
+		if point.distance_squared_to(center) > 6400.0:
 			continue
-		for iz in range(4):
-			var cz := Layout.AVENUE_COORDS[iz]
-			if along_x and absf(pos.z - cz) > 12.0:
+		for approach: Dictionary in intersection.approaches:
+			var outward: Vector2 = approach.dir
+			if heading.dot(-outward) < 0.88:
 				continue
-			var forward_dist := (cz - pos.z) * signf(fwd.z) if along_z else (cx - pos.x) * signf(fwd.x)
-			var stop_offset := Layout.avenue_half(cz if along_z else cx) + 4.4
-			var dist_to_line := forward_dist - stop_offset - half_len
-			if dist_to_line > -0.4 and dist_to_line < 22.0:
-				var state := signal_state(ix, iz, axis)
-				if state != SignalColor.GREEN:
-					if dist_to_line <= 1.2:
-						return 0.0
-					best_limit = minf(best_limit, cruise * clampf((dist_to_line - 1.2) / 16.0, 0.0, 1.0))
+			var relative: Vector2 = point - (approach.stop_pos as Vector2)
+			var across := Vector2(outward.y, -outward.x)
+			var lateral := relative.dot(across)
+			if lateral < -0.8 or lateral > float(approach.half_width) + 0.8:
+				continue
+			var dist_to_line := relative.dot(outward) - half_len
+			if dist_to_line < -0.4 or dist_to_line > 30.0:
+				continue
+			if signal_state(intersection.signal_group, approach.axis) == SignalColor.GREEN:
+				continue
+			if dist_to_line <= 1.2:
+				return 0.0
+			best_limit = minf(best_limit, cruise * clampf((dist_to_line - 1.2) / 20.0, 0.0, 1.0))
 	return best_limit
 
 
@@ -1177,14 +1174,10 @@ func _place_traffic_car(car: Dictionary, delta: float) -> void:
 
 
 func _sample_closed_loop(pts: PackedVector2Array, segs: PackedFloat32Array, d: float) -> Vector2:
-	var rem := d
-	for i in range(segs.size()):
-		var slen := segs[i]
-		if rem <= slen or i == segs.size() - 1:
-			var t := clampf(rem / maxf(slen, 0.001), 0.0, 1.0)
-			return pts[i].lerp(pts[(i + 1) % pts.size()], t)
-		rem -= slen
-	return pts[0]
+	var first := mini(segs.bsearch(d), segs.size() - 1)
+	var start := segs[first - 1] if first > 0 else 0.0
+	var t := clampf((d - start) / (segs[first] - start), 0.0, 1.0)
+	return pts[first].lerp(pts[(first + 1) % pts.size()], t)
 
 
 func _build_pedestrians() -> void:
@@ -1205,11 +1198,12 @@ func _build_pedestrians() -> void:
 			for j in range(count):
 				var entry := _make_pedestrian_node(ped_id, rng)
 				entry.kind = "crosswalk"
+				entry.ground_y = 0.09
 				entry.a = a
 				entry.b = b
 				entry.total = total
-				entry.ix = path.ix
-				entry.iz = path.iz
+				entry.signal_id = path.signal_id
+				entry.signal_group = path.signal_group
 				entry.walk_axis = path.walk_axis
 				entry.dist = 0.0 if ped_id % 2 == 0 else total
 				entry.start_dist = entry.dist
@@ -1218,18 +1212,20 @@ func _build_pedestrians() -> void:
 				entry.walk_speed = rng.randf_range(1.65, 2.05)
 				_place_pedestrian(entry, 0.0, Vector3(9999.0, 0.0, 9999.0))
 				pedestrians.append(entry)
+				_crosswalk_pedestrians.append(entry)
 				ped_id += 1
 		else:
 			var pts: PackedVector2Array = path.points
 			var segs := PackedFloat32Array()
 			var total := 0.0
-			for i in range(pts.size()):
-				var d := pts[i].distance_to(pts[(i + 1) % pts.size()])
-				segs.append(d)
-				total += d
+			var segment_count := pts.size() - 1 if kind == "sidewalk" else pts.size()
+			for i in range(segment_count):
+				total += pts[i].distance_to(pts[(i + 1) % pts.size()])
+				segs.append(total)
 			for j in range(count):
 				var entry := _make_pedestrian_node(ped_id, rng)
 				entry.kind = kind
+				entry.ground_y = path.ground_y
 				entry.pts = pts
 				entry.segs = segs
 				entry.total = total
@@ -1244,40 +1240,46 @@ func _build_pedestrians() -> void:
 
 
 func _make_pedestrian_node(ped_id: int, rng: RandomNumberGenerator) -> Dictionary:
-	var root := Node3D.new()
-	root.name = "Pedestrian_%02d" % ped_id
-	pedestrians_root.add_child(root)
-
 	var pants_mat := _simple_mat(INK if ped_id % 2 == 0 else Color("33444e"), 0.88)
 	var coat_mat := _simple_mat(COAT_COLORS[ped_id % COAT_COLORS.size()], 0.82)
 	var skin_mat := _simple_mat(SKIN_COLORS[ped_id % SKIN_COLORS.size()], 0.78)
 	var hair_mat := _simple_mat(Color("262220") if ped_id % 3 != 0 else Color("6c462e"), 0.85)
+	var figure := make_pedestrian_figure(pedestrians_root, "Pedestrian_%02d" % ped_id,
+		pants_mat, coat_mat, skin_mat, hair_mat if rng.randf() < 0.65 else null)
+	figure.merge({"stride": rng.randf() * TAU, "dodge": Vector2.ZERO, "hop": 0.0, "moving": true})
+	return figure
+
+
+func make_pedestrian_figure(parent: Node3D, figure_name: String, pants: Material, coat: Material, skin: Material, hair: Material) -> Dictionary:
+	var root := Node3D.new()
+	root.name = figure_name
+	parent.add_child(root)
 
 	var left_leg := Node3D.new()
 	left_leg.position = Vector3(-0.12, 0.58, 0.0)
 	root.add_child(left_leg)
-	_ped_mesh(left_leg, _ped_part_meshes.leg, pants_mat, Vector3(0.0, -0.29, 0.0))
+	_ped_mesh(left_leg, _ped_part_meshes.leg, pants, Vector3(0.0, -0.29, 0.0))
 
 	var right_leg := Node3D.new()
 	right_leg.position = Vector3(0.12, 0.58, 0.0)
 	root.add_child(right_leg)
-	_ped_mesh(right_leg, _ped_part_meshes.leg, pants_mat, Vector3(0.0, -0.29, 0.0))
+	_ped_mesh(right_leg, _ped_part_meshes.leg, pants, Vector3(0.0, -0.29, 0.0))
 
-	_ped_mesh(root, _ped_part_meshes.torso, coat_mat, Vector3(0.0, 0.87, 0.0))
+	var torso := _ped_mesh(root, _ped_part_meshes.torso, coat, Vector3(0.0, 0.87, 0.0))
 
 	var left_arm := Node3D.new()
 	left_arm.position = Vector3(-0.30, 1.12, 0.0)
 	root.add_child(left_arm)
-	_ped_mesh(left_arm, _ped_part_meshes.arm, coat_mat, Vector3(0.0, -0.22, 0.0))
+	var left_sleeve := _ped_mesh(left_arm, _ped_part_meshes.arm, coat, Vector3(0.0, -0.22, 0.0))
 
 	var right_arm := Node3D.new()
 	right_arm.position = Vector3(0.30, 1.12, 0.0)
 	root.add_child(right_arm)
-	_ped_mesh(right_arm, _ped_part_meshes.arm, coat_mat, Vector3(0.0, -0.22, 0.0))
+	var right_sleeve := _ped_mesh(right_arm, _ped_part_meshes.arm, coat, Vector3(0.0, -0.22, 0.0))
 
-	_ped_mesh(root, _ped_part_meshes.head, skin_mat, Vector3(0.0, 1.35, 0.0))
-	if rng.randf() < 0.65:
-		_ped_mesh(root, _ped_part_meshes.hat, hair_mat, Vector3(0.0, 1.50, 0.0))
+	var head := _ped_mesh(root, _ped_part_meshes.head, skin, Vector3(0.0, 1.35, 0.0))
+	if hair != null:
+		_ped_mesh(root, _ped_part_meshes.hat, hair, Vector3(0.0, 1.50, 0.0))
 
 	return {
 		"node": root,
@@ -1285,19 +1287,18 @@ func _make_pedestrian_node(ped_id: int, rng: RandomNumberGenerator) -> Dictionar
 		"right_leg": right_leg,
 		"left_arm": left_arm,
 		"right_arm": right_arm,
-		"stride": rng.randf() * TAU,
-		"dodge": Vector2.ZERO,
-		"hop": 0.0,
-		"moving": true,
+		"coat_parts": [torso, left_sleeve, right_sleeve],
+		"head": head,
 	}
 
 
-func _ped_mesh(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> void:
+func _ped_mesh(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
 	var inst := MeshInstance3D.new()
 	inst.mesh = mesh
 	inst.material_override = mat
 	inst.position = pos
 	parent.add_child(inst)
+	return inst
 
 
 func _update_pedestrians(delta: float, player_pos: Vector3) -> void:
@@ -1316,7 +1317,7 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 		var total: float = ped.total
 		var at_start: bool = ped.dist <= 0.15 and ped.forward_dir > 0.0
 		var at_end: bool = ped.dist >= total - 0.15 and ped.forward_dir < 0.0
-		var can_walk := signal_state(ped.ix, ped.iz, ped.walk_axis) == SignalColor.GREEN
+		var can_walk := signal_state(ped.signal_group, ped.walk_axis) == SignalColor.GREEN
 		if (at_start or at_end) and not can_walk:
 			moving = false
 		else:
@@ -1333,9 +1334,18 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 		base_2d = a.lerp(b, t)
 		dir_2d = ((b - a) * ped.forward_dir).normalized()
 	else:
-		ped.dist = fposmod(ped.dist + ped.forward_dir * ped.walk_speed * delta, ped.total)
+		var next_dist: float = ped.dist + ped.forward_dir * ped.walk_speed * delta
+		var look_dist: float
+		if ped.kind == "sidewalk":
+			ped.dist = clampf(next_dist, 0.0, ped.total)
+			if next_dist >= ped.total or next_dist <= 0.0:
+				ped.forward_dir = -ped.forward_dir
+			look_dist = clampf(ped.dist + ped.forward_dir * 0.8, 0.0, ped.total)
+		else:
+			ped.dist = fposmod(next_dist, ped.total)
+			look_dist = fposmod(ped.dist + ped.forward_dir * 0.8, ped.total)
 		base_2d = _sample_closed_loop(ped.pts, ped.segs, ped.dist)
-		var ahead := _sample_closed_loop(ped.pts, ped.segs, fposmod(ped.dist + ped.forward_dir * 0.8, ped.total))
+		var ahead := _sample_closed_loop(ped.pts, ped.segs, look_dist)
 		var diff := ahead - base_2d
 		if diff.length_squared() > 0.0001:
 			dir_2d = diff.normalized()
@@ -1360,7 +1370,7 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 	var ped_dist: float = ped.dist
 	var ped_total: float = ped.total
 	var on_road := String(ped.kind) == "crosswalk" and ped_dist > 1.8 and ped_dist < ped_total - 1.8
-	var ground_y := 0.02 if on_road else 0.09
+	var ground_y: float = 0.02 if on_road else ped.ground_y
 	var hop_y := sin(float(ped.hop) * PI) * (0.34 + close_approach * 0.22)
 	var node: Node3D = ped.node
 	node.position = Vector3(final_2d.x, ground_y + hop_y, final_2d.y)
@@ -1413,12 +1423,12 @@ func _update_train(delta: float) -> void:
 	if (prev_x < 0.0 and _train_x >= 0.0) or (prev_x > 0.0 and _train_x <= 0.0):
 		_train_x = 0.0
 		_train_dwell = 2.4
-	if _train_x > 225.0:
-		_train_x = 225.0
+	if _train_x > 410.0:
+		_train_x = 410.0
 		_train_dir = -1.0
 		_train_dwell = 1.2
-	elif _train_x < -225.0:
-		_train_x = -225.0
+	elif _train_x < -410.0:
+		_train_x = -410.0
 		_train_dir = 1.0
 		_train_dwell = 1.2
 	train_root.position.x = _train_x

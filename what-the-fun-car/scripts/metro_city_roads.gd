@@ -1,0 +1,839 @@
+class_name MetroCityRoads
+extends RefCounted
+
+const HALF_EXTENT := 500.0
+const BARRIER_LIMIT := 486.0
+const BOUNDS := Rect2(-HALF_EXTENT, -HALF_EXTENT, HALF_EXTENT * 2.0, HALF_EXTENT * 2.0)
+const CIVIC_CENTER := Vector2(-180.0, -40.0)
+const CIVIC_RADIUS := 44.0
+const PARK_CENTER := Vector2(-319.0, -235.0)
+const PARK_RADII := Vector2(83.0, 75.0)
+const MUSEUM_CENTER := Vector2(315.0, -186.0)
+const VIADUCT_Z := -355.0
+const MIN_WEIGHT := 0.72
+const ROUTE_CELL_SIZE := 96.0
+const ROUTE_NEARBY_RADIUS := 48.0
+const ROUTE_START := "@start"
+const ROUTE_GOAL := "@goal"
+const TURN_ALIGNMENT := cos(deg_to_rad(28.0))
+
+const ROAD_PROFILES := {
+	"boulevard": Vector3(22.0, 5.0, 0.85),
+	"avenue": Vector3(18.0, 4.5, 1.0),
+	"diagonal": Vector3(18.0, 4.5, 0.85),
+	"roundabout": Vector3(16.0, 3.5, 1.0),
+	"parkway": Vector3(16.0, 4.0, 0.85),
+	"old_street": Vector3(14.0, 3.5, 1.15),
+	"alley": Vector3(7.6, 1.2, 0.72),
+}
+const CIVIC_ANGLES := [0.0, -55.0, -135.0, -180.0, -235.0, -280.0, -360.0]
+const PARK_NODES := ["park_e", "park_n", "park_w", "park_s"]
+const COAST_NODES := ["coast_n", "harbor_gate", "harbor_pier", "harbor_south", "ring_marina"]
+const COAST_TANGENTS := [
+	Vector2(0.0, 1.0), Vector2(-0.20, 0.98), Vector2(-0.65, 0.76), Vector2(-0.72, 0.69), Vector2(-0.86, 0.51),
+]
+const NODE_POSITIONS := {
+	"ring_nw": Vector2(-440, -440), "ring_n_park": Vector2(-319, -440),
+	"ring_n_w": Vector2(-60, -440), "ring_n_e": Vector2(60, -440),
+	"ring_n_arts": Vector2(262, -440), "ring_ne": Vector2(425, -440),
+	"transit_outer_w": Vector2(-440, VIADUCT_Z), "transit_park": Vector2(-319, VIADUCT_Z),
+	"transit_w": Vector2(-60, VIADUCT_Z), "transit_e": Vector2(60, VIADUCT_Z),
+	"transit_arts": Vector2(262, VIADUCT_Z), "transit_outer_e": Vector2(425, VIADUCT_Z),
+	"ring_w_park": Vector2(-440, -235), "uptown_gate": Vector2(-116, -235),
+	"fin_w_n": Vector2(-60, -235), "fin_e_n": Vector2(60, -235),
+	"art_cross": Vector2(110, -235), "arts_museum": Vector2(262, -235),
+	"ring_e_arts": Vector2(425, -235), "arts_hub": Vector2(166, -150),
+	"ring_w_civic": Vector2(-440, -40), "west_civic": Vector2(-335, -40),
+	"coast_n": Vector2(425, -82), "harbor_gate": Vector2(415, 35),
+	"harbor_pier": Vector2(337, 215), "harbor_south": Vector2(235, 315),
+	"core_w_n": Vector2(-60, -60), "alley_n": Vector2(0, -60),
+	"core_e_n": Vector2(60, -60), "liberty_e": Vector2(195, -22),
+	"civic_s": Vector2(-154, 60), "core_w_s": Vector2(-60, 60),
+	"alley_s": Vector2(0, 60), "core_e_s": Vector2(60, 60), "mid_e": Vector2(224, 60),
+	"harbor_inner": Vector2(245, 120),
+	"ring_w_old": Vector2(-440, 155), "old_market": Vector2(-316, 155),
+	"old_shortcut_n": Vector2(-240, 155), "old_north": Vector2(-138, 155),
+	"market_lane_t": Vector2(-307, 230), "old_alley_w": Vector2(-240, 220),
+	"old_alley_e": Vector2(-240, 258), "old_lane_t": Vector2(-132, 253),
+	"south_w": Vector2(-60, 240), "south_mid": Vector2(60, 240), "south_e": Vector2(155, 240),
+	"ring_w_s": Vector2(-440, 305), "old_offset_w": Vector2(-380, 296),
+	"old_south_w": Vector2(-298, 305), "old_shortcut_s": Vector2(-240, 311.25),
+	"old_offset_e": Vector2(-196, 316), "old_south_e": Vector2(-130, 296),
+	"ring_sw": Vector2(-440, 430), "ring_market": Vector2(-246, 430),
+	"ring_old_e": Vector2(-133, 430), "ring_s_w": Vector2(-60, 430),
+	"ring_s_e": Vector2(60, 430), "ring_marina": Vector2(152, 404),
+}
+const SIGNAL_GROUPS := {
+	"core_w_n": 0, "fin_w_n": 1, "fin_e_n": 1, "arts_hub": 0, "mid_e": 1,
+	"transit_park": 1, "transit_w": 0, "transit_e": 1, "transit_arts": 0, "south_w": 0,
+}
+const BUS_STOPS := [
+	["midtown_plaza", "Midtown Plaza", "core_e_s", "core_e_n", 34.0],
+	["financial_core", "Financial Core", "core_w_n", "alley_n", 30.0],
+	["civic_circle", "Civic Circle", "west_civic", "circle_3", 65.0],
+	["uptown_park", "Uptown Park", "park_n", "park_e", 63.0],
+	["central_terminal", "Central Terminal", "transit_w", "transit_e", 80.0],
+	["arts_museum", "Arts Museum", "arts_museum", "ring_e_arts", 49.0],
+	["harbor_pier", "Harbor Pier", "harbor_pier", "harbor_gate", 40.0],
+	["old_town_market", "Old Town Market", "old_market", "old_shortcut_n", 39.0],
+]
+const TAXI_POIS := [
+	["metro_plaza", "Metro Plaza", "core_w_s", "alley_s", 36.0],
+	["apex_lobby", "Apex Plaza", "core_e_n", "alley_n", 26.0],
+	["midtown_cinema", "Midtown Cinema", "core_e_s", "mid_e", 54.0],
+	["grand_hotel", "Grand Hotel", "south_mid", "south_e", 45.0],
+	["civic_gallery", "Civic Gallery", "civic_s", "core_w_s", 41.0],
+	["liberty_cafe", "Liberty Cafe", "circle_3", "west_civic", 65.0],
+	["botanical_gate", "Botanical Gate", "park_e", "uptown_gate", 56.0],
+	["pond_walk", "Pond Walk", "park_w", "park_s", 58.0],
+	["market_hall", "Market Hall", "ring_w_old", "old_market", 55.0],
+	["lantern_lane", "Lantern Lane", "old_south_w", "ring_market", 57.0],
+	["terminal_west", "Terminal West", "transit_w", "transit_park", 48.0],
+	["railway_hotel", "Railway Hotel", "transit_e", "transit_arts", 61.0],
+	["sculpture_court", "Sculpture Court", "arts_hub", "arts_museum", 76.0],
+	["arts_bookshop", "Arts Bookshop", "ring_e_arts", "coast_n", 68.0],
+	["beacon_walk", "Beacon Walk", "harbor_pier", "harbor_south", 57.0],
+	["harbor_cafe", "Harbor Cafe", "harbor_inner", "harbor_pier", 63.0],
+]
+
+static var _nodes: Array[Dictionary] = []
+static var _edges: Array[Dictionary] = []
+static var _nodes_by_id: Dictionary[String, Dictionary] = {}
+static var _edges_by_id: Dictionary[String, Dictionary] = {}
+static var _incident: Dictionary[String, Array] = {}
+static var _route_cells: Dictionary[Vector2i, Array] = {}
+static var _signals: Array[Dictionary] = []
+static var _bus_stops: Array[Dictionary] = []
+static var _taxi_pois: Array[Dictionary] = []
+static var _coastline := PackedVector2Array()
+static var _pavement: Dictionary[String, Array] = {}
+static var _footprints: Array[Dictionary] = []
+static var _land: Array[PackedVector2Array] = []
+
+
+static func nodes() -> Array[Dictionary]:
+	_build_graph()
+	return _nodes
+
+
+static func edges() -> Array[Dictionary]:
+	_build_graph()
+	return _edges
+
+
+static func node_by_id(id: String) -> Dictionary:
+	_build_graph()
+	return _nodes_by_id.get(id, {})
+
+
+static func edge_by_id(id: String) -> Dictionary:
+	_build_graph()
+	return _edges_by_id.get(id, {})
+
+
+static func edge_between(from_id: String, to_id: String) -> Dictionary:
+	_build_graph()
+	var key := from_id + "__" + to_id
+	if _edges_by_id.has(key):
+		return _edges_by_id[key]
+	return _edges_by_id[to_id + "__" + from_id]
+
+
+static func sample_edge(edge: Dictionary, dist_m: float) -> Dictionary:
+	var points: PackedVector2Array = edge.points
+	var distances: PackedFloat32Array = edge.distances
+	var offset := clampf(dist_m, 0.0, edge.length)
+	var index := clampi(distances.bsearch(offset), 1, points.size() - 1)
+	var start := points[index - 1]
+	var finish := points[index]
+	var fraction := (offset - distances[index - 1]) / (distances[index] - distances[index - 1])
+	var tangent := start.direction_to(finish)
+	return {"pos": start.lerp(finish, fraction), "dir": tangent, "right": right_of(tangent)}
+
+
+static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false, arrival_direction := Vector2.ZERO) -> Dictionary:
+	_build_graph()
+	var start := _nearest_route_edge(from_pos, bus_only)
+	var goal := _nearest_route_edge(to_pos, bus_only)
+	var start_id: String = start.node_id if start.node_id != "" else ROUTE_START
+	var goal_id: String = goal.node_id if goal.node_id != "" else ROUTE_GOAL
+	var arrival_tangent: Vector2 = sample_edge(goal.edge, goal.dist_m).dir
+	var legs := _find_route(start, goal, start_id, goal_id, bus_only, arrival_direction.dot(arrival_tangent))
+	var valid := start_id == goal_id or not legs.is_empty()
+	var polyline := PackedVector2Array()
+	var edge_ids: Array[String] = []
+	var node_ids: Array[String] = []
+	var roundabout_entries := PackedInt32Array()
+	if valid:
+		polyline.append(start.pos)
+		if start_id != ROUTE_START:
+			node_ids.append(start_id)
+		var on_roundabout := false
+		for leg in legs:
+			if leg.to != ROUTE_GOAL:
+				node_ids.append(leg.to)
+			if leg.start_m == leg.end_m:
+				continue
+			var edge: Dictionary = leg.edge
+			var roundabout: bool = edge.road_class == "roundabout"
+			if roundabout and not on_roundabout and leg.start_m == 0.0:
+				roundabout_entries.append(polyline.size() - 1)
+			on_roundabout = roundabout
+			edge_ids.append(edge.id)
+			var distances: PackedFloat32Array = edge.distances
+			var points: PackedVector2Array = edge.points
+			var first := distances.bsearch(minf(leg.start_m, leg.end_m) + 0.001)
+			var end := distances.bsearch(maxf(leg.start_m, leg.end_m) - 0.001)
+			if leg.reverse:
+				for i in range(end - 1, first - 1, -1):
+					polyline.append(points[i])
+			elif first < end:
+				polyline.append_array(points.slice(first, end))
+			var finish: Vector2 = goal.pos if leg.to == goal_id else _nodes_by_id[leg.to].pos
+			if polyline[-1] != finish:
+				polyline.append(finish)
+	var route := {
+		"valid": valid, "polyline": polyline, "edge_ids": edge_ids,
+		"node_ids": node_ids, "roundabout_entries": roundabout_entries,
+	}
+	var maneuver := analyze_maneuver(route, start.pos, Vector2.ZERO)
+	route["distance_m"] = maneuver.remaining_m
+	route["next_turn"] = maneuver.next_turn
+	route["turn_dist_m"] = maneuver.turn_dist_m
+	return route
+
+
+static func analyze_maneuver(route: Dictionary, player_pos: Vector2, player_forward: Vector2) -> Dictionary:
+	var points: PackedVector2Array = route.polyline
+	var remaining := 0.0
+	var off_route := INF
+	var turn_distance := 0.0
+	var next_turn := "straight"
+	var trimmed := PackedVector2Array()
+	if points.size() == 1:
+		off_route = player_pos.distance_to(points[0])
+		trimmed = points
+	elif points.size() > 1:
+		var projection := _project_on_polyline(points, player_pos, player_forward)
+		var previous: Vector2 = projection.pos
+		var first: int = projection.end_index
+		var entries: PackedInt32Array = route.get("roundabout_entries", PackedInt32Array())
+		off_route = sqrt(projection.distance_squared)
+		trimmed.append(previous)
+		if previous == points[first - 1] and entries.has(first - 1):
+			next_turn = "roundabout"
+		for i in range(first, points.size()):
+			var point := points[i]
+			if point != previous:
+				remaining += previous.distance_to(point)
+				trimmed.append(point)
+				previous = point
+			if next_turn != "straight" or i == points.size() - 1:
+				continue
+			var incoming := points[i - 1].direction_to(point)
+			var outgoing := point.direction_to(points[i + 1])
+			if entries.has(i):
+				next_turn = "roundabout"
+			elif incoming.dot(outgoing) <= TURN_ALIGNMENT:
+				next_turn = "left" if incoming.cross(outgoing) < 0.0 else "right"
+			if next_turn != "straight":
+				turn_distance = remaining
+	if not points.is_empty() and remaining <= 35.0:
+		next_turn = "arrive"
+	if next_turn in ["straight", "arrive"]:
+		turn_distance = remaining
+	return {
+		"next_turn": next_turn, "turn_dist_m": turn_distance,
+		"remaining_m": remaining, "off_route_m": off_route, "trimmed_polyline": trimmed,
+	}
+
+
+static func _nearest_route_edge(point: Vector2, bus_only: bool) -> Dictionary:
+	var cell := Vector2i((point / ROUTE_CELL_SIZE).floor())
+	var near := _project_to_edges(point, bus_only, _route_cells.get(cell, []), ROUTE_NEARBY_RADIUS * ROUTE_NEARBY_RADIUS)
+	return _project_to_edges(point, bus_only, _edges, INF) if near.is_empty() else near
+
+
+static func _project_to_edges(point: Vector2, bus_only: bool, candidates: Array, best: float) -> Dictionary:
+	var nearest: Dictionary
+	for edge: Dictionary in candidates:
+		if bus_only and not edge.bus_allowed:
+			continue
+		var bounds: Rect2 = edge.bounds
+		if point.distance_squared_to(point.clamp(bounds.position, bounds.end)) >= best:
+			continue
+		var points: PackedVector2Array = edge.points
+		var projection := _project_on_polyline(points, point, Vector2.ZERO)
+		if projection.distance_squared >= best:
+			continue
+		best = projection.distance_squared
+		var pos: Vector2 = projection.pos
+		var index: int = projection.end_index
+		var offset: float = edge.distances[index - 1] + points[index - 1].distance_to(pos)
+		var node_id := ""
+		if pos == points[0]:
+			node_id = edge.from_id
+		elif pos == points[-1]:
+			node_id = edge.to_id
+			offset = edge.length
+		nearest = {"edge": edge, "pos": pos, "dist_m": offset, "node_id": node_id}
+	return nearest
+
+
+static func _project_on_polyline(points: PackedVector2Array, point: Vector2, forward: Vector2) -> Dictionary:
+	var best := INF
+	var best_alignment := -INF
+	var pos := Vector2.ZERO
+	var end_index := 1
+	for i in range(1, points.size()):
+		var a := points[i - 1]
+		var b := points[i]
+		var projection := Geometry2D.get_closest_point_to_segment(point, a, b)
+		var distance := point.distance_squared_to(projection)
+		if distance > best:
+			continue
+		var alignment := forward.dot(a.direction_to(b))
+		if distance == best and alignment <= best_alignment:
+			continue
+		best = distance
+		best_alignment = alignment
+		pos = projection
+		end_index = i
+	return {"pos": pos, "end_index": end_index, "distance_squared": best}
+
+
+static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, goal_id: String, bus_only: bool, arrival_alignment: float) -> Array[Dictionary]:
+	var start_edge: Dictionary = start.edge
+	var goal_edge: Dictionary = goal.edge
+	var connectors: Dictionary[String, Array] = {}
+	if start_id == ROUTE_START:
+		var exits := [_route_leg(start_edge, start_edge.to_id, start.dist_m, start_edge.length)]
+		if not start_edge.one_way:
+			exits.append(_route_leg(start_edge, start_edge.from_id, start.dist_m, 0.0))
+		if goal_id == ROUTE_GOAL and start_edge.id == goal_edge.id and (not start_edge.one_way or start.dist_m <= goal.dist_m):
+			if (goal.dist_m - start.dist_m) * arrival_alignment >= 0.0:
+				exits.append(_route_leg(start_edge, goal_id, start.dist_m, goal.dist_m))
+		connectors[start_id] = exits
+	if goal_id == ROUTE_GOAL:
+		if arrival_alignment >= 0.0:
+			connectors[goal_edge.from_id] = [_route_leg(goal_edge, goal_id, 0.0, goal.dist_m)]
+		if arrival_alignment <= 0.0 and not goal_edge.one_way:
+			connectors[goal_edge.to_id] = [_route_leg(goal_edge, goal_id, goal_edge.length, goal.dist_m)]
+	var destination: Vector2 = goal.pos
+	var origin: Vector2 = start.pos
+	var frontier: Dictionary[String, float] = {start_id: origin.distance_to(destination) * MIN_WEIGHT}
+	var costs: Dictionary[String, float] = {start_id: 0.0}
+	var previous: Dictionary[String, Dictionary] = {}
+	while not frontier.is_empty():
+		var current := ""
+		var best := INF
+		for candidate: String in frontier:
+			if frontier[candidate] < best:
+				current = candidate
+				best = frontier[candidate]
+		if current == goal_id:
+			break
+		frontier.erase(current)
+		var outgoing: Array = _incident.get(current, [])
+		if connectors.has(current):
+			outgoing = outgoing + connectors[current]
+		for leg: Dictionary in outgoing:
+			if (leg.reverse and leg.edge.one_way) or (bus_only and not leg.edge.bus_allowed):
+				continue
+			var next: String = leg.to
+			var cost := costs[current] + float(leg.cost)
+			if cost >= costs.get(next, INF):
+				continue
+			costs[next] = cost
+			var next_pos: Vector2 = destination if next == goal_id else _nodes_by_id[next].pos
+			frontier[next] = cost + next_pos.distance_to(destination) * MIN_WEIGHT
+			previous[next] = {"from": current, "leg": leg}
+	var path: Array[Dictionary] = []
+	var current := goal_id
+	while previous.has(current):
+		var step := previous[current]
+		path.append(step.leg)
+		current = step.from
+	path.reverse()
+	return path
+
+
+static func _route_leg(edge: Dictionary, to_id: String, start_m: float, end_m: float) -> Dictionary:
+	return {
+		"edge": edge, "to": to_id, "start_m": start_m, "end_m": end_m,
+		"reverse": start_m > end_m, "cost": absf(end_m - start_m) * float(edge.speed_weight),
+	}
+
+
+static func right_of(dir: Vector2) -> Vector2:
+	return Vector2(-dir.y, dir.x)
+
+
+static func distance_to_roads(point: Vector2) -> Dictionary:
+	_build_graph()
+	var nearest: Dictionary
+	var dist_asphalt := INF
+	var dist_center := INF
+	var closest := Vector2.ZERO
+	var tangent := Vector2.ZERO
+	for edge in _edges:
+		var half: float = edge.width * 0.5
+		var reach := dist_asphalt + half
+		if reach <= 0.0:
+			continue
+		var bounds: Rect2 = edge.bounds
+		if is_finite(reach) and not bounds.grow(reach + 0.001).has_point(point):
+			continue
+		var points: PackedVector2Array = edge.points
+		for i in range(1, points.size()):
+			var projection := Geometry2D.get_closest_point_to_segment(point, points[i - 1], points[i])
+			var distance := point.distance_to(projection)
+			var asphalt := distance - half
+			if asphalt < dist_asphalt:
+				dist_asphalt = asphalt
+				dist_center = distance
+				nearest = edge
+				closest = projection
+				tangent = points[i - 1].direction_to(points[i])
+	return {
+		"edge": nearest, "dist_center": dist_center, "dist_asphalt": dist_asphalt,
+		"dist_walk": dist_asphalt - float(nearest.walk_width), "closest_point": closest, "tangent": tangent,
+	}
+
+
+static func footprint_clear_of_roads(center: Vector2, half_size: Vector2, yaw: float, margin := 1.0) -> bool:
+	_build_graph()
+	var local_box := Rect2(-half_size, half_size * 2.0)
+	var corners := PackedVector2Array([
+		-half_size, Vector2(half_size.x, -half_size.y), half_size, Vector2(-half_size.x, half_size.y),
+	])
+	var radius := half_size.length()
+	for edge in _edges:
+		var clearance: float = edge.width * 0.5 + edge.walk_width + margin
+		var bounds: Rect2 = edge.bounds
+		if not bounds.grow(radius + clearance).has_point(center):
+			continue
+		var points: PackedVector2Array = edge.points
+		for i in range(1, points.size()):
+			var a := (points[i - 1] - center).rotated(yaw)
+			var b := (points[i] - center).rotated(yaw)
+			if not Rect2(a.min(b), (b - a).abs()).grow(clearance).intersects(local_box):
+				continue
+			if local_box.has_point(a) or local_box.has_point(b):
+				return false
+			for side in range(4):
+				var pair := Geometry2D.get_closest_points_between_segments(a, b, corners[side], corners[(side + 1) % 4])
+				if pair[0].distance_squared_to(pair[1]) < clearance * clearance:
+					return false
+	return true
+
+
+static func district_at(point: Vector2) -> String:
+	if point.y < -315.0:
+		return "Transit Quarter"
+	if point.x > 96.0 and point.y < -87.0:
+		return "Arts District"
+	if point.x < -96.0 and point.y < -128.0:
+		return "Uptown Park"
+	if point.x < -90.0 and point.y < 105.0:
+		return "Civic Circle"
+	if point.x < -82.0 and point.y >= 105.0:
+		return "Old Town Alleys"
+	if (point.x > 178.0 and point.y > 32.0) or (point.x > 290.0 and point.y >= -87.0) or (point.x > 124.0 and point.y > 280.0):
+		return "Harborfront"
+	if point.x >= -90.0 and point.x <= 92.0 and point.y <= 82.0 and (point.y <= 0.0 or point.x < 65.0):
+		return "Financial Core"
+	return "Midtown Strip"
+
+
+static func signal_intersections() -> Array[Dictionary]:
+	_build_graph()
+	if not _signals.is_empty():
+		return _signals
+	for id: String in SIGNAL_GROUPS:
+		var node := _nodes_by_id[id]
+		var axes: Array[Vector2] = node.signal_axes
+		var approaches: Array[Dictionary] = []
+		for leg: Dictionary in _incident[id]:
+			var edge: Dictionary = leg.edge
+			var outward: Vector2 = leg.dir
+			var half: float = edge.width * 0.5
+			var cross_distance := _junction_reach(id, leg) + 2.4
+			var cross := (node.pos as Vector2) + outward * cross_distance
+			var axis := 0 if absf(outward.dot(axes[0])) >= absf(outward.dot(axes[1])) else 1
+			var post := cross - right_of(outward) * (half + 1.45)
+			approaches.append({
+				"edge_id": edge.id, "dir": outward, "axis": axis, "half_width": half, "walk_width": edge.walk_width,
+				"cross_pos": cross, "stop_pos": cross + outward * 2.6, "post_pos": post,
+			})
+		approaches.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.axis) < int(b.axis))
+		for approach in approaches:
+			approach.make_read_only()
+		approaches.make_read_only()
+		var intersection := {"id": id, "pos": node.pos, "signal_group": node.signal_group, "signal_axes": axes, "approaches": approaches}
+		intersection.make_read_only()
+		_signals.append(intersection)
+	_signals.make_read_only()
+	return _signals
+
+
+static func junction_clearance(edge: Dictionary, from_start: bool) -> float:
+	var id: String = edge.from_id if from_start else edge.to_id
+	var legs: Array = _incident[id]
+	if legs.size() == 2 and (legs[0].dir as Vector2).dot(legs[1].dir) < -0.92:
+		return 0.0
+	for leg: Dictionary in legs:
+		if leg.edge.id == edge.id:
+			var trim := _junction_reach(id, leg) + (5.6 if SIGNAL_GROUPS.has(id) else 1.4)
+			return minf(trim, float(edge.length) * 0.49)
+	return 0.0
+
+
+static func minimap_lines() -> Array:
+	var lines: Array = []
+	for edge in edges():
+		lines.append(Array(edge.points))
+	return lines
+
+
+static func shore_outline() -> Array:
+	var outline: Array = [Vector2(-HALF_EXTENT, -HALF_EXTENT), Vector2(HALF_EXTENT, -HALF_EXTENT)]
+	outline.append_array(Array(coastline()))
+	outline.append(Vector2(-HALF_EXTENT, HALF_EXTENT))
+	return outline
+
+
+static func coastline() -> PackedVector2Array:
+	if not _coastline.is_empty():
+		return _coastline
+	_build_graph()
+	var centerline := PackedVector2Array()
+	for i in range(COAST_NODES.size() - 1):
+		var edge := edge_between(COAST_NODES[i], COAST_NODES[i + 1])
+		var points: PackedVector2Array = edge.points
+		centerline.append_array(points.slice(0 if i == 0 else 1))
+	_coastline = PackedVector2Array([Vector2(HALF_EXTENT, -112.0)])
+	_coastline.append_array(offset_points(centerline, -25.0))
+	_coastline.append(Vector2(146.0, 472.0))
+	_coastline.append(Vector2(132.0, HALF_EXTENT))
+	return _coastline
+
+
+static func offset_points(points: PackedVector2Array, offset: float) -> PackedVector2Array:
+	var shifted := PackedVector2Array()
+	var start_normal := right_of(points[0].direction_to(points[1]))
+	shifted.append(points[0] + start_normal * offset)
+	for i in range(1, points.size() - 1):
+		var before := right_of(points[i - 1].direction_to(points[i]))
+		var after := right_of(points[i].direction_to(points[i + 1]))
+		var normal := (before + after).normalized()
+		shifted.append(points[i] + normal * (offset / maxf(0.5, normal.dot(after))))
+	var end_normal := right_of(points[-2].direction_to(points[-1]))
+	shifted.append(points[-1] + end_normal * offset)
+	return shifted
+
+
+static func bus_stop_anchors() -> Array[Dictionary]:
+	if _bus_stops.is_empty():
+		_bus_stops = _build_anchors(BUS_STOPS)
+	return _bus_stops
+
+
+static func landmarks() -> Array[Dictionary]:
+	return bus_stop_anchors()
+
+
+static func taxi_poi_anchors() -> Array[Dictionary]:
+	if _taxi_pois.is_empty():
+		_taxi_pois = _build_anchors(TAXI_POIS)
+	return _taxi_pois
+
+
+static func pavement_polygons() -> Dictionary[String, Array]:
+	_build_pavement()
+	return _pavement
+
+
+static func land_polygons() -> Array[PackedVector2Array]:
+	if not _land.is_empty():
+		return _land
+	_build_pavement()
+	var visited := {}
+	var outer := PackedVector2Array()
+	for id: String in _incident:
+		for leg: Dictionary in _incident[id]:
+			if visited.has(leg.key):
+				continue
+			var face := _trace_face(id, leg, visited)
+			if _signed_area(face) > 0.0:
+				_land.append_array(_outside_footprints(face, _footprints))
+			else:
+				outer = face
+
+	var shore := PackedVector2Array(shore_outline())
+	for side: float in [-1.0, 1.0]:
+		var half := PackedVector2Array([
+			Vector2(0.0, -HALF_EXTENT), Vector2(side * HALF_EXTENT, -HALF_EXTENT),
+			Vector2(side * HALF_EXTENT, HALF_EXTENT), Vector2(0.0, HALF_EXTENT),
+		])
+		var ring_half := Geometry2D.intersect_polygons(outer, half)
+		for land_half in Geometry2D.intersect_polygons(shore, half):
+			for border in Geometry2D.clip_polygons(land_half, ring_half[0]):
+				_land.append_array(_outside_footprints(border, _footprints))
+	_land.make_read_only()
+	return _land
+
+
+static func _build_graph() -> void:
+	if not _nodes.is_empty():
+		return
+	for id: String in NODE_POSITIONS:
+		_add_node(id, NODE_POSITIONS[id])
+	for i in range(6):
+		_add_node("circle_%d" % i, CIVIC_CENTER + Vector2.from_angle(deg_to_rad(CIVIC_ANGLES[i])) * CIVIC_RADIUS, "roundabout")
+	for i in range(4):
+		_add_node(PARK_NODES[i], PARK_CENTER + Vector2.from_angle(-i * PI * 0.5) * PARK_RADII, "curve")
+
+	_add_chain(["ring_nw", "ring_n_park", "ring_n_w", "ring_n_e", "ring_n_arts", "ring_ne"], "avenue", "North Ring")
+	_add_chain(["ring_ne", "transit_outer_e", "ring_e_arts", "coast_n"], "avenue", "East Ring")
+	for i in range(COAST_NODES.size() - 1):
+		var a: Vector2 = _nodes_by_id[COAST_NODES[i]].pos
+		var b: Vector2 = _nodes_by_id[COAST_NODES[i + 1]].pos
+		var handle := a.distance_to(b) * 0.35
+		var points := _bezier(a, a + COAST_TANGENTS[i] * handle, b - COAST_TANGENTS[i + 1] * handle, b)
+		_add_edge(COAST_NODES[i], COAST_NODES[i + 1], "boulevard", "Harborfront Promenade", points)
+	_add_chain(["ring_marina", "ring_s_e", "ring_s_w", "ring_old_e", "ring_market", "ring_sw"], "avenue", "South Ring")
+	_add_chain(["ring_sw", "ring_w_s", "ring_w_old", "ring_w_civic", "ring_w_park", "transit_outer_w", "ring_nw"], "avenue", "West Ring")
+	_add_chain(["transit_outer_w", "transit_park", "transit_w", "transit_e", "transit_arts", "transit_outer_e"], "boulevard", "Northern Transit Corridor")
+	_add_chain(["ring_n_w", "transit_w", "fin_w_n", "core_w_n", "core_w_s", "south_w", "ring_s_w"], "boulevard", "West Financial Boulevard")
+	_add_chain(["ring_n_e", "transit_e", "fin_e_n", "core_e_n", "core_e_s", "south_mid", "ring_s_e"], "boulevard", "Midtown Boulevard")
+	_add_chain(["park_e", "uptown_gate", "fin_w_n", "fin_e_n", "art_cross", "arts_museum", "ring_e_arts"], "avenue", "Garden Avenue")
+	_add_chain(["core_w_n", "alley_n", "core_e_n"], "boulevard", "Liberty Diagonal")
+	_add_chain(["core_e_n", "liberty_e", "mid_e", "harbor_inner", "harbor_pier"], "diagonal", "Liberty Diagonal")
+	_add_chain(["civic_s", "core_w_s", "alley_s", "core_e_s", "mid_e", "harbor_gate"], "boulevard", "Plaza Boulevard")
+	_add_chain(["south_w", "south_mid", "south_e", "harbor_pier"], "avenue", "Marina Avenue")
+	_add_chain(["harbor_inner", "south_e", "ring_marina"], "avenue", "Dock Street")
+	_add_chain(["alley_n", "alley_s"], "alley", "Skybridge Alley")
+	_add_chain(["ring_n_park", "transit_park", "park_n"], "avenue", "Botanical Avenue")
+	_add_chain(["ring_w_park", "park_w"], "avenue", "Garden Gate")
+	for i in range(4):
+		var next := (i + 1) % 4
+		_add_edge(PARK_NODES[i], PARK_NODES[next], "parkway", "Uptown Park Loop",
+			_arc(PARK_CENTER, PARK_RADII, -i * PI * 0.5, -(i + 1) * PI * 0.5))
+	for i in range(6):
+		_add_edge("circle_%d" % i, "circle_%d" % ((i + 1) % 6), "roundabout", "Civic Circle",
+			_arc(CIVIC_CENTER, Vector2.ONE * CIVIC_RADIUS, deg_to_rad(CIVIC_ANGLES[i]), deg_to_rad(CIVIC_ANGLES[i + 1])))
+	_add_chain(["park_s", "circle_2"], "diagonal", "Liberty Diagonal")
+	_add_chain(["circle_0", "core_w_n"], "diagonal", "Liberty Diagonal")
+	_add_chain(["circle_1", "uptown_gate"], "avenue", "Civic North Avenue")
+	_add_chain(["ring_w_civic", "west_civic", "circle_3"], "avenue", "Civic West Avenue")
+	_add_chain(["circle_4", "old_market"], "diagonal", "Market Avenue")
+	_add_chain(["circle_5", "civic_s", "old_north"], "avenue", "Civic South Avenue")
+
+	_add_chain(["ring_n_arts", "transit_arts", "arts_museum"], "avenue", "Museum Avenue")
+	_add_chain(["arts_museum", "arts_hub", "core_e_n"], "diagonal", "Arts Diagonal")
+	_add_chain(["core_w_s", "old_north", "old_shortcut_n", "old_market"], "diagonal", "Arts Diagonal")
+	_add_chain(["art_cross", "arts_hub", "liberty_e"], "avenue", "Gallery Avenue")
+	_add_chain(["west_civic", "old_market", "market_lane_t", "old_south_w", "ring_market"], "old_street", "Lantern Street")
+	_add_chain(["ring_w_old", "old_market"], "old_street", "Market Street")
+	_add_chain(["ring_w_s", "old_offset_w", "old_south_w", "old_shortcut_s", "old_offset_e", "old_south_e", "south_w"], "old_street", "Crooked Street")
+	_add_chain(["old_north", "old_lane_t", "old_south_e", "ring_old_e"], "old_street", "Foundry Street")
+	_add_chain(["old_shortcut_n", "old_alley_w", "old_alley_e", "old_shortcut_s"], "alley", "Market Passage")
+	_add_chain(["market_lane_t", "old_alley_w"], "alley", "Ramen Alley")
+	_add_chain(["old_alley_e", "old_lane_t"], "alley", "Lantern Alley")
+
+	for id: String in _incident:
+		var legs: Array = _incident[id]
+		legs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a.dir as Vector2).angle() < (b.dir as Vector2).angle())
+		var node := _nodes_by_id[id]
+		if SIGNAL_GROUPS.has(id):
+			node.signal_group = SIGNAL_GROUPS[id]
+			var axes: Array[Vector2] = [Vector2.UP, Vector2.RIGHT]
+			if id == "arts_hub":
+				axes = [Vector2(96, -85).normalized(), Vector2(42, 106).normalized()]
+			axes.make_read_only()
+			node.signal_axes = axes
+		if node.kind == "intersection" and legs.size() < 4:
+			node.kind = "t_junction" if legs.size() == 3 else ("alley" if legs[0].edge.road_class == "alley" else "curve")
+		node.make_read_only()
+	_nodes.make_read_only()
+	_edges.make_read_only()
+
+
+static func _add_node(id: String, point: Vector2, kind := "intersection") -> void:
+	var axes: Array[Vector2] = []
+	var node := {"id": id, "pos": point, "kind": kind, "signal_group": -1, "signal_axes": axes}
+	_nodes.append(node)
+	_nodes_by_id[id] = node
+	_incident[id] = []
+
+
+static func _add_chain(ids: Array, road_class: String, road_name: String) -> void:
+	for i in range(ids.size() - 1):
+		_add_edge(ids[i], ids[i + 1], road_class, road_name)
+
+
+static func _add_edge(from_id: String, to_id: String, road_class: String, road_name: String, points := PackedVector2Array()) -> void:
+	var a: Vector2 = _nodes_by_id[from_id].pos
+	var b: Vector2 = _nodes_by_id[to_id].pos
+	if points.is_empty():
+		points = PackedVector2Array([a, b])
+	else:
+		points[0] = a
+		points[-1] = b
+	var id := from_id + "__" + to_id
+	var distances := PackedFloat32Array([0.0])
+	var length := 0.0
+	for i in range(1, points.size()):
+		length += points[i - 1].distance_to(points[i])
+		distances.append(length)
+	var profile: Vector3 = ROAD_PROFILES[road_class]
+	var edge := {
+		"id": id, "from_id": from_id, "to_id": to_id, "points": points, "distances": distances, "bounds": _point_bounds(points),
+		"width": profile.x, "walk_width": profile.y, "road_class": road_class, "name": road_name,
+		"one_way": road_class == "roundabout", "bus_allowed": road_class != "alley", "speed_weight": profile.z,
+		"length": length, "cobble": road_class == "alley" and from_id != "alley_n",
+	}
+	edge.make_read_only()
+	_edges.append(edge)
+	_edges_by_id[id] = edge
+	_index_route_edge(edge)
+	var forward := _route_leg(edge, to_id, 0.0, length)
+	forward["key"] = id
+	forward["dir"] = a.direction_to(points[1])
+	_incident[from_id].append(forward)
+	var reverse := _route_leg(edge, from_id, length, 0.0)
+	reverse["key"] = id + "_reverse"
+	reverse["dir"] = b.direction_to(points[-2])
+	_incident[to_id].append(reverse)
+
+
+static func _index_route_edge(edge: Dictionary) -> void:
+	var coverage := (edge.bounds as Rect2).grow(ROUTE_NEARBY_RADIUS)
+	var first := Vector2i((coverage.position / ROUTE_CELL_SIZE).floor())
+	var last := Vector2i((coverage.end / ROUTE_CELL_SIZE).floor())
+	for x in range(first.x, last.x + 1):
+		for z in range(first.y, last.y + 1):
+			var cell := Vector2i(x, z)
+			if not _route_cells.has(cell):
+				_route_cells[cell] = []
+			_route_cells[cell].append(edge)
+
+
+static func _arc(center: Vector2, radii: Vector2, a: float, b: float) -> PackedVector2Array:
+	var steps := ceili(absf(b - a) * maxf(radii.x, radii.y) / 8.0)
+	var points := PackedVector2Array()
+	for i in range(steps + 1):
+		points.append(center + radii * Vector2.from_angle(lerpf(a, b, float(i) / steps)))
+	return points
+
+
+static func _bezier(a: Vector2, handle_a: Vector2, handle_b: Vector2, b: Vector2) -> PackedVector2Array:
+	var steps := ceili((a.distance_to(handle_a) + handle_a.distance_to(handle_b) + handle_b.distance_to(b)) / 8.0)
+	var points := PackedVector2Array()
+	for i in range(steps + 1):
+		points.append(a.bezier_interpolate(handle_a, handle_b, b, float(i) / steps))
+	return points
+
+
+static func _point_bounds(points: PackedVector2Array) -> Rect2:
+	var bounds := Rect2(points[0], Vector2.ZERO)
+	for p in points:
+		bounds = bounds.expand(p)
+	return bounds
+
+
+static func _junction_reach(id: String, leg: Dictionary) -> float:
+	var outward: Vector2 = leg.dir
+	var half: float = leg.edge.width * 0.5
+	var reach := 0.0
+	for neighbor: Dictionary in _incident[id]:
+		if neighbor.key == leg.key:
+			continue
+		var dir: Vector2 = neighbor.dir
+		var other_half: float = neighbor.edge.width * 0.5
+		var alignment := outward.dot(dir)
+		if alignment > 0.0:
+			reach = maxf(reach, (other_half + alignment * half) / maxf(0.15, absf(outward.cross(dir))))
+		elif alignment > -0.96:
+			reach = maxf(reach, other_half)
+	return reach
+
+
+static func _build_anchors(rows: Array) -> Array[Dictionary]:
+	var anchors: Array[Dictionary] = []
+	for row: Array in rows:
+		var edge := edge_between(row[2], row[3])
+		var reverse: bool = edge.from_id != row[2]
+		var distance: float = edge.length - row[4] if reverse else row[4]
+		var sample := sample_edge(edge, distance)
+		var center: Vector2 = sample.pos
+		var direction: Vector2 = -sample.dir if reverse else sample.dir
+		var right := right_of(direction)
+		var half: float = edge.width * 0.5
+		var curb := center + right * half
+		var anchor := {
+			"id": row[0], "name": row[1], "district": district_at(curb), "edge_id": edge.id,
+			"pos": center + right * (half - 2.15), "curb_pos": curb, "dir": direction,
+		}
+		anchor.make_read_only()
+		anchors.append(anchor)
+	anchors.make_read_only()
+	return anchors
+
+
+static func _trace_face(start: String, first: Dictionary, visited: Dictionary) -> PackedVector2Array:
+	var face := PackedVector2Array()
+	var id := start
+	var leg := first
+	while not visited.has(leg.key):
+		visited[leg.key] = true
+		var points: PackedVector2Array = leg.edge.points
+		if leg.reverse:
+			points = points.duplicate()
+			points.reverse()
+		for i in range(points.size() - 1):
+			face.append(points[i])
+		var next_id: String = leg.to
+		var next_legs: Array = _incident[next_id]
+		for i in range(next_legs.size()):
+			if next_legs[i].to == id:
+				leg = next_legs[posmod(i - 1, next_legs.size())]
+				break
+		id = next_id
+	return face
+
+
+static func _signed_area(polygon: PackedVector2Array) -> float:
+	var sum := 0.0
+	for i in range(polygon.size()):
+		sum += polygon[i].cross(polygon[(i + 1) % polygon.size()])
+	return sum * 0.5
+
+
+static func _build_pavement() -> void:
+	if not _pavement.is_empty():
+		return
+	for edge in edges():
+		var polygons: Array[PackedVector2Array] = []
+		for outline in Geometry2D.offset_polyline(edge.points, edge.width * 0.5, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
+			polygons.append_array(_outside_footprints(outline, _footprints))
+			_footprints.append({"polygon": outline, "bounds": _point_bounds(outline)})
+		polygons.make_read_only()
+		_pavement[edge.id] = polygons
+	_pavement.make_read_only()
+
+
+static func _outside_footprints(face: PackedVector2Array, asphalt: Array[Dictionary]) -> Array[PackedVector2Array]:
+	var bounds := _point_bounds(face)
+	var patches: Array[PackedVector2Array] = [face]
+	for footprint in asphalt:
+		if not bounds.intersects(footprint.bounds):
+			continue
+		var remaining: Array[PackedVector2Array] = []
+		for patch in patches:
+			for land in Geometry2D.clip_polygons(patch, footprint.polygon):
+				if absf(_signed_area(land)) > 0.001:
+					remaining.append(land)
+		patches = remaining
+	return patches

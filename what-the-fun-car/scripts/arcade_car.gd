@@ -737,6 +737,11 @@ func set_beacons(active: bool) -> void:
 		_emergency_bodywork.set_beacons(active)
 
 
+func set_taxi_occupied(occupied: bool) -> void:
+	if _fleet_bodywork is VEHICLE_BODYWORK:
+		(_fleet_bodywork as VEHICLE_BODYWORK).set_taxi_occupied(occupied)
+
+
 func resolve_free_drive_impact(strength: float, target: PhysicsBody3D, normal: Vector3) -> void:
 	if target.has_method(&"apply_crash_impact"):
 		_impact_cue = target.call(&"apply_crash_impact", strength, -normal, _impact_contact)
@@ -818,6 +823,7 @@ func reset_to(spawn: Transform3D) -> void:
 	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
 	repair_damage()
 	set_work_pose(0.0)
+	set_taxi_occupied(false)
 	_reset_transform = spawn
 	_pending_reset = true
 	if is_inside_tree():

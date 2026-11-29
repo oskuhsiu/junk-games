@@ -26,9 +26,17 @@ Select a persistent throttle notch from R3 through 0 to F8 using the right lever
 
 ### Free driving
 
-The Garage's **Free Drive** action offers Port Alder, Copper Basin and Pine Pass. Copper Basin connects a quarry-rim haul road to a route across the pit. Pine Pass connects a forested mountain loop and a meadow trail. **Pause → Change Map** opens the destination picker during a drive.
+The Garage's **Free Drive** action offers Port Alder, Copper Basin, Pine Pass, Sunlit Room and Metro City. Copper Basin connects a quarry-rim haul road to a route across the pit. Pine Pass connects a forested mountain loop and a meadow trail. **Pause → Change Map** opens the destination picker during a drive.
 
 On Port Alder, all four aircraft start on the 512 m runway at Alder Airfield and can taxi south into town. The locomotive and road vehicles start on Market Street. Two-way streets connect the town centre, the eastern cannery and the western orchards. The orchard road rises over a hill. Cannery Row has a dry gully with two entrances, and the southern coastal road branches into a paved hairpin and a shorter gravel climb. The street edges open directly onto drivable land. Houses and sheds have physical walls. Groups of cones, crates, oil drums, folding signs and spare tires occupy alternating lanes and some open yards. In a fresh session all 17 streets offer these encounters, with gaps up to 40 metres. The water tower has an open passage between its supporting legs.
+
+Metro City's 1.0 × 1.0 km road network covers Midtown Strip, Financial Core, Civic Circle, Uptown Park, Old Town Alleys, Transit Quarter, Arts District and Harborfront. It includes a counterclockwise roundabout, two diagonal avenues, a curved waterfront promenade, a park loop and narrow Old Town alleys. Traffic lights, moving traffic, pedestrians and the elevated train run during the drive.
+
+**Bus Transit** starts when Metro Bus or City Bus enters Metro City. The three routes are M1 City Loop, M2 Diagonal Express and M3 Harbor Ring. Stop in a marked yellow bay to let passengers off first and then board the waiting queue, up to 12 riders. Each completed drop-off earns $1. Precise stops speed up transfers. The HUD shows the route, onboard count, destinations and earnings. The eight stops refill over time and occasionally receive a rush-hour queue.
+
+**Taxi Service** starts with Metro Taxi. Slow inside a hailer’s roadside circle to pick them up, then slow at the marked drop-off. Short, cross-city and VIP trips pay base fares of $3, $5 and $8. On-time trips can add speed and smoothness tips and a streak bonus. Overtime trips pay $2. Old Town alleys are available as taxi shortcuts and excluded from bus guidance.
+
+**Route Assist** starts enabled and shows road arrows, a minimap path, the next maneuver and distance. Press **N** or the **GPS** button to toggle guidance. Press **L** or the button below GPS to switch bus routes, choose a waiting hailer when the taxi is empty, or cycle eight landmarks in other vehicles. An occupied taxi guides you to the drop-off. Pause holds service timers, and Restart resets passengers, earnings and the route selection. **Settings → Comfort → Language** switches between Traditional Chinese and English.
 
 All vehicles retain steering, both cameras, brakes and reverse. Emergency vehicles retain their sirens. The HUD shows the current district, trip distance, speed and heading on the street map. Restart restores the road objects and the selected vehicle’s starting position. [Street map and driving examples](port-alder.html)
 

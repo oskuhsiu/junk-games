@@ -121,6 +121,7 @@ const CHASSIS := {
 }
 
 var kind: Kind
+var taxi_sign_lens: StandardMaterial3D
 var joint: Node3D
 var linkage: Node3D
 var tool: Node3D
@@ -474,8 +475,8 @@ func _metro_taxi_sign(gloss: StandardMaterial3D) -> void:
 		Vector4(-0.155, 0.342, 1.485, 1.528), Vector4(-0.090, 0.407, 1.480, 1.551),
 		Vector4(0.251, 0.419, 1.475, 1.553), Vector4(0.365, 0.331, 1.477, 1.526),
 	], 0.018)
-	var lens := _metro_glow(Color("ffe4a0"), 0.78)
-	_shell(lens, [
+	taxi_sign_lens = _metro_glow(Color("ffe4a0"), 0.78)
+	_shell(taxi_sign_lens, [
 		Vector4(-0.090, 0.329, 1.540, 1.688), Vector4(-0.037, 0.371, 1.535, 1.710),
 		Vector4(0.268, 0.372, 1.535, 1.710), Vector4(0.324, 0.328, 1.540, 1.686),
 	], 0.027)
@@ -483,6 +484,17 @@ func _metro_taxi_sign(gloss: StandardMaterial3D) -> void:
 	_letter("TAXI", Vector3(0, 1.616, -0.094), PI, 0.00152, gloss.albedo_color)
 	_box(Vector3(0, 1.711, 0.120), Vector3(0.232, 0.014, 0.079), gloss)
 	_box(Vector3(0, 1.719, 0.120), Vector3(0.194, 0.011, 0.053), _steel)
+
+
+func set_taxi_occupied(occupied: bool) -> void:
+	if taxi_sign_lens == null:
+		return
+	var color := Color("ff7a48") if occupied else Color("ffe4a0")
+	if taxi_sign_lens.albedo_color == color:
+		return
+	taxi_sign_lens.albedo_color = color
+	taxi_sign_lens.emission = color
+	taxi_sign_lens.emission_energy_multiplier = 0.22 if occupied else 0.78
 
 
 func _metro_taxi_fascias(chrome: StandardMaterial3D, gloss: StandardMaterial3D) -> void:

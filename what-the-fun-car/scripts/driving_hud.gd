@@ -47,6 +47,8 @@ signal work_requested
 signal flight_attack_changed(held: bool)
 signal siren_volume_requested
 signal siren_mute_requested
+signal metro_gps_toggled
+signal metro_route_cycle_requested
 
 const RailStock := preload("res://scripts/alder_rail_stock.gd")
 const DrivePedalGesture := preload("res://scripts/drive_pedal_gesture.gd")
@@ -68,11 +70,19 @@ const FREE_DRIVE_MAP_DETAILS := [
 	"Quarry terraces, red rock and haul roads.",
 	"Forested climbs, an alpine pass and a meadow trail.",
 	"Giant sunlit room with blocks, books and ruler ramps.",
-	"High-rise avenues, back alleys, signals and traffic.",
+	"Roundabout, diagonals, waterfront promenade.\nBus stops, taxi fares and GPS route assist.",
 ]
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
 const CONTEXT_BUTTON_SIZE := Vector2(220, 57)
+const METRO_TURNS := {
+	"left": ["TURN LEFT", "M21 24v-7a5 5 0 0 0-5-5H6m5-5-5 5 5 5"],
+	"right": ["TURN RIGHT", "M7 24v-7a5 5 0 0 1 5-5h10m-5-5 5 5-5 5"],
+	"roundabout": ["ROUNDABOUT", "M22 10a9 9 0 1 0 1 8M22 4v6h-6"],
+	"straight": ["STRAIGHT", "M14 24V5m-6 6 6-6 6 6"],
+	"arrive": ["ARRIVING", "M14 4l2.8 6.2 6.7.8-5 4.6 1.3 6.7L14 19l-5.8 3.3 1.3-6.7-5-4.6 6.7-.8Z"],
+}
+const METRO_FARE_POP_SECONDS := 0.55
 const PREFERENCE_TABS := {
 	&"Controls": {
 		&"steering_sensitivity": ["Steering sensitivity", "%d%%"],
@@ -109,6 +119,9 @@ class CourseMap extends Control:
 	var ground_tint := Color("577e72")
 	var heading := Vector2.UP
 	var open_area := false
+	var nav_path := PackedVector2Array()
+	var nav_color := GOLD
+	var poi_markers: Array[Dictionary] = []
 
 	func _ready() -> void:
 		resized.connect(_update_route_line)
@@ -118,6 +131,8 @@ class CourseMap extends Control:
 		streets = []
 		shore.clear()
 		points.clear()
+		nav_path.clear()
+		poi_markers.clear()
 		var length := curve.get_baked_length()
 		var intervals := maxi(1, ceili(length / 5.0))
 		for index in range(intervals + 1):
@@ -134,6 +149,8 @@ class CourseMap extends Control:
 		shore = PackedVector2Array(coastline)
 		course_bounds = bounds
 		points.clear()
+		nav_path.clear()
+		poi_markers.clear()
 		_update_route_line()
 
 	func _update_route_line() -> void:
@@ -190,6 +207,7 @@ class CourseMap extends Control:
 			draw_colored_polygon(island, ground_tint)
 			for line: PackedVector2Array in street_lines:
 				draw_polyline(line, CREAM, 1.7, true)
+			_draw_navigation()
 		else:
 			if route_line.size() < 2:
 				return
@@ -214,6 +232,54 @@ class CourseMap extends Control:
 			return
 		draw_circle(marker, 6.0, INK, true, -1.0, true)
 		draw_circle(marker, 4.2, Color("ff694a"), true, -1.0, true)
+
+	func _draw_navigation() -> void:
+		if nav_path.size() > 1:
+			var line := PackedVector2Array()
+			for point in nav_path:
+				line.append(_map_point(point))
+			draw_polyline(line, Color(INK, 0.9), 5.0, true)
+			draw_polyline(line, nav_color, 2.6, true)
+		for marker in poi_markers:
+			var point := _map_point(marker.pos)
+			var color: Color = marker.color
+			match marker.kind:
+				"destination":
+					draw_circle(point, 6.0, INK, true, -1.0, true)
+					draw_arc(point, 4.4, 0.0, TAU, 20, color, 1.8, true)
+					draw_circle(point, 1.6, color, true, -1.0, true)
+				"bus_stop":
+					draw_rect(Rect2(point - Vector2(3.5, 3.5), Vector2(7, 7)), INK)
+					draw_rect(Rect2(point - Vector2(2, 2), Vector2(4, 4)), color)
+				"bus_next":
+					draw_circle(point, 6.5, INK, true, -1.0, true)
+					draw_arc(point, 4.7, 0.0, TAU, 24, color, 2.0, true)
+					draw_circle(point, 1.9, color, true, -1.0, true)
+					if marker.rush:
+						draw_arc(point, 8.0, 0.0, TAU, 24, GOLD, 1.4, true)
+				"bus_dropoff":
+					draw_circle(point, 5.8, INK, true, -1.0, true)
+					draw_colored_polygon(PackedVector2Array([point + Vector2.UP * 4.5, point + Vector2.RIGHT * 4.5, point + Vector2.DOWN * 4.5, point + Vector2.LEFT * 4.5]), color)
+				"bus_rush":
+					draw_circle(point, 6.5, INK, true, -1.0, true)
+					draw_arc(point, 6.0, 0.0, TAU, 24, color, 1.6, true)
+					draw_circle(point, 3.0, color, true, -1.0, true)
+				"taxi_hail_short", "taxi_hail_cross", "taxi_hail_vip":
+					draw_circle(point, 5.0, INK, true, -1.0, true)
+					draw_colored_polygon(PackedVector2Array([point + Vector2.UP * 4, point + Vector2.RIGHT * 4, point + Vector2.DOWN * 4, point + Vector2.LEFT * 4]), color)
+				"taxi_dropoff":
+					draw_circle(point, 7.0, INK, true, -1.0, true)
+					draw_arc(point, 6.3, 0.0, TAU, 24, color, 1.5, true)
+					for tile in 4:
+						var corner := point + Vector2(-3.0 if tile < 2 else 0.0, -3.0 if tile % 2 == 0 else 0.0)
+						draw_rect(Rect2(corner, Vector2(3, 3)), GOLD if tile in [0, 3] else TEAL)
+				_:
+					draw_circle(point, 3.4, INK, true, -1.0, true)
+					draw_circle(point, 2.0, color, true, -1.0, true)
+			if marker.kind in ["bus_next", "bus_rush"] and marker.dropoffs > 0:
+				var accent := point + Vector2(5.0, -4.5)
+				draw_circle(accent, 3.0, INK, true, -1.0, true)
+				draw_circle(accent, 1.9, Color("ff9967"), true, -1.0, true)
 
 var _timing: Panel
 var _duty_panel: Panel
@@ -252,6 +318,24 @@ var _market_caption: Panel
 var _grid_controls: Label
 var _message_remaining := 0.0
 var _map: CourseMap
+var _metro_nav_panel: Panel
+var _metro_turn_icon: TextureRect
+var _metro_turn_icons: Dictionary[String, ImageTexture] = {}
+var _metro_turn_text: Label
+var _metro_target_label: Label
+var _metro_gps_button: Button
+var _metro_mode_button: Button
+var _metro_navigation: Dictionary
+var _metro_status_panel: Panel
+var _metro_service_badge: Label
+var _metro_service_badge_style: StyleBoxFlat
+var _metro_service_fare: Label
+var _metro_fare_pop: Label
+var _metro_service_occupancy: Label
+var _metro_service_streak: Label
+var _metro_service_detail: Label
+var _metro_service_status: Dictionary
+var _metro_fare_pop_remaining := 0.0
 var _impact_edges: Array[TextureRect]
 var _telemetry: Control
 var _lesson_panel: Panel
@@ -373,6 +457,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_impact_feedback()
 	_build_telemetry()
+	_build_metro_navigation()
+	_build_metro_service_status()
 	_build_controls()
 	_build_flight_controls()
 	_build_overlay()
@@ -505,6 +591,90 @@ func _build_telemetry() -> void:
 	var caption := _label(_market_caption, "ALDER MARKET RADIO\nFound one boot. Claim at the fish stall.", Rect2(10, 2, 376, 56), 21, CREAM)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+func _build_metro_navigation() -> void:
+	_metro_nav_panel = Panel.new()
+	_metro_nav_panel.name = "MetroNavigation"
+	_metro_nav_panel.size.y = 62.0
+	_metro_nav_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel_style := _style(Color(INK, 0.94))
+	panel_style.set_corner_radius_all(9)
+	panel_style.set_border_width_all(1)
+	panel_style.border_color = Color(TEAL, 0.48)
+	_metro_nav_panel.add_theme_stylebox_override("panel", panel_style)
+	_telemetry.add_child(_metro_nav_panel)
+	var icon_svg := '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 28 28"><path fill="%s" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="%s"/></svg>'
+	for turn: String in METRO_TURNS:
+		_metro_turn_icons[turn] = _svg_texture(icon_svg % ["white" if turn == "arrive" else "none", METRO_TURNS[turn][1]])
+	_metro_turn_icon = TextureRect.new()
+	_metro_turn_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_metro_turn_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_metro_turn_icon.position = Vector2(13, 17)
+	_metro_turn_icon.size = Vector2(28, 28)
+	_metro_nav_panel.add_child(_metro_turn_icon)
+	_metro_turn_text = _label(_metro_nav_panel, "", Rect2(52, 2, 0, 32), 20, CREAM, true)
+	_metro_target_label = _label(_metro_nav_panel, "", Rect2(52, 34, 0, 24), 15, TEAL)
+	_metro_gps_button = _button(_telemetry, "", Rect2(0, 24, 148, 36), GOLD, INK, 18, metro_gps_toggled.emit)
+	_metro_mode_button = _button(_telemetry, "", Rect2(0, 66, 148, 36), TEAL, INK, 18, metro_route_cycle_requested.emit)
+	_metro_gps_button.name = "MetroGPS"
+	_metro_mode_button.name = "MetroDestination"
+	_metro_gps_button.focus_mode = Control.FOCUS_NONE
+	_metro_mode_button.focus_mode = Control.FOCUS_NONE
+
+
+func _build_metro_service_status() -> void:
+	_metro_status_panel = Panel.new()
+	_metro_status_panel.name = "MetroServiceStatus"
+	_metro_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_metro_status_panel.clip_contents = true
+	var background := _style(Color(INK, 0.94))
+	background.set_border_width_all(1)
+	background.border_color = Color(TEAL, 0.55)
+	_metro_status_panel.add_theme_stylebox_override("panel", background)
+	_telemetry.add_child(_metro_status_panel)
+	_metro_status_panel.hide()
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+	_metro_status_panel.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	row.offset_left = 11.0
+	row.offset_right = -11.0
+	row.offset_top = 5.0
+	row.offset_bottom = 35.0
+	_metro_service_badge = _label(row, "", Rect2(), 16, INK, true)
+	_metro_service_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_metro_service_badge.custom_minimum_size = Vector2(40, 22)
+	_metro_service_badge_style = _style(TEAL)
+	_metro_service_badge_style.content_margin_left = 6.0
+	_metro_service_badge_style.content_margin_right = 6.0
+	_metro_service_badge.add_theme_stylebox_override("normal", _metro_service_badge_style)
+	_metro_service_fare = _label(row, "", Rect2(), 19, CREAM, true)
+
+	var fare_effect := Control.new()
+	fare_effect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fare_effect.custom_minimum_size.x = 44.0
+	row.add_child(fare_effect)
+	_metro_fare_pop = _label(fare_effect, "", Rect2(0, 0, 44, 22), 16, GOLD, true)
+	_metro_fare_pop.hide()
+	var spacer := Control.new()
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	_metro_service_occupancy = _label(row, "", Rect2(), 17, TEAL)
+	_metro_service_streak = _label(row, "", Rect2(), 16, GOLD, true)
+	_metro_service_streak.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_metro_service_streak.custom_minimum_size = Vector2(35, 22)
+	_metro_service_streak.add_theme_stylebox_override("normal", _style(Color(GOLD, 0.17)))
+
+	_metro_service_detail = _label(_metro_status_panel, "", Rect2(), 15, CREAM)
+	_metro_service_detail.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_metro_service_detail.offset_left = 11.0
+	_metro_service_detail.offset_right = -11.0
+	_metro_service_detail.offset_top = 37.0
+	_metro_service_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
 
 func _build_controls() -> void:
 	_top_actions = HBoxContainer.new()
@@ -718,10 +888,10 @@ func _build_overlay() -> void:
 		var top := 262.0 + 76.0 * index
 		var choice := _button(destinations, map_name.to_upper(), Rect2(35, top, 402, 44), destination_colors[index], INK, 26, _choose_free_drive_map.bind(index))
 		choice.name = map_name.replace(" ", "")
-		choice.accessibility_description = FREE_DRIVE_MAP_DETAILS[index]
-		_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 45, 400, 24), 14, INK)
+		choice.accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
+		_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 45, 400, 24), 14, INK).name = String(choice.name) + "Details"
 		_destination_buttons.append(choice)
-	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 650, 402, 56), INK, CREAM, 28, close_free_drive_maps)
+	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 663, 402, 56), INK, CREAM, 28, close_free_drive_maps)
 	_map_picker_back.name = "Garage"
 	for index in _destination_buttons.size():
 		var here := _destination_buttons[index]
@@ -1039,14 +1209,19 @@ func refresh_language() -> void:
 	_start_line_two.size.y = 88 if zh else 112
 	for node in _l10n_nodes:
 		if is_instance_valid(node) and node.has_meta("_l10n_en"):
-			node.text = AppLocale.t(String(node.get_meta("_l10n_en")))
+			node.text = AppLocale.t(String(node.get_meta("_l10n_en")), node.get_meta("_l10n_stop_names"))
+	for index in _destination_buttons.size():
+		_destination_buttons[index].accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
 	_refresh_preferences()
 	_update_accelerator_caption()
+	_layout_metro_navigation()
+	_refresh_metro_navigation()
 
 
-func _set_text(node: Control, raw: String) -> void:
+func _set_text(node: Control, raw: String, stop_names := false) -> void:
 	node.set_meta("_l10n_en", raw)
-	node.text = AppLocale.t(raw)
+	node.set_meta("_l10n_stop_names", stop_names)
+	node.text = AppLocale.t(raw, stop_names)
 
 func update_steering_preview(controls: MotionControls) -> void:
 	if _overlay_kind != "preferences":
@@ -1206,8 +1381,31 @@ func _layout() -> void:
 	var ticket_scale := ticket_width / TICKET_SIZE.x
 	_ticket.scale = Vector2(ticket_scale, ticket_scale if settings else size.y / TICKET_SIZE.y)
 	_ticket.position = (size - TICKET_SIZE * _ticket.scale) * 0.5 if settings else Vector2.ZERO
+	_layout_metro_navigation()
 	_layout_readouts()
 	_layout_pedals()
+
+func _layout_metro_navigation() -> void:
+	var service_visible := _metro_status_panel.visible
+	var map_clearance := 2.0 if service_visible else 12.0
+	var button_x := size.x + _map.offset_left - map_clearance - _metro_gps_button.size.x
+	_metro_gps_button.position.x = button_x
+	_metro_mode_button.position.x = button_x
+	var center := size.x * 0.5
+	var left_clearance := center - _duty_panel.get_rect().end.x - 8.0
+	var right_clearance := button_x - center - 8.0
+	var width := clampf(minf(left_clearance, right_clearance) * 2.0, 0.0, 360.0)
+	var left := center - width * 0.5
+	_metro_status_panel.position = Vector2(left, 74.0)
+	_metro_status_panel.size.x = width
+	if service_visible:
+		_metro_service_detail.offset_bottom = _metro_service_detail.offset_top + _metro_service_detail.get_minimum_size().y
+		_metro_status_panel.size.y = _metro_service_detail.get_rect().end.y + 4.0
+	_metro_nav_panel.position = Vector2(left, _metro_status_panel.get_rect().end.y + 4.0 if service_visible else 74.0)
+	_metro_nav_panel.size.x = width
+	_metro_turn_text.size.x = maxf(0.0, width - 64.0)
+	_metro_target_label.size.x = _metro_turn_text.size.x
+	_layout_metro_toast()
 
 func _layout_readouts() -> void:
 	var preview := _overlay_kind == "preferences" and _preference_groups[&"Comfort"].visible
@@ -1279,6 +1477,86 @@ func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
 	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562")][selected_free_drive_map]
 	_map.set_open_area(streets, shore, bounds)
 
+func set_metro_navigation(state: Dictionary) -> void:
+	_metro_navigation = state
+	_refresh_metro_navigation()
+
+func set_metro_service_status(status: Dictionary) -> void:
+	if status == _metro_service_status:
+		return
+	var earned := int(status.get("fare_total", 0)) - int(_metro_service_status.get("fare_total", 0))
+	_metro_service_status = status
+	_refresh_metro_service_status()
+	if earned > 0:
+		_flash_metro_fare(earned)
+
+func _flash_metro_fare(earned: int) -> void:
+	_set_text(_metro_fare_pop, "+$%d" % earned)
+	_metro_fare_pop.position.y = 2.0
+	_metro_fare_pop.modulate.a = 1.0
+	_metro_fare_pop_remaining = METRO_FARE_POP_SECONDS
+	_metro_fare_pop.show()
+
+func clear_metro_navigation() -> void:
+	_metro_navigation = {}
+	_metro_service_status = {}
+	_metro_fare_pop_remaining = 0.0
+	_metro_fare_pop.hide()
+	_refresh_metro_service_status()
+	_refresh_metro_navigation()
+
+func _metro_hud_active() -> bool:
+	return _free_drive and selected_free_drive_map == Destination.METRO_CITY and _overlay_kind == "hidden"
+
+func _refresh_metro_service_status() -> void:
+	var active := _metro_hud_active() and not _metro_service_status.is_empty()
+	_metro_status_panel.visible = active
+	var status := _metro_service_status
+	if not status.is_empty():
+		_metro_service_badge_style.bg_color = status.color
+		_set_text(_metro_service_badge, status.badge)
+		_set_text(_metro_service_fare, "$%d" % status.fare_total)
+		_set_text(_metro_service_occupancy, status.occupancy)
+		_metro_service_occupancy.visible = not status.occupancy.is_empty()
+		_metro_service_streak.visible = status.show_streak
+		_set_text(_metro_service_streak, "×%d" % status.streak)
+		_set_text(_metro_service_detail, status.detail, status.stop_names)
+	_layout_metro_navigation()
+
+func _layout_metro_toast() -> void:
+	var top := 77.0
+	for panel: Panel in [_metro_status_panel, _metro_nav_panel]:
+		if panel.visible:
+			top = maxf(top, panel.get_rect().end.y + 6.0)
+	_message.offset_top = top
+	_message.offset_bottom = top + 41.0
+
+func _refresh_metro_navigation() -> void:
+	var active := _metro_hud_active() and not _metro_navigation.is_empty()
+	_metro_gps_button.visible = active
+	_metro_mode_button.visible = active
+	var route_visible: bool = active and _metro_navigation.enabled and _metro_navigation.has_target
+	_map.nav_path = _metro_navigation.polyline if route_visible else PackedVector2Array()
+	_map.poi_markers.assign(_metro_navigation.poi_markers if route_visible else [])
+	_map.queue_redraw()
+	_metro_nav_panel.visible = route_visible and not _map.nav_path.is_empty()
+	_layout_metro_toast()
+	if _metro_navigation.is_empty():
+		return
+	var handheld := OS.has_feature("mobile")
+	var gps := "GPS ON" if _metro_navigation.enabled else "GPS OFF"
+	_set_text(_metro_gps_button, gps + ("" if handheld else "  /  N"))
+	_set_text(_metro_mode_button, _metro_navigation.mode_button_label + ("" if handheld else "  /  L"))
+	_map.nav_color = _metro_navigation.color
+	if _metro_navigation.has_target:
+		var turn: String = _metro_navigation.next_turn
+		_metro_turn_icon.texture = _metro_turn_icons[turn]
+		_metro_turn_icon.self_modulate = _map.nav_color
+		_metro_turn_text.text = "%s  %d m" % [AppLocale.t(METRO_TURNS[turn][0]), roundi(_metro_navigation.turn_dist_m)]
+		var target: String = _metro_navigation.target_name
+		var caption := "%s  ·  %d m" % [target, roundi(_metro_navigation.remaining_m)] if not _metro_service_status.is_empty() else target
+		_set_text(_metro_target_label, caption, _metro_navigation.stop_names)
+
 func set_postcard_selection(seeded: bool) -> void:
 	_set_picker_locked(_course, true)
 	_set_text(_drive_button, "EDIT  ›")
@@ -1333,9 +1611,12 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_set_text(_vehicle_flight_button, vehicle.to_upper())
 	_set_text(_event, event_name)
 	_event.accessibility_name = "Event " + event_name
+	_event_detail.add_theme_font_size_override("font_size", 18)
+	_event_detail.position.y = 560.0
 	_set_text(_event_detail, "Steer through all three stamp gates. +5 s per miss." if event_name == "Stamp Run" else "One timed lap across three sectors.")
 	if event_name == "Rail Crossing":
 		_set_text(_event_detail, "Stop at the flashing lights. Cross once the gates rise.")
+	_event_detail.size.y = 43.0
 	_set_text(_menu_best, "%.1f KM    /    BEST   %s" % [distance_m / 1000.0, _record_time(best)])
 	_set_text(_result_heading, "%s   /   %s" % [course.to_upper(), vehicle.to_upper()])
 	for art: Control in _art.values():
@@ -1522,6 +1803,10 @@ func set_free_drive_selection(at_airfield: bool) -> void:
 		_set_text(_start_line_two, words[1])
 	_set_text(_drive_button, "EXPLORE  ››")
 	_drive_button.add_theme_font_size_override("font_size", 32)
+	if selected_free_drive_map == Destination.METRO_CITY:
+		_event_detail.add_theme_font_size_override("font_size", 16)
+		_event_detail.position.y = 553.0
+		_event_detail.size.y = 52.0
 	_set_text(_event_detail, "Taxi the runway or follow the marked taxiway into town." if at_airfield else FREE_DRIVE_MAP_DETAILS[selected_free_drive_map])
 	_set_text(_menu_best, "%.2f × %.2f KM" % [_map.course_bounds.size.x / 1000.0, _map.course_bounds.size.y / 1000.0])
 	_time.add_theme_font_size_override("font_size", 36)
@@ -1576,7 +1861,7 @@ func set_destination_result(elapsed: float, best: float, sectors: Array[float], 
 
 func open_free_drive_maps() -> void:
 	_map_picker_return = _overlay_kind
-	_map_picker_back.text = "BACK" if _map_picker_return == "pause" else "GARAGE"
+	_set_text(_map_picker_back, "BACK" if _map_picker_return == "pause" else "GARAGE")
 	show_overlay("free_drive_select")
 
 func close_free_drive_maps() -> void:
@@ -1612,7 +1897,7 @@ func _update_flight_map() -> void:
 		art.queue_redraw()
 
 func set_free_drive_progress(district: String, distance_m: float, forward: Vector3) -> void:
-	_lap.text = district.to_upper()
+	_set_text(_lap, district.to_upper())
 	_time.text = "%.2f KM" % (distance_m / 1000.0)
 	_map.heading = Vector2(forward.x, forward.z).normalized()
 
@@ -1892,6 +2177,8 @@ func show_overlay(kind: String) -> void:
 	_garage_tune.visible = kind == "start" and _tune_available
 	_telemetry.visible = kind == "hidden" or (kind == "preferences" and _preference_groups[&"Comfort"].visible)
 	_top_actions.visible = kind == "hidden"
+	_refresh_metro_service_status()
+	_refresh_metro_navigation()
 	for page: String in _pages:
 		_pages[page].visible = page == kind
 	match kind:
@@ -2028,11 +2315,11 @@ func set_finish(paint_name: String, fitted: bool) -> void:
 func set_view_label(caption: String) -> void:
 	_set_text(_view_button, caption)
 
-func show_message(message: String, seconds: float = 2.0, sector_split := false) -> void:
+func show_message(message: String, seconds: float = 2.0, sector_split := false, stop_names := false) -> void:
 	var target := _pause_message if _overlay_kind == "pause" else _message
 	if target == _message:
 		_message.scale = Vector2.ONE * (1.25 if sector_split and _preferences.values[&"hud_size"] == 1 else 1.0)
-	_set_text(target, message)
+	_set_text(target, message, stop_names)
 	_message_remaining = seconds
 	target.visible = not message.is_empty()
 
@@ -2150,6 +2437,12 @@ func _exit_tree() -> void:
 	_gesture.clear()
 
 func _process(delta: float) -> void:
+	if _metro_status_panel.visible and _metro_fare_pop_remaining > 0.0:
+		_metro_fare_pop_remaining = maxf(0.0, _metro_fare_pop_remaining - delta)
+		var progress := 1.0 - _metro_fare_pop_remaining / METRO_FARE_POP_SECONDS
+		_metro_fare_pop.position.y = lerpf(2.0, -3.0, progress)
+		_metro_fare_pop.modulate.a = 1.0 - smoothstep(0.28, 1.0, progress)
+		_metro_fare_pop.visible = _metro_fare_pop_remaining > 0.0
 	if _message_remaining > 0.0:
 		_message_remaining -= delta
 		if _message_remaining <= 0.0:

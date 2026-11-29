@@ -277,6 +277,8 @@ func _ready() -> void:
 	hud.siren_requested.connect(_toggle_siren)
 	hud.horn_requested.connect(_honk)
 	hud.work_requested.connect(_operate)
+	hud.metro_gps_toggled.connect(_change_metro_navigation.bind(false))
+	hud.metro_route_cycle_requested.connect(_change_metro_navigation.bind(true))
 	hud.flight_attack_changed.connect(func(held: bool) -> void:
 		if flight != null:
 			flight.set_attack_held(held)
@@ -797,6 +799,7 @@ func _prepare_attempt() -> void:
 		previous_lap = null
 	hud.set_driving_enabled(false)
 	hud.set_wreck_reset_visible(false)
+	hud.clear_metro_navigation()
 	controls.clear_gamepad()
 	controls.sample(0.0)
 	audio.reset_vehicle_effects()
@@ -836,6 +839,8 @@ func _prepare_attempt() -> void:
 		destination_trial.setup(track, car)
 	else:
 		car.reset_to(spawn)
+	if free_drive and track is MetroCity:
+		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index])
 	track.reset_road_props()
 	_grid_opponents()
 	if free_drive:
@@ -1071,6 +1076,7 @@ func _update_market_radio(delta: float) -> void:
 func leave_free_drive() -> void:
 	if not free_drive:
 		return
+	hud.clear_metro_navigation()
 	free_drive = false
 	_destination_trial_selected = false
 	if event_index == CUP:
@@ -1211,6 +1217,8 @@ func _set_road_active(active: bool) -> void:
 
 func _return_to_garage() -> void:
 	_set_road_active(true)
+	car.set_taxi_occupied(false)
+	hud.clear_metro_navigation()
 	controls.sample(0.0)
 	hud.set_opposite_bottom(controls.opposite_bottom)
 	hud.show_overlay("start")
@@ -1540,6 +1548,66 @@ func _port_exploration() -> bool:
 	return free_drive and not _destination_trial_selected and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER
 
 
+func _change_metro_navigation(cycle_destination: bool) -> void:
+	if not running or not free_drive or not track is MetroCity or hud._overlay_kind != "hidden":
+		return
+	var city := track as MetroCity
+	if cycle_destination:
+		var target := city.cycle_mode_action()
+		if city.active_service_mode == "bus":
+			hud.show_message(String(target.name).to_upper())
+	else:
+		city.toggle_route_assist()
+	_update_metro_service(city, 0.0)
+	_update_metro_navigation(city, 0.0)
+
+
+func _update_metro_service(city: MetroCity, delta: float) -> void:
+	var service := city.step_service(car, delta)
+	hud.set_metro_service_status(service.hud_status)
+	if service.hud_status.is_empty():
+		return
+	if city.active_service_mode == "taxi":
+		if service.has("picked_up"):
+			audio.play_cue("split")
+			hud.show_message("PASSENGER ABOARD  ·  " + String(service.destination_name).to_upper())
+		elif service.has("earned_delta"):
+			_show_taxi_payout(service)
+		return
+	if service.earned_delta > 0:
+		audio.play_cue("stamp")
+	if service.just_completed_stop:
+		audio.play_cue("split")
+		hud.show_message("PERFECT STOP · ALL ABOARD" if service.perfect_stop else "ALL ABOARD")
+	if not service.rush_stop_name.is_empty():
+		hud.show_message("RUSH HOUR · " + String(service.rush_stop_name).to_upper(), 2.0, false, true)
+
+
+func _show_taxi_payout(service: Dictionary) -> void:
+	var earned: int = service.earned_delta
+	audio.play_cue("record" if earned >= 8 else "stamp")
+	var detail := "LATE FARE"
+	if not service.overtime:
+		var parts := PackedStringArray(["$%d" % service.base_fare])
+		if service.speed_tip > 0:
+			var speed_label := "FAST" if service.speed_tip == 2 else "TIMELY"
+			parts.append("$%d %s" % [service.speed_tip, speed_label])
+		if service.smooth_tip > 0:
+			parts.append("$%d SMOOTH" % service.smooth_tip)
+		if service.streak_bonus > 0:
+			parts.append("$%d STREAK" % service.streak_bonus)
+		detail = " + ".join(parts)
+	hud.show_message("+$%d  ·  %s" % [earned, detail])
+
+
+func _update_metro_navigation(city: MetroCity, delta: float) -> void:
+	var state := city.step_navigation(car.global_position, -car.global_basis.z, delta)
+	hud.set_metro_navigation(state)
+	if state.just_arrived:
+		audio.play_cue("stamp")
+		hud.show_message("ARRIVED  ·  " + state.target_name.to_upper(), 2.0, false, state.stop_names)
+
+
 func _can_repair() -> bool:
 	return VEHICLE_IDS[vehicle_index] == "family_sedan" and car.damage > 0.0 and car.damage < 1.0 \
 		and car.grounded and car.linear_velocity.length() * 3.6 < 1.0 \
@@ -1621,8 +1689,13 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 
 
 func _honk() -> void:
-	if hud.can_honk():
-		audio.play_horn()
+	if not hud.can_honk():
+		return
+	audio.play_horn()
+	if running and free_drive and track is MetroCity:
+		var response := (track as MetroCity).handle_horn(car.global_position)
+		if response.excited_count > 0:
+			hud.show_message("TAXI!  ·  " + String(response.nearest_name).to_upper())
 
 
 func _toggle_siren() -> void:
@@ -1722,6 +1795,8 @@ func _process(delta: float) -> void:
 			if track is MetroCity:
 				var city := track as MetroCity
 				city.update_city(car.global_position, delta)
+				_update_metro_service(city, delta)
+				_update_metro_navigation(city, delta)
 				hud.set_repair_action("PANORAMA" if city.near_plaza_lookout(car.global_position) else "")
 			elif track is SunlitRoom:
 				var room := track as SunlitRoom
@@ -1936,6 +2011,10 @@ func start_run() -> void:
 		_update_lesson_hud()
 	_sync_responder()
 	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
+	if free_drive and track is MetroCity:
+		var city := track as MetroCity
+		_update_metro_service(city, 0.0)
+		_update_metro_navigation(city, 0.0)
 
 
 func toggle_pause() -> void:
@@ -2120,6 +2199,12 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 	var effective_strength := strength
 	if track is SunlitRoom and target.is_in_group(&"driving_terrain") and normal.y > 0.7:
 		effective_strength *= 0.25
+	if free_drive and track is MetroCity:
+		var service := (track as MetroCity).register_player_impact(effective_strength)
+		if service.get("rough_bump", false):
+			hud.show_message("HOLD ON!  ·  ROUGH BUMP")
+		elif service.get("rough_ride", false):
+			hud.show_message("CAREFUL!  ·  ROUGH RIDE")
 	var previous_damage := car.damage
 	car.resolve_free_drive_impact(effective_strength, target, normal)
 	if car.damage > previous_damage:
@@ -2436,3 +2521,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_honk()
 		KEY_F:
 			_operate()
+		KEY_N:
+			_change_metro_navigation(false)
+		KEY_L:
+			_change_metro_navigation(true)

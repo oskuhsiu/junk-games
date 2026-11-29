@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MetroCity = preload("res://scripts/metro_city.gd")
+const Roads = preload("res://scripts/metro_city_roads.gd")
 const CityLayout = preload("res://scripts/metro_city_layout.gd")
 const CityActors = preload("res://scripts/metro_city_actors.gd")
 const Building = preload("res://scripts/breakable_building.gd")
@@ -31,6 +32,9 @@ func _run() -> void:
 	await _frames(4)
 	for scenario: Callable in [
 		_verify_picker_and_entry,
+		_verify_road_graph,
+		_verify_building_clearance,
+		_verify_curbs_and_runways,
 		_verify_signals_and_traffic,
 		_verify_signal_impact,
 		_verify_parked_cars_and_collision,
@@ -81,7 +85,7 @@ func _verify_picker_and_entry() -> bool:
 	_check(game.free_drive and game.running and game.track is MetroCity, "Metro City starts Free Drive")
 	_check(game.track.name == "MetroCity" and game.track.find_child("MetroCityTerrain", false, false) is MeshInstance3D, "Metro City loads terrain mesh")
 	_check(game.car.position.distance_to(CityLayout.SPAWN) < 1.5 and game.car.grounded, "Metro City starts at grounded avenue spawn")
-	_check(game.hud._lap.text == "MIDTOWN STRIP", "Starts in Midtown Strip district", {"district": game.hud._lap.text})
+	_check(game.hud._lap.text == AppLocale.t("MIDTOWN STRIP"), "Starts in Midtown Strip district", {"district": game.hud._lap.text})
 	_check(game.hud._map.open_area and game.hud._map.street_lines.size() >= 20, "Minimap draws full avenue and alley network", {"lines": game.hud._map.street_lines.size()})
 	var building_count := game.track.get_node("CityBuildings").get_child_count()
 	_check(building_count >= 90, "City is densely packed with collidable buildings", {"buildings": building_count})
@@ -92,10 +96,176 @@ func _verify_picker_and_entry() -> bool:
 	return true
 
 
+func _verify_road_graph() -> bool:
+	var city := game.track as MetroCity
+	_check(Roads.HALF_EXTENT == 500.0 and Roads.BARRIER_LIMIT == 486.0 and city.destination_bounds() == Rect2(-500, -500, 1000, 1000), "City bounds cover one square kilometre")
+	_check(game.hud._map.course_bounds.size == Vector2(1000, 1000) and game.hud._map.street_lines.size() == Roads.edges().size(), "Minimap consumes every graph edge at the expanded scale")
+	_check(city.destination_shore().size() > 20 and Roads.coastline().size() > 20, "Minimap coastline follows the curved eastern harbor bay")
+	var classes := {}
+	var curve_count := 0
+	var roundabout_count := 0
+	var roundabout_spokes := 0
+	var total_length := 0.0
+	for edge in Roads.edges():
+		var points: PackedVector2Array = edge.points
+		var measured := 0.0
+		var max_segment := 0.0
+		for i in range(1, points.size()):
+			var distance := points[i - 1].distance_to(points[i])
+			measured += distance
+			max_segment = maxf(max_segment, distance)
+		_check(points[0].is_equal_approx(Roads.node_by_id(edge.from_id).pos) and points[-1].is_equal_approx(Roads.node_by_id(edge.to_id).pos), "Road endpoints share canonical graph nodes " + edge.id)
+		_check(is_equal_approx(measured, edge.length) and edge.width > 0.0 and edge.walk_width > 0.0 and edge.speed_weight > 0.0, "Road metadata measures its actual geometry " + edge.id)
+		var sample := Roads.sample_edge(edge, edge.length * 0.37)
+		_check(is_equal_approx((sample.dir as Vector2).length(), 1.0) and absf((sample.dir as Vector2).dot(sample.right)) < 0.0001 and Roads.distance_to_roads(sample.pos).dist_asphalt <= 0.001, "Road sampling stays on asphalt " + edge.id)
+		classes[edge.road_class] = true
+		total_length += edge.length
+		if points.size() > 2:
+			curve_count += 1
+			_check(max_segment <= 12.0, "Curved road samples stay below twelve metres " + edge.id)
+		if edge.road_class == "roundabout":
+			roundabout_count += 1
+			var a := points[0] - Roads.CIVIC_CENTER
+			var b := points[1] - Roads.CIVIC_CENTER
+			_check(edge.one_way and edge.bus_allowed and a.cross(b) < 0.0 and is_equal_approx(a.length(), 44.0), "Civic arc follows counter-clockwise one-way travel " + edge.id)
+		elif String(edge.from_id).begins_with("circle_") or String(edge.to_id).begins_with("circle_"):
+			roundabout_spokes += 1
+		if edge.road_class == "alley":
+			_check(is_equal_approx(edge.width, 7.6) and not edge.bus_allowed, "Narrow alley preserves bus restrictions " + edge.id)
+	_check(classes.size() == 7 and curve_count >= 14 and roundabout_count == 6 and roundabout_spokes == 6, "Graph contains the complete set of diverse road forms", {"classes": classes.keys(), "curves": curve_count, "arcs": roundabout_count, "spokes": roundabout_spokes})
+	for bus_only: bool in [false, true]:
+		var required := {}
+		for edge in Roads.edges():
+			if not bus_only or edge.bus_allowed:
+				required[edge.from_id] = true
+				required[edge.to_id] = true
+		_check(_reachable_nodes(bus_only, false).size() == required.size() and _reachable_nodes(bus_only, true).size() == required.size(), "Directed graph connects every permitted node", {"bus_only": bus_only, "nodes": required.size()})
+	var loop_ids := {}
+	for loop in CityLayout.traffic_loops():
+		loop_ids[loop.id] = true
+		var points: PackedVector2Array = loop.points
+		var on_asphalt := true
+		for i in range(points.size()):
+			var start := points[i]
+			var finish := points[(i + 1) % points.size()]
+			for step in range(ceili(start.distance_to(finish) / 4.0) + 1):
+				var point := start.move_toward(finish, step * 4.0)
+				on_asphalt = on_asphalt and Roads.distance_to_roads(point).dist_asphalt <= -0.3
+		_check(on_asphalt, "Traffic loop follows drivable graph asphalt " + loop.id)
+	_check(loop_ids.size() >= 6, "Traffic covers roundabout, harbor, park, diagonals, central boulevards and outer ring", {"loops": loop_ids.keys()})
+	print("Metro topology: nodes=%d edges=%d length_m=%.1f buildings=%d signals=%d traffic=%d pedestrians=%d parked=%d" % [Roads.nodes().size(), Roads.edges().size(), total_length, city.get_node("CityBuildings").get_child_count(), city.actors.signal_root.get_child_count(), city.actors.traffic_cars.size(), city.actors.pedestrians.size(), city.actors.parked_bodies.size()])
+	return true
+
+
+func _reachable_nodes(bus_only: bool, reverse: bool) -> Dictionary:
+	var seen := {"core_w_n": true}
+	var pending: Array[String] = ["core_w_n"]
+	while not pending.is_empty():
+		var current := pending.pop_back() as String
+		for edge in Roads.edges():
+			if bus_only and not edge.bus_allowed:
+				continue
+			var start: String = edge.to_id if reverse else edge.from_id
+			var end: String = edge.from_id if reverse else edge.to_id
+			if start == current and not seen.has(end):
+				seen[end] = true
+				pending.append(end)
+			if not edge.one_way and end == current and not seen.has(start):
+				seen[start] = true
+				pending.append(start)
+	return seen
+
+
+func _verify_building_clearance() -> bool:
+	var list := CityLayout.buildings()
+	var footprints: Array[PackedVector2Array] = []
+	var rotated := 0
+	var districts := {}
+	for i in range(list.size()):
+		var building := list[i]
+		if building.get("backdrop", false):
+			continue
+		var size: Vector3 = building.size
+		var center: Vector2 = building.center
+		var half := Vector2(size.x, size.z) * 0.5
+		var yaw: float = building.yaw
+		_check(Roads.footprint_clear_of_roads(center, half, yaw, 1.0), "Building footprint clears every road and sidewalk %d" % i)
+		var polygon := PackedVector2Array()
+		for corner: Vector2 in [-half, Vector2(half.x, -half.y), half, Vector2(-half.x, half.y)]:
+			polygon.append(center + corner.rotated(-yaw))
+		var overlaps := false
+		for previous in footprints:
+			for overlap in Geometry2D.intersect_polygons(polygon, previous):
+				if overlap.size() >= 3:
+					overlaps = true
+		_check(not overlaps, "Building footprint avoids neighbouring buildings %d" % i)
+		footprints.append(polygon)
+		var body := game.track.get_node("CityBuildings/CityBuilding_%03d" % i) as Building
+		_check(body != null and is_equal_approx(body.rotation.y, yaw) and body.get_child_count() > 0 and body.find_children("*", "CollisionShape3D", false, false).size() > 0, "Building hull follows its oriented footprint %d" % i)
+		if absf(sin(yaw * 2.0)) > 0.05:
+			rotated += 1
+		districts[Roads.district_at(center)] = true
+	_check(footprints.size() >= 130 and footprints.size() <= 200 and rotated >= 12 and districts.size() == 8, "Dense varied building population spans all eight districts", {"buildings": footprints.size(), "rotated": rotated, "districts": districts.keys()})
+	return true
+
+
+func _verify_curbs_and_runways() -> bool:
+	var city := game.track as MetroCity
+	var bus_stops := Roads.bus_stop_anchors()
+	var taxi_pois := Roads.taxi_poi_anchors()
+	_check(bus_stops.size() == 8 and taxi_pois.size() == 16, "Eight bus stops and sixteen taxi POIs reserve future curb access")
+	var districts := {}
+	for anchor: Dictionary in bus_stops + taxi_pois:
+		var edge := Roads.edge_by_id(anchor.edge_id)
+		var curb: Vector2 = anchor.curb_pos
+		var direction: Vector2 = anchor.dir
+		var nearest := Roads.distance_to_roads(curb)
+		_check(is_equal_approx(direction.length(), 1.0) and absf(nearest.dist_asphalt) < 0.1 and absf((nearest.tangent as Vector2).dot(direction)) > 0.97, "Anchor follows the road curb " + anchor.id)
+		_check(CityLayout.curb_reserved(curb) and anchor.district == Roads.district_at(curb), "Anchor has a reserved curb and correct district " + anchor.id)
+		if anchor in bus_stops:
+			_check(edge.bus_allowed and edge.width >= 16.0 and city.has_node("StreetFurniture/BusShelter_" + anchor.id), "Bus stop has a shelter on a permitted wide road " + anchor.id)
+		else:
+			districts[anchor.district] = true
+		var parking_clear := true
+		for parked in city.actors.parked_bodies:
+			var point := Vector2(parked.position.x, parked.position.z)
+			parking_clear = parking_clear and point.distance_to(curb) >= (18.0 if anchor in bus_stops else 12.0)
+		_check(parking_clear, "Parked cars leave curb access clear " + anchor.id)
+	_check(districts.size() == 8, "Taxi POIs cover all eight districts", {"districts": districts.keys()})
+	var first_stop: Dictionary = bus_stops.filter(func(anchor: Dictionary) -> bool: return anchor.id == "midtown_plaza")[0]
+	_check(first_stop.dir.dot(Vector2.UP) > 0.99 and first_stop.curb_pos.x > 70.0 and first_stop.pos.y < 40.0, "First bus stop is on the east curb ahead of Midtown spawn")
+	var static_exclusions: Array[RID] = [game.car.get_rid()]
+	for car in city.actors.traffic_cars:
+		static_exclusions.append((car.body as PhysicsBody3D).get_rid())
+	var space := game.get_world_3d().direct_space_state
+	var ground_body := city.get_node("MetroCityTerrain/MetroCityGroundBody")
+	for x: float in [50.0, 55.0, 60.0, 65.0, 70.0]:
+		for z in range(40, 221, 10):
+			var query := PhysicsRayQueryParameters3D.create(Vector3(x, 8.0, z), Vector3(x, -0.1, z), 1, static_exclusions)
+			var hit := space.intersect_ray(query)
+			_check(hit.get("collider") == ground_body and absf((hit.position as Vector3).y) < 0.001, "Landing corridor stays flat and statically unobstructed", {"x": x, "z": z, "collider": str(hit.get("collider"))})
+	for z in range(40, 221, 10):
+		var query := PhysicsRayQueryParameters3D.create(Vector3(CityLayout.AIRFIELD_SPAWN.x, 7.0, z), Vector3(CityLayout.AIRFIELD_SPAWN.x, -0.1, z), 1, static_exclusions)
+		var hit := space.intersect_ray(query)
+		_check(hit.get("collider") == ground_body and absf((hit.position as Vector3).y) < 0.001, "Aircraft taxi corridor has a clear northward run", {"z": z})
+	_check(city.flight_start_position() == Vector3(60.0, 88.0, 205.0) and CityLayout.PLAZA_LOOKOUT == Vector3(-24, 0, 24), "Flight start and plaza panorama anchors preserve compatibility")
+	for node_name: String in ["CivicCircleMonument", "HarborfrontBay", "HarborPier", "HarborBeacon", "HarborBoats", "UptownBotanicalPark", "ArtsMuseumPlaza", "CentralTerminal", "Skybridge", "MetroPlazaFountain", "PlazaLookoutRing"]:
+		_check(city.find_child(node_name, true, false) != null, "Expanded city contains landmark " + node_name)
+	_check(city.get_node("HarborfrontBay/HarborWater") is MeshInstance3D and city.get_node("HarborfrontBay/HarborBoats").get_child_count() >= 3, "Harbor bay has a water mesh and moored boats")
+	_check(city.get_node("UptownBotanicalPark/BotanicalPond") is MeshInstance3D and city.get_node("UptownBotanicalPark/UptownParkGazebo") is StaticBody3D, "Botanical park has a pond and gazebo")
+	_check(city.get_node("ArtsMuseumPlaza/MuseumLowerHall") is StaticBody3D and city.get_node("CivicCircleMonument/CivicObelisk") is StaticBody3D, "Museum halls and civic monument have physical geometry")
+	var terrain := city.get_node("MetroCityTerrain") as MeshInstance3D
+	var ground_shape := ground_body.get_child(0).shape as BoxShape3D
+	_check(is_equal_approx(terrain.get_aabb().size.x, 1400.0) and is_equal_approx(terrain.get_aabb().size.z, 1400.0) and ground_shape.size == Vector3(1400, 2, 1400), "Expanded asphalt mesh and ground collider measure fourteen hundred metres per side")
+	var sidewalk := _ray(Vector3(79, 8, 112), Vector3(79, -0.1, 112))
+	_check(sidewalk.get("collider") == city.get_node("CitySidewalkBody") and is_equal_approx(sidewalk.position.y, 0.09), "Raised sidewalks have a physical nine-centimetre curb")
+	return true
+
+
 func _verify_signals_and_traffic() -> bool:
 	var city := game.track as MetroCity
 	var actors := city.actors
-	_check(actors.signal_root.get_child_count() == 64, "All 16 intersections have 4 traffic signal posts", {"posts": actors.signal_root.get_child_count()})
+	_check(actors.signal_root.get_child_count() == Roads.signal_intersections().size() * 4, "Every signalized intersection has four traffic signal posts", {"posts": actors.signal_root.get_child_count()})
 	_check(actors.traffic_cars.size() >= 24, "Active AI traffic fleet populates avenues", {"traffic": actors.traffic_cars.size()})
 	var seen_states := {}
 	var initial_positions: Array[Vector3] = []
@@ -104,7 +274,7 @@ func _verify_signals_and_traffic() -> bool:
 	await _place_at(Vector3(62.4, 0.76, 86.0), 0.0)
 	await _capture("02-intersection-traffic-lights")
 	for step in range(13):
-		seen_states[actors.signal_state(2, 2, "z")] = true
+		seen_states[actors.signal_state(0, 0)] = true
 		actors.step_city(1.0, game.car.global_position)
 	_check(seen_states.has(CityActors.SignalColor.GREEN) and seen_states.has(CityActors.SignalColor.AMBER) and seen_states.has(CityActors.SignalColor.RED), "Traffic lights cycle cleanly through Green, Amber, and Red", {"states": seen_states.keys()})
 	var moved_count := 0
@@ -123,6 +293,24 @@ func _verify_signals_and_traffic() -> bool:
 		if stopped_for_red:
 			break
 	_check(stopped_for_red, "AI traffic brakes and stops cleanly for red lights")
+	var diagonal_approaches := 0
+	for intersection in Roads.signal_intersections():
+		for approach: Dictionary in intersection.approaches:
+			var outward: Vector2 = approach.dir
+			var across := Vector2(outward.y, -outward.x)
+			var point: Vector2 = approach.stop_pos + outward * 3.0 + across * float(approach.half_width) * 0.45
+			var position := Vector3(point.x, 0.0, point.y)
+			var forward := Vector3(-outward.x, 0.0, -outward.y)
+			var active_start: float = (0.0 if approach.axis == 0 else CityActors.HALF_CYCLE) - intersection.signal_group * CityActors.HALF_CYCLE
+			actors.elapsed = active_start + 1.0
+			_check(actors._signal_speed_limit(position, forward, 2.4, 12.0) == 12.0, "Green permits the incoming signal approach " + intersection.id, {"axis": approach.axis, "heading": outward})
+			actors.elapsed = active_start + 8.5
+			_check(is_zero_approx(actors._signal_speed_limit(position, forward, 2.4, 12.0)), "Amber stops the incoming signal approach " + intersection.id, {"axis": approach.axis, "heading": outward})
+			actors.elapsed = active_start + 12.0
+			_check(is_zero_approx(actors._signal_speed_limit(position, forward, 2.4, 12.0)), "Red stops the incoming signal approach " + intersection.id, {"axis": approach.axis, "heading": outward})
+			if absf(outward.x) > 0.2 and absf(outward.y) > 0.2:
+				diagonal_approaches += 1
+	_check(diagonal_approaches >= 4, "Signal tests include diagonal approaches", {"approaches": diagonal_approaches})
 	actors.reset_actors()
 	var probe: Dictionary = actors.traffic_cars[1]
 	var ahead: Vector3 = probe.pos + probe.forward * (probe.half_len + 2.0)
@@ -139,12 +327,18 @@ func _verify_signal_impact() -> bool:
 	var actors := city.actors
 	game.restart_run()
 	await _frames(10)
-	var post := actors.signal_root.get_node("Signal_2_2_0") as CityActors.BreakableSignalPost
-	var neighbor := actors.signal_root.get_node("Signal_1_1_0") as CityActors.BreakableSignalPost
+	var post := actors.signal_root.get_node("Signal_core_w_n_0") as CityActors.BreakableSignalPost
+	var neighbor: CityActors.BreakableSignalPost
+	for candidate: CityActors.BreakableSignalPost in actors.signal_root.get_children():
+		if candidate != post and candidate.lenses[0].material_override == post.lenses[0].material_override:
+			neighbor = candidate
+			break
+	if not _check(neighbor != null, "Signal neighbor shares the same live phase materials"):
+		return false
 	var live_materials: Array[Material] = []
 	for lens in post.lenses:
 		live_materials.append(lens.material_override)
-	_check(get_nodes_in_group(&"metro_city_signals").size() == 64 and live_materials.size() == 5, "All signal posts can break and have five controllable lenses")
+	_check(get_nodes_in_group(&"metro_city_signals").size() == Roads.signal_intersections().size() * 4 and live_materials.size() == 5, "All signal posts can break and have five controllable lenses")
 	var start := post.global_position
 	_check(post.apply_crash_impact(6999.0, Vector3.RIGHT, start + Vector3.UP) == &"sign_hit" and not post.broken, "A subthreshold nudge leaves the signal upright")
 	await _place_at(start + Vector3(-18.0, 0.67, 0.0), -PI * 0.5)
@@ -170,7 +364,8 @@ func _verify_signal_impact() -> bool:
 	await _frames(18)
 	_check(post.visual.transform.is_equal_approx(landed_pose) and post.visual.position.y <= 0.17, "Signal fall ends within half a second and the pole rests flush")
 	var hit := _ray(start + Vector3.UP * 2.0 + Vector3.LEFT, start + Vector3.UP * 2.0 + Vector3.RIGHT)
-	_check(post.visual.basis.y.dot(Vector3.RIGHT) > 0.8 and post.stump.visible and hit.get("collider") != post and post.colliders.all(func(h: CollisionShape3D) -> bool: return h.disabled), "Sheared signal leans along the impact and frees the passage")
+	var lean := post.visual.global_basis.y
+	_check(lean.y < 0.8 and lean.slide(Vector3.UP).normalized().dot(Vector3.RIGHT) > 0.8 and post.stump.visible and hit.get("collider") != post and post.colliders.all(func(h: CollisionShape3D) -> bool: return h.disabled), "Sheared signal leans along the impact and frees the passage")
 	game.restart_run()
 	await _frames(12)
 	hit = _ray(start + Vector3.UP * 2.0 + Vector3.LEFT, start + Vector3.UP * 2.0 + Vector3.RIGHT)
@@ -190,19 +385,18 @@ func _verify_parked_cars_and_collision() -> bool:
 	_check(actors.parked_bodies.size() >= 45, "Roadside parked cars line city curbs", {"parked": actors.parked_bodies.size()})
 	var clear_of_alleys := true
 	for body in actors.parked_bodies:
-		var p := Vector2(body.position.x, body.position.z)
-		for mid in CityLayout.BLOCK_MIDS:
-			if absf(p.x - mid) < 4.5 or absf(p.y - mid) < 4.5:
-				clear_of_alleys = false
-				break
+		var point := Vector2(body.position.x, body.position.z)
+		for edge in Roads.edges():
+			if edge.road_class != "alley":
+				continue
+			var points: PackedVector2Array = edge.points
+			for i in range(1, points.size()):
+				var closest := Geometry2D.get_closest_point_to_segment(point, points[i - 1], points[i])
+				clear_of_alleys = clear_of_alleys and point.distance_to(closest) > edge.width * 0.5 + 2.4
 	_check(clear_of_alleys, "No parked car obstructs an alley entrance")
 	var sample_parked := actors.parked_bodies[0]
-	for body in actors.parked_bodies:
-		if absf(body.position.x - 69.3) < 1.5 and body.position.z > 80.0 and body.position.z < 160.0:
-			sample_parked = body
-			break
-	var approach := sample_parked.position + Vector3(0.0, 0.76, 16.0)
-	await _place_at(approach, 0.0)
+	var approach := sample_parked.position + sample_parked.basis.z * 16.0 + Vector3.UP * 0.76
+	await _place_at(approach, sample_parked.rotation.y)
 	await _capture("03-roadside-parking-and-traffic")
 	var before_damage := game.car.damage
 	var parking_pose := sample_parked.global_transform
@@ -365,7 +559,7 @@ func _verify_wreck_lane_blocking() -> bool:
 	var fleet := actors.traffic_cars
 	var driver: Dictionary = fleet[1].duplicate()
 	driver.pts = PackedVector2Array([Vector2(60.0, 155.0), Vector2(60.0, 95.0), Vector2(64.0, 95.0), Vector2(64.0, 155.0)])
-	driver.segs = PackedFloat32Array([60.0, 4.0, 60.0, 4.0])
+	driver.segs = PackedFloat32Array([60.0, 64.0, 124.0, 128.0])
 	driver.total = 128.0
 	for obstacle: PhysicsBody3D in [actors.parked_bodies[0], fleet[0].body]:
 		var damage: CityActors.VehicleDamage = obstacle.damage
@@ -417,12 +611,12 @@ func _verify_disabled_crash_effects() -> bool:
 
 
 func _verify_narrow_alleys() -> bool:
-	await _place_at(Vector3(-121.25, 0.76, 166.0), 0.0)
-	_check(game.hud._lap.text == "OLD TOWN ALLEYS", "Old Town alley shows Old Town Alleys district", {"district": game.hud._lap.text})
+	await _place_at(Vector3(-240.0, 0.76, 291.0), 0.0)
+	_check(game.hud._lap.text == AppLocale.t("OLD TOWN ALLEYS"), "Old Town alley shows Old Town Alleys district", {"district": game.hud._lap.text})
 	await _capture("04-old-town-alley")
 	var start_z := game.car.position.z
 	await _accelerate(220)
-	_check(start_z - game.car.position.z > 30.0 and absf(game.car.position.x + 121.25) < 3.6 and game.car.grounded, "Drives cleanly through narrow Old Town cobblestone alley", {"pos": str(game.car.position)})
+	_check(start_z - game.car.position.z > 30.0 and absf(game.car.position.x + 240.0) < 3.6 and game.car.grounded, "Drives cleanly through narrow Old Town cobblestone alley", {"pos": str(game.car.position)})
 	await _place_at(Vector3(0.0, 0.76, 18.0), 0.0)
 	await _capture("05-financial-alley-skybridge")
 	var sky_start_z := game.car.position.z
@@ -437,10 +631,10 @@ func _verify_pedestrians_and_dodge() -> bool:
 	_check(actors.pedestrians.size() >= 48, "Sidewalks and crosswalks are populated with pedestrians", {"pedestrians": actors.pedestrians.size()})
 	var target_ped: Dictionary = actors.pedestrians[0]
 	for ped in actors.pedestrians:
-		if ped.kind == "crosswalk" and ped.ix == 2 and ped.iz == 2:
+		if ped.kind == "crosswalk" and ped.signal_id == "core_w_n":
 			target_ped = ped
 			break
-	actors.elapsed = 1.0 if target_ped.walk_axis == "z" else 12.0
+	actors.elapsed = (1.0 if target_ped.walk_axis == 0 else 12.0) - target_ped.signal_group * CityActors.HALF_CYCLE
 	var start_p: Vector3 = target_ped.node.position
 	for _i in range(90):
 		actors.step_city(1.0 / 60.0, Vector3(999.0, 0.0, 999.0))
@@ -479,12 +673,17 @@ func _verify_districts_plaza_and_train() -> bool:
 	var city := game.track as MetroCity
 	var checks_list := [
 		[Vector3(-24.0, 0.76, 33.0), -0.35, "FINANCIAL CORE"],
-		[Vector3(-96.0, 0.76, -68.0), 0.0, "UPTOWN PARK"],
-		[Vector3(0.0, 0.76, -180.0), 0.0, "TRANSIT QUARTER"],
+		[Vector3(62.4, 0.76, 112.0), 0.0, "MIDTOWN STRIP"],
+		[Vector3(-335.0, 0.76, -40.0), 0.0, "CIVIC CIRCLE"],
+		[Vector3(-319.0, 0.76, -310.0), 0.0, "UPTOWN PARK"],
+		[Vector3(-240.0, 0.76, 291.0), 0.0, "OLD TOWN ALLEYS"],
+		[Vector3(0.0, 0.76, -355.0), 0.0, "TRANSIT QUARTER"],
+		[Vector3(262.0, 0.76, -235.0), 0.0, "ARTS DISTRICT"],
+		[Vector3(337.0, 0.76, 215.0), 0.0, "HARBORFRONT"],
 	]
 	for item in checks_list:
 		await _place_at(item[0], item[1])
-		_check(game.hud._lap.text == item[2], "District updates to %s" % item[2], {"got": game.hud._lap.text})
+		_check(game.hud._lap.text == AppLocale.t(item[2]), "District updates to %s" % item[2], {"got": game.hud._lap.text})
 	await _place_at(Vector3(-24.0, 0.76, 34.0), -0.22)
 	await _frames(6)
 	_check(city.near_plaza_lookout(game.car.global_position), "Detects proximity to Metro Plaza lookout")
@@ -501,9 +700,26 @@ func _verify_districts_plaza_and_train() -> bool:
 	for _i in range(120):
 		city.actors.step_city(1.0 / 60.0, Vector3(999.0, 0.0, 999.0))
 	_check(absf(city.actors.train_root.position.x - train_x0) > 10.0, "Elevated metro train glides across northern viaduct")
+	_check(is_equal_approx(city.actors.train_root.position.z, -355.0), "Elevated train uses the extended northern corridor")
+	city.actors._train_x = 409.0
+	city.actors._train_dir = 1.0
+	city.actors._train_dwell = 0.0
+	city.actors._update_train(1.0)
+	_check(city.actors._train_x == 410.0 and city.actors._train_dir == -1.0, "Elevated train reverses at the eastern end of its extended range")
+	city.actors._train_x = -409.0
+	city.actors._train_dir = -1.0
+	city.actors._train_dwell = 0.0
+	city.actors._update_train(1.0)
+	_check(city.actors._train_x == -410.0 and city.actors._train_dir == 1.0, "Elevated train reverses at the western end of its extended range")
+	city.actors._train_x = -1.0
+	city.actors._train_dir = 1.0
+	city.actors._train_dwell = 0.0
+	city.actors._update_train(0.1)
+	city.actors._update_train(1.0)
+	_check(city.actors._train_x == 0.0 and city.actors._train_dwell > 1.0, "Elevated train pauses at Central Terminal")
 	city.actors._train_x = 8.0
 	city.actors.train_root.position.x = 8.0
-	await _place_at(Vector3(24.0, 0.76, -174.0), 0.35)
+	await _place_at(Vector3(24.0, 0.76, -355.0), 0.35)
 	await _capture("08-transit-viaduct-train")
 	await _capture_overview()
 	return true
@@ -529,20 +745,38 @@ func _verify_props_and_restart() -> bool:
 
 func _verify_building_impact() -> bool:
 	await _select_vehicle("concrete_mixer")
-	var building := game.track.get_node("CityBuildings/CityBuilding_069") as Building
-	if not _check(building != null and building.is_in_group(&"breakable_buildings"), "Metro City streetscape uses breakable structures"):
+	var building: Building
+	var outside := Vector3.ZERO
+	var inside := Vector3.ZERO
+	var outward := Vector3.ZERO
+	var candidates := game.track.get_node("CityBuildings").get_children()
+	candidates.sort_custom(func(a: Node3D, b: Node3D) -> bool: return absf(sin(a.rotation.y * 2.0)) > absf(sin(b.rotation.y * 2.0)))
+	for candidate: Building in candidates:
+		for side: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+			var half := absf(candidate.size.dot(side)) * 0.5
+			var normal := candidate.global_basis * side
+			var face := candidate.global_position + normal * half + Vector3.UP * 1.75
+			var from := face + normal * 10.0
+			if _ray(from, face - normal).get("collider") == candidate:
+				building = candidate
+				outside = from
+				inside = face - normal
+				outward = normal
+				break
+		if building != null:
+			break
+	if not _check(building != null and building.is_in_group(&"breakable_buildings"), "Metro City streetscape uses accessible breakable structures"):
 		return false
-	await _place_at(Vector3(257.0, 0.78, -143.5), PI * 0.5)
-	var outside := Vector3(248.0, 1.75, -143.5)
-	var inside := Vector3(240.0, 1.75, -143.5)
+	var approach := outside - Vector3.UP * 0.97
+	await _place_at(approach, atan2(outward.x, outward.z))
 	_check(_ray(outside, inside).get("collider") == building, "Intact Metro City building has solid exterior collision")
-	game.car.linear_velocity = Vector3.LEFT * 22.0
+	game.car.linear_velocity = -outward * 22.0
 	var strike := await _accelerate_into(building, 60)
 	await _frames(2)
 	var ruin: MeshInstance3D
 	if building.damage_art != null:
 		ruin = building.damage_art.get_node_or_null("FallenStructure") as MeshInstance3D
-	_check(strike >= Building.COLLAPSE[building.kind] and building.damage_stage == 3 and ruin != null and ruin.mesh != null and game.car.damage > 0.0, "Heavy road vehicle collapses a Metro City building into visible ruins", {"strength": strike})
+	_check(strike >= Building.COLLAPSE[building.kind] and building.damage_stage == 3 and ruin != null and ruin.mesh != null and game.car.damage > 0.0, "Heavy road vehicle collapses a Metro City building into visible ruins", {"strength": strike, "yaw": building.rotation.y})
 	_check(_ray(outside, inside).get("collider") != building, "Building collapse clears the struck passage")
 	game.restart_run()
 	await _frames(12)

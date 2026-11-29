@@ -1,6 +1,77 @@
 extends SceneTree
 
 const Network := preload("res://scripts/alder_rail_network.gd")
+const City := preload("res://scripts/metro_city.gd")
+const Roads := preload("res://scripts/metro_city_roads.gd")
+const Transit := preload("res://scripts/metro_city_transit.gd")
+const METRO_NAMES_ZH := {
+	"Midtown Strip": "中城商業區",
+	"Financial Core": "金融核心區",
+	"Civic Circle": "凱旋圓環區",
+	"Uptown Park": "上城公園區",
+	"Old Town Alleys": "舊城巷弄區",
+	"Transit Quarter": "轉運站區",
+	"Arts District": "東城藝文區",
+	"Harborfront": "海濱港灣區",
+	"Midtown Plaza": "中城廣場",
+	"Central Terminal": "中央轉運站",
+	"Arts Museum": "美術館廣場",
+	"Harbor Pier": "海濱碼頭",
+	"Old Town Market": "舊城市場",
+	"M1 City Loop": "M1 都會環線",
+	"M2 Diagonal Express": "M2 對角快線",
+	"M3 Harbor Ring": "M3 海濱環城線",
+	"Metro Plaza": "大都會廣場",
+	"Apex Plaza": "頂峰廣場",
+	"Midtown Cinema": "中城戲院",
+	"Grand Hotel": "大飯店",
+	"Civic Gallery": "市民藝廊",
+	"Liberty Cafe": "自由咖啡館",
+	"Botanical Gate": "植物園入口",
+	"Pond Walk": "池畔步道",
+	"Market Hall": "市場大廳",
+	"Lantern Lane": "燈籠巷",
+	"Terminal West": "轉運站西口",
+	"Railway Hotel": "鐵道旅館",
+	"Sculpture Court": "雕塑廣場",
+	"Arts Bookshop": "藝文書店",
+	"Beacon Walk": "燈塔步道",
+	"Harbor Cafe": "港灣咖啡館",
+}
+const METRO_STOPS_ZH := {
+	"Financial Core": "金融中心",
+	"Civic Circle": "凱旋圓環",
+	"Uptown Park": "上城公園",
+}
+const METRO_UI_ZH := {
+	"TURN LEFT": "左轉", "TURN RIGHT": "右轉", "ROUNDABOUT": "進入圓環",
+	"STRAIGHT": "直行", "ARRIVING": "即將抵達",
+	"GPS ON": "GPS 開", "GPS OFF": "GPS 關", "DEST": "地標", "FARE": "找乘客",
+	"GPS ON  /  N": "GPS 開  /  N", "GPS OFF  /  N": "GPS 關  /  N",
+	"DEST  /  L": "地標  /  L", "FARE  /  L": "找乘客  /  L",
+	"BUS STOP": "公車停靠區", "ALIGHTING": "乘客下車中", "BOARDING": "乘客上車中",
+	"BUS FULL": "公車已滿", "ALL ABOARD": "全員上車", "PERFECT STOP": "完美停靠",
+	"PERFECT STOP · ALL ABOARD": "完美停靠 · 全員上車",
+	"RUSH HOUR · CENTRAL TERMINAL": "尖峰人潮 · 中央轉運站",
+	"HOLD ON!  ·  ROUGH BUMP": "抓緊了！  ·  猛烈碰撞",
+	"MID ×2 · FIN ×1 · CIVIC ×1 · UPT ×1": "中城 ×2 · 金融 ×1 · 圓環 ×1 · 公園 ×1",
+	"CENT ×1 · ARTS ×1 · PIER ×1 · OLD ×1": "轉運 ×1 · 藝文 ×1 · 碼頭 ×1 · 舊城 ×1",
+	"TAXI": "計程車", "VACANT": "空車", "LATE": "已超時",
+	"SHORT $3": "短程 $3", "CROSS $5": "跨區 $5", "VIP $8": "特快 $8",
+	"PICKING UP": "接客中", "DROPPING OFF": "乘客下車中",
+	"PASSENGER ABOARD  ·  LIBERTY CAFE": "乘客已上車  ·  自由咖啡館",
+	"CAREFUL!  ·  ROUGH RIDE": "小心駕駛！  ·  行車顛簸",
+	"ARRIVED  ·  HARBOR PIER": "已抵達  ·  海濱碼頭",
+	"TAXI!  ·  MIDTOWN CINEMA": "計程車！  ·  中城戲院",
+	"DROP · SCULPTURE COURT": "下車 · 雕塑廣場",
+	"5 HAILERS · MIDTOWN CINEMA": "5 位乘客招手 · 中城戲院",
+	"105 s": "105 秒", "%d s": "%d 秒",
+	"+$12  ·  $8 + $2 FAST + $1 SMOOTH + $1 STREAK": "+$12  ·  $8 + $2 快速 + $1 平穩 + $1 連勝",
+	"+$5  ·  $3 + $1 TIMELY + $1 SMOOTH": "+$5  ·  $3 + $1 準時 + $1 平穩",
+	"+$2  ·  LATE FARE": "+$2  ·  超時車資",
+	"Roundabout, diagonals, waterfront promenade.\nBus stops, taxi fares and GPS route assist.":
+		"圓環、對角大道與海濱步道。\n公車站、計程車載客與 GPS 路線輔助。",
+}
 
 var failures := 0
 var checks := 0
@@ -19,6 +90,7 @@ func _check(condition: bool, label: String, data: Dictionary = {}) -> void:
 
 func _run() -> void:
 	_verify_os_detection()
+	_verify_metro_translations()
 	await _verify_live_ui_and_persistence()
 	AppLocale.system_locale_override = ""
 	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
@@ -50,6 +122,42 @@ func _verify_os_detection() -> void:
 		_check(AppLocale.t(network.stations[index].label) == expected_zh[index], "Whimsical station translates to Traditional Chinese", {"id": network.stations[index].id, "got": AppLocale.t(network.stations[index].label)})
 	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
 	AppLocale.system_locale_override = ""
+
+
+func _verify_metro_translations() -> void:
+	var names: Array[String] = []
+	for stop in Roads.bus_stop_anchors():
+		names.append(stop.name)
+		names.append(stop.district)
+	for poi in Roads.taxi_poi_anchors():
+		names.append(poi.name)
+	for route: Dictionary in Transit.BusService.ROUTES.values():
+		names.append(route.name)
+	for turn: Array in DrivingHud.METRO_TURNS.values():
+		_check(METRO_UI_ZH.has(turn[0]), "Locale smoke covers the GPS turn " + turn[0])
+	AppLocale.set_mode(AppLocale.LanguageMode.ZH_TW)
+	for source in names:
+		var expected: String = METRO_NAMES_ZH.get(source, "")
+		var translated := AppLocale.t(source)
+		_check(not expected.is_empty() and translated == expected and AppLocale.t(source.to_upper()) == expected, "Metro name translates in title case and uppercase", {"source": source, "text": translated})
+		_check_bundled_glyphs(AppLocale.body_font(), translated)
+		_check_bundled_glyphs(AppLocale.title_font(), translated)
+	for stop in Roads.bus_stop_anchors():
+		var source: String = stop.name
+		var expected: String = METRO_STOPS_ZH.get(source, METRO_NAMES_ZH[source])
+		var translated := AppLocale.t(source, true)
+		_check(translated == expected and AppLocale.t(source.to_upper(), true) == expected, "Bus stops use their own name in both cases", {"stop": source, "text": translated})
+		_check_bundled_glyphs(AppLocale.title_font(), translated)
+	_check(AppLocale.t("RUSH HOUR · FINANCIAL CORE", true) == "尖峰人潮 · 金融中心" and AppLocale.t("ARRIVED  ·  CIVIC CIRCLE", true) == "已抵達  ·  凱旋圓環", "Rush and arrival toasts use stop names")
+	for source: String in METRO_UI_ZH:
+		var translated := AppLocale.t(source)
+		_check(translated == METRO_UI_ZH[source], "Metro control or service text translates", {"source": source, "text": translated})
+		_check_bundled_glyphs(AppLocale.body_font(), translated)
+		_check_bundled_glyphs(AppLocale.title_font(), translated)
+	AppLocale.set_mode(AppLocale.LanguageMode.EN)
+	names.append_array(METRO_UI_ZH.keys())
+	for source in names:
+		_check(AppLocale.t(source) == source and AppLocale.t(source.to_upper(), true) == source.to_upper(), "English preserves Metro text", {"source": source})
 
 
 func _verify_live_ui_and_persistence() -> void:
@@ -97,7 +205,7 @@ func _verify_live_ui_and_persistence() -> void:
 	game.queue_free()
 	await _frames(2)
 
-	var reloaded: Node = load("res://scenes/main.tscn").instantiate()
+	var reloaded: RacingGame = load("res://scenes/main.tscn").instantiate()
 	reloaded.record_path = record_path
 	root.add_child(reloaded)
 	await _frames(3)
@@ -107,10 +215,226 @@ func _verify_live_ui_and_persistence() -> void:
 	reloaded.hud._apply_preferences()
 	await _frames(2)
 	_check(reloaded.hud._drive_button.text == "出發  ››", "Switching back to Traditional Chinese in Settings updates live UI")
+	if await _verify_metro_ui(reloaded) != true:
+		_check(false, "Metro locale and layout scenarios did not complete")
 	reloaded.queue_free()
 	await _frames(2)
 	if FileAccess.file_exists(record_path):
 		DirAccess.remove_absolute(record_path)
+
+
+func _verify_metro_ui(game: RacingGame) -> bool:
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	var hud := game.hud
+	var modes := {"rally_pickup_v1": "free", "patrol_car": "free", "metro_bus": "bus", "city_bus": "bus", "metro_taxi": "taxi"}
+	for vehicle: String in modes:
+		game.vehicle_index = RacingGame.VEHICLE_IDS.find(vehicle)
+		game._enter_grid()
+		if game.free_drive:
+			hud._drive_button.pressed.emit()
+		else:
+			hud._free_drive_button.pressed.emit()
+			hud._destination_buttons[DrivingHud.Destination.METRO_CITY].pressed.emit()
+		await _frames(2)
+		var city := game.track as City
+		if city == null or city.active_service_mode != modes[vehicle] or not game.running or RacingGame.VEHICLE_IDS[game.car.vehicle_index] != vehicle:
+			_check(false, "Metro City starts with the selected vehicle", {"vehicle": vehicle})
+			return false
+		if city.active_service_mode == "bus":
+			var stops := Roads.bus_stop_anchors()
+			for index in Transit.BusService.CAPACITY:
+				var passenger := Transit.BusService.BusPassenger.new()
+				passenger.destination_id = stops[index % stops.size()].id
+				city.bus_service.onboard.append(passenger)
+			city.bus_service.fare_total = 12
+			city.bus_service.smooth_streak = 3
+			city.bus_service.next_stop_index = 1
+			game._update_metro_service(city, 0.0)
+			game._update_metro_navigation(city, 0.0)
+		elif city.active_service_mode == "free":
+			hud._metro_mode_button.pressed.emit()
+		for viewport_size in [Vector2i(1280, 800), Vector2i(1024, 768)]:
+			root.size = viewport_size
+			await process_frame
+			if city.active_service_mode == "taxi" and viewport_size.x == 1024:
+				var service := city.taxi_service
+				var pickup := service.hailers[2]
+				service.step(0.0, pickup.pickup.pos, 0.0, true)
+				service.step(Transit.TaxiService.TRANSFER_SECONDS, pickup.pickup.pos, 0.0, true)
+				game._update_metro_service(city, 0.0)
+				game._update_metro_navigation(city, 0.0)
+			for language in [AppLocale.LanguageMode.EN, AppLocale.LanguageMode.ZH_TW]:
+				var zh: bool = language == AppLocale.LanguageMode.ZH_TW
+				var context := "%s %s %s" % [vehicle, viewport_size, "zh_TW" if zh else "en"]
+				hud.pause_requested.emit()
+				hud._pages["pause"].get_node("PauseSettings").pressed.emit()
+				hud._select_preferences_tab(&"Comfort")
+				hud._adjust_preference(&"language", -1 if zh else 1)
+				hud._apply_preferences()
+				_check(AppLocale.mode == language and game.track == city and not game.running, "Settings applies language during the same paused drive", {"case": context})
+				_check_metro_live_text(hud, city, zh, context)
+				if vehicle == "rally_pickup_v1":
+					_check_metro_map_details(hud, zh, context)
+				hud._resume_button.pressed.emit()
+				await process_frame
+				_check(hud.size == Vector2(viewport_size) and hud._metro_nav_panel.is_visible_in_tree() and hud._metro_status_panel.is_visible_in_tree() == (city.active_service_mode != "free"), "Metro HUD uses the requested size and mode panels", {"case": context})
+				if vehicle == "rally_pickup_v1":
+					_check_stop_signs(city, zh)
+				hud.set_repair_action("PANORAMA")
+				hud.set_free_drive_damage(0.25)
+				_check(hud._horn_button.visible and hud._work_button.visible and hud._siren_button.visible == (vehicle == "patrol_car"), "Metro layout includes each vehicle's utility controls", {"case": context})
+				for flipped in [false, true]:
+					hud.set_opposite_bottom(flipped)
+					var layout_context := "%s flipped=%s" % [context, flipped]
+					var gps_center := _bounds(hud._metro_gps_button).get_center()
+					_check((gps_center.y > hud.size.y * 0.5) == flipped, "GPS follows the HUD orientation", {"case": layout_context})
+					_check_metro_geometry(hud, game._driving_preferences, layout_context)
+					_check_metro_text_fit(hud, layout_context)
+				hud.set_opposite_bottom(false)
+				hud._metro_gps_button.pressed.emit()
+				var off := METRO_UI_ZH["GPS OFF"] if zh else "GPS OFF"
+				_check(hud._metro_gps_button.text == _shortcut(off, "N") and not hud._metro_nav_panel.visible, "GPS off updates in the active language", {"case": context})
+				hud._metro_gps_button.pressed.emit()
+				if city.taxi_service.is_occupied():
+					game._show_taxi_payout({"earned_delta": 12, "base_fare": 8, "speed_tip": 2, "smooth_tip": 1, "streak_bonus": 1, "overtime": false})
+					var payout := "+$12  ·  $8 + $2 FAST + $1 SMOOTH + $1 STREAK"
+					_check(hud._message.text == (METRO_UI_ZH[payout] if zh else payout), "Taxi payout renders in the active language", {"case": context})
+		hud.pause_requested.emit()
+		hud._pause_garage.pressed.emit()
+	return true
+
+
+func _check_metro_live_text(hud: DrivingHud, city: City, zh: bool, context: String) -> void:
+	var gps: String = METRO_UI_ZH["GPS ON"] if zh else "GPS ON"
+	var mode: String = city.nav_mode_button_label
+	var target := city.nav_target_name
+	if zh:
+		var name: String = METRO_NAMES_ZH[target]
+		target = METRO_STOPS_ZH.get(target, name) if city.active_service_mode != "taxi" else name
+	var turn: String = DrivingHud.METRO_TURNS[hud._metro_navigation.next_turn][0]
+	_check(hud._lap.text == ("中城商業區" if zh else "MIDTOWN STRIP"), "District refreshes on Apply", {"case": context, "text": hud._lap.text})
+	_check(hud._metro_gps_button.text == _shortcut(gps, "N") and hud._metro_mode_button.text == _shortcut(METRO_UI_ZH.get(mode, mode) if zh else mode, "L"), "GPS and mode captions refresh on Apply", {"case": context})
+	_check(hud._metro_target_label.text.get_slice("  ·  ", 0) == target and hud._metro_turn_text.text.begins_with((METRO_UI_ZH[turn] if zh else turn) + "  "), "GPS target and turn refresh on Apply", {"case": context})
+	if city.active_service_mode == "bus":
+		var detail := "金融中心 · 金融 ×2 · 圓環 ×2 · 公園 ×2 · 轉運 ×1 · 碼頭 ×1 · 中城 ×2 · 藝文 ×1 · 舊城 ×1" if zh else "FINANCIAL CORE · FIN ×2 · CIVIC ×2 · UPT ×2 · CENT ×1 · PIER ×1 · MID ×2 · ARTS ×1 · OLD ×1"
+		_check(hud._metro_service_detail.text == detail and hud._metro_service_occupancy.text == "12 / 12" and hud._metro_service_badge.text == "M1", "Bus stop and all eight destination counts refresh on Apply", {"case": context, "text": hud._metro_service_detail.text})
+	elif city.active_service_mode == "taxi":
+		if city.taxi_service.is_occupied():
+			var detail := ("下車 · " + target) if zh else ("DROP · " + target.to_upper())
+			_check(hud._metro_service_detail.text == detail and hud._metro_service_badge.text == ("特快 $8" if zh else "VIP $8") and hud._metro_service_occupancy.text.ends_with(" 秒" if zh else " s"), "Occupied taxi card refreshes its destination, fare tier and countdown on Apply", {"case": context, "text": hud._metro_service_detail.text})
+		else:
+			_check(hud._metro_service_detail.text == ("5 位乘客招手 · 中城戲院" if zh else "5 HAILERS · MIDTOWN CINEMA") and hud._metro_service_badge.text == ("計程車" if zh else "TAXI") and hud._metro_service_occupancy.text == ("空車" if zh else "VACANT"), "Vacant taxi card refreshes on Apply", {"case": context, "text": hud._metro_service_detail.text})
+
+
+func _check_stop_signs(city: City, zh: bool) -> void:
+	for stop in Roads.bus_stop_anchors():
+		var shelter := city.get_node("StreetFurniture/BusShelter_" + String(stop.id))
+		var sign := shelter.get_node("IlluminatedBusStopSign/StopName") as Label3D
+		var codes := shelter.get_node("IlluminatedBusStopSign/RouteCodes") as Label3D
+		var marking := shelter.get_node("BusGroundMarking") as Label3D
+		var expected: String = METRO_STOPS_ZH.get(stop.name, METRO_NAMES_ZH[stop.name]) if zh else stop.name.to_upper()
+		_check(sign.text == expected and marking.text == ("公車停靠區" if zh else "BUS STOP"), "Street sign and bay marking match the live locale", {"stop": stop.name, "text": sign.text})
+		var sign_size := _sign_size(sign)
+		var code_size := _sign_size(codes)
+		_check(_sign_size(marking).x <= Transit.BAY_SIZE.x - 0.36 and maxf(sign_size.x, code_size.x) < 3.43 and (sign_size.y + code_size.y) * 0.5 < sign.position.y - codes.position.y, "Stop name, route codes and pavement marking fit the painted space", {"stop": stop.name})
+		if zh:
+			_check_bundled_glyphs(sign.font, sign.text)
+	var terminal := city.find_child("TerminalName", true, false) as Label3D
+	_check(terminal.text == ("中央轉運站" if zh else "CENTRAL TERMINAL"), "Central Terminal sign matches the live locale")
+
+
+func _sign_size(sign: Label3D) -> Vector2:
+	return sign.font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size) * sign.pixel_size
+
+
+func _check_metro_map_details(hud: DrivingHud, zh: bool, context: String) -> void:
+	var source: String = DrivingHud.FREE_DRIVE_MAP_DETAILS[DrivingHud.Destination.METRO_CITY]
+	var expected: String = METRO_UI_ZH[source] if zh else source
+	hud._pause_maps.pressed.emit()
+	var picker := hud._pages["free_drive_select"] as Control
+	var details := picker.get_node("MetroCityDetails") as Label
+	var choice := hud._destination_buttons[DrivingHud.Destination.METRO_CITY]
+	_check(details.text == expected and choice.accessibility_description == expected and details.get_visible_line_count() == 2 and not details.get_rect().intersects(hud._map_picker_back.get_rect()), "Localized Metro map description fits the picker", {"case": context})
+	hud._map_picker_back.pressed.emit()
+	_check(hud._event_detail.text == expected and hud._event_detail.get_visible_line_count() == 2 and not hud._event_detail.get_rect().intersects(hud._menu_best.get_rect()), "Localized Metro map description fits the Garage", {"case": context})
+
+
+func _check_metro_geometry(hud: DrivingHud, active_preferences: DrivingPreferences, context: String) -> void:
+	var preferences := DrivingPreferences.new()
+	preferences.values.assign(active_preferences.values)
+	for height in range(52, 69, 2):
+		preferences.values[&"pedal_height"] = height
+		for pedal_size in range(75, 126, 5):
+			preferences.values[&"pedal_size"] = pedal_size
+			for hud_size in range(2):
+				preferences.values[&"hud_size"] = hud_size
+				hud.set_preferences(preferences)
+				var collision := _metro_layout_collision(hud)
+				if not collision.is_empty():
+					_check(false, "Metro HUD overlap or out-of-bounds control", {"case": context, "height": height, "pedal_size": pedal_size, "hud_size": hud_size, "collision": collision})
+					hud.set_preferences(active_preferences)
+					return
+				if height == 52 and pedal_size == 125 and hud_size == 1:
+					_check_metro_text_fit(hud, context + " large HUD, 52 height, 125 size")
+	hud.set_preferences(active_preferences)
+	_check(true, "Metro HUD fits for every pedal height, size and HUD scale", {"case": context})
+
+
+func _metro_layout_collision(hud: DrivingHud) -> String:
+	var obstacles: Dictionary[StringName, Rect2]
+	for control: Control in [hud._timing, hud._duty_panel, hud._map, hud._top_actions, hud._horn_button, hud._siren_button, hud._work_button, hud._speed_group]:
+		obstacles[control.name] = _bounds(control)
+	for pedal: TouchScreenButton in [hud._brake, hud._accelerator]:
+		var hit_size := (pedal.shape as RectangleShape2D).size
+		var hitbox := Rect2((DrivingHud.PEDAL_TEXTURE_SIZE - hit_size) * 0.5, hit_size)
+		obstacles[pedal.name] = pedal.get_global_transform_with_canvas() * hitbox
+	var viewport := root.get_visible_rect().grow(0.01)
+	for control: Control in [hud._metro_status_panel, hud._metro_nav_panel, hud._metro_gps_button, hud._metro_mode_button]:
+		if not control.is_visible_in_tree():
+			continue
+		var rect := _bounds(control)
+		if not viewport.encloses(rect):
+			return String(control.name)
+		for name: StringName in obstacles:
+			if rect.intersects(obstacles[name]):
+				return "%s / %s" % [control.name, name]
+		obstacles[control.name] = rect
+	var brake := obstacles[hud._brake.name]
+	var horn := _bounds(hud._horn_button)
+	if horn.intersects(brake):
+		return "Horn / Brake"
+	if hud._siren_button.visible and (_bounds(hud._siren_button).intersects(horn) or _bounds(hud._siren_button).intersects(brake)):
+		return "Siren / Horn or Brake"
+	return ""
+
+
+func _check_metro_text_fit(hud: DrivingHud, context: String) -> void:
+	for button: Button in [hud._metro_gps_button, hud._metro_mode_button]:
+		var minimum := button.get_minimum_size()
+		_check(not button.clip_text and minimum.x <= button.size.x and minimum.y <= button.size.y, "Metro button fits its caption", {"case": context, "text": button.text})
+	var panels := {
+		hud._metro_nav_panel: [hud._metro_turn_text, hud._metro_target_label],
+		hud._metro_status_panel: [hud._metro_service_badge, hud._metro_service_fare, hud._metro_service_occupancy, hud._metro_service_streak, hud._metro_service_detail, hud._metro_fare_pop],
+	}
+	for panel: Panel in panels:
+		var occupied: Array[Rect2] = []
+		for label: Label in panels[panel]:
+			if not label.is_visible_in_tree():
+				continue
+			var bounds := _bounds(label)
+			var minimum := label.get_minimum_size()
+			var fits := _bounds(panel).grow(0.01).encloses(bounds) and minimum.x <= label.size.x and minimum.y <= label.size.y
+			var all_lines := label.get_visible_line_count() == label.get_line_count() and label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
+			_check(fits and all_lines and not occupied.any(func(other: Rect2) -> bool: return other.intersects(bounds.grow(-0.01))), "Metro panel fits the complete label", {"case": context, "text": label.text, "bounds": str(bounds), "minimum": str(minimum)})
+			occupied.append(bounds)
+
+
+func _bounds(control: Control) -> Rect2:
+	return control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
+
+
+func _shortcut(caption: String, key: String) -> String:
+	return caption if OS.has_feature("mobile") else caption + "  /  " + key
 
 
 func _check_bundled_glyphs(font: Font, text: String) -> void:
@@ -118,13 +442,18 @@ func _check_bundled_glyphs(font: Font, text: String) -> void:
 	for fallback in font.fallbacks:
 		if fallback is FontVariation and fallback.base_font is FontFile and fallback.base_font.resource_path.begins_with("res://"):
 			bundled_rids.append_array(fallback.get_rids())
-	var line := TextLine.new()
-	line.add_string(text, font, 24, "zh_TW")
-	var glyphs := TextServerManager.get_primary_interface().shaped_text_get_glyphs(line.get_rid())
-	var uses_bundled_font := glyphs.size() == text.length()
-	for glyph in glyphs:
-		uses_bundled_font = uses_bundled_font and glyph["index"] != 0 and bundled_rids.has(glyph["font_rid"])
-	_check(uses_bundled_font, "Traditional Chinese shapes with a bundled font", {"text": text})
+	var has_han := false
+	var uses_bundled_font := true
+	for raw_line in text.split("\n", false):
+		var line := TextLine.new()
+		line.add_string(raw_line, font, 24, "zh_TW")
+		var glyphs := TextServerManager.get_primary_interface().shaped_text_get_glyphs(line.get_rid())
+		for glyph in glyphs:
+			var code := raw_line.unicode_at(glyph["start"])
+			var han := code >= 0x3400 and code <= 0x9FFF
+			has_han = has_han or han
+			uses_bundled_font = uses_bundled_font and glyph["index"] != 0 and (not han or bundled_rids.has(glyph["font_rid"]))
+	_check(has_han and uses_bundled_font, "Traditional Chinese shapes with a bundled font", {"text": text})
 
 
 func _frames(count: int) -> void:
