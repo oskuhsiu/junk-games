@@ -64,6 +64,7 @@ func _verify_live_ui_and_persistence() -> void:
 	await _frames(3)
 	_check(game.hud._drive_button.text == "出發  ››", "Chinese OS boots Garage into Traditional Chinese", {"drive": game.hud._drive_button.text})
 	_check(game.hud._railway_button.text == "阿爾德谷鐵路", "Railway button translates in Traditional Chinese", {"railway": game.hud._railway_button.text})
+	_check_bundled_glyphs(game.hud._railway_button.get_theme_font("font"), game.hud._railway_button.text)
 	_check(game.hud._rail_train_buttons[1].text == "普悠瑪號" and game.hud._rail_train_buttons[2].text == "太魯閣號" and game.hud._rail_train_buttons[3].text == "騰雲號 EMU3000", "Taiwan trains display localized names in Garage RailSelection")
 	game.hud.railway_requested.emit()
 	await _frames(3)
@@ -75,6 +76,7 @@ func _verify_live_ui_and_persistence() -> void:
 	for child in game.railway.landscape.get_children():
 		if child is Label3D and child.text == "橡果小鎮":
 			found_zh_sign = true
+			_check_bundled_glyphs(child.font, child.text)
 			break
 	_check(found_zh_sign, "3D platform signboard renders whimsical Traditional Chinese station name")
 	rail_hud.garage_requested.emit()
@@ -84,7 +86,9 @@ func _verify_live_ui_and_persistence() -> void:
 	game.hud._select_preferences_tab(&"Comfort")
 	_check(game.hud._preference_values[&"language"].text == "系統", "Settings shows Auto language in Chinese")
 	game.hud._adjust_preference(&"language", 1)
-	_check(game.hud._preference_values[&"language"].text == "繁體中文", "Settings steps to Traditional Chinese")
+	var language_label: Label = game.hud._preference_values[&"language"]
+	_check(language_label.text == "繁體中文", "Settings steps to Traditional Chinese")
+	_check_bundled_glyphs(language_label.get_theme_font("font"), language_label.text)
 	game.hud._adjust_preference(&"language", 1)
 	_check(game.hud._preference_values[&"language"].text == "English", "Settings steps to English")
 	game.hud._apply_preferences()
@@ -107,6 +111,20 @@ func _verify_live_ui_and_persistence() -> void:
 	await _frames(2)
 	if FileAccess.file_exists(record_path):
 		DirAccess.remove_absolute(record_path)
+
+
+func _check_bundled_glyphs(font: Font, text: String) -> void:
+	var bundled_rids: Array[RID] = []
+	for fallback in font.fallbacks:
+		if fallback is FontVariation and fallback.base_font is FontFile and fallback.base_font.resource_path.begins_with("res://"):
+			bundled_rids.append_array(fallback.get_rids())
+	var line := TextLine.new()
+	line.add_string(text, font, 24, "zh_TW")
+	var glyphs := TextServerManager.get_primary_interface().shaped_text_get_glyphs(line.get_rid())
+	var uses_bundled_font := glyphs.size() == text.length()
+	for glyph in glyphs:
+		uses_bundled_font = uses_bundled_font and glyph["index"] != 0 and bundled_rids.has(glyph["font_rid"])
+	_check(uses_bundled_font, "Traditional Chinese shapes with a bundled font", {"text": text})
 
 
 func _frames(count: int) -> void:

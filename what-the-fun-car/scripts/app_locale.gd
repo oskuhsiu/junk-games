@@ -5,11 +5,7 @@ enum LanguageMode { AUTO, ZH_TW, EN }
 
 const TITLE_BASE := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_BASE := preload("res://assets/type/Barlow-SemiBold.ttf")
-const CJK_FAMILIES := [
-	"PingFang TC", "Heiti TC", "Noto Sans CJK TC", "Noto Sans TC",
-	"Source Han Sans TC", "Hiragino Sans", "Microsoft JhengHei",
-	"Droid Sans Fallback", "sans-serif"
-]
+const CJK_BASE := preload("res://assets/type/NotoSansTC-Variable.ttf")
 
 static var mode: int = LanguageMode.AUTO
 static var system_locale_override := ""
@@ -443,24 +439,24 @@ static func language_value_label(value: int) -> String:
 
 static func title_font() -> Font:
 	if _title_font == null:
-		var cjk := SystemFont.new()
-		cjk.font_names = PackedStringArray(CJK_FAMILIES)
-		cjk.font_weight = 800
-		_title_font = FontVariation.new()
-		_title_font.base_font = TITLE_BASE
-		_title_font.fallbacks = [cjk]
+		_title_font = _font_with_cjk(TITLE_BASE, 800)
 	return _title_font
 
 
 static func body_font() -> Font:
 	if _body_font == null:
-		var cjk := SystemFont.new()
-		cjk.font_names = PackedStringArray(CJK_FAMILIES)
-		cjk.font_weight = 600
-		_body_font = FontVariation.new()
-		_body_font.base_font = BODY_BASE
-		_body_font.fallbacks = [cjk]
+		_body_font = _font_with_cjk(BODY_BASE, 600)
 	return _body_font
+
+
+static func _font_with_cjk(base_font: Font, cjk_weight: int) -> FontVariation:
+	var cjk := FontVariation.new()
+	cjk.base_font = CJK_BASE
+	cjk.variation_opentype = {"weight": cjk_weight}
+	var font := FontVariation.new()
+	font.base_font = base_font
+	font.fallbacks = [cjk]
+	return font
 
 
 static func t(source: String) -> String:

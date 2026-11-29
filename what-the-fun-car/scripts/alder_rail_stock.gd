@@ -454,9 +454,10 @@ func _build_emu_car(index: int) -> void:
 	_part(0, Color("485158"), Vector3(0, 0.80, 0.15), Vector3(2.22, 0.28, 9.6))
 	_part(0, Color("293036"), Vector3(0, 0.65, 0.2), Vector3(1.66, 0.34, 6.4))
 	if cab:
-		var skirt_tip := -5.92 if train_id == TrainId.EMU3000 else -5.78
+		var skirt_tip := -5.82 if train_id == TrainId.EMU3000 else -5.78
+		var skirt_width := 0.48 if train_id == TrainId.EMU3000 else 0.72
 		_hull([
-			Vector4(skirt_tip, 0.72, 0.56, 0.99),
+			Vector4(skirt_tip, skirt_width, 0.56, 0.99),
 			Vector4(-5.32, 1.06, 0.56, 0.99),
 			Vector4(-4.62, 1.14, 0.62, 0.99)
 		], Color("272f36"))
@@ -465,7 +466,7 @@ func _build_emu_car(index: int) -> void:
 	var bay_end := 3.72
 	var body_start := -3.88 if cab else -5.28
 	if cab and train_id == TrainId.EMU3000:
-		body_start = -4.92
+		body_start = stations[4].z
 	elif cab and train_id == TrainId.TAROKO:
 		body_start = -3.65
 	var body_end := 5.28
@@ -504,8 +505,8 @@ func _build_emu_car(index: int) -> void:
 				_part(0, ribbon if train_id == TrainId.EMU3000 else white, Vector3(side * 1.295, 2.63, pillar_z), Vector3(0.020, 0.85, 0.11))
 		if cab:
 			if train_id == TrainId.EMU3000:
-				_part(0, Color("121d26"), Vector3(side * 1.258, 2.63, -4.45), Vector3(0.024, 0.74, 0.92))
-				_part(0, Color("668599"), Vector3(side * 1.268, 2.91, -4.45), Vector3(0.012, 0.055, 0.84))
+				_part(0, Color("121d26"), Vector3(side * 1.250, 2.63, -3.55), Vector3(0.024, 0.74, 0.78))
+				_part(0, Color("668599"), Vector3(side * 1.260, 2.91, -3.55), Vector3(0.012, 0.055, 0.70))
 			elif train_id == TrainId.PUYUMA:
 				_part(0, Color("121d26"), Vector3(side * 1.252, 2.62, -3.60), Vector3(0.024, 0.68, 0.72))
 				_part(0, Color("668599"), Vector3(side * 1.262, 2.88, -3.60), Vector3(0.012, 0.05, 0.64))
@@ -514,7 +515,7 @@ func _build_emu_car(index: int) -> void:
 				_part(0, Color("668599"), Vector3(side * 1.256, 2.88, -3.65), Vector3(0.012, 0.05, 0.64))
 	var roof_start := -3.55 if cab else -5.22
 	if cab and train_id == TrainId.EMU3000:
-		roof_start = -4.92
+		roof_start = body_start
 	_hull([
 		Vector4(roof_start, 1.04, 3.46, 3.63),
 		Vector4(roof_start + 0.35, 1.10, 3.46, 3.69),
@@ -523,7 +524,7 @@ func _build_emu_car(index: int) -> void:
 	], roof)
 	_finish(shell, "%sBody" % _spec.short_name, _material)
 	if cab:
-		_build_emu_nose(shell, index == 3, stations, white, ribbon, stripe)
+		_build_emu_nose(shell, index == 3, stations, ribbon, stripe)
 	_roof_equipment(shell, index, roof)
 	for side: float in [-1.0, 1.0]:
 		var side_label: String
@@ -575,10 +576,11 @@ func _emu_stations(cab: bool) -> Array[Dictionary]:
 				])
 			TrainId.EMU3000:
 				stations.assign([
-					{"z": -5.92, "bow": 0.14, "w": 1.08, "yb": 1.02, "yw": 1.98, "ys": 2.20, "yc": 3.04, "yr": 3.22, "tt": 0.06},
-					{"z": -5.56, "bow": 0.10, "w": 1.24, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.20, "yr": 3.46, "tt": 0.07},
-					{"z": -4.92, "bow": 0.02, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.25, "yr": 3.52, "tt": 0.07},
-					{"z": -4.30, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.25, "yr": 3.52, "tt": 0.07}
+					{"z": -5.78, "bow": 0.26, "w": 0.53, "yb": 1.07, "yw": 1.48, "ys": 1.57, "yc": 1.70, "yr": 1.79, "tt": 0.05},
+					{"z": -5.44, "bow": 0.27, "w": 0.92, "yb": 1.01, "yw": 1.69, "ys": 1.86, "yc": 2.14, "yr": 2.33, "tt": 0.07},
+					{"z": -4.86, "bow": 0.20, "w": 1.17, "yb": 0.98, "yw": 1.88, "ys": 2.07, "yc": 2.77, "yr": 2.99, "tt": 0.08},
+					{"z": -4.22, "bow": 0.10, "w": 1.29, "yb": 0.98, "yw": 1.97, "ys": 2.19, "yc": 3.18, "yr": 3.45, "tt": 0.08},
+					{"z": -3.58, "bow": 0.00, "w": 1.31, "yb": 0.98, "yw": 1.98, "ys": 2.20, "yc": 3.24, "yr": 3.52, "tt": 0.08}
 				])
 	else:
 		stations.assign([
@@ -659,7 +661,7 @@ func _loft_overlay_strip(s0: Dictionary, s1: Dictionary, u0: float, u1: float, f
 		_quad(a[face], a[next], b[next], b[face], tint)
 
 
-func _build_emu_nose(parent: Node3D, rear_cab: bool, stations: Array[Dictionary], white: Color, ribbon: Color, stripe: Color) -> void:
+func _build_emu_nose(parent: Node3D, rear_cab: bool, stations: Array[Dictionary], ribbon: Color, stripe: Color) -> void:
 	var glass_dark := Color("101b24")
 	var glass_sheen := Color("4f6c7e")
 	var led_color := Color("ff3b2f") if rear_cab else Color("fff8e3")
@@ -711,34 +713,29 @@ func _build_emu_nose(parent: Node3D, rear_cab: bool, stations: Array[Dictionary]
 			_finish(parent, "TailLEDs" if rear_cab else "HeadLEDs", lamp_material)
 			_letter(parent, "TRK 1000", Vector3(0, 1.38, -6.15), PI, 0.0017, ribbon)
 		TrainId.EMU3000:
-			var face_s0 := {"z": -5.94, "bow": 0.14, "w": 0.95, "yb": 1.12, "yw": 1.98, "ys": 2.20, "yc": 2.94, "yr": 3.10, "tt": 0.05}
-			var face_s1 := {"z": -5.62, "bow": 0.10, "w": 1.12, "yb": 1.10, "yw": 1.98, "ys": 2.20, "yc": 3.10, "yr": 3.28, "tt": 0.06}
-			_sculpted_hull([face_s0, face_s1], ribbon, true, false, 0.008)
-			var win_bot := 2.18
-			var win_top := 2.92
-			for col in 6:
-				var t0 := float(col) / 6.0 * 2.0 - 1.0
-				var t1 := float(col + 1) / 6.0 * 2.0 - 1.0
-				var x0 := t0 * 0.80
-				var x1 := t1 * 0.80
-				var z0 := -5.94 - 0.14 * (1.0 - t0 * t0) - 0.048
-				var z1 := -5.94 - 0.14 * (1.0 - t1 * t1) - 0.048
-				var zt0 := z0 + 0.05
-				var zt1 := z1 + 0.05
-				_quad(Vector3(x0, win_bot, z0), Vector3(x1, win_bot, z1), Vector3(x1, win_top, zt1), Vector3(x0, win_top, zt0), Color("223647"))
-				_quad(Vector3(x0, win_top - 0.14, lerpf(z0, zt0, 0.82) - 0.008), Vector3(x1, win_top - 0.14, lerpf(z1, zt1, 0.82) - 0.008), Vector3(x1, win_top - 0.06, lerpf(z1, zt1, 0.92) - 0.008), Vector3(x0, win_top - 0.06, lerpf(z0, zt0, 0.92) - 0.008), glass_sheen)
-			_loft_overlay_strip(stations[0], stations[1], 0.0, 1.0, [4, 7], 0.018, stripe)
-			_loft_overlay_strip(stations[1], stations[2], 0.0, 1.0, [4, 7], 0.018, stripe)
+			_sculpted_hull([stations[1], stations[2], stations[3]], ribbon, false, false, 0.018, [3, 4, 5, 6, 7, 8])
+			_loft_overlay_strip(stations[3], stations[4], 0.0, 0.64, [4, 5, 6, 7], 0.018, ribbon)
+			_loft_overlay_strip(stations[1], stations[2], 0.28, 1.0, [4, 5, 6, 7], 0.026, glass_dark)
+			_loft_overlay_strip(stations[2], stations[3], 0.0, 0.72, [4, 5, 6, 7], 0.026, glass_dark)
+			_loft_overlay_strip(stations[2], stations[3], 0.50, 0.63, [5, 6], 0.034, glass_sheen)
+			_loft_overlay_strip(stations[2], stations[3], 0.62, 1.0, [4, 7], 0.024, stripe)
+			_loft_overlay_strip(stations[3], stations[4], 0.0, 1.0, [4, 7], 0.024, stripe)
+			var lamp_pitch := Basis(Vector3.RIGHT, 0.12)
+			for side: float in [-1.0, 1.0]:
+				var orientation := Basis(Vector3.UP, side * -0.58) * lamp_pitch
+				_part(0, ribbon, Vector3(side * 0.55, 1.55, -5.825), Vector3(0.36, 0.205, 0.065), orientation)
 			_finish(parent, "CabMaskAndVisor", _material)
-			_loft_overlay_strip(stations[0], stations[1], 0.0, 0.65, [5, 6], 0.018, Color(0.12, 0.20, 0.28, 0.28))
+			_loft_overlay_strip(stations[1], stations[2], 0.33, 0.96, [4, 5, 6, 7], 0.038, Color(0.12, 0.20, 0.28, 0.28))
+			_loft_overlay_strip(stations[2], stations[3], 0.02, 0.68, [4, 5, 6, 7], 0.038, Color(0.12, 0.20, 0.28, 0.28))
 			_finish(parent, "CabWindscreen", _glass_material)
 			for side: float in [-1.0, 1.0]:
-				_part(0, Color.WHITE, Vector3(side * 0.58, 1.66, -6.075), Vector3(0.30, 0.068, 0.03), Basis(Vector3.UP, side * -0.14))
-				_part(0, Color.WHITE, Vector3(side * 0.72, 1.84, -6.058), Vector3(0.048, 0.30, 0.03), Basis(Vector3.UP, side * -0.18))
+				var orientation := Basis(Vector3.UP, side * -0.58) * lamp_pitch
+				_part(0, Color.WHITE, Vector3(side * 0.55, 1.51, -5.86), Vector3(0.25, 0.052, 0.026), orientation)
+				_part(0, Color.WHITE, Vector3(side * 0.65, 1.56, -5.794), Vector3(0.052, 0.15, 0.026), orientation)
 			if not rear_cab:
-				_part(0, Color("ffd980"), Vector3(0, 2.97, -6.065), Vector3(0.68, 0.055, 0.025))
+				_part(0, Color.WHITE, Vector3(0, 2.87, -5.23), Vector3(0.58, 0.055, 0.028), Basis(Vector3.RIGHT, 0.78))
 			_finish(parent, "TailLEDs" if rear_cab else "HeadLEDs", lamp_material)
-			_letter(parent, "EMU3000", Vector3(0, 1.32, -6.125), PI, 0.0017, white)
+			_letter(parent, "EMU3000", Vector3(0, 1.32, -6.07), PI, 0.0017, ribbon)
 
 
 func _build_emu_door(parent: Node3D, z: float, white: Color, stripe: Color, ribbon: Color, tengyun: bool) -> Node3D:

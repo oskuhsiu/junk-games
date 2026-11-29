@@ -11,6 +11,7 @@
 | `assets/audio/skid.ogg` | Landeplage, distributed in Kenney Starter Kit Racing | CC0, as stated in the source README |
 | `assets/type/BarlowCondensed-BlackItalic.ttf` | [Google Fonts Barlow Condensed](https://github.com/google/fonts/blob/89f5431ff0db41bd2fe3f7ba21a723a01622428b/ofl/barlowcondensed/BarlowCondensed-BlackItalic.ttf) | SIL Open Font License 1.1, see `third_party/BarlowCondensed-OFL.txt` |
 | `assets/type/Barlow-SemiBold.ttf` | [Google Fonts Barlow](https://github.com/google/fonts/blob/89f5431ff0db41bd2fe3f7ba21a723a01622428b/ofl/barlow/Barlow-SemiBold.ttf) | SIL Open Font License 1.1, see `third_party/Barlow-OFL.txt` |
+| `assets/type/NotoSansTC-Variable.ttf` | [Google Fonts Noto Sans TC](https://github.com/google/fonts/blob/b950a7257470b900078f2bf3223823a8602de7e1/ofl/notosanstc/NotoSansTC%5Bwght%5D.ttf) | SIL Open Font License 1.1, see `third_party/NotoSansTC-OFL.txt` |
 | Arcade lateral-grip and drift-control approach in `scripts/arcade_car.gd` | [tomaga-dev/DriftCarG4](https://github.com/tomaga-dev/DriftCarG4), revision `e90c910d264db3b80dca41095a3661cccb04082e` | CC0 |
 | Original game code, Comet GT bodywork and rally liveries, crash effect, course geometry and scenery, sky and surface shaders, postal artwork, UI, icon, synthesized race cues and wind audio | What the Fun Car contributors | MIT |
 | Airplane, Biplane, Twin Turboprop and Jet Airliner | What the Fun Car contributors. Original procedural models, liveries and propeller animation. [Editable Godot source](scripts/airplane_visual.gd) | MIT |
