@@ -8,6 +8,8 @@
 - [iPad 體感賽車構想](../what-the-fun-car/docs/racing-game-concept.md)：地球重力對齊、油門與剎車、封閉賽道、駕駛與事件回饋、擴充範圍及名稱候選。
 - [賽車開源與素材調查](../what-the-fun-car/docs/racing-oss-scouting-report.md)：Godot 車控與賽車候選、完整開源授權條件、NVIDIA／Kenney／Quaternius 等素材來源及最小原型範圍。
 - [What the Fun Car 規格與派工計畫](../what-the-fun-car/docs/PLAN.md)：正式 SPEC、完整延伸路線、aye 任務編號、依賴與 agent 接手入口。
+- [WTFC 火車模式玩法調查](wtfc-train-game-research.md) 比較推桿、停靠、車門、載客和結算。
+- [sakurai-skill 在 WTFC 火車模式的用法](wtfc-train-sakurai-notes.md) 整理操作回饋、停站節奏和試玩檢查。
 - [Gross Outpost《噁作劇前哨站》](../gross-outpost/README.md) 是獨立的 iPad 體感定點防守遊戲，收錄開源研究、戰鬥動效預演、敵人與 Boss 設計，以及天賦樹草案。
 
 - [Plane Jump](../plane-jump/README.md) 是第三款獨立遊戲。橫持 iPad 在機翼、浮筒與定時板間跑酷，沿 48 個郵站前進，掉落後從記錄點續跑。[關卡與開源研究](../plane-jump/docs/scouting-report.md)

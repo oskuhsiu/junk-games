@@ -92,9 +92,13 @@ func plant(track: Node3D, kind: StringName, origin: Vector3, diameter: float, tr
 
 
 func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
-	if stage != Stage.UPRIGHT or strength < break_threshold:
-		return &"trunk_hit"
 	var track := get_parent_node_3d()
+	var flash_pose := global_transform.translated_local(Vector3.UP * (_trunk_height * 0.5))
+	var flash_size := Vector3(_radius * 2.4, _trunk_height, _radius * 2.4)
+	if stage != Stage.UPRIGHT or strength < break_threshold:
+		if track != null and track.has_method(&"spawn_impact_feedback"):
+			track.spawn_impact_feedback(point, -direction, false, self if stage == Stage.UPRIGHT else null, flash_size if stage == Stage.UPRIGHT else Vector3.ZERO, flash_pose)
+		return &"trunk_hit"
 	var push := (track.global_basis.inverse() * direction).slide(Vector3.UP)
 	if push.length_squared() < 0.0001:
 		push = (position - track.to_local(point)).slide(Vector3.UP)
@@ -122,8 +126,11 @@ func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> 
 	track.road_objects_reset.connect(reset, CONNECT_ONE_SHOT)
 	var tint := Color("678764") if species == &"saguaro" else Color("936846")
 	track.spawn_crash_debris(point, direction, tint, clampf(_radius * 0.55, 0.12, 0.23))
+	if track.has_method(&"spawn_impact_feedback"):
+		track.spawn_impact_feedback(point, -direction, true, self, flash_size, flash_pose)
 	_fall = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-	_fall.tween_method(_tip, 0.0, 1.0, 0.42 + 0.055 * _trunk_height).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_fall.tween_interval(0.04)
+	_fall.tween_method(_tip, 0.0, 1.0, 0.38 + 0.055 * _trunk_height).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_fall.tween_callback(_settle)
 	return &"trunk_break"
 

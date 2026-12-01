@@ -368,12 +368,66 @@ func _verify_game() -> void:
 
 func _verify_camera(rail: Node) -> void:
 	scenario = "Railway camera"
+	rail.hud.restart_requested.emit()
+	var zoom_out: Button = rail.hud.get_node("RailDeck/ZoomOut")
+	var zoom_in: Button = rail.hud.get_node("RailDeck/ZoomIn")
+	_check(is_equal_approx(rail.chase_zoom, 1.0) and zoom_in.visible and zoom_out.visible and not zoom_in.disabled and not zoom_out.disabled, "Chase view begins at default zoom with active zoom controls")
+	var default_local: Vector3 = rail.stock.tail_car.to_local(rail.camera.global_position)
+	_check(default_local.length() < 20.0 and default_local.y > 5.0 and default_local.z > rail.network.REAR_EXTENT + rail.Stock.COACH_OFFSET, "Default chase view sits closer than the old offset while staying above and behind the coach", {"local": str(default_local)})
+	_tap(zoom_in)
+	var nearer_zoom: float = rail.chase_zoom
+	var nearer_local: Vector3 = rail.stock.tail_car.to_local(rail.camera.global_position)
+	_check(nearer_zoom < 1.0 and nearer_local.length() < default_local.length(), "Zoom-in button pulls the chase camera closer", {"zoom": nearer_zoom})
+	_tap(zoom_out)
+	_check(is_equal_approx(rail.chase_zoom, 1.0), "Zoom-out button steps back to the default chase distance", {"zoom": rail.chase_zoom})
+	for step in 8:
+		_tap(zoom_in)
+	var min_local: Vector3 = rail.stock.tail_car.to_local(rail.camera.global_position)
+	_check(is_equal_approx(rail.chase_zoom, rail.CHASE_ZOOM_MIN) and zoom_in.disabled and not zoom_out.disabled and min_local.y > 5.0 and min_local.z > rail.network.REAR_EXTENT + rail.Stock.COACH_OFFSET, "Maximum zoom-in clamps cleanly without clipping the train", {"zoom": rail.chase_zoom, "local": str(min_local)})
+	for step in 12:
+		_tap(zoom_out)
+	var max_local: Vector3 = rail.stock.tail_car.to_local(rail.camera.global_position)
+	_check(is_equal_approx(rail.chase_zoom, rail.CHASE_ZOOM_MAX) and zoom_out.disabled and not zoom_in.disabled and max_local.length() > default_local.length(), "Maximum zoom-out clamps and disables further zoom-out", {"zoom": rail.chase_zoom, "local": str(max_local)})
+	_key(KEY_EQUAL)
+	var after_plus: float = rail.chase_zoom
+	_key(KEY_MINUS)
+	_check(after_plus < rail.CHASE_ZOOM_MAX and is_equal_approx(rail.chase_zoom, rail.CHASE_ZOOM_MAX), "Keyboard plus and minus zoom the chase camera", {"after_plus": after_plus, "after_minus": rail.chase_zoom})
+	rail._set_chase_zoom(1.0)
+	_wheel(MOUSE_BUTTON_WHEEL_UP)
+	var after_wheel_up: float = rail.chase_zoom
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	_check(after_wheel_up < 1.0 and is_equal_approx(rail.chase_zoom, 1.0), "Mouse wheel zooms the chase camera in and out", {"wheel_up": after_wheel_up, "wheel_down": rail.chase_zoom})
+	var magnify := InputEventMagnifyGesture.new()
+	magnify.factor = 1.25
+	root.push_input(magnify, true)
+	var after_magnify: float = rail.chase_zoom
+	_check(is_equal_approx(after_magnify, 0.8), "Trackpad magnify gesture zooms the chase camera", {"zoom": after_magnify})
+	_touch(11, Vector2(540, 420), true)
+	_touch(12, Vector2(740, 420), true)
+	_drag(12, Vector2(640, 420))
+	var after_pinch_out: float = rail.chase_zoom
+	_drag(12, Vector2(840, 420))
+	var after_pinch_in: float = rail.chase_zoom
+	_touch(11, Vector2(540, 420), false)
+	_touch(12, Vector2(840, 420), false)
+	_check(after_pinch_out > after_magnify and after_pinch_in < after_pinch_out, "Two-finger pinch zooms the chase camera out and in", {"pinch_out": after_pinch_out, "pinch_in": after_pinch_in})
+	var saved_zoom: float = rail.chase_zoom
 	var cab_before: bool = rail.cab_view
 	rail.hud.view_requested.emit()
-	_check(rail.cab_view != cab_before, "View action switches between cab and exterior")
+	_check(rail.cab_view != cab_before and not zoom_in.visible and not zoom_out.visible, "View action switches to cab and hides chase zoom controls")
+	_wheel(MOUSE_BUTTON_WHEEL_UP)
+	_key(KEY_MINUS)
+	_check(is_equal_approx(rail.chase_zoom, saved_zoom), "Zoom input leaves chase zoom unchanged while in cab view")
+	rail.hud.view_requested.emit()
+	_check(not rail.cab_view and zoom_in.visible and zoom_out.visible and is_equal_approx(rail.chase_zoom, saved_zoom), "Returning to chase view restores zoom controls and saved distance")
+	rail.set_paused(true)
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	_check(is_equal_approx(rail.chase_zoom, saved_zoom), "Paused state ignores chase zoom input")
+	rail.set_paused(false)
 	rail.hud.horn_requested.emit()
 	rail.hud.center_requested.emit()
 	rail.hud.restart_requested.emit()
+	_check(is_equal_approx(rail.chase_zoom, 1.0), "Restart restores default chase zoom")
 	rail.set_process(false)
 	rail.set_physics_process(false)
 	rail.controls.visual_roll = 0.0
@@ -684,18 +738,18 @@ func _verify_passenger_loop(rail: Node) -> void:
 
 func _verify_station_boundaries(rail: Node) -> void:
 	for station in rail.network.stations:
-		for offset: float in [0.0, -1.25, 1.25, -4.0, 4.0, 8.0, 8.1]:
+		for offset: float in [0.0, -4.0, 4.0, -8.0, 8.0, -10.5, 10.5, 12.0, 12.1]:
 			rail._restart()
 			_place_network(rail.network, station.edge, station.stop_m + offset)
 			rail.reverse = station.id == "east"
 			rail._sync_train()
 			rail._toggle_doors()
-			_check((rail.service.phase != rail.Service.Phase.CLOSED) == (offset <= 8.0), "Door boundary uses station edge and eight metre limit", {"station":station.id,"offset":offset})
-			if offset <= 8.0:
-				_check(rail.service.boarding_aligned == (absf(offset) <= 1.25), "Actual doorway alignment distinguishes close and four metre offsets", {"station":station.id,"offset":offset})
-				if offset == 0.0:
+			_check((rail.service.phase != rail.Service.Phase.CLOSED) == (absf(offset) <= 12.0), "Door boundary uses station edge and twelve metre limit", {"station":station.id,"offset":offset})
+			if absf(offset) <= 12.0:
+				_check(rail.service.boarding_aligned == (absf(offset) <= 8.0), "Relaxed doorway alignment boards within eight metres and asks to align farther out", {"station":station.id,"offset":offset})
+				if offset == 0.0 or (station.id == "alder" and offset == 8.0):
 					await _frames(90)
-					_check(rail.service.onboard.size() == 3, "Each station boards its visible queue including reverse arrival", {"station":station.id,"reverse":rail.reverse})
+					_check(rail.service.onboard.size() == 3, "Each station boards its visible queue including relaxed offset and reverse arrival", {"station":station.id,"offset":offset,"reverse":rail.reverse})
 			_check(is_equal_approx(rail.landscape.queue_mouth(station.id).y, 0.62), "Queue feet share platform top", {"station":station.id})
 
 
@@ -752,6 +806,15 @@ func _tap(button: Button) -> void:
 	var point := button.get_global_transform_with_canvas() * (button.size * 0.5)
 	_touch(1, point, true)
 	_touch(1, point, false)
+
+
+func _wheel(button: MouseButton, factor: float = 1.0) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.factor = factor
+	event.pressed = true
+	event.position = Vector2(640, 400)
+	root.push_input(event, true)
 
 
 func _key(code: Key, echo: bool = false) -> void:

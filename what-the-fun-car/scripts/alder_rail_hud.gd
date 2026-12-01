@@ -4,6 +4,8 @@ extends Control
 signal points_requested
 signal horn_requested
 signal view_requested
+signal zoom_in_requested
+signal zoom_out_requested
 signal pause_requested
 signal restart_requested
 signal center_requested
@@ -166,10 +168,13 @@ var _current_line: Label
 var _speed: Label
 var _points: Button
 var _view: Button
+var _zoom_out: Button
+var _zoom_in: Button
 var _pause: Button
 var _horn: Button
 var _throttle: Throttle
 var _door: Button
+var _doors_open := false
 var _target: Label
 var _service_board: Panel
 var _station: Label
@@ -221,6 +226,8 @@ func _ready() -> void:
 	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_deck.add_child(_map)
 	_view = _button(_deck, "View", "CAB VIEW", Vector2(128, 48), CREAM, INK, 21, view_requested)
+	_zoom_out = _button(_deck, "ZoomOut", "−", Vector2(61, 42), CREAM, INK, 26, zoom_out_requested)
+	_zoom_in = _button(_deck, "ZoomIn", "+", Vector2(61, 42), CREAM, INK, 26, zoom_in_requested)
 	_pause = _button(_deck, "Pause", "PAUSE", Vector2(97, 48), CREAM, INK, 22, pause_requested)
 	_points = _button(_deck, "Points", "POINTS  ⇄", Vector2(220, 65), GOLD, INK, 33, points_requested)
 	_horn = _button(_deck, "Horn", "HORN", Vector2(128, 52), CREAM, INK, 25, horn_requested)
@@ -229,7 +236,8 @@ func _ready() -> void:
 	_throttle.size = Vector2(112, 320)
 	_throttle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_deck.add_child(_throttle)
-	_door = _button(_deck, "Door", "OPEN DOOR", Vector2(128, 52), TEAL, INK, 23, door_requested)
+	_door = _button(_deck, "Door", "", Vector2(128, 52), TEAL, INK, 23, door_requested)
+	_door.draw.connect(_draw_door_icon)
 	_service_board = Panel.new()
 	_service_board.name = "ServiceBoard"
 	_service_board.size = Vector2(292, 210)
@@ -404,6 +412,8 @@ func _layout() -> void:
 	_service_board.position = Vector2(24, 143)
 	_map.position = Vector2(view.x - _map.size.x - 24, 23)
 	_view.position = Vector2(view.x * 0.5 - 117, 23)
+	_zoom_out.position = Vector2(_view.position.x, 79)
+	_zoom_in.position = Vector2(_view.position.x + 67, 79)
 	_pause.position = Vector2(view.x * 0.5 + 21, 23)
 	var pedal_y := view.y * 0.61 - 59
 	_brake.position = Vector2(34, pedal_y)
@@ -458,6 +468,13 @@ func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Di
 	var forward := -train_pose.basis.z
 	_map.train_forward = Vector2(forward.x, forward.z).normalized() * (-1.0 if reverse else 1.0)
 	_map.queue_redraw()
+
+func set_chase_zoom(visible_controls: bool, can_zoom_in: bool, can_zoom_out: bool) -> void:
+	_zoom_out.visible = visible_controls
+	_zoom_in.visible = visible_controls
+	_zoom_in.disabled = not can_zoom_in
+	_zoom_out.disabled = not can_zoom_out
+
 
 func set_paused(paused: bool) -> void:
 	_paused = paused
@@ -561,12 +578,30 @@ func set_drive_notch(notch: int, target_kph: float) -> void:
 	var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
 	_target.text = "%s · %s km/h" % [caption, str(absf(target_kph))]
 
+func _draw_door_icon() -> void:
+	var frame_size := Vector2(48, 34)
+	var origin := (_door.size - frame_size) * 0.5
+	_door.draw_rect(Rect2(origin, frame_size), INK, false, 2.0)
+	var panel_size := Vector2(10 if _doors_open else 20, 28)
+	for x: float in [3.0, frame_size.x - 3.0 - panel_size.x]:
+		var panel := origin + Vector2(x, 3)
+		_door.draw_rect(Rect2(panel, panel_size), INK)
+		var window := panel + Vector2((panel_size.x - 6) * 0.5, 5)
+		_door.draw_rect(Rect2(window, Vector2(6, 9)), CREAM)
+
 func update_service(station_text: String, status_text: String, passenger_text: String, fare_total: int, doors_open: bool, earned: int = 0) -> void:
 	_station.text = station_text
 	_service_status.text = AppLocale.t(status_text)
 	_passengers.text = passenger_text
 	_fare.text = "$%d" % fare_total
-	_door.text = AppLocale.t("CLOSE DOOR" if doors_open else "OPEN DOOR")
+	if _doors_open != doors_open:
+		_doors_open = doors_open
+		_door.queue_redraw()
+	var door_action := AppLocale.t("CLOSE DOOR" if doors_open else "OPEN DOOR")
+	if _door.accessibility_name != door_action:
+		_door.accessibility_name = door_action
+		if not OS.has_feature("mobile"):
+			_door.tooltip_text = "%s (O)" % door_action
 	if earned > 0:
 		_earned.text = "+%d" % earned
 		_earned_remaining = 1.6

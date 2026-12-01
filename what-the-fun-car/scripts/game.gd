@@ -176,6 +176,7 @@ var _last_speed := 0.0
 var _acceleration := 0.0
 var _impact_offset := Vector3.ZERO
 var _impact_strength := 0.0
+var _camera_base := Vector3.ZERO
 var _phase := 0.0
 var _camera_initialized := false
 var _wreck_elapsed := -1.0
@@ -1183,6 +1184,9 @@ func enter_flight(bird_species: int) -> void:
 	flight.ground_impact.connect(audio.play_impact.bind(18.0))
 	flight.attack_impact.connect(audio.play_impact)
 	flight.cannon_fired.connect(audio.play_cannon)
+	flight.bomb_dropped.connect(audio.play_bomb_drop)
+	flight.motion_scale = _motion_scale
+	flight.effect_intensity = _effect_intensity
 	flight.world.name = DrivingHud.FREE_DRIVE_MAP_NAMES[map].replace(" ", "")
 	flight.world.for_flight = true
 	flight.world.for_vehicle_flight = flight.vehicle != null
@@ -1873,15 +1877,17 @@ func _update_camera(delta: float, roughness: float = 0.0) -> void:
 	var side_motion := right * (sin(_phase * 27.0) * 0.025 + clampf(car.slip_angle, -0.65, 0.65) * 0.30) * car.drift_strength
 	var road_motion := Vector3.UP * sin(_phase * 65.0) * roughness * 0.040
 	var acceleration_motion := -forward * clampf(_acceleration * 0.016, -0.20, 0.15)
-	_impact_offset = _impact_offset.lerp(Vector3.ZERO, 1.0 - exp(-12.0 * delta))
-	_impact_strength = move_toward(_impact_strength, 0.0, delta * 3.5)
-	var impact_motion := _impact_offset + Vector3.UP * sin(_phase * 43.0) * _impact_strength * 0.024
+	_impact_offset = _impact_offset.lerp(Vector3.ZERO, 1.0 - exp(-28.0 * delta))
+	if _impact_offset.length_squared() < 0.000004:
+		_impact_offset = Vector3.ZERO
+	_impact_strength = move_toward(_impact_strength, 0.0, delta * 4.5)
 	hud.set_impact_feedback(_impact_strength * _effect_intensity, clampf(-_impact_offset.dot(right) / 0.10, -1.0, 1.0))
-	target_position += (side_motion + road_motion + acceleration_motion + impact_motion) * _motion_scale
+	target_position += (side_motion + road_motion + acceleration_motion) * _motion_scale
 	if not _camera_initialized or camera_mode == 0:
-		camera.global_position = target_position
+		_camera_base = target_position
 	else:
-		camera.global_position = camera.global_position.lerp(target_position, 1.0 - exp(-12.0 * delta))
+		_camera_base = _camera_base.lerp(target_position, 1.0 - exp(-12.0 * delta))
+	camera.global_position = _camera_base + _impact_offset * _motion_scale
 	if free_drive and camera_mode == 1:
 		var camera_anchor := car.global_position + Vector3.UP * ((1.45 if tall else 0.9) * car.chase_scale)
 		camera.global_position = _clear_camera_position(camera_anchor, camera.global_position)
@@ -2020,6 +2026,8 @@ func start_run() -> void:
 func toggle_pause() -> void:
 	if flight != null:
 		flight.set_paused(not flight.paused)
+		if flight.paused:
+			audio.reset_vehicle_effects()
 		hud.show_overlay("flight_pause" if flight.paused else "flight")
 		_update_flight_hud(not flight.paused and not flight.crashed and flight.uses_road_controls())
 		return
@@ -2112,6 +2120,10 @@ func _apply_driving_preferences() -> void:
 	car.set_effect_intensity(_effect_intensity)
 	if track is PortAlder:
 		track.crash_effect_intensity = _effect_intensity
+	if flight != null:
+		flight.motion_scale = _motion_scale
+		flight.effect_intensity = _effect_intensity
+		flight.world.crash_effect_intensity = _effect_intensity
 	audio.set_volume(values[&"audio_volume"] / 100.0)
 	audio.score.configure(values[&"music_volume"] / 100.0, values[&"dynamic_music"] > 0)
 	hud.set_preferences(_driving_preferences)
@@ -2206,7 +2218,14 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 		elif service.get("rough_ride", false):
 			hud.show_message("CAREFUL!  ·  ROUGH RIDE")
 	var previous_damage := car.damage
+	var contact := car._impact_contact
 	car.resolve_free_drive_impact(effective_strength, target, normal)
+	if track is PortAlder and not target.has_method(&"apply_crash_impact") and effective_strength / car.mass >= 2.6 and contact.is_finite():
+		(track as PortAlder).spawn_impact_feedback(contact, normal, car.damage >= 1.0)
+	var cue_name := String(car._impact_cue)
+	if cue_name.ends_with("_break") or car._impact_cue == &"wall_collapse":
+		_apply_impact_kick(normal, 0.24)
+		_impact_strength = maxf(_impact_strength, 0.85)
 	if car.damage > previous_damage:
 		hud.set_free_drive_damage(car.damage)
 		if car.damage >= 1.0:
@@ -2223,13 +2242,21 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 func _on_collision(impact: float, direction: Vector3) -> void:
 	if not running or impact < 0.7:
 		return
-	_impact_offset += direction * clampf(impact * 0.014, 0.0, 0.28)
+	_apply_impact_kick(direction, clampf(impact * 0.020, 0.03, 0.24))
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
 	if absf(direction.y) < 0.6:
 		if duty != null:
 			duty.register_impact(impact)
 		elif lesson != null:
 			lesson.failure = "COLLISION"
+
+
+func _apply_impact_kick(direction: Vector3, amount: float) -> void:
+	var axis := direction.normalized() if direction.length_squared() > 0.0001 else car.global_basis.z
+	if _impact_offset.length() < amount:
+		_impact_offset = axis * amount
+	else:
+		_impact_offset = (_impact_offset + axis * amount * 0.35).limit_length(0.32)
 
 
 func _stop_driving_feedback() -> void:

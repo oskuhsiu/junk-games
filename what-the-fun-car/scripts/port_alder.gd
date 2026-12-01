@@ -19,6 +19,8 @@ const ISLAND_SURFACE_Y := -0.04
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
 const CRASH_BURST_LIMIT := 6
+const IMPACT_BURST_LIMIT := 8
+const FLASH_LIMIT := 8
 const BREAK_THRESHOLDS := {"cone": 4400.0, "sign": 6600.0, "tire": 8800.0, "crate": 13200.0, "drum": 16500.0}
 const PROP_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const CROSSINGS := [
@@ -91,6 +93,208 @@ class CrashChips extends MultiMeshInstance3D:
 		hide()
 
 
+class ImpactBurst extends Node3D:
+	const MAX_SPARKS := 16
+	const HIT_SPARKS := 6
+	const SPARK_DIRS: Array[Vector3] = [
+		Vector3(-0.35, 0.55, 1.0), Vector3(0.42, 0.48, 1.0), Vector3(-0.18, 0.82, 0.85),
+		Vector3(0.58, 0.15, 0.92), Vector3(-0.62, 0.22, 0.88), Vector3(0.12, -0.25, 1.05),
+		Vector3(-0.85, 0.65, 0.72), Vector3(0.88, 0.58, 0.68), Vector3(0.0, 1.15, 0.55),
+		Vector3(-0.98, 0.10, 0.45), Vector3(1.02, -0.08, 0.42), Vector3(-0.52, 0.95, 0.48),
+		Vector3(0.55, 0.92, 0.50), Vector3(-0.75, -0.28, 0.68), Vector3(0.72, -0.32, 0.70),
+		Vector3(0.22, 1.05, 0.25)
+	]
+	const SPARK_SPEEDS: Array[float] = [
+		9.5, 11.2, 8.8, 10.4, 9.0, 12.0, 14.2, 13.6,
+		15.8, 11.8, 12.6, 16.5, 15.0, 10.8, 11.4, 17.2
+	]
+	var sparks := MultiMeshInstance3D.new()
+	var core := MeshInstance3D.new()
+	var light := OmniLight3D.new()
+	var _core_material := StandardMaterial3D.new()
+	var _age := 0.0
+	var _life := 0.24
+	var _core_life := 0.085
+	var _light_life := 0.09
+	var _peak_energy := 2.6
+	var _core_min := 0.22
+	var _core_max := 0.78
+	var _speed_scale := 1.0
+	var _spark_scale := 1.0
+	var _gravity := 18.0
+	var _local_down := Vector3.DOWN
+
+	func _init(spark_mesh: Mesh, core_mesh: Mesh) -> void:
+		sparks.name = "Sparks"
+		sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sparks.multimesh = MultiMesh.new()
+		sparks.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		sparks.multimesh.use_colors = true
+		sparks.multimesh.instance_count = MAX_SPARKS
+		sparks.multimesh.mesh = spark_mesh
+		sparks.multimesh.custom_aabb = AABB(Vector3(-8, -8, -8), Vector3(16, 16, 16))
+		add_child(sparks)
+		_core_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_core_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_core_material.albedo_color = Color(1.0, 0.96, 0.80, 0.94)
+		core.name = "FlashCore"
+		core.mesh = core_mesh
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		core.material_override = _core_material
+		add_child(core)
+		light.name = "FlashLight"
+		light.shadow_enabled = false
+		light.light_color = Color(1.0, 0.80, 0.46)
+		light.omni_attenuation = 1.6
+		add_child(light)
+		stop()
+
+	func burst(point: Vector3, direction: Vector3, kill: bool, intensity: float) -> void:
+		var outward := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.UP
+		var ref_up := Vector3.RIGHT if absf(outward.y) > 0.96 else Vector3.UP
+		global_transform = Transform3D(Basis.looking_at(-outward, ref_up), point)
+		_local_down = global_basis.inverse() * Vector3.DOWN
+		var target_count := MAX_SPARKS if kill else HIT_SPARKS
+		var count := clampi(ceili(target_count * intensity), 1, target_count)
+		_life = 0.44 if kill else 0.24
+		_core_life = 0.14 if kill else 0.085
+		_light_life = 0.18 if kill else 0.09
+		_peak_energy = (6.2 if kill else 2.6) * intensity
+		light.omni_range = 15.0 if kill else 7.5
+		_core_min = 0.42 if kill else 0.22
+		_core_max = 1.65 if kill else 0.78
+		_speed_scale = 1.25 if kill else 0.95
+		_spark_scale = 1.32 if kill else 0.88
+		_gravity = 21.0 if kill else 18.0
+		_core_material.albedo_color = Color(1.0, 0.98, 0.86, 0.96) if kill else Color(1.0, 0.96, 0.78, 0.92)
+		sparks.multimesh.visible_instance_count = count
+		for i in count:
+			var tint := Color(1.0, 0.97, 0.76)
+			if i >= 10:
+				tint = Color(1.0, 0.48, 0.20)
+			elif i >= 4:
+				tint = Color(1.0, 0.76, 0.30)
+			sparks.multimesh.set_instance_color(i, tint)
+		_age = 0.0
+		_physics_process(0.0)
+		show()
+		set_physics_process(true)
+
+	func _physics_process(delta: float) -> void:
+		_age += delta
+		if _age >= _life:
+			stop()
+			return
+		var fade := 1.0 - smoothstep(_life * 0.45, _life, _age)
+		for i in sparks.multimesh.visible_instance_count:
+			var base_vel := SPARK_DIRS[i].normalized() * (SPARK_SPEEDS[i] * _speed_scale)
+			var offset := base_vel * _age + _local_down * (0.5 * _gravity * _age * _age)
+			var vel := base_vel + _local_down * (_gravity * _age)
+			var heading := vel.normalized() if vel.length_squared() > 0.0001 else Vector3.BACK
+			var ref_up := Vector3.RIGHT if absf(heading.y) > 0.96 else Vector3.UP
+			var size := _spark_scale * fade
+			var streak := Vector3(size, size, size * clampf(vel.length() * 0.11, 0.65, 2.2))
+			sparks.multimesh.set_instance_transform(i, Transform3D(Basis.looking_at(-heading, ref_up).scaled_local(streak), offset))
+		var core_t := _age / _core_life
+		core.visible = core_t < 1.0
+		if core.visible:
+			core.scale = Vector3.ONE * lerpf(_core_min, _core_max, clampf(core_t, 0.0, 1.0))
+			_core_material.albedo_color.a = 0.94 * (1.0 - core_t * core_t)
+		var light_t := _age / _light_life
+		light.visible = light_t < 1.0 and _peak_energy > 0.0
+		light.light_energy = _peak_energy * pow(maxf(0.0, 1.0 - light_t), 2.0) if light.visible else 0.0
+
+	func stop() -> void:
+		set_physics_process(false)
+		sparks.multimesh.visible_instance_count = 0
+		core.visible = false
+		light.light_energy = 0.0
+		light.visible = false
+		hide()
+
+
+class TargetFlash extends Node3D:
+	var shell := MeshInstance3D.new()
+	var owner_id := 0
+	var _material := StandardMaterial3D.new()
+	var _meshes: Array[MeshInstance3D] = []
+	var _age := 0.0
+	var _duration := 0.06
+	var _peak_alpha := 0.88
+
+	func _init(box_mesh: Mesh) -> void:
+		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_material.albedo_color = Color(1.0, 0.99, 0.95, 0.88)
+		shell.name = "FlashShell"
+		shell.mesh = box_mesh
+		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shell.material_override = _material
+		add_child(shell)
+		stop()
+
+	func flash_node(target: Node3D, duration: float, kill: bool) -> void:
+		stop()
+		owner_id = target.get_instance_id()
+		_collect_meshes(target)
+		if _meshes.is_empty():
+			owner_id = 0
+			return
+		_duration = duration
+		_peak_alpha = 0.96 if kill else 0.88
+		_material.albedo_color = Color(1.0, 0.99, 0.95, _peak_alpha)
+		for mesh in _meshes:
+			mesh.material_overlay = _material
+		_age = 0.0
+		shell.visible = false
+		show()
+		set_physics_process(true)
+
+	func flash_box(pose: Transform3D, box_size: Vector3, duration: float, kill: bool, target_id := 0) -> void:
+		stop()
+		owner_id = target_id
+		_duration = duration
+		_peak_alpha = 0.92 if kill else 0.78
+		_material.albedo_color = Color(1.0, 0.99, 0.95, _peak_alpha)
+		global_transform = pose
+		shell.scale = box_size
+		shell.visible = true
+		_age = 0.0
+		show()
+		set_physics_process(true)
+
+	func _collect_meshes(node: Node) -> void:
+		if node.has_meta(&"skip_hit_flash"):
+			return
+		if node is MeshInstance3D:
+			var mesh := node as MeshInstance3D
+			if mesh.visible:
+				_meshes.append(mesh)
+		for child in node.get_children():
+			_collect_meshes(child)
+
+	func _physics_process(delta: float) -> void:
+		_age += delta
+		if _age >= _duration:
+			stop()
+			return
+		var progress := _age / _duration
+		_material.albedo_color.a = _peak_alpha * (1.0 - smoothstep(0.62, 1.0, progress))
+
+	func stop() -> void:
+		set_physics_process(false)
+		for mesh in _meshes:
+			if is_instance_valid(mesh) and mesh.material_overlay == _material:
+				mesh.material_overlay = null
+		_meshes.clear()
+		owner_id = 0
+		shell.visible = false
+		hide()
+
+	func _exit_tree() -> void:
+		stop()
+
+
 class WreckPiece:
 	var mesh: ArrayMesh
 	var shape: ConvexPolygonShape3D
@@ -133,9 +337,18 @@ class RoadProp extends RigidBody3D:
 		var radius := Vector2(pose.origin.x, pose.origin.z).length() + 1.5
 		render_batch.visibility_range_end = maxf(render_batch.visibility_range_end, PROP_DRAW_DISTANCE + radius)
 
-	func apply_crash_impact(strength: float, _direction: Vector3, _point: Vector3) -> StringName:
+	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 		var kind: String = get_meta("kind")
-		if not broken and strength >= break_threshold:
+		var parent := get_parent()
+		var will_break := not broken and strength >= break_threshold
+		if parent != null and parent.has_method(&"spawn_impact_feedback"):
+			if not broken:
+				var center := global_transform * render_mesh_bounds.get_center()
+				var box_size := render_mesh_bounds.size + Vector3.ONE * 0.08
+				parent.spawn_impact_feedback(point, -direction, will_break, self, box_size, Transform3D(global_basis, center))
+			else:
+				parent.spawn_impact_feedback(point, -direction, false, wreck_mesh)
+		if will_break:
 			broken = true
 			_scatter.call_deferred()
 			return StringName(kind + "_break")
@@ -202,6 +415,13 @@ var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
 var _crash_chip_meshes: Dictionary[Color, ArrayMesh] = {}
 var _crash_bursts: Array[CrashChips] = []
 var _next_crash_burst := 0
+var _spark_mesh: BoxMesh
+var _core_mesh: SphereMesh
+var _flash_box_mesh: BoxMesh
+var _impact_bursts: Array[ImpactBurst] = []
+var _next_impact_burst := 0
+var _target_flashes: Array[TargetFlash] = []
+var _next_target_flash := 0
 var crash_effect_intensity := 1.0:
 	set(value):
 		crash_effect_intensity = value
@@ -813,10 +1033,76 @@ func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: f
 	burst.scatter(_crash_chip_meshes[tint], point, direction, size, ceili(CrashChips.VELOCITIES.size() * crash_effect_intensity))
 
 
+func spawn_impact_feedback(point: Vector3, direction: Vector3, kill := false, flash_target: Node3D = null, flash_size := Vector3.ZERO, flash_pose := Transform3D.IDENTITY) -> void:
+	if is_zero_approx(crash_effect_intensity):
+		return
+	if _spark_mesh == null:
+		_spark_mesh = BoxMesh.new()
+		_spark_mesh.size = Vector3(0.08, 0.08, 0.56)
+		var spark_material := StandardMaterial3D.new()
+		spark_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		spark_material.vertex_color_use_as_albedo = true
+		_spark_mesh.material = spark_material
+		_core_mesh = SphereMesh.new()
+		_core_mesh.radius = 0.5
+		_core_mesh.height = 1.0
+		_core_mesh.radial_segments = 10
+		_core_mesh.rings = 5
+		_flash_box_mesh = BoxMesh.new()
+		_flash_box_mesh.size = Vector3.ONE
+	if _next_impact_burst == _impact_bursts.size():
+		var impact_burst := ImpactBurst.new(_spark_mesh, _core_mesh)
+		impact_burst.name = "ImpactBurst%d" % _next_impact_burst
+		add_child(impact_burst)
+		impact_burst.add_to_group(&"impact_feedback")
+		_impact_bursts.append(impact_burst)
+	var burst := _impact_bursts[_next_impact_burst]
+	_next_impact_burst = (_next_impact_burst + 1) % IMPACT_BURST_LIMIT
+	burst.burst(point, direction, kill, crash_effect_intensity)
+	if flash_target == null and flash_size == Vector3.ZERO:
+		return
+	flash_target_visual(flash_target, kill, flash_size, flash_pose)
+
+
+func flash_target_visual(flash_target: Node3D, kill := false, flash_size := Vector3.ZERO, flash_pose := Transform3D.IDENTITY) -> void:
+	if is_zero_approx(crash_effect_intensity):
+		return
+	if _flash_box_mesh == null:
+		_flash_box_mesh = BoxMesh.new()
+		_flash_box_mesh.size = Vector3.ONE
+	var owner_id := flash_target.get_instance_id() if flash_target != null else 0
+	var flash: TargetFlash
+	if owner_id != 0:
+		for candidate in _target_flashes:
+			if candidate.owner_id == owner_id:
+				flash = candidate
+				break
+	if flash == null:
+		if _next_target_flash == _target_flashes.size():
+			var created := TargetFlash.new(_flash_box_mesh)
+			created.name = "TargetFlash%d" % _next_target_flash
+			add_child(created)
+			created.add_to_group(&"impact_feedback")
+			_target_flashes.append(created)
+		flash = _target_flashes[_next_target_flash]
+		_next_target_flash = (_next_target_flash + 1) % FLASH_LIMIT
+	var duration := 0.095 if kill else 0.06
+	if flash_size != Vector3.ZERO:
+		flash.flash_box(flash_pose, flash_size, duration, kill, owner_id)
+	elif flash_target != null:
+		flash.flash_node(flash_target, duration, kill)
+
+
 func _clear_crash_debris() -> void:
 	for burst in _crash_bursts:
 		burst.stop()
 	_next_crash_burst = 0
+	for impact_burst in _impact_bursts:
+		impact_burst.stop()
+	_next_impact_burst = 0
+	for flash in _target_flashes:
+		flash.stop()
+	_next_target_flash = 0
 
 
 func _build_wreckage() -> Dictionary:

@@ -3,6 +3,7 @@ extends Node3D
 signal ground_impact
 signal attack_impact(strength: float, cue: StringName)
 signal cannon_fired
+signal bomb_dropped
 
 enum Phase { AIRBORNE, LANDING, DRIVING, TAKEOFF }
 
@@ -40,6 +41,16 @@ var plane: CharacterBody3D
 var landmarks: Landmarks
 var paused := false
 var crashed := false
+var motion_scale := 1.0:
+	set(value):
+		motion_scale = value
+		if is_zero_approx(value):
+			_reset_camera_kick()
+var effect_intensity := 1.0:
+	set(value):
+		effect_intensity = value
+		if _weapons != null:
+			_weapons.effect_intensity = value
 var opposite_bottom: bool:
 	get:
 		return _tabletop_edge if _tabletop and not _driving else controls.opposite_bottom
@@ -80,6 +91,10 @@ var _obstacle_contacts: Dictionary = {}
 var _weapons: Weapons
 var _attack_held := false
 var _attack_queued := false
+var _camera_kick_dir := Vector3.ZERO
+var _camera_kick_amp := 0.0
+var _camera_kick_age := 0.0
+var _camera_kick_duration := 0.08
 
 
 func _ready() -> void:
@@ -111,11 +126,17 @@ func _ready() -> void:
 		_chase_scale = vehicle.chase_scale
 		_weapons = Weapons.new()
 		_weapons.name = "FlightWeapons"
+		_weapons.world = world
+		_weapons.muzzle_anchor = plane
+		_weapons.effect_intensity = effect_intensity
 		_weapons.collision_mask = _flight_mask
 		_weapons.exclusions = _flight_exclusions
 		_weapons.impact.connect(attack_impact.emit)
 		_weapons.cannon_fired.connect(cannon_fired.emit)
+		_weapons.bomb_dropped.connect(bomb_dropped.emit)
+		_weapons.weapon_feedback.connect(_on_weapon_feedback)
 		add_child(_weapons)
+		vehicle.collision_event.connect(_on_vehicle_collision)
 	_burst = Crash.new()
 	_burst.name = "CrashBurst"
 	if bird != null:
@@ -139,6 +160,8 @@ func _ready() -> void:
 
 func release_vehicle() -> void:
 	if vehicle != null:
+		if vehicle.collision_event.is_connected(_on_vehicle_collision):
+			vehicle.collision_event.disconnect(_on_vehicle_collision)
 		vehicle.end_flight_drive()
 		if vehicle.model.get_parent() == plane:
 			vehicle.model.reparent(vehicle, false)
@@ -262,6 +285,7 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		_aim_camera()
 		return
+	_step_camera_kick(delta)
 	var attack_pressed := _attack_queued
 	_attack_queued = false
 	if _weapons != null:
@@ -509,7 +533,14 @@ func _sweep_obstacles(collision: KinematicCollision3D, previous_basis: Basis, de
 		if not _obstacle_contacts.has(id):
 			var hit := impacts[id]
 			var index: int = hit.index
-			vehicle.apply_flight_impact(hit.speed, collision.get_collider(index), collision.get_normal(index), collision.get_position(index))
+			var hit_target := collision.get_collider(index) as PhysicsBody3D
+			var hit_normal := collision.get_normal(index)
+			var hit_point := collision.get_position(index)
+			vehicle.apply_flight_impact(hit.speed, hit_target, hit_normal, hit_point)
+			if hit_target != null and not hit_target.has_method(&"apply_crash_impact") and hit.speed >= 2.6:
+				world.spawn_impact_feedback(hit_point, hit_normal, vehicle.damage >= 1.0)
+			if hit.speed >= 2.0:
+				_apply_camera_kick(hit_normal, clampf(hit.speed * 0.015, 0.08, 0.34) * _chase_scale, 0.11)
 			if vehicle.damage >= 1.0:
 				return
 	for index in collision.get_collision_count():
@@ -683,7 +714,7 @@ func _chase_camera(check_sight: bool) -> void:
 	var forward := -body.global_basis.z
 	var heading := Vector3(forward.x, 0.0, forward.z).normalized()
 	var centre := body.global_position
-	var eye := centre + (-heading * 10.0 + Vector3.UP * (4.0 - 2.5 * forward.y)) * _chase_scale
+	var eye := centre + (-heading * 10.0 + Vector3.UP * (4.0 - 2.5 * forward.y)) * _chase_scale + _camera_kick_offset()
 	if check_sight:
 		var obstruction := _ground_ray(centre, eye, _flight_mask)
 		if not obstruction.is_empty():
@@ -691,6 +722,57 @@ func _chase_camera(check_sight: bool) -> void:
 	camera.global_position = eye
 	_camera_target = centre + (forward * 2.3 + Vector3.UP * 0.42) * _chase_scale
 	_aim_camera()
+
+
+func _on_weapon_feedback(kind: StringName, direction: Vector3, intensity: float) -> void:
+	match kind:
+		&"cannon":
+			_apply_camera_kick(direction, 0.09 * _chase_scale * intensity, 0.075)
+		&"bomb_drop":
+			_apply_camera_kick(direction, 0.12 * _chase_scale * intensity, 0.09)
+		&"kill":
+			_apply_camera_kick(direction, 0.17 * _chase_scale * intensity, 0.09)
+		&"blast":
+			_apply_camera_kick(direction, 0.38 * _chase_scale * intensity, 0.13)
+
+
+func _on_vehicle_collision(impact: float, direction: Vector3) -> void:
+	if not _driving or paused or impact < 0.7:
+		return
+	_apply_camera_kick(direction, clampf(impact * 0.018, 0.04, 0.24) * _chase_scale, 0.085)
+
+
+func _apply_camera_kick(direction: Vector3, amplitude: float, duration: float) -> void:
+	if is_zero_approx(motion_scale) or amplitude <= 0.0:
+		return
+	var scaled := amplitude * motion_scale
+	if scaled < _camera_kick_offset().length() * 0.85:
+		return
+	_camera_kick_dir = direction.normalized() if direction.length_squared() > 0.0001 else plane.global_basis.z
+	_camera_kick_amp = scaled
+	_camera_kick_age = 0.0
+	_camera_kick_duration = duration
+
+
+func _step_camera_kick(delta: float) -> void:
+	if _camera_kick_amp <= 0.0:
+		return
+	_camera_kick_age += delta
+	if _camera_kick_age >= _camera_kick_duration:
+		_reset_camera_kick()
+
+
+func _camera_kick_offset() -> Vector3:
+	if _camera_kick_amp <= 0.0 or _camera_kick_age >= _camera_kick_duration:
+		return Vector3.ZERO
+	var t := _camera_kick_age / _camera_kick_duration
+	return _camera_kick_dir * (_camera_kick_amp * (1.0 - t) * (1.0 - t))
+
+
+func _reset_camera_kick() -> void:
+	_camera_kick_dir = Vector3.ZERO
+	_camera_kick_amp = 0.0
+	_camera_kick_age = 0.0
 
 
 func _aim_camera() -> void:
@@ -757,6 +839,7 @@ func restart(reset_scenery := false) -> void:
 	_obstacle_contacts.clear()
 	_attack_held = false
 	_attack_queued = false
+	_reset_camera_kick()
 	plane.collision_mask = _flight_mask
 	plane.transform = Transform3D(Basis.IDENTITY, start)
 	plane.reset_physics_interpolation()

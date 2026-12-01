@@ -9,6 +9,15 @@ const Crossings = preload("res://scripts/alder_rail_crossings.gd")
 const Look = preload("res://scripts/alder_rail_look.gd")
 const RailHud = preload("res://scripts/alder_rail_hud.gd")
 const Service = preload("res://scripts/alder_rail_service.gd")
+const CHASE_OFFSET_LOCAL := Vector3(2.0, 10.8, 14.5)
+const CHASE_OFFSET_EXPRESS := Vector3(2.5, 12.5, 17.0)
+const CHASE_ZOOM_DEFAULT := 1.0
+const CHASE_ZOOM_MIN := 0.55
+const CHASE_ZOOM_MAX := 2.2
+const CHASE_ZOOM_STEP := 1.2
+const CHASE_ZOOM_WHEEL_FACTOR := 1.15
+const PLATFORM_STOP_LIMIT := 12.0
+const BOARDING_ALIGN_DISTANCE := 8.5
 
 var controls: MotionControls
 var network := Network.new()
@@ -23,10 +32,12 @@ var speed_mps := 0.0
 var reverse := false
 var paused := false
 var cab_view := false
+var chase_zoom := CHASE_ZOOM_DEFAULT
 var drive_notch := 0
 var service := Service.new()
 var _train_spec: Dictionary
 var _people: Dictionary[int, Node3D] = {}
+var _pinch_contacts: Dictionary[int, Vector2] = {}
 
 
 func _ready() -> void:
@@ -56,6 +67,8 @@ func _ready() -> void:
 	hud.points_requested.connect(_throw_points)
 	hud.horn_requested.connect(_horn)
 	hud.view_requested.connect(_change_view)
+	hud.zoom_in_requested.connect(_step_chase_zoom.bind(-1))
+	hud.zoom_out_requested.connect(_step_chase_zoom.bind(1))
 	hud.pause_requested.connect(_pause)
 	hud.restart_requested.connect(_restart)
 	hud.center_requested.connect(_centre_view)
@@ -131,7 +144,8 @@ func _update_camera() -> void:
 		sight = (leading.basis.z if reverse else -leading.basis.z) + Vector3.DOWN * 0.055
 	else:
 		var trailing := stock.locomotive.global_transform if reverse else stock.tail_car.global_transform
-		var chase := Vector3(3.2, 17.5, -23.0 if reverse else 23.0) if express else Vector3(2.5, 15.0, -20.0 if reverse else 20.0)
+		var offset := CHASE_OFFSET_EXPRESS if express else CHASE_OFFSET_LOCAL
+		var chase := Vector3(offset.x, offset.y, -offset.z if reverse else offset.z) * chase_zoom
 		eye = trailing * chase
 		var focus := trailing.origin.lerp(leading.origin, 0.5) + Vector3.UP
 		sight = focus - eye
@@ -158,7 +172,26 @@ func _horn() -> void:
 func _change_view() -> void:
 	if not paused:
 		cab_view = not cab_view
+		_pinch_contacts.clear()
+		_sync_zoom_hud()
 		_sync_train()
+
+
+func _step_chase_zoom(direction: int) -> void:
+	if paused or cab_view:
+		return
+	_set_chase_zoom(chase_zoom * pow(CHASE_ZOOM_STEP, float(direction)))
+
+
+func _set_chase_zoom(value: float) -> void:
+	chase_zoom = clampf(value, CHASE_ZOOM_MIN, CHASE_ZOOM_MAX)
+	_sync_zoom_hud()
+	_update_camera()
+
+
+func _sync_zoom_hud() -> void:
+	if hud != null:
+		hud.set_chase_zoom(not cab_view, chase_zoom > CHASE_ZOOM_MIN + 0.001, chase_zoom < CHASE_ZOOM_MAX - 0.001)
 
 
 func _pause() -> void:
@@ -167,6 +200,8 @@ func _pause() -> void:
 
 func set_paused(value: bool) -> void:
 	paused = value
+	if paused:
+		_pinch_contacts.clear()
 	landscape.set_active(not paused)
 	crossings.set_active(not paused)
 	hud.set_paused(paused)
@@ -177,12 +212,15 @@ func _restart() -> void:
 	network.reset()
 	speed_mps = 0.0
 	drive_notch = 0
+	chase_zoom = CHASE_ZOOM_DEFAULT
+	_pinch_contacts.clear()
 	service.reset(network.stations)
 	stock.set_doors_open(false)
 	reverse = false
 	set_paused(false)
 	controls.sample(0.0)
 	look.center()
+	_sync_zoom_hud()
 	_sync_train()
 	crossings.listener_position = camera.global_position
 	crossings.reset(network)
@@ -218,6 +256,39 @@ func _centre_view() -> void:
 	hud.toast("VIEW CENTRED")
 
 
+func _input(event: InputEvent) -> void:
+	if paused or cab_view:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var direction := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			var factor: float = event.factor if event.factor > 0.0 else 1.0
+			_set_chase_zoom(chase_zoom * pow(CHASE_ZOOM_WHEEL_FACTOR, direction * factor))
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMagnifyGesture and event.factor > 0.0:
+		_set_chase_zoom(chase_zoom / event.factor)
+		get_viewport().set_input_as_handled()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.canceled or not event.pressed:
+			_pinch_contacts.erase(event.index)
+			return
+		if not paused and not cab_view and _pinch_contacts.size() < 2:
+			_pinch_contacts[event.index] = event.position
+	elif event is InputEventScreenDrag and event.device != InputEvent.DEVICE_ID_EMULATION and _pinch_contacts.has(event.index):
+		if not paused and not cab_view and _pinch_contacts.size() == 2:
+			var fingers := _pinch_contacts.keys()
+			var other: int = fingers[1] if fingers[0] == event.index else fingers[0]
+			var anchor: Vector2 = _pinch_contacts[other]
+			var old_span := maxf(1.0, _pinch_contacts[event.index].distance_to(anchor))
+			var new_span := maxf(1.0, event.position.distance_to(anchor))
+			_set_chase_zoom(chase_zoom * old_span / new_span)
+			get_viewport().set_input_as_handled()
+		_pinch_contacts[event.index] = event.position
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
@@ -229,6 +300,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_F: _throw_points()
 		KEY_H, KEY_B: _horn()
 		KEY_C: _change_view()
+		KEY_EQUAL, KEY_KP_ADD: _step_chase_zoom(-1)
+		KEY_MINUS, KEY_KP_SUBTRACT: _step_chase_zoom(1)
 		KEY_ESCAPE, KEY_P: _pause()
 		KEY_R: _restart()
 		KEY_T: _centre_view()
@@ -246,7 +319,7 @@ func set_drive_notch(notch: int) -> void:
 func _platform_station() -> Network.Station:
 	var location: Vector2 = network.location_at()
 	for station in network.stations:
-		if station.edge == int(location.x) and absf(station.stop_m - location.y) <= 8.0:
+		if station.edge == int(location.x) and absf(station.stop_m - location.y) <= PLATFORM_STOP_LIMIT:
 			return station
 	return null
 
@@ -266,7 +339,7 @@ func _toggle_doors() -> void:
 			return
 		var sill := Vector2(stock.door_sill.global_position.x, stock.door_sill.global_position.z)
 		var mouth: Vector3 = landscape.queue_mouth(station.id)
-		service.open(station.id, sill.distance_to(Vector2(mouth.x, mouth.z)) <= 2.8)
+		service.open(station.id, sill.distance_to(Vector2(mouth.x, mouth.z)) <= BOARDING_ALIGN_DISTANCE)
 		drive_notch = 0
 		stock.set_doors_open(true)
 	_update_service()

@@ -258,7 +258,50 @@ func _verify_curbs_and_runways() -> bool:
 	var ground_shape := ground_body.get_child(0).shape as BoxShape3D
 	_check(is_equal_approx(terrain.get_aabb().size.x, 1400.0) and is_equal_approx(terrain.get_aabb().size.z, 1400.0) and ground_shape.size == Vector3(1400, 2, 1400), "Expanded asphalt mesh and ground collider measure fourteen hundred metres per side")
 	var sidewalk := _ray(Vector3(79, 8, 112), Vector3(79, -0.1, 112))
-	_check(sidewalk.get("collider") == city.get_node("CitySidewalkBody") and is_equal_approx(sidewalk.position.y, 0.09), "Raised sidewalks have a physical nine-centimetre curb")
+	_check(city.get_node("CitySidewalks") is MeshInstance3D and city.get_node("CityCurbs") is MeshInstance3D and city.get_node_or_null("CitySidewalkBody") == null and sidewalk.get("collider") == ground_body and absf((sidewalk.position as Vector3).y) < 0.001, "Sidewalks remain visually raised without a curb-edge collision wall")
+	var sweep_exclusions := static_exclusions.duplicate()
+	for parked in city.actors.parked_bodies:
+		sweep_exclusions.append(parked.get_rid())
+	var curb_box := BoxShape3D.new()
+	curb_box.size = Vector3(1.8, 1.35, 3.6)
+	var curb_sweeps := 0
+	var curb_blocked := 0
+	for edge in Roads.edges():
+		if edge.road_class == "alley" or edge.length < 40.0:
+			continue
+		var sample := Roads.sample_edge(edge, float(edge.length) * 0.5)
+		for side: float in [-1.0, 1.0]:
+			var outward: Vector2 = sample.right * side
+			var walk_point: Vector2 = sample.pos + outward * (float(edge.width) * 0.5 + 1.0)
+			if CityLayout.curb_reserved(walk_point, 3.0) or CityLayout.landmark_reserved(walk_point, 3.0):
+				continue
+			var road_point: Vector2 = sample.pos + outward * (float(edge.width) * 0.5 - 2.0)
+			var curb_query := PhysicsShapeQueryParameters3D.new()
+			curb_query.shape = curb_box
+			curb_query.collision_mask = 1
+			curb_query.exclude = sweep_exclusions
+			curb_query.transform = Transform3D(Basis(Vector3.UP, atan2(-outward.x, -outward.y)), Vector3(road_point.x, 0.68, road_point.y))
+			curb_query.motion = Vector3(outward.x, 0.0, outward.y) * 2.0
+			curb_sweeps += 1
+			if space.cast_motion(curb_query)[0] < 1.0:
+				curb_blocked += 1
+	_check(curb_sweeps >= 100 and curb_blocked == 0, "Road-to-sidewalk curbs across the map have no invisible walls", {"sweeps": curb_sweeps, "blocked": curb_blocked})
+	var pier_road: Vector2 = Roads.node_by_id("harbor_pier").pos
+	var beacon_pos := (city.get_node("HarborfrontBay/HarborPier/HarborBeacon") as Node3D).global_position
+	var pier_dir := Vector2(beacon_pos.x - pier_road.x, beacon_pos.z - pier_road.y).normalized()
+	var pier_query := PhysicsShapeQueryParameters3D.new()
+	pier_query.shape = curb_box
+	pier_query.collision_mask = 1
+	pier_query.exclude = sweep_exclusions
+	pier_query.transform = Transform3D(Basis(Vector3.UP, atan2(-pier_dir.x, -pier_dir.y)), Vector3(pier_road.x, 0.68, pier_road.y))
+	pier_query.motion = Vector3(pier_dir.x, 0.0, pier_dir.y) * 38.0
+	_check(space.cast_motion(pier_query)[0] >= 1.0, "Harborfront sidewalk and pier deck allow unobstructed vehicle entry")
+	await _place_at(Vector3(68.0, 0.76, 112.0), -PI * 0.5)
+	await _accelerate(85)
+	_check(game.car.global_position.x > 74.0 and game.car.grounded and game.car.damage == 0.0, "Car drives smoothly over the sidewalk curb without crashing", {"pos": str(game.car.global_position), "damage": game.car.damage})
+	await _place_at(Vector3(-24.0, 0.76, 56.0), 0.0)
+	await _accelerate(135)
+	_check(game.car.global_position.z < 36.0 and city.near_plaza_lookout(game.car.global_position) and game.car.grounded and game.car.damage == 0.0, "Car drives from Plaza Boulevard onto Metro Plaza lookout without hitting a curb wall", {"pos": str(game.car.global_position), "damage": game.car.damage})
 	return true
 
 

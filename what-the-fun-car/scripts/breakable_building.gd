@@ -55,6 +55,15 @@ func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> 
 	var ratio := strength / float(COLLAPSE[kind])
 	var stage := 3 if ratio >= 1.0 else (2 if ratio >= 0.56 else int(ratio >= 0.08))
 	var collapse := stage == 3 and stage > damage_stage
+	var major_break := collapse or (stage == 2 and stage > damage_stage)
+	var parent_track := _track()
+	if parent_track != null and parent_track.has_method(&"spawn_impact_feedback"):
+		var hit_point := point if point.is_finite() else global_position + Vector3.UP * (size.y * 0.5)
+		if damage_stage < 3:
+			var flash_pose := global_transform.translated_local(Vector3.UP * (size.y * 0.5))
+			parent_track.spawn_impact_feedback(hit_point, -direction, major_break, self, size + Vector3.ONE * 0.22, flash_pose)
+		else:
+			parent_track.spawn_impact_feedback(hit_point, -direction, false, damage_art)
 	if stage > damage_stage:
 		damage_stage = stage
 		_show_damage.call_deferred(stage, to_local(point), global_basis.inverse() * -direction)

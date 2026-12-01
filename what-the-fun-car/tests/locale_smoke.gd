@@ -178,7 +178,8 @@ func _verify_live_ui_and_persistence() -> void:
 	await _frames(3)
 	_check(game.railway != null, "Railway launches under Traditional Chinese")
 	var rail_hud = game.railway.hud
-	_check(rail_hud._door.text == "開門" and rail_hud._points.text == "道岔  ⇄", "Railway HUD buttons translate to Traditional Chinese", {"door": rail_hud._door.text, "points": rail_hud._points.text})
+	_check(rail_hud._door.text.is_empty() and rail_hud._door.accessibility_name == "開門", "Railway door icon has a Traditional Chinese action name", {"door": rail_hud._door.accessibility_name})
+	_check(rail_hud._points.text == "道岔  ⇄", "Railway points button translates to Traditional Chinese", {"points": rail_hud._points.text})
 	_check(rail_hud._station.text.begins_with("橡果小鎮"), "Railway HUD shows whimsical station name at spawn", {"station": rail_hud._station.text})
 	var found_zh_sign := false
 	for child in game.railway.landscape.get_children():

@@ -31,6 +31,7 @@ const SKIN_COLORS := [Color("f0c7a4"), Color("d8a47f"), Color("b47c58"), Color("
 class BreakableSignalPost extends StaticBody3D:
 	const BREAK_STRENGTH := 7000.0
 	const FALL_SECONDS := 0.45
+	const KILL_HITSTOP := 0.04
 
 	var track: Node3D
 	var visual: Node3D
@@ -42,6 +43,9 @@ class BreakableSignalPost extends StaticBody3D:
 	var _fall_direction := Vector3.ZERO
 	var _fall_angle := 0.0
 	var _fall_time := 0.0
+	var _hitstop := 0.0
+	var _shudder_time := 0.0
+	var _shudder_axis := Vector3.RIGHT
 
 	func add_hull(shape: Shape3D, center: Vector3) -> void:
 		var collider := CollisionShape3D.new()
@@ -51,6 +55,7 @@ class BreakableSignalPost extends StaticBody3D:
 		colliders.append(collider)
 
 	func add_lens(lens: MeshInstance3D) -> void:
+		lens.set_meta(&"skip_hit_flash", true)
 		visual.add_child(lens)
 		lenses.append(lens)
 		_live_materials.append(lens.material_override)
@@ -58,9 +63,21 @@ class BreakableSignalPost extends StaticBody3D:
 	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 		if broken:
 			return &""
+		var contact := point if point.is_finite() else global_position + Vector3.UP * 0.55
+		var local_push := (global_basis.inverse() * direction).slide(Vector3.UP).normalized()
+		if local_push.is_zero_approx():
+			local_push = Vector3.BACK
 		if strength < BREAK_STRENGTH:
+			_shudder_axis = Vector3.UP.cross(local_push)
+			if _shudder_axis.is_zero_approx():
+				_shudder_axis = Vector3.RIGHT
+			_shudder_time = 0.14
+			if track.has_method(&"spawn_impact_feedback"):
+				track.spawn_impact_feedback(contact, -direction, false, visual)
 			return &"sign_hit"
 		broken = true
+		_shudder_time = 0.0
+		_hitstop = KILL_HITSTOP
 		for collider in colliders:
 			collider.set_deferred(&"disabled", true)
 		var unlit := StandardMaterial3D.new()
@@ -69,33 +86,48 @@ class BreakableSignalPost extends StaticBody3D:
 		for lens in lenses:
 			lens.material_override = unlit
 		stump.show()
-		_fall_direction = (global_basis.inverse() * direction).slide(Vector3.UP).normalized()
-		if _fall_direction.is_zero_approx():
-			_fall_direction = Vector3.BACK
+		_fall_direction = local_push
 		var overhang := maxf(0.0, -5.0 * _fall_direction.x + 0.35 * absf(_fall_direction.z))
 		_fall_angle = minf(1.53, atan2(5.17, overhang))
-		var contact := point if point.is_finite() else global_position + Vector3.UP * 0.55
 		track.spawn_crash_debris(contact, global_basis * _fall_direction, Color("657278"), 0.24)
+		if track.has_method(&"spawn_impact_feedback"):
+			track.spawn_impact_feedback(contact, -direction, true, visual)
 		return &"sign_break"
 
 	func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
 		return apply_crash_impact(BREAK_STRENGTH, direction, point)
 
 	func step_fall(delta: float) -> void:
-		if not broken or _fall_time >= FALL_SECONDS:
+		if not broken:
+			if _shudder_time <= 0.0:
+				return
+			_shudder_time = maxf(0.0, _shudder_time - delta)
+			if _shudder_time <= 0.0:
+				visual.basis = Basis.IDENTITY
+			else:
+				var sway := sin(_shudder_time * 58.0) * 0.12 * (_shudder_time / 0.14)
+				visual.basis = Basis(_shudder_axis, sway)
 			return
-		_fall_time = minf(_fall_time + delta, FALL_SECONDS)
-		var t := _fall_time / FALL_SECONDS
+		var fall_span := FALL_SECONDS - KILL_HITSTOP
+		if _fall_time >= fall_span:
+			return
+		if _hitstop > 0.0:
+			_hitstop = maxf(0.0, _hitstop - delta)
+			return
+		_fall_time = minf(_fall_time + delta, fall_span)
+		var t := _fall_time / fall_span
 		var fall := t * t
 		visual.basis = Basis(Vector3.UP.cross(_fall_direction), _fall_angle * fall)
 		visual.position = Vector3.UP * (0.16 * fall) + _fall_direction * (0.36 * fall)
 
 	func reset() -> void:
+		_hitstop = 0.0
+		_shudder_time = 0.0
+		visual.transform = Transform3D.IDENTITY
 		if not broken:
 			return
 		broken = false
 		_fall_time = 0.0
-		visual.transform = Transform3D.IDENTITY
 		stump.hide()
 		for collider in colliders:
 			collider.set_deferred(&"disabled", false)
@@ -107,6 +139,7 @@ class VehicleDamage extends Node3D:
 	const DENT_STRENGTH := 4500.0
 	const CAR_WRECK_STRENGTH := 13500.0
 	const BUS_WRECK_STRENGTH := 28000.0
+	const KILL_HITSTOP := 0.05
 
 	var track: Node3D
 	var body: PhysicsBody3D
@@ -130,6 +163,11 @@ class VehicleDamage extends Node3D:
 	var _rest_tilt := Vector3.ZERO
 	var _settled := false
 	var _travel_hull: CylinderShape3D
+	var _hitstop := 0.0
+	var _shudder_time := 0.0
+	var _shudder_offset := Vector3.ZERO
+	var _shudder_tilt := Vector3.ZERO
+	var _base_chassis_rot := Vector3.ZERO
 
 	func cannon_strength() -> float:
 		return wreck_strength / 2.0 if wreck_strength == CAR_WRECK_STRENGTH else wreck_strength * 0.34
@@ -137,9 +175,6 @@ class VehicleDamage extends Node3D:
 	func apply_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 		if wrecked:
 			return &""
-		if strength < DENT_STRENGTH:
-			return &"drum_hit"
-		damage_ratio = minf(1.0, damage_ratio + strength / wreck_strength)
 		var contact := point if point.is_finite() else body.to_global(collider.position)
 		var push := direction.slide(Vector3.UP).normalized()
 		if push.is_zero_approx():
@@ -147,9 +182,18 @@ class VehicleDamage extends Node3D:
 		if push.is_zero_approx():
 			push = -body.global_basis.z
 		var local_push := body.global_basis.inverse() * push
+		if strength < DENT_STRENGTH:
+			_start_shudder(local_push, 0.55)
+			if track.has_method(&"spawn_impact_feedback"):
+				track.spawn_impact_feedback(contact, -push, false, chassis)
+			return &"drum_hit"
+		damage_ratio = minf(1.0, damage_ratio + strength / wreck_strength)
 		if damage_ratio >= 1.0:
 			wrecked = true
+			_shudder_time = 0.0
+			_hitstop = KILL_HITSTOP
 			collider.set_deferred(&"disabled", true)
+			chassis.position = Vector3.ZERO
 			chassis.scale = Vector3(0.88, 0.57, 0.80)
 			chassis.rotation = Vector3(local_push.z * 0.15, -0.09, -local_push.x * 0.19)
 			var charred := StandardMaterial3D.new()
@@ -171,10 +215,34 @@ class VehicleDamage extends Node3D:
 		else:
 			var crush := Vector3(0.08 + absf(local_push.x) * 0.16, 0.21, 0.08 + absf(local_push.z) * 0.18)
 			chassis.scale = Vector3.ONE - crush * damage_ratio
-			chassis.rotation = Vector3(local_push.z, 0.0, -local_push.x) * (0.11 * damage_ratio)
+			_base_chassis_rot = Vector3(local_push.z, 0.0, -local_push.x) * (0.11 * damage_ratio)
+			chassis.rotation = _base_chassis_rot
+			_start_shudder(local_push, 1.0)
 		_update_smoke()
 		track.spawn_crash_debris(contact, push, paint.albedo_color, 0.38 if wrecked else 0.17)
+		if track.has_method(&"spawn_impact_feedback"):
+			track.spawn_impact_feedback(contact, -push, wrecked, chassis)
 		return &"drum_break" if wrecked else &"drum_hit"
+
+	func _start_shudder(local_push: Vector3, scale_factor: float) -> void:
+		_hitstop = 0.025 * scale_factor
+		_shudder_time = 0.13
+		_shudder_offset = local_push * (0.20 * scale_factor)
+		_shudder_tilt = Vector3(local_push.z, 0.0, -local_push.x) * (0.08 * scale_factor)
+		chassis.position = _shudder_offset
+		chassis.rotation = _base_chassis_rot + _shudder_tilt
+
+	func step_shudder(delta: float) -> void:
+		if wrecked or _shudder_time <= 0.0:
+			return
+		if _hitstop > 0.0:
+			_hitstop = maxf(0.0, _hitstop - delta)
+			return
+		_shudder_time = maxf(0.0, _shudder_time - delta)
+		var factor := _shudder_time / 0.13
+		var spring := factor * factor
+		chassis.position = _shudder_offset * spring
+		chassis.rotation = _base_chassis_rot + _shudder_tilt * spring
 
 	func _update_smoke() -> void:
 		var intensity: float = track.crash_effect_intensity
@@ -223,6 +291,9 @@ class VehicleDamage extends Node3D:
 			return
 		if _settled:
 			_enable_wreck_hull()
+			return
+		if _hitstop > 0.0:
+			_hitstop = maxf(0.0, _hitstop - delta)
 			return
 		_velocity.y -= 14.0 * delta
 		var next := _sweep_wreck(body.global_position, body.global_position + _velocity * delta)
@@ -311,6 +382,12 @@ class VehicleDamage extends Node3D:
 		collider.set_deferred(&"disabled", false)
 
 	func reset() -> void:
+		_hitstop = 0.0
+		_shudder_time = 0.0
+		_shudder_offset = Vector3.ZERO
+		_shudder_tilt = Vector3.ZERO
+		_base_chassis_rot = Vector3.ZERO
+		chassis.transform = Transform3D.IDENTITY
 		if damage_ratio == 0.0:
 			return
 		damage_ratio = 0.0
@@ -318,7 +395,6 @@ class VehicleDamage extends Node3D:
 		body.transform = start_transform
 		body.reset_physics_interpolation()
 		transform = Transform3D.IDENTITY
-		chassis.transform = Transform3D.IDENTITY
 		for panel in paint_meshes:
 			panel.material_override = paint
 		for i in lights.size():
@@ -469,6 +545,8 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 		if body.damage.wrecked:
 			body.damage.step_wreck(delta)
 			wrecks.append(body.damage)
+		else:
+			body.damage.step_shudder(delta)
 	var active_traffic: Array[Dictionary] = []
 	for car in traffic_cars:
 		var body: TrafficCar = car.body
@@ -479,6 +557,7 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 			car.pos = body.position
 			wrecks.append(body.damage)
 		else:
+			body.damage.step_shudder(delta)
 			active_traffic.append(car)
 	_update_pedestrians(delta, player_pos)
 	_update_traffic(delta, player_pos, active_traffic, wrecks)

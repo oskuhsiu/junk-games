@@ -22,6 +22,12 @@ var damage_stage := 0
 var rubble: MeshInstance3D
 var _damage := 0.0
 var _rubble_push := Vector3.ZERO
+var _base_rotation := Vector3.ZERO
+var _jolt_offset := Vector3.ZERO
+var _jolt_tilt := Vector3.ZERO
+var _jolt_freeze := 0.0
+var _jolt_time := 0.0
+var _rubble_pending := false
 
 
 func _init() -> void:
@@ -33,16 +39,39 @@ func _init() -> void:
 func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 	if damage_stage == 2:
 		return &""
+	var hit_point := point if point.is_finite() else global_position
+	var push := (global_basis.inverse() * direction).slide(Vector3.UP).normalized()
+	if push.is_zero_approx():
+		push = Vector3.BACK
 	if strength < break_strength * MIN_IMPACT_FRACTION:
+		if track != null:
+			track.spawn_impact_feedback(hit_point, -direction, false, intact_visual)
+		_start_jolt(push, 0.55)
 		return hit_cue
 	_damage += strength
 	if _damage >= break_strength:
-		_collapse(direction, point)
+		if track != null:
+			track.spawn_impact_feedback(hit_point, -direction, true, intact_visual)
+		_collapse(direction, hit_point)
 		return break_cue
+	if track != null:
+		track.spawn_impact_feedback(hit_point, -direction, false, intact_visual)
+	_start_jolt(push, 1.0)
 	if damage_stage == 0 and _damage >= break_strength * DAMAGE_FRACTION:
 		damage_stage = 1
-		_show_damage.call_deferred(1, direction, point)
+		_show_damage.call_deferred(1, direction, hit_point)
 	return hit_cue
+
+
+func _start_jolt(local_push: Vector3, scale_factor: float) -> void:
+	_jolt_freeze = 0.025
+	_jolt_time = 0.11
+	var reach := clampf(footprint.length() * 0.032, 0.08, 0.26) * scale_factor
+	_jolt_offset = local_push * reach
+	_jolt_tilt = Vector3(local_push.z, 0.0, -local_push.x) * (0.06 * scale_factor)
+	intact_visual.position = _jolt_offset
+	intact_visual.rotation = _base_rotation + _jolt_tilt
+	set_physics_process(true)
 
 
 func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
@@ -51,6 +80,7 @@ func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
 
 func _collapse(direction: Vector3, point: Vector3) -> void:
 	if damage_stage == 2:
+		_rubble_pending = true
 		set_physics_process.call_deferred(true)
 	else:
 		damage_stage = 2
@@ -65,24 +95,44 @@ func _show_damage(stage: int, direction: Vector3, point: Vector3) -> void:
 		return
 	var push := (global_basis.inverse() * direction).slide(Vector3.UP).normalized()
 	if stage == 1:
-		intact_visual.rotation = Vector3(push.z * 0.12, 0.06, -push.x * 0.12)
+		_base_rotation = Vector3(push.z * 0.12, 0.06, -push.x * 0.12)
+		intact_visual.rotation = _base_rotation + _jolt_tilt * (_jolt_time / 0.11 if _jolt_time > 0.0 else 0.0)
 		intact_visual.scale = Vector3(0.97, 0.94, 0.97)
 		track.spawn_crash_debris(point, direction, paint, 0.24)
 		return
+	_jolt_freeze = 0.0
+	_jolt_time = 0.0
+	intact_visual.position = Vector3.ZERO
 	intact_visual.hide()
 	if light != null:
 		light.hide()
 	for child in get_children():
 		if child is CollisionShape3D:
 			child.disabled = true
+	_rubble_pending = true
 	set_physics_process(true)
 	track.spawn_crash_debris(point, direction, paint, 0.57)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if _rubble_pending:
+		_rubble_pending = false
+		if damage_stage == 2:
+			_build_rubble()
+			if track != null and rubble != null:
+				track.flash_target_visual(rubble, true)
+	if damage_stage < 2 and _jolt_time > 0.0:
+		if _jolt_freeze > 0.0:
+			_jolt_freeze = maxf(0.0, _jolt_freeze - delta)
+			return
+		_jolt_time = maxf(0.0, _jolt_time - delta)
+		var factor := _jolt_time / 0.11
+		var spring := factor * factor
+		intact_visual.position = _jolt_offset * spring
+		intact_visual.rotation = _base_rotation + _jolt_tilt * spring
+		if _jolt_time > 0.0:
+			return
 	set_physics_process(false)
-	if damage_stage == 2:
-		_build_rubble()
 
 
 func _build_rubble() -> void:
@@ -142,11 +192,17 @@ func _support_height(space: PhysicsDirectSpaceState3D, ray: PhysicsRayQueryParam
 
 func reset() -> void:
 	_damage = 0.0
+	_base_rotation = Vector3.ZERO
+	_jolt_offset = Vector3.ZERO
+	_jolt_tilt = Vector3.ZERO
+	_jolt_freeze = 0.0
+	_jolt_time = 0.0
+	_rubble_pending = false
+	set_physics_process(false)
+	intact_visual.transform = Transform3D.IDENTITY
 	if damage_stage == 0:
 		return
 	damage_stage = 0
-	set_physics_process(false)
-	intact_visual.transform = Transform3D.IDENTITY
 	intact_visual.show()
 	if light != null:
 		light.show()

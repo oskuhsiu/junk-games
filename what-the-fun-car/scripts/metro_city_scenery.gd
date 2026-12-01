@@ -170,7 +170,6 @@ func _build_ground_and_roads() -> void:
 func _build_sidewalks() -> void:
 	var walk_batch := _empty_uv_batch()
 	var curb_batch := _empty_uv_batch()
-	var walk_faces := PackedVector3Array()
 	var lawn := _ellipse(Roads.PARK_CENTER, BOTANICAL_LAWN_RADII)
 	var civic := _ellipse(Roads.CIVIC_CENTER, Vector2.ONE * CIVIC_ISLAND_RADIUS)
 	for polygon: PackedVector2Array in Roads.land_polygons():
@@ -181,10 +180,6 @@ func _build_sidewalks() -> void:
 			pavement = _around_inset(polygon, civic, Roads.CIVIC_CENTER.x)
 		for patch in pavement:
 			_add_ground_polygon(walk_batch, patch, 0.09, 3.6)
-		var triangles := Geometry2D.triangulate_polygon(polygon)
-		for index in triangles:
-			var point := polygon[index]
-			walk_faces.append(Vector3(point.x, 0.09, point.y))
 		for i in range(polygon.size()):
 			var a := polygon[i]
 			var b := polygon[(i + 1) % polygon.size()]
@@ -205,17 +200,6 @@ func _build_sidewalks() -> void:
 	walk_mat.roughness = 0.90
 	_commit_batch(_root, "CitySidewalks", walk_batch, walk_mat, false)
 	_commit_batch(_root, "CityCurbs", curb_batch, _mat("road_curb", CURB), false)
-	var walk_body := StaticBody3D.new()
-	walk_body.name = "CitySidewalkBody"
-	walk_body.add_to_group(&"driving_terrain")
-	if _root.for_vehicle_flight:
-		walk_body.collision_layer |= AlderLayout.FLIGHT_SURFACE_MASK
-	var walk_shape := ConcavePolygonShape3D.new()
-	walk_shape.set_faces(walk_faces)
-	var collider := CollisionShape3D.new()
-	collider.shape = walk_shape
-	walk_body.add_child(collider)
-	_root.add_child(walk_body)
 
 
 func _ellipse(center: Vector2, radii: Vector2) -> PackedVector2Array:
@@ -805,7 +789,7 @@ void fragment() {
 	var outward := Vector2(tangent.y, -tangent.x)
 	var pier_rotation := Basis(Vector3.UP, atan2(outward.x, outward.y))
 	var pier_center := closest + outward * 22.0
-	_solid_box(pier, "PierDeck", Vector3(pier_center.x, 0.22, pier_center.y), Vector3(18.0, 0.36, 52.0), "harbor_boardwalk", Color("967451"), pier_rotation)
+	_batch_box("harbor_boardwalk", Color("967451"), Vector3(pier_center.x, 0.11, pier_center.y), Vector3(18.0, 0.21, 52.0), false, pier_rotation)
 	var pier_end := closest + outward * 47.0
 	_solid_box(pier, "PierEndRail", Vector3(pier_end.x, 0.8, pier_end.y), Vector3(17.4, 0.8, 0.18), "pier_rail", CREAM, pier_rotation)
 	for side: float in [-1.0, 1.0]:

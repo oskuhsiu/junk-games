@@ -62,6 +62,11 @@ var _siren: AudioStreamPlayer
 var _horn: AudioStreamPlayer
 var _horn_streams: Dictionary[Horn, AudioStreamWAV]
 var _cannon: AudioStreamPlayer
+var _bomb_drop: AudioStreamPlayer
+var _casing: AudioStreamPlayer
+var _hit_layer: AudioStreamPlayer
+var _kill_layer: AudioStreamPlayer
+var _casing_delays := PackedFloat32Array()
 var _pump: AudioStreamPlayer
 var _road_vehicle := ""
 var _road_effect: AudioStreamPlayer
@@ -134,9 +139,37 @@ func _ready() -> void:
 	_cannon.name = "Cannon"
 	_cannon.bus = &"Master"
 	_cannon.stream = _render_cannon()
-	_cannon.volume_db = -8.0
-	_cannon.max_polyphony = 3
+	_cannon.volume_db = -7.5
+	_cannon.max_polyphony = 4
 	add_child(_cannon)
+	_bomb_drop = AudioStreamPlayer.new()
+	_bomb_drop.name = "BombDrop"
+	_bomb_drop.bus = &"Master"
+	_bomb_drop.stream = _render_bomb_drop()
+	_bomb_drop.volume_db = -7.0
+	_bomb_drop.max_polyphony = 2
+	add_child(_bomb_drop)
+	_casing = AudioStreamPlayer.new()
+	_casing.name = "ShellCasing"
+	_casing.bus = &"Master"
+	_casing.stream = _render_shell_casing()
+	_casing.volume_db = -14.5
+	_casing.max_polyphony = 4
+	add_child(_casing)
+	_hit_layer = AudioStreamPlayer.new()
+	_hit_layer.name = "HitLayer"
+	_hit_layer.bus = &"Master"
+	_hit_layer.stream = _render_hit_layer()
+	_hit_layer.volume_db = -10.5
+	_hit_layer.max_polyphony = 4
+	add_child(_hit_layer)
+	_kill_layer = AudioStreamPlayer.new()
+	_kill_layer.name = "KillLayer"
+	_kill_layer.bus = &"Master"
+	_kill_layer.stream = _render_kill_layer()
+	_kill_layer.volume_db = -6.5
+	_kill_layer.max_polyphony = 3
+	add_child(_kill_layer)
 	_pump = AudioStreamPlayer.new()
 	_pump.stream = preload("res://assets/audio/fire_pump.wav")
 	_pump.volume_db = -5.0
@@ -172,9 +205,28 @@ func set_road_vehicle(vehicle_id: String) -> void:
 	reset_vehicle_effects()
 
 
+func _process(delta: float) -> void:
+	if _casing_delays.is_empty():
+		return
+	var remaining := PackedFloat32Array()
+	for delay in _casing_delays:
+		var next := delay - delta
+		if next <= 0.0:
+			_casing.pitch_scale = randf_range(0.92, 1.12)
+			_casing.play()
+		else:
+			remaining.append(next)
+	_casing_delays = remaining
+
+
 func reset_vehicle_effects() -> void:
 	_horn.stop()
 	_cannon.stop()
+	_bomb_drop.stop()
+	_casing.stop()
+	_hit_layer.stop()
+	_kill_layer.stop()
+	_casing_delays.clear()
 	_road_effect.stop()
 	_van_locked = false
 	_suspension_peak = 0.0
@@ -259,6 +311,11 @@ func stop_driving_feedback() -> void:
 	_stop_loops()
 	_horn.stop()
 	_cannon.stop()
+	_bomb_drop.stop()
+	_casing.stop()
+	_hit_layer.stop()
+	_kill_layer.stop()
+	_casing_delays.clear()
 	_road_effect.stop()
 	for impact in _impacts:
 		impact.stop()
@@ -281,6 +338,14 @@ func play_impact(strength: float, cue: StringName = &"") -> void:
 	player.volume_db = lerpf(-23.0, -4.0, force) if cue == &"" else lerpf(-11.0, -3.0, force)
 	player.pitch_scale = lerpf(1.25, 0.8, force) if cue == &"" else lerpf(1.04, 0.94, force)
 	player.play()
+	if _is_kill_cue(cue):
+		_kill_layer.volume_db = lerpf(-8.5, -4.5, force)
+		_kill_layer.pitch_scale = lerpf(1.06, 0.96, force)
+		_kill_layer.play()
+	else:
+		_hit_layer.volume_db = lerpf(-15.0, -8.5, force)
+		_hit_layer.pitch_scale = lerpf(1.08, 0.94, force)
+		_hit_layer.play()
 
 
 func set_responder_audio(vehicle_id: String, siren_active: bool, pump_active: bool) -> void:
@@ -314,7 +379,19 @@ func play_horn() -> void:
 
 
 func play_cannon() -> void:
+	_cannon.pitch_scale = randf_range(0.95, 1.06)
 	_cannon.play()
+	_casing_delays.append(randf_range(0.08, 0.12))
+
+
+func play_bomb_drop() -> void:
+	_bomb_drop.pitch_scale = randf_range(0.96, 1.04)
+	_bomb_drop.play()
+
+
+func _is_kill_cue(cue: StringName) -> bool:
+	var text := String(cue)
+	return text.ends_with("_break") or cue == &"wall_collapse"
 
 
 func _horn_for(vehicle_id: String) -> Horn:
@@ -347,7 +424,7 @@ func _render_horn(frequencies: Array[float], duration: float, attack: float, har
 
 
 func _render_cannon() -> AudioStreamWAV:
-	var duration := 0.12
+	var duration := 0.115
 	var sample_count := roundi(duration * CUE_RATE)
 	var samples := PackedByteArray()
 	samples.resize(sample_count * 2)
@@ -355,10 +432,75 @@ func _render_cannon() -> AudioStreamWAV:
 	random.seed = 71
 	for index in sample_count:
 		var time := float(index) / CUE_RATE
-		var crack := random.randf_range(-1.0, 1.0) * exp(-115.0 * time)
-		var body := sin(TAU * time * (245.0 - 850.0 * time)) * exp(-47.0 * time)
-		var envelope := smoothstep(0.0, 0.002, time) * smoothstep(0.0, 0.02, duration - time)
-		samples.encode_s16(index * 2, roundi((0.42 * crack + 0.54 * body) * envelope * 32767.0))
+		var snap := sin(TAU * time * 1450.0) * exp(-210.0 * time)
+		var crack := random.randf_range(-1.0, 1.0) * exp(-125.0 * time)
+		var body := sin(TAU * time * (260.0 - 980.0 * time)) * exp(-52.0 * time)
+		var envelope := smoothstep(0.0, 0.0015, time) * smoothstep(0.0, 0.018, duration - time)
+		samples.encode_s16(index * 2, roundi(clampf((0.24 * snap + 0.40 * crack + 0.50 * body) * envelope, -1.0, 1.0) * 32767.0))
+	return _one_shot(samples)
+
+
+func _render_bomb_drop() -> AudioStreamWAV:
+	var duration := 0.18
+	var sample_count := roundi(duration * CUE_RATE)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	var random := RandomNumberGenerator.new()
+	random.seed = 109
+	for index in sample_count:
+		var time := float(index) / CUE_RATE
+		var latch := (sin(TAU * time * 310.0) + 0.5 * random.randf_range(-1.0, 1.0)) * exp(-95.0 * time)
+		var whistle := sin(TAU * time * (760.0 - 1500.0 * time)) * smoothstep(0.012, 0.05, time) * exp(-14.0 * time)
+		var envelope := smoothstep(0.0, 0.002, time) * smoothstep(0.0, 0.03, duration - time)
+		samples.encode_s16(index * 2, roundi(clampf((0.46 * latch + 0.34 * whistle) * envelope, -1.0, 1.0) * 32767.0))
+	return _one_shot(samples)
+
+
+func _render_shell_casing() -> AudioStreamWAV:
+	var duration := 0.095
+	var sample_count := roundi(duration * CUE_RATE)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	for index in sample_count:
+		var time := float(index) / CUE_RATE
+		var ping1 := (sin(TAU * 3420.0 * time) + 0.65 * sin(TAU * 5180.0 * time) + 0.35 * sin(TAU * 7240.0 * time)) * exp(-82.0 * time)
+		var t2 := maxf(0.0, time - 0.036)
+		var ping2 := (sin(TAU * 3680.0 * t2) + 0.55 * sin(TAU * 5540.0 * t2)) * exp(-95.0 * t2) if time >= 0.036 else 0.0
+		var envelope := smoothstep(0.0, 0.001, time) * smoothstep(0.0, 0.012, duration - time)
+		samples.encode_s16(index * 2, roundi(clampf((0.36 * ping1 + 0.24 * ping2) * envelope, -1.0, 1.0) * 32767.0))
+	return _one_shot(samples)
+
+
+func _render_hit_layer() -> AudioStreamWAV:
+	var duration := 0.055
+	var sample_count := roundi(duration * CUE_RATE)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	var random := RandomNumberGenerator.new()
+	random.seed = 143
+	for index in sample_count:
+		var time := float(index) / CUE_RATE
+		var tick := sin(TAU * time * (1180.0 - 7400.0 * time)) * exp(-130.0 * time)
+		var grit := random.randf_range(-1.0, 1.0) * exp(-165.0 * time)
+		var envelope := smoothstep(0.0, 0.001, time) * smoothstep(0.0, 0.01, duration - time)
+		samples.encode_s16(index * 2, roundi(clampf((0.52 * tick + 0.28 * grit) * envelope, -1.0, 1.0) * 32767.0))
+	return _one_shot(samples)
+
+
+func _render_kill_layer() -> AudioStreamWAV:
+	var duration := 0.072
+	var sample_count := roundi(duration * CUE_RATE)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	var random := RandomNumberGenerator.new()
+	random.seed = 211
+	for index in sample_count:
+		var time := float(index) / CUE_RATE
+		var crisp := (sin(TAU * 1680.0 * time) + 0.72 * sin(TAU * 2520.0 * time)) * exp(-95.0 * time)
+		var pop := sin(TAU * time * (210.0 - 1100.0 * time)) * exp(-80.0 * time)
+		var burst := random.randf_range(-1.0, 1.0) * exp(-140.0 * time)
+		var envelope := smoothstep(0.0, 0.001, time) * smoothstep(0.0, 0.012, duration - time)
+		samples.encode_s16(index * 2, roundi(clampf((0.46 * crisp + 0.34 * pop + 0.26 * burst) * envelope, -1.0, 1.0) * 32767.0))
 	return _one_shot(samples)
 
 
@@ -393,7 +535,8 @@ func _one_shot(samples: PackedByteArray) -> AudioStreamWAV:
 
 
 func _exit_tree() -> void:
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _horn, _cannon, _pump, _road_effect, market_radio]:
+	_casing_delays.clear()
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _curb, _siren, _horn, _cannon, _bomb_drop, _casing, _hit_layer, _kill_layer, _pump, _road_effect, market_radio]:
 		player.stop()
 		player.stream = null
 	for player in _impacts:
