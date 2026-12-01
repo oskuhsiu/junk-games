@@ -1,0 +1,51 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/world/stage.gd" id="2_stage"]
+[ext_resource type="Script" path="res://scripts/world/atmosphere.gd" id="5_sky"]
+[ext_resource type="Script" path="res://scripts/rider/rider.gd" id="6_rider"]
+[ext_resource type="Script" path="res://scripts/rider/rider_model.gd" id="7_model"]
+[ext_resource type="Script" path="res://scripts/camera_fx/follow_camera.gd" id="8_camera"]
+[ext_resource type="Script" path="res://scripts/audio/ride_audio.gd" id="9_audio"]
+[ext_resource type="Script" path="res://scripts/hud/ride_hud.gd" id="10_hud"]
+
+[node name="DropLine" type="Node3D"]
+process_mode = 3
+script = ExtResource("1_main")
+
+[node name="World" type="Node3D" parent="."]
+process_mode = 1
+script = ExtResource("2_stage")
+
+[node name="Atmosphere" type="Node3D" parent="."]
+process_mode = 1
+script = ExtResource("5_sky")
+
+[node name="Rider" type="Node3D" parent="."]
+process_mode = 1
+script = ExtResource("6_rider")
+
+[node name="Model" type="Node3D" parent="Rider"]
+script = ExtResource("7_model")
+
+[node name="FollowCamera" type="Camera3D" parent="."]
+process_mode = 1
+current = true
+script = ExtResource("8_camera")
+
+[node name="RideAudio" type="Node" parent="."]
+process_mode = 1
+script = ExtResource("9_audio")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="Telemetry" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("10_hud")
