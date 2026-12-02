@@ -31,7 +31,7 @@ cp -R game "$work/project"
 
 godot=(
     /usr/local/bin/godot --path "$work/project" --resolution 1280x720 --fixed-fps 30
-    --disable-vsync --audio-driver Dummy --script "$tools_dir/capture_review.gd" -- "$work"
+    --disable-vsync --disable-render-loop --audio-driver Dummy --script "$tools_dir/capture_review.gd" -- "$work"
 )
 printf '%q ' "${godot[@]}" >> "$work/commands"
 printf '> %q 2> %q\n' "$work/godot.stdout" "$work/godot.stderr" >> "$work/commands"

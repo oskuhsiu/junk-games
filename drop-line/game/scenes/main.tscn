@@ -1,7 +1,8 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
-[ext_resource type="Script" path="res://scripts/world/stage.gd" id="2_stage"]
+[ext_resource type="Script" path="res://scripts/world/course.gd" id="2_course"]
+[ext_resource type="Script" path="res://scripts/world/landscape.gd" id="3_landscape"]
 [ext_resource type="Script" path="res://scripts/world/atmosphere.gd" id="5_sky"]
 [ext_resource type="Script" path="res://scripts/rider/rider.gd" id="6_rider"]
 [ext_resource type="Script" path="res://scripts/rider/rider_model.gd" id="7_model"]
@@ -11,11 +12,19 @@
 
 [node name="DropLine" type="Node3D"]
 process_mode = 3
+process_physics_priority = 1
 script = ExtResource("1_main")
 
 [node name="World" type="Node3D" parent="."]
 process_mode = 1
-script = ExtResource("2_stage")
+
+[node name="Course" type="Node3D" parent="."]
+process_mode = 1
+script = ExtResource("2_course")
+
+[node name="Landscape" type="Node3D" parent="."]
+process_mode = 1
+script = ExtResource("3_landscape")
 
 [node name="Atmosphere" type="Node3D" parent="."]
 process_mode = 1

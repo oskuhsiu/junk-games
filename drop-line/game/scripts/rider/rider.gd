@@ -18,8 +18,8 @@ const FALL_DURATION := 3.2
 const START_SPEED := 65.0 / 3.6
 const MAX_SPEED := 51.0
 const WHEEL_CLEARANCE := 0.024
-const TILT_DEADZONE := deg_to_rad(2.0)
-const MAX_TILT := deg_to_rad(38.0)
+const TILT_DEADZONE := deg_to_rad(1.5)
+const MAX_TILT := deg_to_rad(32.0)
 
 @onready var model: RiderModel = $Model
 
@@ -39,6 +39,11 @@ var airtime_s := 0.0
 var airborne_s := 0.0
 var launch_rock_hits := 0
 var rock_airborne := false
+var takeoff_impact := 0.0
+var landing_impact := 0.0
+var last_landing_drop_m := 0.0
+var last_landing_lateral_impulse_mps := 0.0
+var landing_wobble := 0.0
 var fall_side := 0
 var laps := 0
 var respawns := 0
@@ -48,13 +53,17 @@ var _lateral_speed := 0.0
 var _ground_speed := START_SPEED
 var _finish_time := 0.0
 var _landing_cooldown := 0.0
+var _air_apex_y := 0.0
+var _landing_side := 1.0
+var _landing_drift_mps := 0.0
+var _landing_age_s := 0.0
+var _landing_wobble_strength := 0.0
 var _air_speed := START_SPEED
 var _use_override := false
 var _override := Vector3.ZERO
 var _hit_rocks: Dictionary[int, bool] = {}
 var _respawn_pending := false
 var _uses_tilt := OS.has_feature("mobile")
-var _uses_ipad_basis := OS.has_feature("ios")
 var _tilt_centered := false
 var _neutral_tilt := 0.0
 
@@ -74,9 +83,6 @@ func clear_input_override() -> void:
 
 func recenter_tilt() -> void:
 	_tilt_centered = false
-
-func reset_run(at_distance_m: float = 0.0, at_speed_kmh: float = 60.0) -> void:
-	place_on_stage(course, landscape, minf(at_distance_m, course.length - 5.0), at_speed_kmh, true)
 
 func place_on_stage(route: Course, terrain: Landscape, at_distance_m: float, at_speed_kmh: float, new_run: bool = false) -> void:
 	course = route
@@ -104,6 +110,11 @@ func get_run_state() -> Dictionary:
 		"airborne_s": airborne_s,
 		"launch_rock_hits": launch_rock_hits,
 		"rock_airborne": rock_airborne,
+		"takeoff_impact": takeoff_impact,
+		"landing_impact": landing_impact,
+		"last_landing_drop_m": last_landing_drop_m,
+		"last_landing_lateral_impulse_mps": last_landing_lateral_impulse_mps,
+		"landing_wobble": landing_wobble,
 		"fall_side": fall_side,
 		"position": global_position,
 		"velocity": velocity,
@@ -121,7 +132,7 @@ func _steering_input() -> float:
 	var gravity := Input.get_gravity()
 	if gravity.length_squared() <= 1.0:
 		gravity = Input.get_accelerometer()
-	var down := Vector2(-gravity.y, -gravity.x) if _uses_ipad_basis else Vector2(gravity.x, -gravity.y)
+	var down := Vector2(gravity.x, -gravity.y)
 	if down.length_squared() <= maxf(1.0, gravity.length_squared() * 0.18 * 0.18):
 		return 0.0
 	var angle := atan2(down.x, down.y)
@@ -138,10 +149,16 @@ func _physics_process(delta: float) -> void:
 		maxf(Input.get_action_strength(&"tuck"), Input.get_action_strength(&"touch_tuck")),
 		maxf(Input.get_action_strength(&"slide"), Input.get_action_strength(&"touch_slide"))
 	)
-	steer = lerpf(steer, input.x, 1.0 - exp(-delta * 13.0))
+	steer = lerpf(steer, input.x, 1.0 - exp(-delta * 16.0))
 	tuck = lerpf(tuck, input.y * (1.0 - input.z), 1.0 - exp(-delta * 8.5))
 	slide = lerpf(slide, input.z, 1.0 - exp(-delta * 10.0))
 	_landing_cooldown = maxf(0.0, _landing_cooldown - delta)
+	takeoff_impact = maxf(0.0, takeoff_impact - delta * 5.0)
+	landing_impact = maxf(0.0, landing_impact - delta * 3.0)
+	_landing_age_s += delta
+	_landing_drift_mps *= exp(-delta * 4.0)
+	_landing_wobble_strength *= exp(-delta * 4.6)
+	landing_wobble = _landing_side * _landing_wobble_strength * cos(_landing_age_s * 19.0)
 
 	match phase:
 		Phase.ROAD:
@@ -163,28 +180,31 @@ func _physics_process(delta: float) -> void:
 		crest_load = smoothstep(GRAVITY * 0.70, GRAVITY * 2.25, unloading)
 	model.update_pose(delta, speed_mps, steer, tuck, slide, phase == Phase.CREST,
 		fall_time_s, edge_danger, fall_side, apex_yaw, crest_load)
+	model.rotation.z = landing_wobble * 0.12
+	model.rotation.y = landing_wobble * 0.07
 	_update_contact_shadow()
 
 func _step_road(delta: float) -> void:
 	var width := course.half_width_at(distance_m)
-	var edge := course.edge_at(distance_m, signf(lateral_m))
+	var side := signf(lateral_m)
+	var edge := course.edge_at(distance_m, side)
 	var grit := smoothstep(width - 0.08, edge + 0.8, absf(lateral_m))
 	var drive := road_frame.basis.z.y * GRAVITY * 1.55
 	var drag := lerpf(0.0024, 0.00066, tuck) * _ground_speed * _ground_speed
-	var brake := slide * (8.5 + _ground_speed * 0.108)
+	var brake := slide * (9.3 + _ground_speed * 0.12)
 	_ground_speed = clampf(_ground_speed + (drive - drag - brake - 0.21 - grit * 2.2 - absf(steer) * 0.44) * delta, 2.0, MAX_SPEED)
 
 	var pace := smoothstep(10.0, 47.0, _ground_speed)
-	var steer_authority := lerpf(3.7, 7.3, pace) * minf(1.0, width / 2.6) * smoothstep(0.0, 12.0, _ground_speed)
-	var balance := -lateral_m * (1.65 - 1.48 * absf(steer))
+	var steer_authority := lerpf(3.5, 5.8, pace) * minf(1.0, width / 1.6) * smoothstep(0.0, 12.0, _ground_speed)
+	var balance := -lateral_m * (2.4 - 2.1 * absf(steer))
 	var bend := course.frame_at(distance_m - 7.0).basis.z - course.frame_at(distance_m + 7.0).basis.z
 	var turn_load := bend.dot(road_frame.basis.x) * _ground_speed * _ground_speed / 14.0
 	var bank_pull := -road_frame.basis.x.y * GRAVITY
-	var slip := 5.95 * tanh((bank_pull - turn_load) / 23.0) * (0.76 + 0.24 * tuck) * (1.0 - absf(steer) * 0.72)
-	var target_lateral := steer * steer_authority * (1.0 + slide * 0.17) + balance + slip
-	if lateral_m > edge and course.wall_at(distance_m) > 0.88:
-		target_lateral = lerpf(target_lateral, -4.6, smoothstep(0.0, 1.22, lateral_m - edge))
-	_lateral_speed = lerpf(_lateral_speed, target_lateral, 1.0 - exp(-delta * lerpf(12.0, 5.2, slide)))
+	var slip := 2.0 * tanh((bank_pull - turn_load) / 32.0) * (0.76 + 0.24 * tuck) * (1.0 - absf(steer) * 0.78) * (1.0 - slide * 0.4)
+	var target_lateral := steer * steer_authority * (1.0 + slide * 0.17) + balance + slip + _landing_drift_mps
+	if absf(lateral_m) > edge and course.wall_at(distance_m, side) > 0.88:
+		target_lateral = lerpf(target_lateral, -side * 4.6, smoothstep(0.0, 1.22, absf(lateral_m) - edge))
+	_lateral_speed = lerpf(_lateral_speed, target_lateral, 1.0 - exp(-delta * lerpf(15.0, 8.8, slide)))
 
 	var advance := sqrt(maxf(0.0, _ground_speed * _ground_speed - _lateral_speed * _lateral_speed))
 	var next_distance := distance_m + advance * delta
@@ -225,6 +245,9 @@ func _step_road(delta: float) -> void:
 		_hit_rocks[index] = true
 		launch_rock_hits += 1
 		rock_airborne = true
+		takeoff_impact = clampf(0.56 + float(rock.height_m) * 0.42 + absf(impact) * 0.12, 0.0, 1.0)
+		_air_apex_y = global_position.y
+		_landing_side = signf(impact) if absf(impact) > 0.08 else (-1.0 if index % 2 == 0 else 1.0)
 		_air_speed = advance
 		airtime_s = 0.0
 		airborne_s = 0.0
@@ -244,6 +267,9 @@ func _step_road(delta: float) -> void:
 		airtime_s = 0.0
 		airborne_s = 0.0
 		rock_airborne = false
+		_air_apex_y = global_position.y
+		var lean := _lateral_speed - road_frame.basis.x.y * 3.0
+		_landing_side = signf(lean) if absf(lean) > 0.08 else (-1.0 if int(distance_m / 17.0) % 2 == 0 else 1.0)
 		_air_speed = advance
 		_change_phase(Phase.CREST)
 		_step_crest(delta)
@@ -256,7 +282,7 @@ func _step_road(delta: float) -> void:
 	speed_mps = lerpf(speed_mps, _ground_speed, 1.0 - exp(-delta * 15.0))
 	edge_danger = smoothstep(edge * 0.66, edge, absf(lateral_m))
 	_set_board_transform(next_point, contact_velocity, next_frame.basis.y)
-	if distance_m >= course.length - 4.0:
+	if distance_m >= course.gate_at(Course.STAGE_COUNT):
 		_finish_course()
 
 func _step_crest(delta: float) -> void:
@@ -269,6 +295,7 @@ func _step_crest(delta: float) -> void:
 	var gravity := 35.0 if rock_airborne else GRAVITY
 	var location := next_frame * Vector3(next_lateral, WHEEL_CLEARANCE, 0.0)
 	location.y = global_position.y + (velocity.y - gravity * delta * 0.5) * delta
+	_air_apex_y = maxf(_air_apex_y, maxf(global_position.y, location.y))
 	velocity = Vector3((location.x - global_position.x) / delta, velocity.y - gravity * delta, (location.z - global_position.z) / delta)
 	var point := _surface_at(next_frame, next_distance, next_lateral)
 	distance_m = next_distance
@@ -283,8 +310,16 @@ func _step_crest(delta: float) -> void:
 		_begin_fall(next_lateral)
 		_set_board_transform(location, Vector3(velocity.x, 0.0, velocity.z), Vector3.UP)
 	elif location.y <= point.y and airtime_s > 0.10:
+		last_landing_drop_m = maxf(0.0, _air_apex_y - point.y)
+		landing_impact = lerpf(0.035, 1.0, smoothstep(0.18, 16.0, last_landing_drop_m))
+		var deflection := smoothstep(0.65, 12.0, last_landing_drop_m)
+		last_landing_lateral_impulse_mps = _landing_side * deflection * 3.0
+		_landing_drift_mps = last_landing_lateral_impulse_mps * 0.55
+		_landing_age_s = 0.0
+		_landing_wobble_strength = deflection
+		landing_wobble = _landing_side * deflection
 		_ground_speed = clampf(speed_mps, 2.0, MAX_SPEED)
-		_lateral_speed = velocity.dot(next_frame.basis.x) * 0.65
+		_lateral_speed = velocity.dot(next_frame.basis.x) * 0.65 + last_landing_lateral_impulse_mps
 		velocity = -next_frame.basis.z * _ground_speed
 		_landing_cooldown = 0.32
 		rock_airborne = false
@@ -294,12 +329,15 @@ func _step_crest(delta: float) -> void:
 	else:
 		var board_heading := (-next_frame.basis.z * speed_mps).lerp(velocity, 0.40)
 		_set_board_transform(location, board_heading, next_frame.basis.y)
-	if phase != Phase.FREEFALL and distance_m >= course.length - 4.0:
+	if phase != Phase.FREEFALL and distance_m >= course.gate_at(Course.STAGE_COUNT):
 		_finish_course()
 
 func _finish_course() -> void:
 	_finish_time = 0.0
 	rock_airborne = false
+	_landing_drift_mps = 0.0
+	_landing_wobble_strength = 0.0
+	landing_wobble = 0.0
 	airborne_s = 0.0
 	laps += 1
 	_change_phase(Phase.FINISH)
@@ -309,6 +347,9 @@ func _begin_fall(side: float) -> void:
 	fall_time_s = 0.0
 	fall_side = -1 if side < 0.0 else 1
 	rock_airborne = false
+	_landing_drift_mps = 0.0
+	_landing_wobble_strength = 0.0
+	landing_wobble = 0.0
 	var outward := (road_frame.basis.x * Vector3(1.0, 0.0, 1.0)).normalized() * fall_side
 	var escape_speed := lerpf(13.5, 31.5, smoothstep(9.0, 48.0, speed_mps))
 	velocity += outward * maxf(0.0, escape_speed - velocity.dot(outward))
@@ -360,7 +401,7 @@ func _supported(distance: float, sample: Transform3D, offset: float) -> bool:
 	var lip := course.edge_at(distance, side)
 	if absf(offset) <= lip:
 		return true
-	if side < 0.0 or course.wall_at(distance) < 0.72:
+	if course.wall_at(distance, side) < 0.72:
 		return false
 	var shoulder := landscape.shoulder_point(distance, side, 0.55)
 	return shoulder.y >= (sample * Vector3(lip, 0, 0)).y - 0.12
@@ -406,6 +447,17 @@ func _place(distance: float, speed: float) -> void:
 	airborne_s = 0.0
 	launch_rock_hits = 0
 	rock_airborne = false
+	takeoff_impact = 0.0
+	landing_impact = 0.0
+	last_landing_drop_m = 0.0
+	last_landing_lateral_impulse_mps = 0.0
+	landing_wobble = 0.0
+	_air_apex_y = 0.0
+	_landing_side = 1.0
+	_landing_drift_mps = 0.0
+	_landing_age_s = 0.0
+	_landing_wobble_strength = 0.0
+	model.rotation = Vector3.ZERO
 	_hit_rocks.clear()
 	_respawn_pending = false
 	fall_side = 0

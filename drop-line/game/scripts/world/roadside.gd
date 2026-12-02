@@ -4,8 +4,9 @@ const FOLIAGE := preload("res://scripts/world/shaders/foliage.gdshader")
 const SURFACE := preload("res://scripts/world/shaders/roadside_surface.gdshader")
 const ROCK := preload("res://scripts/world/shaders/landscape.gdshader")
 const ATMOSPHERE := preload("res://scripts/world/atmosphere.gd")
+const COURSE := preload("res://scripts/world/course.gd")
 const TREE_SHAPES := 8
-const STEM_HEIGHTS: Array[float] = [0.0, 6.0, 12.0, 18.0, 24.0, 34.0]
+const STEM_HEIGHTS: Array[float] = [0.0, 3.0, 6.0, 9.0, 14.0, 22.0]
 const TREE_VARIANTS := TREE_SHAPES * 6
 const ROCK_VARIANTS := 3
 const GRASS_VARIANTS := 3
@@ -18,8 +19,12 @@ const GRAVEL_INDEX := SHRUB_INDEX + 1
 const LAUNCH_FIRST := GRAVEL_INDEX + 1
 const LAUNCH_VARIANTS := 3
 const DUST_INDEX := LAUNCH_FIRST + LAUNCH_VARIANTS
+const PACE_MARKER_INDEX := DUST_INDEX + 1
+const PACE_MARKER_SPACING := 10.0
+const PACE_MARKER_HALF_WIDTH := 0.085
+const PACE_MARKER_HEIGHT := 1.26
+const PACE_MARKER_PAVED_OFFSET := 0.42
 const BATCH_LENGTH := 150.0
-const STAGE_ONE_TREE_CLEARINGS: Array[Vector2] = [Vector2(575.0, 583.0), Vector2(1017.0, 1025.0)]
 const CROWN_PROFILE := [
 	Vector2(0.04, -0.50), Vector2(0.60, -0.41), Vector2(0.92, -0.23), Vector2(1.0, 0.08),
 	Vector2(0.78, 0.42), Vector2(0.44, 0.67), Vector2(0.025, 0.76),
@@ -32,9 +37,16 @@ static var _canopy_bounds: Array[AABB] = []
 var _meshes: Array[Mesh] = []
 var _placements: Dictionary[Vector2i, Array] = {}
 var _rng := RandomNumberGenerator.new()
+var _course: Node
+var _first_station := 0.0
+var _last_station := 0.0
+var pace_markers: Array[Dictionary] = []
 
 
-func build(course: Node, landscape: Node, checkpoint: Callable = Callable()) -> void:
+func build(course: Node, landscape: Node, section: int, checkpoint: Callable = Callable()) -> void:
+	_course = course
+	_first_station = -16.0 if section == 1 else course.stage_start(section)
+	_last_station = course.length + 24.0 if section == COURSE.STAGE_COUNT else course.stage_end(section)
 	if _mesh_cache.is_empty():
 		var canopy := ShaderMaterial.new()
 		canopy.shader = FOLIAGE
@@ -89,110 +101,101 @@ func build(course: Node, landscape: Node, checkpoint: Callable = Callable()) -> 
 			_rng.seed = 17354 + variant * 379
 			_mesh_cache.append(_launch_stone(variant, launch_material))
 		_mesh_cache.append(_powder_fan())
+		_mesh_cache.append(_pace_post())
 	_meshes = _mesh_cache
 
-	_rng.seed = 497866 + course.stage * 89
-	await _plant_trees(course, landscape, checkpoint)
-	await _scatter_stone(course, landscape, checkpoint)
-	await _plant_grass(course, landscape, checkpoint)
-	await _plant_ledge_groves(course, landscape, checkpoint)
-	_place_launch_rocks(course)
-	var woodland_index := 0
-	for point: Vector3 in landscape.woodland_positions():
-		var size := _rng.randf_range(0.74, 2.25)
-		var scale := Vector3(size * _rng.randf_range(0.73, 1.27), size * _rng.randf_range(0.79, 1.33), size)
-		_place(WOODLAND_FIRST + _rng.randi_range(0, WOODLAND_VARIANTS - 1), -point.z, point, scale, _rng.randf_range(0.0, TAU))
-		woodland_index += 1
-		if woodland_index % 160 == 0 and checkpoint.is_valid():
-			await checkpoint.call()
-	var verge_index := 0
-	for point: Vector3 in landscape.finish_verge_points:
-		var variant := GRASS_FIRST + verge_index % GRASS_VARIANTS
-		var size := _rng.randf_range(0.84, 1.38)
-		if verge_index % 4 == 1:
-			variant = SHRUB_INDEX
-		elif verge_index % 4 == 3:
-			variant = GRAVEL_INDEX
-			size *= 0.38
-		_place(variant, course.length, point, Vector3(size, size * 0.80, size), _rng.randf_range(0.0, TAU))
-		verge_index += 1
+	_rng.seed = 497866 + section * 89
+	await _plant_trees(landscape, section, checkpoint)
+	await _scatter_stone(landscape, checkpoint)
+	await _plant_grass(landscape, checkpoint)
+	await _plant_ledge_groves(landscape, checkpoint)
+	_place_launch_rocks()
+	_place_pace_markers(landscape)
 	await _bake_batches(checkpoint)
 
 
-func _plant_trees(course: Node, landscape: Node, checkpoint: Callable) -> void:
-	var length: float = course.length
-	var stage_info: Dictionary = course.get_stage_info()
-	var distance := -11.5
+func _plant_trees(landscape: Node, section: int, checkpoint: Callable) -> void:
+	var distance := _first_station + 4.5
 	var stand := 0
-	while distance < length - 46.0:
-		var wall: float = course.wall_at(distance)
+	while distance < _last_station:
+		var left: float = _course.wall_at(distance, -1.0)
+		var right: float = _course.wall_at(distance, 1.0)
+		var wall := maxf(left, right)
 		var cliff_hugger := wall > 0.72
-		var knife_edge: bool = distance >= stage_info.ridge_start_m and distance <= stage_info.ridge_end_m
-		var frame: Transform3D = course.frame_at(distance)
+		var knife_edge := wall < 0.37
+		var frame: Transform3D = _course.frame_at(distance)
 		var across := Vector3(frame.basis.x.x, 0.0, frame.basis.x.z).normalized()
 		var sunward := 1.0 if across.dot(ATMOSPHERE.SUN_VECTOR) >= 0.0 else -1.0
-		var side := 1.0 if cliff_hugger else sunward
+		var side := (-1.0 if left > right else 1.0) if cliff_hugger else sunward
 		if knife_edge and stand % 5 == 3:
 			side = -sunward
-		if not _open_vista(course, distance, side):
-			var shelf := cliff_hugger and side > 0.0
-			var beyond := _rng.randf_range(1.36, 3.25) if shelf else _rng.randf_range(0.52, 0.95)
+		var altitude := COURSE.climate_altitude(frame.origin.y)
+		var alpine := smoothstep(2100.0, 3750.0, altitude)
+		var coast := 1.0 - smoothstep(140.0, 440.0, altitude)
+		if not _open_vista(distance):
+			var beyond := _rng.randf_range(1.36, 3.25) if cliff_hugger else _rng.randf_range(0.52, 0.95)
 			var yaw_offset := _rng.randf_range(-0.39, 0.39)
 			var size := _rng.randf_range(0.78, 1.17) if knife_edge else _rng.randf_range(0.61, 1.25)
-			var scale := Vector3(size * _rng.randf_range(0.88, 1.21), size * _rng.randf_range(0.84, 1.18), size * _rng.randf_range(0.68, 1.15))
-			var variant: int = (stand * 3 + course.stage) % TREE_SHAPES
-			_place_pine(course, landscape, distance, side, beyond, scale, yaw_offset, variant)
-			if shelf and _rng.randf() < 0.38 and not _open_vista(course, distance + 3.9, side):
-				_place_pine(course, landscape, distance + 3.9, side, _rng.randf_range(3.71, 5.2), scale * 0.69, yaw_offset + 1.14, 2)
+			size *= 1.0 - 0.08 * alpine
+			var scale := Vector3(size * _rng.randf_range(1.03, 1.28), size * _rng.randf_range(0.84, 1.08), size * _rng.randf_range(0.95, 1.23))
+			var variant := (stand * 3 + section) % TREE_SHAPES
+			_place_pine(landscape, distance, side, beyond, scale, yaw_offset, variant)
+			if cliff_hugger and _rng.randf() < 0.38 * (1.0 - alpine) and not _open_vista(distance + 3.9):
+				_place_pine(landscape, distance + 3.9, side, _rng.randf_range(3.71, 5.2), scale * 0.69, yaw_offset + 1.14, 2)
 		stand += 1
 		if stand % 16 == 0 and checkpoint.is_valid():
 			await checkpoint.call()
+		var spacing: float
 		if cliff_hugger:
-			distance += _rng.randf_range(6.9, 11.0) if stand % 4 <= 1 else _rng.randf_range(14.5, 23.0)
+			spacing = _rng.randf_range(5.4, 8.4) if stand % 4 <= 2 else _rng.randf_range(10.0, 14.0)
 		elif knife_edge:
-			distance += _rng.randf_range(10.5, 17.5) if stand % 5 != 4 else _rng.randf_range(22.0, 28.0)
+			spacing = _rng.randf_range(6.8, 10.8) if stand % 5 != 4 else _rng.randf_range(14.0, 19.0)
 		else:
-			distance += _rng.randf_range(22.0, 37.0)
+			spacing = _rng.randf_range(8.0, 14.0)
+		distance += spacing * (1.0 + alpine * 0.28 + coast * 0.25)
 
 
-func _place_pine(course: Node, landscape: Node, distance: float, side: float, beyond: float, scale: Vector3, yaw_offset: float, variant: int) -> void:
-	var frame: Transform3D = course.frame_at(distance)
+func _place_pine(landscape: Node, distance: float, side: float, beyond: float, scale: Vector3, yaw_offset: float, variant: int) -> void:
+	var frame: Transform3D = _course.frame_at(distance)
 	var across := Vector3(frame.basis.x.x, 0.0, frame.basis.x.z).normalized()
 	var leeward := -1.0 if across.dot(ATMOSPHERE.SUN_VECTOR) >= 0.0 else 1.0
 	for attempt in 3:
 		var candidate_side := side if attempt == 0 else (-side if attempt == 1 else leeward)
-		if _open_vista(course, distance, candidate_side):
-			continue
 		var depth := beyond if attempt == 0 else (0.68 if attempt == 1 else 1.8)
-		if candidate_side < 0.0 or course.wall_at(distance) < 0.72:
-			depth = 4.1 + 0.65 * (0.5 + 0.5 * sin(distance * 0.19 + variant))
+		if _course.wall_at(distance, candidate_side) < 0.72:
+			depth = 0.90 + 0.34 * (0.5 + 0.5 * sin(distance * 0.19 + variant))
 		var root: Vector3 = landscape.shoulder_point(distance, candidate_side, depth)
 		var inward := -across * candidate_side
 		var yaw := atan2(-inward.z, inward.x) + yaw_offset
 		var size := scale
 		size.y = clampf(size.y, 0.94, 1.08)
-		var pine_variant := variant
-		while pine_variant + TREE_SHAPES < TREE_VARIANTS and root.y + _canopy_bases[pine_variant] * size.y < frame.origin.y + 8.8:
-			pine_variant += TREE_SHAPES
-		if root.y + _canopy_bases[pine_variant] * size.y < frame.origin.y + 8.8:
-			continue
 		var turning := Basis(Vector3.UP, yaw)
 		var placement := Transform3D(Basis(turning.x * size.x, turning.y * size.y, turning.z * size.z), root)
-		if not _pine_shades_rock(course, distance, placement, pine_variant):
-			var keep_instance := true
-			if course.stage == 1:
-				for clearing: Vector2 in STAGE_ONE_TREE_CLEARINGS:
-					if distance >= clearing.x and distance <= clearing.y:
-						keep_instance = false
-			_place(pine_variant, distance, root, size, yaw, Basis.IDENTITY, keep_instance)
+		var footprint := placement * _canopy_bounds[variant]
+		var required_height := frame.origin.y + 4.6
+		for sample in range(-6, 7):
+			var station := distance + sample * 2.0
+			var road: Transform3D = _course.frame_at(station)
+			var lane: float = _course.half_width_at(station)
+			if road.origin.x > footprint.position.x - lane and road.origin.x < footprint.end.x + lane and road.origin.z > footprint.position.z - lane and road.origin.z < footprint.end.z + lane:
+				required_height = maxf(required_height, road.origin.y + 3.4)
+		var pine_variant := variant
+		while pine_variant + TREE_SHAPES < TREE_VARIANTS and root.y + _canopy_bases[pine_variant] * size.y < required_height:
+			pine_variant += TREE_SHAPES
+		if root.y + _canopy_bases[pine_variant] * size.y < required_height:
+			continue
+		if not _pine_shades_rock(distance, placement, pine_variant):
+			_place(pine_variant, distance, root, size, yaw)
 			return
 
 
-func _pine_shades_rock(course: Node, distance: float, placement: Transform3D, variant: int) -> bool:
-	for rock: Dictionary in course.rocks:
-		if absf(distance - rock.distance_m) > 42.0:
+func _pine_shades_rock(distance: float, placement: Transform3D, variant: int) -> bool:
+	for rock: Dictionary in _course.rocks:
+		if float(rock.distance_m) > distance + 42.0:
+			break
+		if float(rock.distance_m) < distance - 42.0:
 			continue
-		var frame: Transform3D = course.frame_at(rock.distance_m)
+		var frame: Transform3D = _course.frame_at(rock.distance_m)
 		var to_local := frame.affine_inverse()
 		var sunlight := frame.basis.inverse() * ATMOSPHERE.SUN_VECTOR
 		var shadow_min := Vector2(INF, INF)
@@ -212,28 +215,25 @@ func _pine_shades_rock(course: Node, distance: float, placement: Transform3D, va
 	return false
 
 
-func _open_vista(course: Node, distance: float, side: float) -> bool:
-	var portion: float = distance / course.length
-	var launch := side < 0.0 and portion >= 0.471 and portion <= 0.525
-	var overlook := side > 0.0 and portion >= 0.383 and portion <= 0.410
-	var first_carve := portion >= 0.252 and portion <= 0.320
-	return first_carve or launch or overlook or course.is_crest_vista(distance)
+func _open_vista(distance: float) -> bool:
+	return _course.is_gate_zone(distance) or _course.is_crest_vista(distance)
 
 
-func _scatter_stone(course: Node, landscape: Node, checkpoint: Callable) -> void:
-	var length: float = course.length
-	var distance := -14.5
-	while distance < length + 4.0:
-		var wall: float = course.wall_at(distance)
+func _scatter_stone(landscape: Node, checkpoint: Callable) -> void:
+	var distance := _first_station + 1.5
+	while distance < _last_station:
+		var left: float = _course.wall_at(distance, -1.0)
+		var right: float = _course.wall_at(distance, 1.0)
+		var wall := maxf(left, right)
 		var shelf := wall > 0.73 and _rng.randf() < 0.84
-		var side := 1.0 if shelf or _rng.randf() > 0.55 else -1.0
-		var clear := _open_vista(course, distance, side)
+		var side := (-1.0 if left > right else 1.0) if shelf else (1.0 if _rng.randf() > 0.55 else -1.0)
+		var clear := _open_vista(distance)
 		var size := _rng.randf_range(0.53, 1.22) if not shelf else _rng.randf_range(0.71, 1.77)
 		if shelf and _rng.randf() < 0.16:
 			size *= 1.28
 		if clear:
 			size *= 0.34
-		var offset := _rng.randf_range(0.12, 0.32) if not shelf else size * 0.74 + _rng.randf_range(0.2, 0.83)
+		var offset := size * 0.87 + _rng.randf_range(0.16, 0.45)
 		var place: Vector3 = landscape.shoulder_point(distance, side, offset)
 		place.y -= size * (0.14 if shelf else 0.26)
 		var scale := Vector3(1.0, _rng.randf_range(0.68, 1.37), _rng.randf_range(0.7, 1.31)) * size
@@ -244,7 +244,7 @@ func _scatter_stone(course: Node, landscape: Node, checkpoint: Callable) -> void
 		for stone in _rng.randi_range(6, 13):
 			var station := distance + stone * _rng.randf_range(0.19, 0.61)
 			var shoulder_side := -side if stone % 2 == 0 else side
-			var grit: Vector3 = landscape.shoulder_point(station, shoulder_side, _rng.randf_range(-0.39, -0.015))
+			var grit: Vector3 = landscape.shoulder_point(station, shoulder_side, _rng.randf_range(-0.16, 0.06))
 			var pebble := _rng.randf_range(0.043, 0.164)
 			var gravel := Vector3(1.0, _rng.randf_range(0.49, 0.92), _rng.randf_range(0.65, 1.28)) * pebble
 			_place(GRAVEL_INDEX, station, grit, gravel, _rng.randf_range(0.0, TAU))
@@ -256,17 +256,16 @@ func _scatter_stone(course: Node, landscape: Node, checkpoint: Callable) -> void
 			await checkpoint.call()
 
 
-func _plant_grass(course: Node, landscape: Node, checkpoint: Callable) -> void:
-	var length: float = course.length
+func _plant_grass(landscape: Node, checkpoint: Callable) -> void:
 	for side: float in [-1.0, 1.0]:
-		var distance := -16.0 + _rng.randf()
-		while distance < length + 6.0:
-			var paved: float = course.half_width_at(distance)
-			var edge: float = course.edge_at(distance, side)
-			var wall: float = course.wall_at(distance)
-			var exposed := side < 0.0 or wall < 0.37
+		var distance := _first_station + _rng.randf()
+		while distance < _last_station:
+			var paved: float = _course.half_width_at(distance)
+			var edge: float = _course.edge_at(distance, side)
+			var wall: float = _course.wall_at(distance, side)
+			var exposed := wall < 0.37
 			var offset := -(edge - paved) * _rng.randf_range(0.08, 0.87)
-			var on_shelf := side > 0.0 and wall > 0.8 and _rng.randf() < 0.38
+			var on_shelf := wall > 0.8 and _rng.randf() < 0.38
 			if on_shelf:
 				offset = _rng.randf_range(0.45, 4.9)
 			elif exposed and _rng.randf() < 0.27:
@@ -274,6 +273,10 @@ func _plant_grass(course: Node, landscape: Node, checkpoint: Callable) -> void:
 				var shelf_point: Vector3 = landscape.shoulder_point(distance, side, shelf_depth)
 				var shrub := _rng.randf_range(0.65, 1.72)
 				_place(SHRUB_INDEX, distance, shelf_point, Vector3(shrub, shrub * _rng.randf_range(0.72, 1.20), shrub), _rng.randf_range(0.0, TAU))
+			if not _open_vista(distance) and _rng.randf() < 0.34:
+				var shrub_size := _rng.randf_range(1.1, 1.9)
+				var shrub_root: Vector3 = landscape.shoulder_point(distance, side, shrub_size * 1.10 + 0.25)
+				_place(SHRUB_INDEX, distance, shrub_root, Vector3(shrub_size * 1.20, shrub_size, shrub_size), _rng.randf_range(0.0, TAU))
 			var point: Vector3 = landscape.shoulder_point(distance, side, offset)
 			var size := _rng.randf_range(0.76, 1.34) if on_shelf else _rng.randf_range(0.46, 1.08)
 			if exposed:
@@ -285,26 +288,31 @@ func _plant_grass(course: Node, landscape: Node, checkpoint: Callable) -> void:
 				var neighbor := distance + _rng.randf_range(0.29, 0.58)
 				var sprigs: Vector3 = landscape.shoulder_point(neighbor, side, offset - 0.04)
 				_place(GRASS_FIRST, neighbor, sprigs, scale * _rng.randf_range(0.46, 0.76), _rng.randf_range(0.0, TAU))
-			distance += _rng.randf_range(1.23, 3.98) if exposed else _rng.randf_range(0.66, 2.72)
+			var spacing := _rng.randf_range(1.23, 3.98) if exposed else _rng.randf_range(0.66, 2.72)
+			distance += spacing * (1.0 + smoothstep(2300.0, 3750.0, COURSE.climate_altitude(point.y)) * 0.25)
 			if checkpoint.is_valid():
 				await checkpoint.call()
 
 
-func _plant_ledge_groves(course: Node, landscape: Node, checkpoint: Callable) -> void:
+func _plant_ledge_groves(landscape: Node, checkpoint: Callable) -> void:
 	for side: float in [-1.0, 1.0]:
-		var distance := _rng.randf_range(0.0, 8.0)
-		while distance < course.length:
-			var wall: float = course.wall_at(distance) if side > 0.0 else 0.0
-			if wall < 0.68:
+		var distance := _first_station + _rng.randf_range(0.0, 8.0)
+		while distance < _last_station:
+			if _course.wall_at(distance, side) < 0.68 and not _open_vista(distance):
 				var shelf: Vector2 = [Vector2(3.9, 4.9), Vector2(8.0, 9.8), Vector2(17.4, 19.7), Vector2(27.0, 30.0)][_rng.randi_range(0, 3)]
 				var depth := _rng.randf_range(shelf.x, shelf.y)
-				var cluster_size := _rng.randi_range(4, 9)
+				var center: Vector3 = landscape.shoulder_point(distance, side, depth)
+				var alpine := smoothstep(2300.0, 3750.0, COURSE.climate_altitude(center.y))
+				var cluster_size := _rng.randi_range(4, 9) - roundi(alpine * 3.0)
 				for sprig in cluster_size:
 					var station := distance + _rng.randf_range(-2.7, 2.7)
 					var offset := clampf(depth + _rng.randf_range(-0.45, 0.45), shelf.x, shelf.y)
 					var root: Vector3 = landscape.shoulder_point(station, side, offset)
 					var size := _rng.randf_range(0.77, 1.93)
-					if sprig % 3 != 1:
+					if sprig == 0 and depth > 17.0 and root.y > 32.0 and COURSE.climate_altitude(root.y) < 920.0:
+						var tree_size := Vector3(size, size * 0.86, size)
+						_place(WOODLAND_FIRST + _rng.randi_range(0, WOODLAND_VARIANTS - 1), station, root, tree_size, _rng.randf_range(0.0, TAU))
+					elif sprig % 3 != 1:
 						_place(SHRUB_INDEX, station, root, Vector3(size, size * _rng.randf_range(0.63, 1.03), size), _rng.randf_range(0.0, TAU))
 					else:
 						_place(GRASS_FIRST + sprig % 2, station, root, Vector3(size, size * 1.42, size), _rng.randf_range(0.0, TAU))
@@ -313,11 +321,15 @@ func _plant_ledge_groves(course: Node, landscape: Node, checkpoint: Callable) ->
 				await checkpoint.call()
 
 
-func _place_launch_rocks(course: Node) -> void:
+func _place_launch_rocks() -> void:
 	var rock_index := 0
-	for rock: Dictionary in course.rocks:
+	for rock: Dictionary in _course.rocks:
 		var distance: float = rock.distance_m
-		var frame: Transform3D = course.frame_at(distance)
+		if distance < _first_station:
+			continue
+		if distance >= _last_station:
+			break
+		var frame: Transform3D = _course.frame_at(distance)
 		var center := frame * Vector3(rock.lateral_m, 0.006, 0.0)
 		var size := Vector3(rock.half_width_m, rock.height_m, rock.half_length_m)
 		_place(LAUNCH_FIRST + rock_index % LAUNCH_VARIANTS, distance, center, size, 0.0, frame.basis)
@@ -330,21 +342,63 @@ func _place_launch_rocks(course: Node) -> void:
 				offset.z = rock.half_length_m + _rng.randf_range(0.21, 1.30)
 				offset.x *= 0.70
 			var lateral: float = rock.lateral_m + offset.x
-			if absf(lateral) < course.half_width_at(distance - offset.z) - 0.12:
+			if absf(lateral) < _course.half_width_at(distance - offset.z) - 0.12:
 				var grit := _rng.randf_range(0.039, 0.091)
-				_place(LAUNCH_FIRST + pebble % LAUNCH_VARIANTS, distance, frame * Vector3(lateral, 0.014, offset.z), Vector3(grit, grit * 0.46, grit * _rng.randf_range(0.71, 1.30)), angle, frame.basis)
+				_place(LAUNCH_FIRST + pebble % LAUNCH_VARIANTS, distance - offset.z, frame * Vector3(lateral, 0.014, offset.z), Vector3(grit, grit * 0.46, grit * _rng.randf_range(0.71, 1.30)), angle, frame.basis)
 		rock_index += 1
 
 
-func _place(mesh_index: int, distance: float, point: Vector3, scale: Vector3, yaw: float, orientation: Basis = Basis.IDENTITY, keep_instance: bool = true) -> void:
-	var tint := Color(_rng.randf_range(0.88, 1.0), _rng.randf_range(0.91, 1.0), _rng.randf_range(0.85, 1.0))
-	if not keep_instance:
-		return
-	var key := Vector2i(mesh_index, floori(distance / BATCH_LENGTH))
-	var entries: Array = _placements.get_or_add(key, [])
+func _place_pace_markers(landscape: Node) -> void:
+	for side: float in [-1.0, 1.0]:
+		var phase := 0.0 if side < 0.0 else PACE_MARKER_SPACING * 0.5
+		var distance := ceilf((_first_station - phase) / PACE_MARKER_SPACING) * PACE_MARKER_SPACING + phase
+		while distance < _last_station:
+			if not (_course.is_gate_zone(distance - 0.8) or _course.is_gate_zone(distance + 0.8)):
+				var frame: Transform3D = _course.frame_at(distance)
+				var edge: float = _course.edge_at(distance, side)
+				var paved: float = _course.half_width_at(distance)
+				var beyond := maxf(0.09, paved + PACE_MARKER_PAVED_OFFSET - edge)
+				var point: Vector3 = landscape.shoulder_point(distance, side, beyond)
+				var heading := atan2(frame.basis.z.x, frame.basis.z.z)
+				var placement: Variant = _place(PACE_MARKER_INDEX, distance, point, Vector3.ONE, heading)
+				if placement != null:
+					pace_markers.append({"distance_m": distance, "side": side, "transform": placement})
+			distance += PACE_MARKER_SPACING
+
+
+func _place(mesh_index: int, distance: float, point: Vector3, scale: Vector3, yaw: float, orientation: Basis = Basis.IDENTITY) -> Variant:
+	if distance < _first_station or distance >= _last_station:
+		return null
+	var bounds := _meshes[mesh_index].get_aabb()
+	var reach_x := maxf(absf(bounds.position.x), absf(bounds.end.x)) * scale.x
+	var reach_z := maxf(absf(bounds.position.z), absf(bounds.end.z)) * scale.z
+	var reach := Vector2(reach_x, reach_z).length()
+	if _course.is_gate_zone(distance) or _course.is_gate_zone(distance - reach) or _course.is_gate_zone(distance + reach):
+		return null
 	var turning := orientation * Basis(Vector3.UP, yaw)
 	var basis := Basis(turning.x * scale.x, turning.y * scale.y, turning.z * scale.z)
-	entries.append([Transform3D(basis, point), tint])
+	var placement := Transform3D(basis, point)
+	if mesh_index >= ROCK_FIRST and mesh_index < GRASS_FIRST:
+		var frame: Transform3D = _course.frame_at(distance)
+		var road_bounds := (frame.affine_inverse() * placement) * bounds
+		var lane: float = _course.half_width_at(distance) + 0.06
+		if road_bounds.position.x < lane and road_bounds.end.x > -lane:
+			return null
+	if mesh_index == PACE_MARKER_INDEX:
+		var frame: Transform3D = _course.frame_at(distance)
+		var road_bounds := (frame.affine_inverse() * placement) * bounds
+		var side := signf((point - frame.origin).dot(frame.basis.x))
+		var inner_edge := road_bounds.position.x if side > 0.0 else -road_bounds.end.x
+		var first := distance - road_bounds.end.z
+		var last := distance - road_bounds.position.z
+		var lane: float = maxf(_course.half_width_at(first), _course.half_width_at(last))
+		if inner_edge - lane <= 0.08:
+			return null
+	var tint := Color(_rng.randf_range(0.88, 1.0), _rng.randf_range(0.91, 1.0), _rng.randf_range(0.85, 1.0))
+	var key := Vector2i(mesh_index, floori(distance / BATCH_LENGTH))
+	var entries: Array = _placements.get_or_add(key, [])
+	entries.append([placement, tint])
+	return placement
 
 
 func _bake_batches(checkpoint: Callable) -> void:
@@ -359,10 +413,13 @@ func _bake_batches(checkpoint: Callable) -> void:
 			batch.set_instance_transform(index, entries[index][0])
 			batch.set_instance_color(index, entries[index][1])
 		var instance := MultiMeshInstance3D.new()
-		instance.name = "Roadside_%d_%d" % [key.x, key.y]
+		instance.name = "PaceMarkers_%d" % key.y if key.x == PACE_MARKER_INDEX else "Roadside_%d_%d" % [key.x, key.y]
 		instance.multimesh = batch
 		instance.extra_cull_margin = 0.25
-		if key.x == DUST_INDEX:
+		if key.x == PACE_MARKER_INDEX:
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			instance.visibility_range_end = 225.0
+		elif key.x == DUST_INDEX:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			instance.visibility_range_end = 110.0
 		elif key.x >= LAUNCH_FIRST:
@@ -380,7 +437,7 @@ func _bake_batches(checkpoint: Callable) -> void:
 		elif key.x >= ROCK_FIRST:
 			instance.visibility_range_end = 740.0
 		else:
-			instance.visibility_range_end = 1090.0
+			instance.visibility_range_end = 600.0
 		add_child(instance)
 		if checkpoint.is_valid():
 			await checkpoint.call()
@@ -394,7 +451,7 @@ func _umbrella_pine(variant: int, bark: Material, foliage: Material, stem_height
 	var crown := SurfaceTool.new()
 	crown.begin(Mesh.PRIMITIVE_TRIANGLES)
 	crown.set_material(foliage)
-	var height: float = [5.9, 8.0, 4.6, 6.58, 5.54, 5.1, 7.4, 4.1][variant] + stem_height
+	var height: float = [4.6, 5.4, 3.8, 4.9, 4.3, 4.2, 5.1, 3.6][variant] + stem_height
 	var drift: Vector3 = [
 		Vector3(1.36, 0, -0.45), Vector3(0.55, 0, 0.28), Vector3(1.78, 0, -0.83),
 		Vector3(1.98, 0, 0.81), Vector3(0.92, 0, -0.43),
@@ -417,9 +474,9 @@ func _umbrella_pine(variant: int, bark: Material, foliage: Material, stem_height
 		_tube(wood, [Vector3(0.0, 0.36, 0.0), root_direction * (reach * 0.56) - Vector3.UP * 0.13, root_tip], [0.118 * girth, 0.085 * girth, 0.012], 6)
 
 	var fork_count: int = [7, 4, 5, 6, 5, 4, 3, 7][variant]
-	var crown_spread: float = [1.06, 0.78, 0.74, 1.22, 0.81, 1.1, 0.98, 1.18][variant]
+	var crown_spread: float = [1.19, 1.04, 1.0, 1.28, 1.07, 1.23, 1.15, 1.26][variant]
 	var crown_depth: float = [0.61, 0.49, 0.36, 0.40, 0.76, 0.31, 0.86, 0.46][variant]
-	var fill: float = [1.00, 0.51, 0.76, 0.83, 0.64, 0.39, 0.82, 0.75][variant]
+	var fill: float = [1.00, 0.86, 0.92, 0.96, 0.88, 0.82, 0.94, 0.91][variant]
 	for fork_index in fork_count:
 		var angle := TAU * float(fork_index) / float(fork_count) + _rng.randf_range(-0.56, 0.56) + variant * 0.5
 		if variant == 5:
@@ -529,11 +586,11 @@ func _tube(surface: SurfaceTool, points: Array[Vector3], radii: Array[float], si
 				_vertex(surface, positions[vertex], normals[vertex], tint, uv)
 
 
-func _crown_pad(surface: SurfaceTool, center: Vector3, size: Vector3, sides: int = 18) -> void:
+func _crown_pad(surface: SurfaceTool, center: Vector3, size: Vector3, sides: int = 12) -> void:
 	var seed := _rng.randf_range(0.0, TAU)
 	var drift := Vector2(cos(seed), sin(seed)) * _rng.randf_range(0.09, 0.29)
-	var light := Color("66804a").lerp(Color("9b9e58"), _rng.randf() * 0.73)
-	var shade := Color("173d32").lerp(Color("3c5033"), _rng.randf() * 0.72)
+	var light := Color("3d7139").lerp(Color("79934b"), _rng.randf() * 0.63)
+	var shade := Color("103c2a").lerp(Color("244f2d"), _rng.randf() * 0.72)
 	var positions := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -679,6 +736,33 @@ func _powder_fan() -> Mesh:
 		_vertex(surface, center, Vector3.UP, Color(0.75, 0.66, 0.48, 0.43), Vector2.ZERO)
 		_vertex(surface, rim[(index + 1) % rim.size()], Vector3.UP, Color(0.81, 0.73, 0.55, 0.0), Vector2.ZERO)
 		_vertex(surface, rim[index], Vector3.UP, Color(0.81, 0.73, 0.55, 0.0), Vector2.ZERO)
+	surface.index()
+	return surface.commit()
+
+
+func _pace_post() -> Mesh:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.63
+	material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(material)
+	for part: Array in [
+		[Vector3(0.0, 0.34, 0.0), Vector3(PACE_MARKER_HALF_WIDTH * 2.0, 0.92, 0.12), Color("eeeadd")],
+		[Vector3(0.0, 0.945, 0.0), Vector3(PACE_MARKER_HALF_WIDTH * 2.0, 0.29, 0.12), Color("222d30")],
+		[Vector3(0.0, PACE_MARKER_HEIGHT - 0.085, 0.0), Vector3(PACE_MARKER_HALF_WIDTH * 2.0, 0.17, 0.12), Color("eeeadd")],
+		[Vector3(0.0, 0.945, 0.064), Vector3(0.103, 0.174, 0.008), Color("ff9b3c")],
+		[Vector3(0.0, 0.945, -0.064), Vector3(0.103, 0.174, 0.008), Color("f7ecad")],
+	]:
+		var box := BoxMesh.new()
+		box.size = part[1]
+		var arrays := box.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		for index: int in arrays[Mesh.ARRAY_INDEX]:
+			_vertex(surface, vertices[index] + part[0], normals[index], part[2], uvs[index])
 	surface.index()
 	return surface.commit()
 

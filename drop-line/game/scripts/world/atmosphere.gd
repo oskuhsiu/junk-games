@@ -2,6 +2,7 @@ extends Node3D
 
 const SKY_SHADER := preload("res://scripts/world/shaders/sky.gdshader")
 const CLOUD_SHADER := preload("res://scripts/world/shaders/clouds.gdshader")
+const COURSE := preload("res://scripts/world/course.gd")
 const SUN_VECTOR := Vector3(0.44, 0.83, 0.38)
 const CLOUD_GRID := Vector3i(60, 32, 48)
 
@@ -27,6 +28,12 @@ const CLOUD_BANKS := [
 	[Vector3(-1970, 1470, -690), Vector3(790, 332, 514), 0],
 	[Vector3(-2220, 1040, 1490), Vector3(910, 272, 560), 1],
 	[Vector3(1890, 1260, 920), Vector3(950, 310, 625), 1],
+	[Vector3(-595, 3220, -850), Vector3(605, 115, 376), 0],
+	[Vector3(752, 2910, -1750), Vector3(690, 108, 486), 2],
+	[Vector3(-1200, 2460, -3090), Vector3(885, 130, 675), 1],
+	[Vector3(1040, 1750, -5350), Vector3(746, 124, 525), 1],
+	[Vector3(-650, 1020, -7960), Vector3(635, 83, 505), 2],
+	[Vector3(-1140, 365, -10190), Vector3(684, 97, 562), 0],
 ]
 
 const CLOUD_LOBES := [
@@ -41,6 +48,7 @@ const CLOUD_LOBES := [
 ]
 
 var _banks: Node3D
+var _daylight: Environment
 var _drift_time := 0.0
 
 
@@ -55,6 +63,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_drift_time += delta
 	_banks.position = Vector3(35.0 * sin(_drift_time * 0.016), 2.8 * sin(_drift_time * 0.027), -35.0 * sin(_drift_time * 0.012))
+	var elevation := smoothstep(300.0, 3400.0, COURSE.climate_altitude(get_viewport().get_camera_3d().global_position.y))
+	_daylight.fog_depth_begin = lerpf(580.0, 1100.0, elevation)
+	_daylight.fog_density = lerpf(0.44, 0.30, elevation)
 
 
 func _build_daylight() -> void:
@@ -73,12 +84,13 @@ func _build_daylight() -> void:
 	daylight.ambient_light_energy = 0.44
 	daylight.fog_enabled = true
 	daylight.fog_mode = Environment.FOG_MODE_DEPTH
-	daylight.fog_depth_begin = 165.0
-	daylight.fog_depth_end = 7280.0
-	daylight.fog_depth_curve = 0.76
-	daylight.fog_density = 0.94
-	daylight.fog_light_color = Color(0.66, 0.79, 0.89)
+	daylight.fog_depth_begin = 580.0
+	daylight.fog_depth_end = 15600.0
+	daylight.fog_depth_curve = 1.28
+	daylight.fog_density = 0.44
+	daylight.fog_light_color = Color(0.43, 0.66, 0.81)
 	daylight.fog_sky_affect = 0.0
+	_daylight = daylight
 
 	var world_environment := WorldEnvironment.new()
 	world_environment.name = "CoastalDaylight"
@@ -127,6 +139,7 @@ func _build_cloud_banks() -> void:
 		cloud.material_override = materials[bank[2]]
 		cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cloud.position = bank[0]
+		cloud.position.y += maxf(cloud.position.y - COURSE.COAST_ALTITUDE, 0.0) * (COURSE.ELEVATION_STRETCH - 1.0)
 		cloud.scale = bank[1]
 		_banks.add_child(cloud)
 

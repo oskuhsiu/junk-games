@@ -1,8 +1,8 @@
 shader_type sky;
 
 uniform vec3 sun_direction = vec3(0.44, 0.83, 0.38);
-uniform vec4 horizon_color : source_color = vec4(0.69, 0.83, 0.95, 1.0);
-uniform vec4 zenith_color : source_color = vec4(0.072, 0.32, 0.75, 1.0);
+uniform vec4 horizon_color : source_color = vec4(0.43, 0.72, 0.93, 1.0);
+uniform vec4 zenith_color : source_color = vec4(0.045, 0.255, 0.70, 1.0);
 uniform vec4 vapor_color : source_color = vec4(0.93, 0.952, 0.96, 1.0);
 
 float hash_cell(vec2 cell) {
@@ -34,7 +34,7 @@ void sky() {
 		billows += 0.05 * sky_noise(plane * 9.53);
 		float field = smoothstep(0.60, 0.79, billows);
 		float layer = smoothstep(-0.001, 0.046, direction.y) * (1.0 - smoothstep(0.15, 0.34, elevation));
-		tone = mix(tone, vapor_color.rgb, 0.43 * field * layer);
+		tone = mix(tone, vapor_color.rgb, 0.72 * field * layer);
 	}
 	float sun_disc = smoothstep(0.99972, 0.99989, sun_glance);
 	COLOR = tone + vec3(1.0, 0.95, 0.82) * (0.95 * sun_disc);

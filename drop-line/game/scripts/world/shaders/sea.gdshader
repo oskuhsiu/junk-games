@@ -6,13 +6,13 @@ uniform vec2 mask_origin;
 uniform vec2 mask_extent;
 uniform float surf_range = 144.0;
 uniform float surf_land_range = 20.0;
-uniform vec4 sapphire : source_color = vec4(0.035, 0.271, 0.382, 1.0);
-uniform vec4 cobalt : source_color = vec4(0.040, 0.452, 0.575, 1.0);
-uniform vec4 lagoon : source_color = vec4(0.065, 0.704, 0.665, 1.0);
-uniform vec4 shallows : source_color = vec4(0.427, 0.838, 0.774, 1.0);
+uniform vec4 sapphire : source_color = vec4(0.018, 0.205, 0.405, 1.0);
+uniform vec4 cobalt : source_color = vec4(0.025, 0.425, 0.635, 1.0);
+uniform vec4 lagoon : source_color = vec4(0.025, 0.745, 0.690, 1.0);
+uniform vec4 shallows : source_color = vec4(0.335, 0.875, 0.790, 1.0);
 uniform vec4 surf_color : source_color = vec4(0.916, 0.975, 0.942, 1.0);
 uniform vec4 horizon_blue : source_color = vec4(0.301, 0.524, 0.727, 1.0);
-uniform vec4 coastal_haze : source_color = vec4(0.69, 0.83, 0.95, 1.0);
+uniform vec4 coastal_haze : source_color = vec4(0.43, 0.72, 0.93, 1.0);
 
 varying vec3 water_position;
 
@@ -57,7 +57,7 @@ void fragment() {
 	float shallow_reef = (1.0 - smoothstep(9.0, 51.0, depth)) * smoothstep(0.36, 0.72, reef_patch);
 	color *= 0.92 + current * 0.16 - shallow_reef * 0.29;
 	float grazing = pow(1.0 - clamp(view.y, 0.0, 1.0), 3.2);
-	color = mix(color, horizon_blue.rgb, grazing * 0.54);
+	color = mix(color, horizon_blue.rgb, grazing * 0.34);
 	float wave = sin(dot(p, vec2(0.47, -0.23)) + TIME * 1.68);
 	float swell = sin(dot(p, vec2(0.17, 0.34)) + TIME * 1.18);
 	float resolved = 1.0 - smoothstep(0.3, 1.4, fwidth(p.x + p.y));
@@ -87,9 +87,9 @@ void fragment() {
 	shoal_break *= lacing * smoothstep(5.0, 16.0, coast_distance) * (1.0 - smoothstep(31.0, 75.0, coast_distance));
 	float foam = clamp(wash * 0.78 + breakers * 0.83 + shoal_break * 0.69, 0.0, 1.0);
 	foam *= smoothstep(0.35, 0.61, texture_noise(p * 0.021 + vec2(91.7, -38.4)));
-	foam *= (1.0 - smoothstep(27.0, 81.0, depth)) * (1.0 - smoothstep(2250.0, 7100.0, distance_to_eye));
+	foam *= (1.0 - smoothstep(27.0, 81.0, depth)) * (1.0 - smoothstep(6500.0, 15000.0, distance_to_eye));
 	color = mix(color, surf_color.rgb, foam);
-	float haze = smoothstep(740.0, 7850.0, distance_to_eye);
+	float haze = smoothstep(4000.0, 22000.0, distance_to_eye) * 0.68;
 	float sky_glance = max(0.0, dot(-view, normalize(vec3(0.44, 0.83, 0.38))));
 	vec3 horizon = coastal_haze.rgb + vec3(0.93, 0.952, 0.96) * 0.08 * pow(sky_glance, 12.0);
 	ALBEDO = mix(color, horizon, haze);

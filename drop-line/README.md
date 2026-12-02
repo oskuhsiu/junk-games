@@ -1,6 +1,6 @@
 # Drop Line
 
-Drop Line is a Godot 4.7 downhill longboarding game. Ride ten coastal ridge stages, each about 1.3 km long, from a pine-shaded summit to a sunlit gate above the bay. A fast, tucked run takes about 30 seconds per stage.
+Drop Line is a Godot 4.7 downhill longboarding game. Ride a 13.6 km descent from a 5,050 m summit to a finish 85 m above the bay. Ten stages link more than a hundred alternating turns on asphalt 2.45–3.15 m wide.
 
 ## Play
 
@@ -16,9 +16,9 @@ Run `godot --path game` from this directory. On macOS you can also double-click 
 | C | Cycle Thrill Cam, Chase, and Helmet |
 | Esc | Pause or resume |
 
-Carve around a launch rock or hit it to vault the board. You can steer in the air to line up a landing. The road narrows from 4.8 m at the first summit to 3.4 m on the final spine. Stage 1 has two rocks and one blind crest. Stage 10 has 25 rocks and four crests.
+Carve around a launch rock or hit it to vault the board. You can steer in the air to line up a landing. The road narrows from the summit through the ridges and widens on the approach to the finish. Stage 1 has two rocks and one blind crest. Stage 10 has 25 rocks and four crests.
 
-Cross a finish gate to carry your speed into the next stage. The tenth gate completes the campaign and holds the finish. Leaving an unprotected edge starts a 3.2-second freefall. A fall on Stage 3 sends you to the start of Stage 2. A fall on Stage 1 sends you back to its summit.
+Ride through the first nine checkpoint gates at speed. The tenth gate completes the campaign and brings the rider to a stop on the runout. Leaving an unprotected edge starts a 3.2-second freefall. A fall on Stage 3 sends you to the start of Stage 2. A fall on Stage 1 sends you back to its summit.
 
 ## Scripted runs
 
@@ -47,11 +47,11 @@ while game.get_run_state()["launch_rock_hits"] == 0:
     await get_tree().physics_frame
 ```
 
-Each rock has `distance_m`, `lateral_m`, `half_width_m`, `half_length_m` and `height_m`. Use `ridge_start_m`, `ridge_end_m` and `crest_distances_m` to stage capture runs.
+Each rock has `distance_m`, `lateral_m`, `half_width_m`, `half_length_m` and `height_m`. Use `ridge_start_m`, `ridge_end_m` and `crest_distances_m` to stage capture runs. These distances and the `load_stage` and `reset_run` arguments are local to the stage. `stage_start_m`, `stage_end_m` and `gate_distance_m` are measured along the full descent from the summit.
 
 For GPU captures, select the stage during a scene update and read the viewport texture after `RenderingServer.frame_post_draw`.
 
-Run state includes `stage`, `stage_count`, `stage_elapsed_s`, `launch_rock_hits`, `last_respawn_stage`, `phase`, `speed_kmh`, `altitude_m`, `lateral_m`, `fov_deg` and `airborne_s`. Phase is `riding`, `airtime`, `freefall` or `finish`. Both crests and rocks produce airtime. During a cliff fall, `distance_m` holds at the departure station while `position`, `velocity` and `fall_time_s` continue to change.
+Run state includes `stage`, `stage_count`, `stage_elapsed_s`, `launch_rock_hits`, `last_respawn_stage`, `phase`, `speed_kmh`, `altitude_m`, `lateral_m`, `fov_deg` and `airborne_s`. `distance_m` is local to the stage, `course_distance_m` measures progress along the full descent, and `loaded_stages` lists the mounted sections. Phase is `riding`, `airtime`, `freefall` or `finish`. Both crests and rocks produce airtime. During a cliff fall, `distance_m` holds at the departure station while `position`, `velocity` and `fall_time_s` continue to change.
 
 The stage timer and rock-hit counter start at zero on each stage entry. `last_respawn_stage` starts at zero for a fresh run and records the stage where the last cliff fall returned the rider.
 

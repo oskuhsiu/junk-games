@@ -13,6 +13,13 @@ var _recenter: TouchScreenButton
 var _restart: TouchScreenButton
 var _camera: TouchScreenButton
 
+static func content_rect(control: Control) -> Rect2:
+	var bounds := Rect2(Vector2.ZERO, control.size)
+	if OS.has_feature("mobile"):
+		var screen_bounds := Rect2(DisplayServer.get_display_safe_area())
+		bounds = bounds.intersection(control.get_screen_transform().affine_inverse() * screen_bounds)
+	return bounds
+
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -28,11 +35,24 @@ func _ready() -> void:
 	_layout()
 
 func _layout() -> void:
-	_brake.position = Vector2(100.0, size.y - 92.0)
-	_tuck.position = Vector2(size.x - 100.0, size.y - 92.0)
-	_recenter.position = Vector2(size.x * 0.5 - 132.0, 56.0)
-	_restart.position = Vector2(size.x * 0.5, 56.0)
-	_camera.position = Vector2(size.x * 0.5 + 132.0, 56.0)
+	var bounds := content_rect(self)
+	var margin := clampf(bounds.size.x * 0.04, 18.0, 34.0)
+	var pedal_scale := minf(1.0, (bounds.size.x - margin * 3.0) / (PEDAL_SIZE.x * 2.0))
+	_brake.scale = Vector2.ONE * pedal_scale
+	_tuck.scale = Vector2.ONE * pedal_scale
+	var pedal_y := bounds.end.y - 58.0 - PEDAL_SIZE.y * pedal_scale * 0.5
+	_brake.position = Vector2(bounds.position.x + margin + PEDAL_SIZE.x * pedal_scale * 0.5, pedal_y)
+	_tuck.position = Vector2(bounds.end.x - margin - PEDAL_SIZE.x * pedal_scale * 0.5, pedal_y)
+	var shortcut_scale := minf(1.0, (bounds.size.x - margin * 2.0 - 24.0) / (SHORTCUT_SIZE.x * 3.0))
+	var step := SHORTCUT_SIZE.x * shortcut_scale + 12.0
+	var row_y := bounds.position.y + (150.0 if bounds.size.x < 960.0 else 56.0)
+	if bounds.size.y > bounds.size.x:
+		row_y = bounds.end.y - 200.0
+	for button: TouchScreenButton in [_recenter, _restart, _camera]:
+		button.scale = Vector2.ONE * shortcut_scale
+	_recenter.position = Vector2(bounds.get_center().x - step, row_y)
+	_restart.position = Vector2(bounds.get_center().x, row_y)
+	_camera.position = Vector2(bounds.get_center().x + step, row_y)
 
 func _button(caption: String, dimensions: Vector2, font_size: int, action: StringName = &"") -> TouchScreenButton:
 	var button := TouchScreenButton.new()

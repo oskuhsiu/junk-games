@@ -19,15 +19,16 @@ RAW_INPUT = [
     "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", str(FPS),
 ]
 BEATS = {
-    "A": "Summit cliff shadows",
-    "B": "Dual-valley ridge S-carves",
+    "A": "Right-hand sweep from the summit",
+    "B": "Left-hand sweep across the ridge",
     "C": "Launch-rock dodge, vault and recovery",
     "D": "Blind crest plunge and landing",
     "E": "Needle Bend cliff freefall and drop back to Twin Valleys",
-    "F": "Coastal finish gate and stage advance",
+    "F": "Rolling checkpoint from Stage 2 into Stage 3",
+    "G": "Coastal finish approach and final stop",
 }
 STATE_FIELDS = (
-    "distance_m", "speed_kmh", "altitude_m", "fov_deg", "lateral_m",
+    "distance_m", "course_distance_m", "speed_kmh", "altitude_m", "fov_deg", "lateral_m",
     "airtime_s", "airborne_s", "fall_time_s", "roll_deg", "pitch_deg",
 )
 STATE_HEADER = " | ".join((
@@ -58,7 +59,7 @@ def probe(path):
     return json.loads(result.stdout)
 
 
-def verify_video(path, count):
+def verify_video(path, count, parked_index):
     metadata = probe(path)
     streams = metadata["streams"]
     require(len(streams) == 1 and streams[0]["codec_type"] == "video", "Expected silent video")
@@ -73,7 +74,7 @@ def verify_video(path, count):
         stream["r_frame_rate"] == stream["avg_frame_rate"] == f"{FPS}/1"
         and int(stream["nb_read_frames"]) == count
         and abs(duration - count / FPS) <= 0.001
-        and 24 <= duration <= 30,
+        and 24 <= duration <= 32,
         "Unexpected MP4 frame rate, count or duration",
     )
     decoded = run_ffmpeg(
@@ -89,15 +90,15 @@ def verify_video(path, count):
     ]
     require([int(row[2]) for row in hashes] == list(range(count)), "Nonconsecutive decoded PTS")
     require(
-        all(a[-1] != b[-1] for a, b in zip(hashes, hashes[1:])),
-        "Consecutive duplicate frames in encoded gameplay",
+        all(hashes[i - 1][-1] != hashes[i][-1] for i in range(1, parked_index)),
+        "Consecutive duplicate frames before the final stop",
     )
     require("black_start:" not in decoded.stderr, "Encoded video has near-black frames")
     return (
         f"{path.name} | H.264 yuv420p | {WIDTH}x{HEIGHT} | {FPS}/1 CFR | "
         f"{count} frames | {duration:.3f} s | silent | {path.stat().st_size:,} bytes",
         "FFmpeg decoded every frame with consecutive PTS, no consecutive identical frame "
-        "hashes and no near-black frames (98% area threshold).",
+        "hashes before the final stop, and no near-black frames (98% area threshold).",
     )
 
 
@@ -208,7 +209,8 @@ def verify_gameplay(setups, ticks, physics_hz):
         "C": [(4, "riding"), (4, "airtime"), (4, "riding")],
         "D": [(1, "riding"), (1, "airtime"), (1, "riding")],
         "E": [(3, "riding"), (3, "freefall"), (2, "riding")],
-        "F": [(2, "riding"), (2, "finish"), (3, "riding")],
+        "F": [(2, "riding"), (3, "riding")],
+        "G": [(10, "riding"), (10, "finish")],
     }
     runs = {}
     for beat, samples in ticks.items():
@@ -231,6 +233,12 @@ def verify_gameplay(setups, ticks, physics_hz):
             min(r["steer"] for r in samples) < -0.4 and max(r["steer"] for r in samples) > 0.4,
             f"Beat {beat} did not use both directions of carve",
         )
+    right_turn = max(ticks["A"], key=lambda r: r["road_turn_deg"])
+    left_turn = min(ticks["B"], key=lambda r: r["road_turn_deg"])
+    require(
+        right_turn["road_turn_deg"] > 1.6 and left_turn["road_turn_deg"] < -1.6,
+        "The summit and ridge takes did not include opposing road curves",
+    )
     ridge = setups["B"]["info"]
     require(
         ridge["ridge_start_m"] <= ticks["B"][0]["distance_m"]
@@ -307,25 +315,48 @@ def verify_gameplay(setups, ticks, physics_hz):
         "Beat E freefall departed from the unobstructed trajectory",
     )
 
-    gate, advance = runs["F"][1][1][0], runs["F"][2][1][0]
-    gate_station = setups["F"]["info"]["course_length_m"] - 4
+    gate, advance = runs["F"][0][1][-1], runs["F"][1][1][0]
+    gate_station = setups["F"]["info"]["gate_distance_m"]
+    seam_step = advance["course_distance_m"] - gate["course_distance_m"]
+    seam_motion = math.dist(gate["position"], advance["position"])
     require(
-        0 <= gate["distance_m"] - gate_station < 0.6
-        and advance["distance_m"] < 0.6
-        and abs(advance["speed_kmh"] - gate["speed_kmh"]) < 1
+        gate["course_distance_m"] < gate_station <= advance["course_distance_m"]
+        and 0 <= advance["distance_m"] < 0.6
+        and 0 < seam_step < 0.6 and seam_motion < 0.6
+        and abs(advance["speed_kmh"] - gate["speed_kmh"]) < 0.5
+        and min(gate["tuck"], advance["tuck"]) > 0.95
+        and abs(advance["lateral_m"] - gate["lateral_m"]) < 0.10
+        and {2, 3}.issubset(gate["loaded_stages"])
+        and {2, 3}.issubset(advance["loaded_stages"])
+        and all(r["speed_kmh"] > 170 for r in ticks["F"])
         and all(r["respawns"] == 0 for r in ticks["F"]),
-        "Beat F did not cross the finish gate and carry speed into Stage 3",
+        "Beat F did not roll across the mounted checkpoint seam at speed",
+    )
+
+    coast_gate = runs["G"][1][1][0]
+    coast_stop = next((r for r in runs["G"][1][1] if r["speed_kmh"] <= 0.1), None)
+    require(
+        0 <= coast_gate["course_distance_m"] - setups["G"]["info"]["gate_distance_m"] < 0.6
+        and coast_gate["speed_kmh"] > 170 and coast_stop is not None
+        and coast_stop["course_distance_m"] > coast_gate["course_distance_m"]
+        and ticks["G"][-1]["speed_kmh"] <= 0.1
+        and all(r["respawns"] == 0 for r in ticks["G"]),
+        "Beat G did not cross the coastal finish and come to rest in Stage 10",
     )
 
     events = [
+        ("A strongest right turn", right_turn), ("B strongest left turn", left_turn),
         ("C first rock passed", dodge), ("C second rock hit", rock_takeoff),
         ("C maximum pavement gap", rock_peak), ("C landing", rock_land),
         ("D crest takeoff", crest_takeoff), ("D maximum pavement gap", crest_peak),
         ("D landing", crest_land), ("E cliff departure", launch),
         ("E last airborne tick", last_airborne), ("E respawn at Stage 2 start", respawn),
-        ("F gate crossed", gate), ("F riding on Stage 3", advance),
+        ("F last Stage 2 sample", gate), ("F checkpoint crossed into Stage 3", advance),
+        ("G coastal finish crossed", coast_gate), ("G parked at coast", coast_stop),
     ]
     findings = [
+        f"The road swept {right_turn['road_turn_deg']:.3f}° right and "
+        f"{abs(left_turn['road_turn_deg']):.3f}° left over 16 m at the sharpest points of the two takes.",
         f"B covered {ticks['B'][0]['distance_m']:.3f}–{ticks['B'][-1]['distance_m']:.3f} m "
         f"inside the {ridge['ridge_start_m']:.3f}–{ridge['ridge_end_m']:.3f} m ridge interval. "
         f"Minimum lateral distance to the asphalt edge was {road_margins['B']:.3f} m across "
@@ -348,9 +379,11 @@ def verify_gameplay(setups, ticks, physics_hz):
         f"{velocity_error:.6f} m/s in velocity.",
         f"E respawned once from S3/10 at {launch['distance_m']:.3f} m to S2/10 at "
         f"{respawn['distance_m']:.3f} m and {respawn['speed_kmh']:.3f} km/h.",
-        f"F crossed the S2/10 gate at {gate['speed_kmh']:.3f} km/h and entered S3/10 "
-        f"{(advance['tick'] - gate['tick']) / physics_hz:.3f} s later at "
-        f"{advance['speed_kmh']:.3f} km/h.",
+        f"F moved {seam_motion:.3f} m in one tick across the checkpoint, "
+        f"from {gate['speed_kmh']:.3f} to {advance['speed_kmh']:.3f} km/h. "
+        "Stages 2 and 3 were both mounted and the rider stayed tucked.",
+        f"G crossed the final gate at {coast_gate['speed_kmh']:.3f} km/h and "
+        f"parked after {(coast_stop['tick'] - coast_gate['tick']) / physics_hz:.3f} s.",
     ]
     return events, findings
 
@@ -384,7 +417,11 @@ def main(work, output):
     rock_frame = next(r["frame"] for r in frames["C"] if r["rock_airborne"])
     fall_frame = next(r["frame"] for r in frames["E"] if r["phase"] == "freefall")
     respawn_frame = next(r["frame"] for r in frames["E"] if r["stage"] == 2)
-    gate_frame = next(r["frame"] for r in frames["F"] if r["phase"] == "finish")
+    right_frame = max(frames["A"], key=lambda r: r["road_turn_deg"])["frame"]
+    left_frame = min(frames["B"], key=lambda r: r["road_turn_deg"])["frame"]
+    seam_frame = next(r["frame"] for r in frames["F"] if r["stage"] == 3)
+    coast_gate_frame = next(r["frame"] for r in frames["G"] if r["phase"] == "finish")
+    coast_stop_frame = next(r["frame"] for r in frames["G"] if r["speed_kmh"] <= 0.1)
     keyframes = [
         ("01_summit_cliff_shadows.png", "A", 60),
         ("02_cliff_edge_carve.png", "A", 108),
@@ -393,8 +430,13 @@ def main(work, output):
         ("05_blind_crest_airtime.png", "D", crest_frame),
         ("06_cliff_launch.png", "E", fall_frame),
         ("07_deep_freefall.png", "E", fall_frame + 64),
-        ("08_coastal_finish_gate.png", "F", gate_frame - 1),
+        ("08_coastal_finish_gate.png", "G", coast_gate_frame - 6),
         ("09_rock_vault_airtime.png", "C", rock_frame + 1),
+        ("10_right_turn.png", "A", right_frame),
+        ("11_left_turn.png", "B", left_frame),
+        ("12_checkpoint_approach.png", "F", seam_frame - 6),
+        ("13_checkpoint_exit.png", "F", seam_frame + 3),
+        ("14_coastal_finish_stop.png", "G", coast_stop_frame + 4),
     ]
     strips = [
         ("strip_speed_ridge.png", "B", [16, 43, 70, 97, 124, 151]),
@@ -412,7 +454,7 @@ def main(work, output):
         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-color_range", "tv", "-movflags", "+faststart", str(video),
     )
-    checks = list(verify_video(video, count))
+    checks = list(verify_video(video, count, offsets["G"] + coast_stop_frame))
     with raw.open("rb") as source:
         for name, beat, frame in keyframes:
             path = work / name
@@ -428,7 +470,7 @@ def main(work, output):
         return offsets[beat] / FPS + (row["tick"] - frames[beat][0]["tick"]) / physics_hz
 
     report = [
-        "Drop Line Round 4 gameplay capture",
+        "Drop Line continuous descent gameplay capture",
         "",
         checks[0],
         f"Godot exit code {status}. There were zero script, shader or ObjectDB leak warnings.",
@@ -438,10 +480,10 @@ def main(work, output):
         "Capture and pacing",
         f"The stock main scene ran on {renderer[1]}. Stage selection ran during a scene update using load_stage "
         "and get_stage_info. The rider used set_input_override throughout.",
-        f"Each image was read from the {WIDTH}x{HEIGHT} viewport after RenderingServer.frame_post_draw. "
+        f"Each image was read from the {WIDTH}x{HEIGHT} viewport after an explicit Godot render. "
         f"At {physics_hz} Hz physics and {FPS} fps there were {physics_hz // FPS} physics ticks per picture. "
         "Playback preserves elapsed simulation time at 1x.",
-        "The five cuts occur at beat boundaries. The cliff respawn and gate advance occur inside their takes. "
+        "The six cuts occur at beat boundaries. The cliff respawn, checkpoint and coastal finish occur inside their takes. "
         "The rock take uses the stock Chase camera. The other takes use Thrill Cam.",
         "",
         "Beat telemetry",

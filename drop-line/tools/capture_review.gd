@@ -12,6 +12,7 @@ const BEATS := [
 	{"id": "D", "stage": 1, "speed": 183.6, "frames": 141, "camera": 0},
 	{"id": "E", "stage": 3, "speed": 175.0, "frames": 168, "camera": 0},
 	{"id": "F", "stage": 2, "speed": 183.6, "frames": 81, "camera": 0},
+	{"id": "G", "stage": 10, "speed": 183.6, "frames": 84, "camera": 0},
 ]
 
 var _game: Main
@@ -70,9 +71,11 @@ func _run() -> void:
 		print("Beat %s staging S%d %s at %.3f m and %.1f km/h" % [beat.id, beat.stage, info.name, distance, beat.speed])
 		var started := Time.get_ticks_usec()
 		for _preroll in PREROLL_FRAMES:
-			await RenderingServer.frame_post_draw
+			await process_frame
+			RenderingServer.force_draw(false, 1.0 / FPS)
 		for frame in range(beat.frames):
-			await RenderingServer.frame_post_draw
+			await process_frame
+			RenderingServer.force_draw(false, 1.0 / FPS)
 			var image := root.get_texture().get_image()
 			if image == null or image.get_size() != FRAME_SIZE:
 				var size := "no image" if image == null else str(image.get_size())
@@ -113,7 +116,9 @@ func _start_distance(info: Dictionary) -> float:
 		"E":
 			return float(rocks[3]["distance_m"]) + 3.0
 		"F":
-			return float(info["course_length_m"]) - 121.0
+			return float(info["gate_distance_m"]) - float(info["stage_start_m"]) - 121.0
+		"G":
+			return float(info["gate_distance_m"]) - float(info["stage_start_m"]) - 78.0
 	assert(false, "Missing beat start station")
 	return NAN
 
@@ -175,6 +180,10 @@ func _drive() -> void:
 				return
 			if int(state["stage"]) == 2:
 				tuck = 0.0
+		"F":
+			var wave := t * 2.4
+			target = 0.42 + 0.24 * sin(wave)
+			target_speed = 0.24 * 2.4 * cos(wave)
 	var steer := (target - lateral) * 2.2 + target_speed / 5.0 - (lateral_speed - target_speed) * 0.18
 	_game.set_input_override(steer, tuck)
 
@@ -190,6 +199,10 @@ func _write_sample(kind: String, state: Dictionary, frame: int = -1) -> void:
 	var basis := root.get_camera_3d().global_basis
 	var forward := -basis.z
 	var level_right := forward.cross(Vector3.UP).normalized()
+	var station: float = state["course_distance_m"]
+	var before := _game.course.frame_at(station - 8.0).basis.z
+	var after := _game.course.frame_at(station + 8.0).basis.z
+	state["road_turn_deg"] = rad_to_deg(atan2(-after.x, after.z) - atan2(-before.x, before.z))
 	state["velocity"] = [velocity.x, velocity.y, velocity.z]
 	state["position"] = [position.x, position.y, position.z]
 	state["roll_deg"] = rad_to_deg(level_right.signed_angle_to(basis.x, forward))

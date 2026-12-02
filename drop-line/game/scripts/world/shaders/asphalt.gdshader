@@ -6,6 +6,7 @@ uniform vec4 tar : source_color = vec4(0.198, 0.210, 0.221, 1.0);
 uniform vec4 dust : source_color = vec4(0.58, 0.49, 0.35, 1.0);
 uniform vec4 paint : source_color = vec4(0.93, 0.862, 0.673, 1.0);
 uniform float course_length = 3000.0;
+uniform vec2 gate_stations = vec2(-1000.0);
 
 float hash(vec2 point) {
 	vec3 p = fract(vec3(point.xyx) * 0.1031);
@@ -85,8 +86,9 @@ void fragment() {
 		asphalt = mix(asphalt, old_paint, margin * chips * (0.16 + 0.44 * paint_loss));
 	}
 
-	float finish = 1.0 - smoothstep(0.48, 0.49 + footprint.y, abs(p.y - (course_length - 4.0)));
-	float checker = mod(floor(p.x / 0.48) + floor((p.y - course_length + 4.48) / 0.48), 2.0);
+	float gate = abs(p.y - gate_stations.x) < abs(p.y - gate_stations.y) ? gate_stations.x : gate_stations.y;
+	float finish = 1.0 - smoothstep(0.48, 0.49 + footprint.y, abs(p.y - gate));
+	float checker = mod(floor(p.x / 0.48) + floor((p.y - gate + 0.48) / 0.48), 2.0);
 	asphalt = mix(asphalt, mix(tar.rgb * 0.54, paint.rgb, checker), finish * 0.81);
 
 	ALBEDO = asphalt;

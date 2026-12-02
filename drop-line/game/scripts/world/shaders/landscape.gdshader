@@ -1,14 +1,14 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
-uniform vec4 scrub_shade : source_color = vec4(0.109, 0.234, 0.143, 1.0);
-uniform vec4 scrub_sun : source_color = vec4(0.407, 0.499, 0.212, 1.0);
-uniform vec4 woodland : source_color = vec4(0.115, 0.300, 0.224, 1.0);
+uniform vec4 scrub_shade : source_color = vec4(0.075, 0.265, 0.145, 1.0);
+uniform vec4 scrub_sun : source_color = vec4(0.325, 0.555, 0.205, 1.0);
+uniform vec4 woodland : source_color = vec4(0.055, 0.275, 0.170, 1.0);
 uniform vec4 basalt : source_color = vec4(0.255, 0.263, 0.250, 1.0);
 uniform vec4 sandstone : source_color = vec4(0.665, 0.515, 0.357, 1.0);
 uniform vec4 ochre : source_color = vec4(0.474, 0.315, 0.183, 1.0);
 uniform vec4 dry_soil : source_color = vec4(0.449, 0.370, 0.268, 1.0);
-uniform vec4 valley_air : source_color = vec4(0.56, 0.71, 0.74, 1.0);
+uniform vec4 valley_air : source_color = vec4(0.32, 0.55, 0.64, 1.0);
 uniform sampler2D rock_surface : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying vec3 terrain_position;
@@ -101,7 +101,7 @@ void fragment() {
 	rock *= 1.0 - cleft * 0.26 - joints * 0.14;
 	float moss = smoothstep(0.48, 0.76, fault + warm_patch * 0.17) * smoothstep(0.12, 0.86, n.y);
 	moss *= smoothstep(0.29, 0.72, blocks * 0.56 + brush * 0.44);
-	rock = mix(rock, mix(woodland.rgb, scrub_sun.rgb * 0.79, blocks), moss * 0.76);
+	rock = mix(rock, mix(woodland.rgb, scrub_sun.rgb * 0.79, blocks), moss * 0.88);
 
 	float exposure = clamp(0.14 + brush * 0.60 + plot * 0.34 + (surface.b - 0.5) * 0.31, 0.0, 1.0);
 	vec3 grass = mix(scrub_shade.rgb, scrub_sun.rgb, 0.27 + exposure * 0.53);
@@ -121,7 +121,7 @@ void fragment() {
 	color = mix(color, sandstone.rgb * (0.99 + grain * 0.14), beach * 0.79);
 	color = mix(color, dry_soil.rgb * (0.74 + blocks * 0.28 + grain * 0.3), surface.g);
 
-	float gorge_haze = surface.a * smoothstep(260.0, 1480.0, eye_distance) * 0.22;
+	float gorge_haze = surface.a * smoothstep(260.0, 1480.0, eye_distance) * 0.09;
 	ALBEDO = mix(color, valley_air.rgb, gorge_haze);
 	float bay_light = max(dot(n, normalize(vec3(-0.87, 0.29, -0.38))), 0.0) * scree;
 	EMISSION = valley_air.rgb * gorge_haze * 0.14 + rock * vec3(0.12, 0.15, 0.16) * bay_light * (1.0 - 0.55 * cleft);

@@ -22,14 +22,16 @@ float eye_depth(vec2 uv, mat4 inverse_projection) {
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 border = abs(uv * 2.0 - 1.0);
-	float periphery = max(smoothstep(0.48, 0.93, border.x), smoothstep(0.59, 0.99, border.y));
+	float portrait = 1.0 - smoothstep(0.85, 1.10, VIEWPORT_SIZE.x / VIEWPORT_SIZE.y);
+	float clear_width = mix(0.48, 0.60, portrait);
+	float periphery = max(smoothstep(clear_width, 0.93, border.x), smoothstep(0.59, 0.99, border.y));
 	float depth = eye_depth(uv, INV_PROJECTION_MATRIX);
 	float amount = periphery * pace * (1.0 - smoothstep(9.0, 31.0, depth));
 	vec3 filtered = vec3(0.0);
 	if (amount > 0.012) {
 		vec2 pixel = 1.0 / VIEWPORT_SIZE;
 		vec2 direction = normalize((uv - focus) / pixel);
-		vec2 stride = direction * pixel * amount * 1.72;
+		vec2 stride = direction * pixel * amount * mix(1.72, 1.40, portrait);
 		float tolerance = 0.08 + depth * 0.039;
 		float weight_sum = 1.0;
 		filtered = textureLod(scene_image, uv, 0.0).rgb;

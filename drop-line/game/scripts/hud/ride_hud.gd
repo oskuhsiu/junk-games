@@ -1,7 +1,7 @@
 extends Control
 
 const Rider := preload("res://scripts/rider/rider.gd")
-const WIDTH := 34.0
+const TouchControls := preload("res://scripts/hud/touch_controls.gd")
 const WHITE := Color("#f5fcfd")
 const ALTIMETER := Color("#d0e7ed")
 
@@ -51,23 +51,29 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if _rider == null:
 		return
+	var bounds := TouchControls.content_rect(self)
+	var margin := clampf(bounds.size.x * 0.04, 18.0, 34.0)
+	var compact := bounds.size.x < 520.0
+	var speed_size := 44 if compact else 58
+	var altitude_size := 24 if compact else 29
 	var kmh := str(roundi(_rider.speed_mps * 3.6))
-	var speed_baseline := 74.0
-	var speed_width := _digits.get_string_size(kmh, HORIZONTAL_ALIGNMENT_LEFT, -1, 58).x
-	_ink(_digits, Vector2(WIDTH, speed_baseline), kmh, 58, WHITE)
-	_ink(_text, Vector2(WIDTH + speed_width + 8.0, speed_baseline - 2.0), "km/h", 15, ALTIMETER)
+	var speed_baseline := bounds.position.y + 74.0
+	var speed_width := _digits.get_string_size(kmh, HORIZONTAL_ALIGNMENT_LEFT, -1, speed_size).x
+	_ink(_digits, Vector2(bounds.position.x + margin, speed_baseline), kmh, speed_size, WHITE)
+	_ink(_text, Vector2(bounds.position.x + margin + speed_width + 8.0, speed_baseline - 2.0), "km/h", 13 if compact else 15, ALTIMETER)
 
 	var altitude := "%d m" % roundi(_rider.position.y)
-	var upper_right := size.x - WIDTH
-	_right_ink(_digits, Vector2(upper_right, 54.0), altitude, 29, WHITE)
-	_right_ink(_text, Vector2(upper_right, 81.0), "S%d/%d" % [_stage, _stage_count], 16, ALTIMETER)
+	var upper_right := bounds.end.x - margin
+	_right_ink(_digits, Vector2(upper_right, bounds.position.y + 54.0), altitude, altitude_size, WHITE)
+	_right_ink(_text, Vector2(upper_right, bounds.position.y + 81.0), "S%d/%d" % [_stage, _stage_count], 16, ALTIMETER)
 
 	if _stage_time > 0.0:
 		var tint := WHITE
 		tint.a = smoothstep(0.0, 0.24, _stage_time)
-		_right_ink(_text, Vector2(upper_right, 114.0), "STAGE %d" % _stage, 20, tint)
+		_right_ink(_text, Vector2(upper_right, bounds.position.y + 114.0), "STAGE %d" % _stage, 20, tint)
 	if _rider.phase == Rider.Phase.FINISH and _stage == _stage_count:
-		_center_ink(size.y - 43.0, "LINE COMPLETE", 23, WHITE)
+		var message_clearance := 264.0 if bounds.size.y > bounds.size.x else 168.0
+		_center_ink(bounds.end.y - (message_clearance if _has_touch_controls() else 43.0), "LINE COMPLETE", 23, WHITE)
 
 	if get_tree().paused:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.019, 0.054, 0.082, 0.38))
@@ -75,7 +81,10 @@ func _draw() -> void:
 	if _cue_time > 0.0:
 		var tint := WHITE
 		tint.a = smoothstep(0.0, 0.22, _cue_time)
-		_right_ink(_text, Vector2(upper_right, size.y - 33.0), _cue, 17, tint)
+		_right_ink(_text, Vector2(upper_right, bounds.end.y - (138.0 if _has_touch_controls() else 33.0)), _cue, 17, tint)
+
+func _has_touch_controls() -> bool:
+	return get_parent().has_node(^"TouchControls")
 
 func _right_ink(font: Font, right_bottom: Vector2, value: String, point_size: int, tint: Color) -> void:
 	var width := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, point_size).x
