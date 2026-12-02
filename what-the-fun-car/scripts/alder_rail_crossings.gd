@@ -14,6 +14,7 @@ const STOP_OFFSET := 11.2
 var crossings: Array[Dictionary] = []
 var clock := 0.0
 var listener_position := Vector3.INF
+var enclosure := 0.0
 var _active := true
 var _bell: AudioStreamPlayer
 var _arms: Array[Node3D] = []
@@ -235,7 +236,7 @@ func _update_bell(delta: float, network: RefCounted) -> void:
 		_bell.stop()
 		_bell.volume_db = -80.0
 		return
-	var target := lerpf(-10.0, -52.0, nearest / 240.0)
+	var target := lerpf(-10.0, -52.0, nearest / 240.0) - 28.0 * enclosure
 	_bell.volume_db = move_toward(_bell.volume_db, target, delta * 95.0)
 	if not _bell.playing:
 		_bell.play()

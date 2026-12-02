@@ -46,6 +46,7 @@ var metro_atmosphere: MetroAtmosphere
 var _train_spec: Dictionary
 var _people: Dictionary[int, Node3D] = {}
 var _pinch_contacts: Dictionary[int, Vector2] = {}
+var _braking := false
 
 
 func _ready() -> void:
@@ -124,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		var rate: float = _train_spec.accel if target_speed > speed_mps else deceleration
 		speed_mps = move_toward(speed_mps, target_speed, rate * delta)
 	var distance := (speed_mps + previous) * 0.5 * delta
+	_braking = service.phase == Service.Phase.CLOSED and previous > 0.15 and (controls.brake > 0.0 or speed_mps < previous - 0.01)
 	if distance > 0.0:
 		var travel_reverse := previous_reverse if previous > 0.0 else reverse
 		network.move_train(-distance if travel_reverse else distance)
@@ -135,6 +137,7 @@ func _physics_process(delta: float) -> void:
 	_sync_train(earned)
 	_refresh_chase()
 	crossings.listener_position = camera.global_position
+	crossings.enclosure = metro_atmosphere.enclosure
 	crossings.update_crossings(delta, network, speed_mps, reverse, not paused)
 
 
@@ -153,8 +156,10 @@ func _process(delta: float) -> void:
 		metro_camera.update(delta, cab_view)
 		_update_camera()
 		_sync_zoom_hud()
-	metro_atmosphere.update(delta, camera.global_position, network, speed_mps, not paused)
-	stock.update_audio(speed_mps, not paused)
+	var in_cab := _cab_active()
+	metro_atmosphere.update(delta, camera.global_position, network, speed_mps, not paused, false, in_cab)
+	crossings.enclosure = metro_atmosphere.enclosure
+	stock.update_audio(speed_mps, not paused, metro_atmosphere.enclosure, metro_atmosphere.consist_coverage, _braking, in_cab, delta)
 
 
 func _sync_train(earned: int = 0) -> void:
@@ -280,15 +285,18 @@ func set_paused(value: bool) -> void:
 			hud.toggle_map()
 	landscape.set_active(not paused)
 	crossings.set_active(not paused)
-	metro_atmosphere.update(0.0, camera.global_position, network, speed_mps, not paused)
+	var in_cab := _cab_active()
+	metro_atmosphere.update(0.0, camera.global_position, network, speed_mps, not paused, false, in_cab)
+	crossings.enclosure = metro_atmosphere.enclosure
 	hud.set_paused(paused)
-	stock.update_audio(speed_mps, not paused)
+	stock.update_audio(speed_mps, not paused, metro_atmosphere.enclosure, metro_atmosphere.consist_coverage, _braking, in_cab, 0.0)
 
 
 func _restart() -> void:
 	network.reset()
 	speed_mps = 0.0
 	drive_notch = 0
+	_braking = false
 	chase_zoom = CHASE_ZOOM_DEFAULT
 	_pinch_contacts.clear()
 	var route_stations: Array[String] = []
@@ -304,8 +312,9 @@ func _restart() -> void:
 	_refresh_chase()
 	metro_camera.update(0.0, cab_view, true)
 	_update_camera()
-	metro_atmosphere.update(0.0, camera.global_position, network, speed_mps, true, true)
+	metro_atmosphere.update(0.0, camera.global_position, network, speed_mps, true, true, _cab_active())
 	crossings.listener_position = camera.global_position
+	crossings.enclosure = metro_atmosphere.enclosure
 	crossings.reset(network)
 	set_paused(false)
 	_sync_zoom_hud()
@@ -329,7 +338,7 @@ func select_train(new_train_id: int) -> void:
 	if hud == null:
 		return
 	stock.set_doors_open(service.phase != Service.Phase.CLOSED)
-	stock.update_audio(speed_mps, not paused)
+	stock.update_audio(speed_mps, not paused, metro_atmosphere.enclosure, metro_atmosphere.consist_coverage, _braking, _cab_active())
 	hud.set_train(train_id)
 	_sync_train()
 	_refresh_chase()
@@ -429,8 +438,11 @@ func _toggle_doors() -> void:
 	if paused:
 		return
 	if service.phase != Service.Phase.CLOSED:
+		var station_id := service.current_station_id
+		var underground := not station_id.is_empty() and network.station_for_id(station_id).kind == "metro_underground"
 		service.close()
 		stock.set_doors_open(false)
+		stock.play_door_sound(underground, false)
 	elif speed_mps != 0.0:
 		hud.toast("STOP TRAIN")
 	else:
@@ -443,6 +455,7 @@ func _toggle_doors() -> void:
 		service.open(station.id, sill.distance_to(Vector2(mouth.x, mouth.z)) <= BOARDING_ALIGN_DISTANCE)
 		drive_notch = 0
 		stock.set_doors_open(true)
+		stock.play_door_sound(station.kind == "metro_underground", true)
 	_update_service()
 
 

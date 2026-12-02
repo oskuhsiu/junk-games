@@ -16,7 +16,18 @@ const INK := Color("203638")
 const STEEL := Color("91a29b")
 const DARK := Color("303c3c")
 const GLASS := Color(0.36, 0.61, 0.65, 0.16)
-const RATE := 22050
+const RAIL_BUS := &"Rail"
+const DIESEL_SURFACE := preload("res://assets/audio/rail/rail_diesel_surface.wav")
+const EMU_SURFACE := preload("res://assets/audio/rail/rail_emu_surface.wav")
+const METRO_TRACTION := preload("res://assets/audio/rail/rail_metro_traction.wav")
+const SURFACE_ROLL := preload("res://assets/audio/rail/rail_surface_roll.ogg")
+const BRAKE_LOOP := preload("res://assets/audio/rail/rail_brake_loop.wav")
+const BRAKE_RELEASE := preload("res://assets/audio/rail/rail_brake_release.wav")
+const DOOR_SURFACE := preload("res://assets/audio/rail/rail_door_surface.wav")
+const DOOR_METRO_CHIME := preload("res://assets/audio/rail/rail_door_metro_chime.wav")
+const HORN_DIESEL := preload("res://assets/audio/rail/rail_horn_diesel.wav")
+const HORN_EMU := preload("res://assets/audio/rail/rail_horn_emu.wav")
+const POINTS_CLACK := preload("res://assets/audio/rail/rail_points_clack.wav")
 
 const TRAIN_SPECS: Array[Dictionary] = [
 	{
@@ -117,12 +128,19 @@ var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
 var _indices := PackedInt32Array()
 var _diesel: AudioStreamPlayer
+var _metro_motor: AudioStreamPlayer
 var _joints: AudioStreamPlayer
+var _brake: AudioStreamPlayer
+var _brake_release: AudioStreamPlayer
+var _door: AudioStreamPlayer
 var _horn: AudioStreamPlayer
 var _points: AudioStreamPlayer
 var _last_position := Vector3.ZERO
 var _posed := false
 var _wheel_angle := 0.0
+var _braking_peak_speed := 0.0
+var _was_braking := false
+var _brake_release_cooldown := 0.0
 
 
 static func train_count() -> int:
@@ -176,14 +194,22 @@ func build() -> void:
 			_hull(profiles, Color("30353c"))
 		var coupler := _finish(self, "ArticulatedCoupler" if train_id == TrainId.ALDER_27 else "ArticulatedGangway%d" % index, _material)
 		_couplers.append(coupler)
-	_diesel = _audio(_render_sound(0 if train_id == TrainId.ALDER_27 else 3 + _body_train_id, 2.0, true), -80.0)
-	_joints = _audio(_render_sound(1, 1.0, true), -80.0)
-	_horn = _audio(render_horn() if train_id == TrainId.ALDER_27 else _render_sound(6 + _body_train_id, 1.45, false), -8.0)
-	_points = _audio(_render_sound(3, 0.32, false), -9.0)
+	_diesel = _audio("TractionPrimary", DIESEL_SURFACE if train_id == TrainId.ALDER_27 else EMU_SURFACE, -80.0)
+	_metro_motor = _audio("TractionMetro", METRO_TRACTION, -80.0)
+	_joints = _audio("SurfaceRolling", SURFACE_ROLL, -80.0)
+	_brake = _audio("RailBrakeFriction", BRAKE_LOOP, -80.0)
+	_brake_release = _audio("AirBrakeRelease", BRAKE_RELEASE, -12.0)
+	_door = _audio("ServiceDoorAudio", DOOR_METRO_CHIME if train_id == TrainId.METRO_EMU3000 else DOOR_SURFACE, -11.0)
+	_horn = _audio("TrainHorn", HORN_DIESEL if train_id == TrainId.ALDER_27 else HORN_EMU, -8.5)
+	_points = _audio("PointsClack", POINTS_CLACK, -10.5)
+	_brake_release.max_polyphony = 2
+	_door.max_polyphony = 2
 	_horn.max_polyphony = 2
 	_points.max_polyphony = 2
 	_diesel.play()
+	_metro_motor.play()
 	_joints.play()
+	_brake.play()
 
 
 func build_locomotive() -> void:
@@ -275,28 +301,89 @@ func update_pose(network, speed_mps := 0.0) -> void:
 		_couplers[index].global_transform = Transform3D(Basis.looking_at(connection, Vector3.UP) * Basis.from_scale(Vector3(cross_section, cross_section, connection.length())), (from + to) * 0.5)
 
 
-func update_audio(speed_mps: float, running: bool) -> void:
+func update_audio(speed_mps: float, running: bool, enclosure := 0.0, consist_coverage := 0.0, braking := false, cab_view := false, delta := -1.0) -> void:
 	var speed := absf(speed_mps)
-	var amount := 1.0 - exp(-9.0 * get_process_delta_time())
+	var step := delta if delta >= 0.0 else get_process_delta_time()
+	var amount := 1.0 - exp(-9.0 * step)
+	var underground := clampf(maxf(enclosure, consist_coverage * 0.7), 0.0, 1.0)
+	var cab_trim := -2.0 if cab_view else 0.0
 	if train_id == TrainId.ALDER_27:
-		_diesel.volume_db = lerpf(_diesel.volume_db, -25.0 + minf(speed * 0.4, 6.0) if running else -80.0, amount)
-		_diesel.pitch_scale = 0.85 + minf(speed / 65.0, 0.45)
+		var diesel_target := -19.0 + minf(speed * 0.36, 7.5) + underground * 1.5 + cab_trim
+		_diesel.volume_db = lerpf(_diesel.volume_db, diesel_target if running else -80.0, amount)
+		_diesel.pitch_scale = 0.84 + minf(speed / 62.0, 0.54)
+		_metro_motor.volume_db = lerpf(_metro_motor.volume_db, -80.0, amount)
+	elif train_id == TrainId.METRO_EMU3000:
+		var surface_glide := -33.0 + minf(speed * 0.55, 11.0) + cab_trim
+		_diesel.volume_db = lerpf(_diesel.volume_db, (surface_glide - underground * 7.0) if running and speed > 0.15 else -80.0, amount)
+		_diesel.pitch_scale = 0.72 + minf(speed * 0.055, 1.15)
+		var metro_target := -26.0 + minf(speed * 0.72, 12.5) + underground * 2.5 + cab_trim
+		_metro_motor.volume_db = lerpf(_metro_motor.volume_db, metro_target if running and speed > 0.08 else -80.0, amount)
+		_metro_motor.pitch_scale = 0.62 + minf(speed * 0.078, 1.55)
 	else:
-		_diesel.volume_db = lerpf(_diesel.volume_db, -36.0 + minf(speed * 0.55, 14.0) if running else -80.0, amount)
-		_diesel.pitch_scale = 0.65 + minf(speed * 0.065, 2.8)
-	_joints.volume_db = lerpf(_joints.volume_db, -34.0 + minf(speed * 0.65, 13.0) if running and speed > 0.12 else -80.0, amount)
-	_joints.pitch_scale = clampf(speed / 8.0, 0.25, 3.0)
+		var class_pitch := 1.08 if train_id == TrainId.PUYUMA else (0.96 if train_id == TrainId.TAROKO else 1.0)
+		var surface_emu := -28.0 + minf(speed * 0.42, 13.0) - underground * 4.5 + cab_trim
+		_diesel.volume_db = lerpf(_diesel.volume_db, surface_emu if running and speed > 0.08 else -80.0, amount)
+		_diesel.pitch_scale = (0.68 + minf(speed * 0.036, 1.38)) * class_pitch
+		var tunnel_emu := -32.0 + minf(speed * 0.46, 11.5) + cab_trim
+		var metro_linear := db_to_linear(tunnel_emu) * sqrt(underground) if running and speed > 0.15 else 0.0
+		_metro_motor.volume_db = lerpf(_metro_motor.volume_db, linear_to_db(metro_linear) if metro_linear > 0.0001 else -80.0, amount)
+		_metro_motor.pitch_scale = (0.65 + minf(speed * 0.042, 1.5)) * class_pitch
+	var surface_roll_gain := -22.5 + minf(speed * 0.48, 11.5) - underground * 9.5 + cab_trim
+	_joints.volume_db = lerpf(_joints.volume_db, surface_roll_gain if running and speed > 0.12 else -80.0, amount)
+	_joints.pitch_scale = clampf(0.54 + speed / 22.0, 0.54, 1.95)
+	var brake_active := running and braking and speed > 0.35
+	var brake_curve := clampf(speed / 12.0, 0.25, 1.0)
+	var brake_gain := -21.0 + brake_curve * 8.5 + underground * 2.0 + cab_trim
+	_brake.volume_db = lerpf(_brake.volume_db, brake_gain if brake_active else -80.0, amount)
+	_brake.pitch_scale = clampf(0.76 + speed / 34.0, 0.76, 1.32)
+	if running:
+		_brake_release_cooldown = maxf(0.0, _brake_release_cooldown - step)
+		if braking and speed > 0.15:
+			_braking_peak_speed = maxf(_braking_peak_speed, speed)
+			_was_braking = true
+		elif _was_braking:
+			var reached_stop := speed <= 0.15 and _braking_peak_speed >= 1.5
+			var released_firm := not braking and _braking_peak_speed - speed >= 2.2
+			if (reached_stop or released_firm) and _brake_release_cooldown <= 0.0:
+				_brake_release.volume_db = lerpf(-16.0, -9.5, clampf(_braking_peak_speed / 22.0, 0.0, 1.0)) + cab_trim
+				_brake_release.pitch_scale = 0.94 if train_id == TrainId.ALDER_27 else 1.04
+				_brake_release.play()
+				_brake_release_cooldown = 0.9
+			_was_braking = false
+			_braking_peak_speed = 0.0
+	else:
+		_was_braking = false
+		_braking_peak_speed = 0.0
+	for player: AudioStreamPlayer in [_diesel, _metro_motor, _joints, _brake, _brake_release, _door, _horn, _points]:
+		if player.stream_paused != not running:
+			player.stream_paused = not running
 	if not running:
 		_horn.stop()
 		_points.stop()
 
 
 func ring_horn() -> void:
+	match train_id:
+		TrainId.ALDER_27: _horn.pitch_scale = 1.0
+		TrainId.PUYUMA: _horn.pitch_scale = 1.06
+		TrainId.TAROKO: _horn.pitch_scale = 0.95
+		TrainId.EMU3000: _horn.pitch_scale = 1.0
+		TrainId.METRO_EMU3000: _horn.pitch_scale = 1.12
 	_horn.play()
 
 
 func clack_points() -> void:
 	_points.play()
+
+
+func play_door_sound(underground: bool, opening := true) -> void:
+	if _door == null:
+		return
+	var use_metro := underground or train_id == TrainId.METRO_EMU3000
+	_door.stream = DOOR_METRO_CHIME if use_metro else DOOR_SURFACE
+	_door.pitch_scale = (1.0 if opening else 0.94) if use_metro else (1.0 if opening else 0.92)
+	_door.volume_db = -10.0 if use_metro else -11.5
+	_door.play()
 
 
 func _build_locomotive() -> void:
@@ -954,80 +1041,24 @@ func _letter(parent: Node3D, text: String, center: Vector3, yaw: float, pixel_si
 	parent.add_child(label)
 
 
-func _audio(stream: AudioStreamWAV, gain: float) -> AudioStreamPlayer:
+func _audio(node_name: String, stream: AudioStream, gain: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
+	player.name = node_name
 	player.stream = stream
-	player.bus = &"Master"
+	player.bus = RAIL_BUS
 	player.volume_db = gain
 	add_child(player)
 	return player
 
 
 static func render_horn() -> AudioStreamWAV:
-	return _render_sound(2, 1.65, false)
-
-
-static func _render_sound(kind: int, duration: float, looping: bool) -> AudioStreamWAV:
-	var random := RandomNumberGenerator.new()
-	random.seed = 2700 + kind
-	var count := roundi(duration * RATE)
-	var samples := PackedByteArray()
-	samples.resize(count * 2)
-	var filtered := 0.0
-	var horn_tones: Array = [370.0, 493.88] if kind == 7 else ([349.23, 466.16] if kind == 8 else [392.0, 523.25])
-	for index in count:
-		var t := float(index) / RATE
-		var noise := random.randf_range(-1.0, 1.0)
-		filtered = lerpf(filtered, noise, 0.16)
-		var value := 0.0
-		match kind:
-			0:
-				var firing := 0.64 + 0.36 * pow(0.5 + 0.5 * sin(TAU * t * 12.0), 4.0)
-				value = (sin(TAU * t * 48.0) * 0.38 + sin(TAU * t * 96.0) * 0.1 + filtered * 0.15) * firing
-			1:
-				for strike: float in [0.03, 0.09, 0.53, 0.59]:
-					var age := t - strike
-					if age >= 0.0 and age < 0.16:
-						value += (noise * 0.42 + sin(TAU * age * 170.0) * 0.5 + sin(TAU * age * 680.0) * 0.12) * exp(-age * 43.0)
-			2:
-				var envelope := minf(t / 0.11, 1.0) * minf((duration - t) / 0.31, 1.0)
-				var breath := 1.0 + sin(TAU * t * 5.0) * 0.018
-				for frequency: float in [277.18, 349.23, 415.3]:
-					var phase := TAU * frequency * t + 0.015 * sin(TAU * t * 4.0)
-					value += (sin(phase) + sin(phase * 2.0) * 0.3 + sin(phase * 3.0) * 0.09) * envelope * breath * 0.21
-				value += filtered * envelope * 0.04
-			3:
-				for strike: float in [0.0, 0.09, 0.19]:
-					var age := t - strike
-					if age >= 0.0:
-						value += (noise * 0.45 + sin(TAU * age * 240.0) * 0.45 + sin(TAU * age * 1170.0) * 0.11) * exp(-age * 39.0)
-			4, 5, 6:
-				var carrier := 128.0 if kind == 4 else (144.0 if kind == 5 else 208.0)
-				var modulation := sin(TAU * t * (16.0 if kind == 6 else 24.0))
-				value = sin(TAU * carrier * t + modulation * 0.34) * 0.22
-				value += sin(TAU * carrier * 2.0 * t + modulation * 0.55) * 0.09
-				value += sin(TAU * carrier * 4.0 * t) * (0.035 if kind == 6 else 0.07)
-				value += sin(TAU * t * 48.0) * 0.09 + filtered * 0.018
-			7, 8, 9:
-				var envelope := minf(t / 0.045, 1.0) * minf((duration - t) / 0.23, 1.0)
-				for frequency: float in horn_tones:
-					var phase := TAU * frequency * t + 0.008 * sin(TAU * t * 5.0)
-					value += (sin(phase) * 0.31 + sin(phase * 2.0) * 0.085 + sin(phase * 3.0) * 0.022) * envelope
-		var seam := minf(t / 0.003, 1.0) * minf((duration - t) / 0.003, 1.0)
-		samples.encode_s16(index * 2, roundi(clampf(value * seam, -0.95, 0.95) * 32767.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = RATE
-	stream.data = samples
-	if looping:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_end = count
-	return stream
+	return HORN_DIESEL
 
 
 func _exit_tree() -> void:
 	if _diesel == null:
 		return
-	for player: AudioStreamPlayer in [_diesel, _joints, _horn, _points]:
-		player.stop()
-		player.stream = null
+	for player: AudioStreamPlayer in [_diesel, _metro_motor, _joints, _brake, _brake_release, _door, _horn, _points]:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null

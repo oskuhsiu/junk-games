@@ -1,4 +1,18 @@
-[gd_resource type="AudioBusLayout" format=3]
+[gd_resource type="AudioBusLayout" load_steps=3 format=3]
+
+[sub_resource type="AudioEffectEQ6" id="AudioEffectEQ6_rail"]
+resource_name = "RailEQ"
+
+[sub_resource type="AudioEffectReverb" id="AudioEffectReverb_rail"]
+resource_name = "RailReverb"
+predelay_msec = 20.0
+predelay_feedback = 0.0
+room_size = 0.18
+damping = 0.72
+spread = 0.45
+hipass = 0.08
+dry = 1.0
+wet = 0.0
 
 [resource]
 bus/1/name = &"Siren"
@@ -9,3 +23,13 @@ bus/1/volume_db = 0.0
 bus/1/send = &"Master"
 bus/2/name = &"Music"
 bus/2/send = &"Master"
+bus/3/name = &"Rail"
+bus/3/solo = false
+bus/3/mute = false
+bus/3/bypass_fx = false
+bus/3/volume_db = 0.0
+bus/3/send = &"Master"
+bus/3/effect/0/effect = SubResource("AudioEffectEQ6_rail")
+bus/3/effect/0/enabled = true
+bus/3/effect/1/effect = SubResource("AudioEffectReverb_rail")
+bus/3/effect/1/enabled = true
