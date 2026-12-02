@@ -8,6 +8,10 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/show_image=false
 boot_splash/bg_color=Color(0.066, 0.18, 0.28, 1)
 
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
 [debug]
 
 file_logging/enable_file_logging=false

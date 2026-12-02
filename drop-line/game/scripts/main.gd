@@ -8,6 +8,7 @@ const FollowCamera := preload("res://scripts/camera_fx/follow_camera.gd")
 const RideAudio := preload("res://scripts/audio/ride_audio.gd")
 const RideHUD := preload("res://scripts/hud/ride_hud.gd")
 const TouchControls := preload("res://scripts/hud/touch_controls.gd")
+const Roadside := preload("res://scripts/world/roadside.gd")
 const STREAM_LOOKAHEAD_M := 220.0
 
 @onready var course: Course = $Course
@@ -22,6 +23,8 @@ var _stages: Dictionary[int, Stage] = {}
 var _stage := 1
 var _stage_elapsed_s := 0.0
 var _last_respawn_stage := 0
+var _pass_station := 0.0
+var _near_wall_side := 0.0
 
 func _ready() -> void:
 	course.build()
@@ -33,9 +36,13 @@ func _ready() -> void:
 	_hud.set_stage(1, Course.STAGE_COUNT)
 	rider.repositioned.connect(_on_repositioned)
 	rider.respawned.connect(_on_respawned)
-	rider.course_finished.connect(_audio.play_stage_chime)
+	rider.phase_changed.connect(_on_rider_phase_changed)
+	rider.course_finished.connect(_audio.play_finish)
 	rider.rock_launched.connect(follow_camera.rock_punch)
-	rider.rock_launched.connect(_audio.play_rock_impact)
+	rider.rock_struck.connect(_audio.play_rock_impact)
+	rider.landed.connect(_audio.play_landing)
+	rider.wall_struck.connect(_audio.play_cliff_hit)
+	rider.wall_struck.connect(follow_camera.wall_punch)
 	if OS.has_feature("ios") or DisplayServer.is_touchscreen_available():
 		_add_touch_controls()
 	get_tree().auto_accept_quit = false
@@ -117,6 +124,8 @@ func set_camera_mode(mode: int) -> void:
 	_hud.cue(follow_camera.get_mode_name(), 1.05)
 
 func set_paused(paused: bool) -> void:
+	if get_tree().paused != paused:
+		_audio.set_paused(paused)
 	get_tree().paused = paused
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_HIDDEN
 
@@ -147,7 +156,11 @@ func get_run_state() -> Dictionary:
 	return state
 
 func _physics_process(delta: float) -> void:
-	if get_tree().paused or rider.phase == Rider.Phase.FINISH:
+	if get_tree().paused:
+		return
+	_audio.set_motion(rider.speed_mps, rider.steer, rider.tuck, rider.slide, rider.phase,
+		rider.velocity.y, rider.fall_time_s, rider.shoulder_grit)
+	if rider.phase == Rider.Phase.FINISH:
 		return
 	_stage_elapsed_s += delta
 	if rider.phase == Rider.Phase.FREEFALL:
@@ -160,13 +173,32 @@ func _physics_process(delta: float) -> void:
 		rider.launch_rock_hits = 0
 		_trim_stages(true)
 		_hud.set_stage(section, Course.STAGE_COUNT)
-		_audio.play_stage_chime()
+		_audio.play_gate(rider.speed_mps)
+	_update_pass_by()
+
+func _update_pass_by() -> void:
+	var first := _pass_station
+	_pass_station = rider.distance_m
+	if rider.phase != Rider.Phase.ROAD or rider.speed_mps < RideAudio.PASS_MIN_SPEED_MPS:
+		_near_wall_side = 0.0
+		return
+	var lateral := rider.lateral_m
+	var side := signf(lateral)
+	var near_wall := (absf(lateral) > 0.60 and course.wall_at(_pass_station, side) > 0.78
+		and course.edge_at(_pass_station, side) - absf(lateral) < 0.80)
+	var wall_side := side if near_wall else 0.0
+	var pass_side := wall_side if wall_side != _near_wall_side else 0.0
+	_near_wall_side = wall_side
+	var segment: Stage = _stages[_stage]
+	if is_zero_approx(pass_side) and segment.built:
+		var roadside := segment.get_node(^"Roadside") as Roadside
+		pass_side = roadside.pass_side_between(first, _pass_station, lateral)
+	if not is_zero_approx(pass_side):
+		_audio.play_pass_by(rider.speed_mps, pass_side)
 
 func _process(delta: float) -> void:
 	if get_tree().paused:
 		return
-	var on_road := rider.phase == Rider.Phase.ROAD or rider.phase == Rider.Phase.FINISH
-	_audio.set_motion(rider.speed_mps, rider.steer, rider.tuck, rider.slide, on_road, rider.fall_time_s)
 	for target: int in [_stage + 1, _stage - 1]:
 		if target < 1 or target > Course.STAGE_COUNT:
 			continue
@@ -192,6 +224,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _restart_campaign() -> void:
 	set_paused(false)
 	load_stage(1)
+	_audio.play_tap()
 
 func _restart_stage() -> void:
 	set_paused(false)
@@ -199,14 +232,30 @@ func _restart_stage() -> void:
 
 func _cycle_camera() -> void:
 	set_camera_mode(follow_camera.mode + 1)
+	_audio.play_tap()
+
+func _on_rider_phase_changed(phase: StringName) -> void:
+	if phase == &"airtime":
+		_audio.play_takeoff()
+	elif phase == &"freefall":
+		_audio.play_edge_slip()
 
 func _on_repositioned() -> void:
 	_stage_elapsed_s = 0.0
+	_pass_station = rider.distance_m
+	_near_wall_side = 0.0
+	_audio.reset_feedback()
 	follow_camera.snap_to_rider()
 
 func _on_respawned(_distance: float) -> void:
+	_respawn.call_deferred()
+
+func _respawn() -> void:
+	if rider.phase != Rider.Phase.FREEFALL:
+		return
 	_last_respawn_stage = maxi(1, _stage - 1)
-	_enter_stage.call_deferred(_last_respawn_stage, 0.0, Rider.START_SPEED * 3.6, false)
+	_enter_stage(_last_respawn_stage, 0.0, Rider.START_SPEED * 3.6, false)
+	_audio.play_respawn()
 
 func _on_close_requested() -> void:
 	await _audio.shutdown()

@@ -2,6 +2,9 @@ extends SceneTree
 
 const SCENE := preload("res://scenes/main.tscn")
 const Course := preload("res://scripts/world/course.gd")
+const Rider := preload("res://scripts/rider/rider.gd")
+const RideAudio := preload("res://scripts/audio/ride_audio.gd")
+const Sound := RideAudio.Sound
 const REQUIRED_STATE := ["stage", "stage_count", "stage_elapsed_s", "launch_rock_hits", "last_respawn_stage", "phase", "speed_kmh", "altitude_m", "lateral_m", "fov_deg", "airborne_s", "course_distance_m", "loaded_stages"]
 const ROAD_SAMPLE_M := 4.0
 const CAMERA_ASPECTS := [Vector2i(1280, 720), Vector2i(960, 1280)]
@@ -9,6 +12,7 @@ const CAMERA_LOOKAHEAD := [4.0, 12.0, 25.0]
 const COMPOSITION_PARTS := [0.065, 0.425, 0.62]
 
 var _game: Node3D
+var _audio: RideAudio
 var _failures := PackedStringArray()
 var _step_s := 1.0 / 120.0
 var _follow_integral := 0.0
@@ -39,6 +43,7 @@ func _run() -> void:
 	_game = SCENE.instantiate()
 	root.add_child(_game)
 	current_scene = _game
+	_audio = _game.get_node(^"RideAudio")
 	await physics_frame
 	if args.has("--seams-only"):
 		await _check_gates()
@@ -55,23 +60,20 @@ func _run() -> void:
 	elif args.has("--controls-only"):
 		await _check_controls()
 	elif args.has("--feedback-only"):
-		await _check_rock_contact()
-		await _check_landing_feedback()
-		_check_pace_markers()
+		await _check_touch_restart()
+		await _check_feedback()
 	else:
 		await _check_controls()
-		await _check_rock_contact()
-		await _check_landing_feedback()
+		await _check_feedback()
 		await _check_rock_dodge()
-		await _check_rock_graze()
-		_check_pace_markers()
-		await _check_gates()
+		await _check_gates(true)
 		await _check_braking()
 		if not args.has("--checks-only"):
 			await _check_cameras(args)
 	var streams: Array[WeakRef] = []
-	for player: AudioStreamPlayer in _game.get_node(^"RideAudio").get_children():
-		streams.append(weakref(player.stream))
+	for player: AudioStreamPlayer in _audio.get_children():
+		if player.stream != null:
+			streams.append(weakref(player.stream))
 	_game.queue_free()
 	await process_frame
 	var deadline := Time.get_ticks_msec() + 1000
@@ -271,7 +273,11 @@ func _check_controls() -> void:
 	var camera := root.get_camera_3d()
 	var lens := camera.get("_barrel_rect") as ColorRect
 	_check(_game.get_run_state()["camera_mode"] == 0 and lens != null and lens.visible, "Thrill camera keeps its speed-linked lens")
+	_audio.play_rock_impact(1.0)
+	_check(_audio.feedback_state()["active_events"].has(Sound.ROCK_VAULT), "Rock cue is playing before pause")
 	_game.set_paused(true)
+	_check_audio_reset([], "Pause")
+	_check(_audio.feedback_state()["paused"], "Pause suspends feedback")
 	var paused_distance: float = _game.get_run_state()["distance_m"]
 	var paused_elapsed: float = _game.get_run_state()["stage_elapsed_s"]
 	for _frame in 4:
@@ -279,6 +285,7 @@ func _check_controls() -> void:
 	_check(is_equal_approx(_game.get_run_state()["distance_m"], paused_distance), "set_paused freezes physics")
 	_check(is_equal_approx(_game.get_run_state()["stage_elapsed_s"], paused_elapsed), "set_paused freezes stage timer")
 	_game.set_paused(false)
+	_check(not _audio.feedback_state()["paused"], "Resume enables fresh feedback")
 	_game.set_input_override(0.8, 0.0, 0.0)
 	await _tick()
 	await _tick()
@@ -307,12 +314,20 @@ func _check_touch_restart() -> void:
 		_game._add_touch_controls()
 	var controls := _game.get_node(^"HUD/TouchControls")
 	var restart := controls.get_node(^"RESTART") as TouchScreenButton
+	var camera_button := controls.get_node(^"CAM") as TouchScreenButton
 	_game.load_stage(3, 90.0, 150.0)
+	var tap_before := _audio_count(Sound.TAP)
+	var camera_mode := int(_game.get_run_state()["camera_mode"])
+	camera_button.pressed.emit()
+	_check(_audio_count(Sound.TAP) == tap_before + 1 and int(_game.get_run_state()["camera_mode"]) == (camera_mode + 1) % 3,
+		"Touch CAM advances the camera and plays one soft tap")
+	_game.set_camera_mode(camera_mode)
 	await _tick()
 	_game.rider._begin_fall(-1.0)
 	await _tick()
 	var before: Dictionary = _game.get_run_state()
 	_check(before["stage"] == 3 and before["phase"] == &"freefall" and before["stage_elapsed_s"] > 0.0, "Touch restart starts from an active Stage 3 fall")
+	_check(float(_audio.feedback_state()["gains"][Sound.FALLING]) > 0.0, "Touch restart starts with live fall wind")
 	restart.pressed.emit()
 	var state: Dictionary = _game.get_run_state()
 	_check(state["stage"] == 1 and is_zero_approx(state["course_distance_m"]), "Touch RESTART places the rider at the Stage 1 summit")
@@ -320,6 +335,10 @@ func _check_touch_restart() -> void:
 		"Touch RESTART resets phase, airtime, fall and stage timers")
 	_check(state["laps"] == 0 and state["respawns"] == 0 and state["launch_rock_hits"] == 0, "Touch RESTART clears campaign counters")
 	_check(root.get_camera_3d().global_position.distance_to(state["position"]) < 8.0, "Touch RESTART snaps the camera to the summit rider")
+	_check(_audio_count(Sound.TAP) == tap_before + 2, "Touch RESTART plays one new soft tap")
+	_check_audio_reset([Sound.TAP], "Touch RESTART")
+	await _tick()
+	_check(is_zero_approx(_audio.feedback_state()["gains"][Sound.FALLING]), "Touch RESTART does not revive fall wind")
 	if added_controls:
 		controls.queue_free()
 	print("TOUCH_RESTART stage=%d station_m=%.3f phase=%s stage_elapsed_s=%.3f" %
@@ -338,11 +357,158 @@ func _press_restart(from_first_stage: bool) -> void:
 	Input.parse_input_event(release)
 	await process_frame
 
-func _check_rock_contact() -> void:
+func _audio_count(sound: int) -> int:
+	return _audio.feedback_state()["event_counts"][sound]
+
+func _check_audio_reset(expected_events: Array[int], reason: String) -> void:
+	var feedback := _audio.feedback_state()
+	var active: Array[int] = feedback["active_events"]
+	active.sort()
+	_check(active == expected_events, "%s keeps only feedback events %s, got %s" % [reason, expected_events, active])
+	_check(is_equal_approx(feedback["duck_gain"], 1.0) and is_zero_approx(feedback["pass_side"]), "%s clears ducking and pass pan" % reason)
+	for bus: StringName in [&"Wind", &"Surface"]:
+		_check(is_zero_approx(AudioServer.get_bus_volume_db(AudioServer.get_bus_index(bus))), "%s restores the %s bus level" % [reason, bus])
+	_check(is_zero_approx(feedback["gains"][Sound.FALLING]), "%s clears fall wind" % reason)
+
+func _check_feedback() -> void:
+	_check_audio_buses()
+	_check_audio_motion()
+	await _check_pass_by()
+	await _check_rock_contact(true)
+	await _check_landing_feedback()
+	await _check_rock_graze(true)
+	await _check_fall(3, 2, 1.0, true)
+	await _check_cliff_contact()
+	_check_pace_markers()
+
+func _check_audio_buses() -> void:
+	var buses: Array[StringName] = [&"Wind", &"Surface", &"Impact", &"Cue"]
+	var layout_path := String(ProjectSettings.get_setting("audio/buses/default_bus_layout"))
+	_check(layout_path == "res://default_bus_layout.tres" and ResourceLoader.load(layout_path) is AudioBusLayout, "Project binds the audio bus layout resource")
+	_check(AudioServer.get_bus_name(0) == &"Master" and AudioServer.bus_count == buses.size() + 1, "Master and exactly four source buses are loaded")
+	var limiter := AudioServer.get_bus_effect(0, 0) as AudioEffectHardLimiter if AudioServer.get_bus_effect_count(0) == 1 else null
+	_check(limiter != null and AudioServer.is_bus_effect_enabled(0, 0) and is_equal_approx(limiter.ceiling_db, -1.0),
+		"Master has an enabled hard limiter with a -1 dB ceiling")
+	for bus in buses:
+		var index := AudioServer.get_bus_index(bus)
+		_check(index > 0 and AudioServer.get_bus_send(index) == &"Master", "%s is routed to Master" % bus)
+	var actual: Dictionary[StringName, int] = {}
+	for player: AudioStreamPlayer in _audio.get_children():
+		_check(buses.has(player.bus) and player.stream is AudioStreamWAV, "%s uses a known bus and baked WAV" % player.name)
+		actual[player.bus] = actual.get(player.bus, 0) + 1
+	for bus in buses:
+		_check(actual.has(bus), "%s has a real runtime audio player" % bus)
+	var wind_bus := AudioServer.get_bus_index(&"Wind")
+	_check(wind_bus > 0 and AudioServer.get_bus_effect_count(wind_bus) == 1 and AudioServer.get_bus_effect(wind_bus, 0) is AudioEffectLowPassFilter,
+		"Wind has its runtime low-pass filter")
+	var feedback := _audio.feedback_state()
+	_check(feedback["pool_size"] > 0 and feedback["pool_size"] <= 24, "One-shot playback uses a small, fixed player pool")
+	print("AUDIO_BUSES players=%s player_pool=%d limiter_db=-1 bake_ms=%.2f" %
+		[actual, feedback["pool_size"], float(feedback["bake_usec"]) / 1000.0])
+
+func _check_audio_motion() -> void:
+	var cases := [
+		[Sound.UPRIGHT, Rider.Phase.ROAD, 0.0, 0.0, -1.0],
+		[Sound.TUCK, Rider.Phase.ROAD, 1.0, 0.0, -1.0],
+		[Sound.AIRTIME, Rider.Phase.CREST, 0.0, 3.0, -1.0],
+		[Sound.FALLING, Rider.Phase.FREEFALL, 0.0, -35.0, 2.7]
+	]
+	var cutoff_values := {}
+	for wind: Array in cases:
+		_audio.reset_feedback()
+		_audio.set_motion(46.0, 0.0, wind[2], 0.0, wind[1], wind[3], wind[4], 0.0)
+		var state := _audio.feedback_state()
+		var gains: PackedFloat32Array = state["gains"]
+		var pitches: PackedFloat32Array = state["pitches"]
+		for layer in gains.size():
+			_check(is_finite(gains[layer]) and gains[layer] >= 0.0 and is_finite(pitches[layer]) and pitches[layer] > 0.0,
+				"Wind case %d has a finite mix and positive pitches (layer %d)" % [wind[0], layer])
+		var strongest_wind := 0
+		for layer in range(1, 4):
+			if gains[layer] > gains[strongest_wind]:
+				strongest_wind = layer
+		_check(strongest_wind == wind[0] and gains[strongest_wind] > 0.0, "Wind case %d routes to its own dominant sound" % wind[0])
+		var cutoff := float(state["cutoff_hz"])
+		_check(is_finite(cutoff) and cutoff > 0.0, "Wind case %d sets a valid low-pass target" % wind[0])
+		cutoff_values[roundi(cutoff)] = true
+		for layer in range(Sound.WHEELS, Sound.EDGE + 1):
+			if wind[1] != Rider.Phase.ROAD:
+				_check(is_zero_approx(gains[layer]), "Airborne case %d silences contact layer %d" % [wind[0], layer])
+		print("AUDIO_WIND layer=%d gain=%.3f pitch=%.3f cutoff_hz=%.1f" % [wind[0], gains[strongest_wind], pitches[strongest_wind], cutoff])
+	_check(cutoff_values.size() == cases.size(), "Every wind state has its own low-pass target")
+	_audio.set_motion(46.0, 0.0, 0.0, 0.0, Rider.Phase.FREEFALL, -8.0, 0.3, 0.0)
+	var early := _audio.feedback_state()
+	var early_gain: float = early["gains"][Sound.FALLING]
+	var early_pitch: float = early["pitches"][Sound.FALLING]
+	_audio.set_motion(46.0, 0.0, 0.0, 0.0, Rider.Phase.FREEFALL, -35.0, 2.7, 0.0)
+	var late := _audio.feedback_state()
+	_check(float(late["gains"][Sound.FALLING]) > early_gain and float(late["pitches"][Sound.FALLING]) < early_pitch,
+		"Deepening freefall gains pressure while its pitch sweeps down")
+	_audio.set_motion(46.0, 0.0, 0.0, 0.0, Rider.Phase.ROAD, 0.0, -1.0, 0.0)
+	var straight := _audio.feedback_state()
+	var straight_carve: float = straight["gains"][Sound.CARVE]
+	var straight_slide: float = straight["gains"][Sound.SLIDE]
+	_audio.set_motion(46.0, 0.9, 0.0, 0.0, Rider.Phase.ROAD, 0.0, -1.0, 0.0)
+	var carve := _audio.feedback_state()
+	var turn_carve: float = carve["gains"][Sound.CARVE]
+	_audio.set_motion(46.0, 0.9, 0.0, 1.0, Rider.Phase.ROAD, 0.0, -1.0, 0.9)
+	var slide := _audio.feedback_state()
+	_check(float(straight["gains"][Sound.WHEELS]) > 0.0 and turn_carve > straight_carve, "Wheels roll and strong steering increases carve audio")
+	_check(float(slide["gains"][Sound.SLIDE]) > straight_slide and float(slide["gains"][Sound.CARVE]) < turn_carve,
+		"Slide braking shifts the mix from carve to gritty slide")
+	_check(float(slide["gains"][Sound.EDGE]) > 0.0, "Road shoulder adds an edge-warning sound")
+	_audio.reset_feedback()
+
+func _check_pass_by() -> void:
+	_game.load_stage(1, 0.0, 0.0)
+	_game.set_input_override()
+	var before := _audio_count(Sound.WHOOSH)
+	_check(not _audio.play_pass_by(2.0, -1.0), "Slow pass stays silent")
+	_check(_audio.play_pass_by(48.0, -1.0) and _audio_count(Sound.WHOOSH) == before + 1, "Fast left pass plays once")
+	_check(is_equal_approx(_audio.feedback_state()["pass_side"], -1.0), "Left pass is panned left")
+	_check(not _audio.play_pass_by(48.0, 1.0) and _audio_count(Sound.WHOOSH) == before + 1, "Pass cooldown rejects an immediate retrigger")
+	for _frame in 144:
+		await _tick()
+	_check(_audio.play_pass_by(48.0, 1.0) and _audio_count(Sound.WHOOSH) == before + 2, "Pass cooldown recovers")
+	_check(is_equal_approx(_audio.feedback_state()["pass_side"], 1.0), "Right pass is panned right")
+	_audio.reset_feedback()
+	_check_audio_reset([], "Run reset after pass")
+	var roadside := _game.get_node(^"World/Section1/Roadside")
+	var course: Course = _game.course
+	var marker_station := -1.0
+	var marker_side := 0.0
+	var lane := 0.0
+	for marker: Dictionary in roadside.pace_markers:
+		var station: float = marker["distance_m"]
+		var side: float = marker["side"]
+		var candidate := side * (course.half_width_at(station) - 0.17)
+		if station >= 60.0 and station < 150.0 and course.wall_at(station, side) < 0.70 and roadside.pass_side_between(station - 0.25, station, candidate) == side:
+			marker_station = station
+			marker_side = side
+			lane = candidate
+			break
+	_check(marker_station > 0.0, "An exposed roadside marker provides a valid close-pass fixture")
+	if marker_station <= 0.0:
+		return
+	_game.load_stage(1, marker_station - 0.2, 172.8)
+	var rider: Rider = _game.rider
+	rider.lateral_m = lane
+	rider.position = rider.road_frame * Vector3(lane, Rider.WHEEL_CLEARANCE, 0.0)
+	_game.set_input_override(0.2 * marker_side)
+	for _frame in 4:
+		await _tick()
+	_check(_audio_count(Sound.WHOOSH) == before + 3 and is_equal_approx(_audio.feedback_state()["pass_side"], marker_side),
+		"Crossing a real roadside marker emits one spatial whoosh")
+	print("AUDIO_PASS marker_m=%.1f side=%+.0f nearby_cues=%d" % [marker_station, marker_side, _audio_count(Sound.WHOOSH) - before])
+
+func _check_rock_contact(check_audio := false) -> void:
 	_game.load_stage(1)
 	var rocks: Array = _game.get_stage_info()["rocks"]
 	var rock: Dictionary = rocks[0]
 	_game.load_stage(1, float(rock["distance_m"]) - 60.0, 165.0)
+	var vault_before := _audio_count(Sound.ROCK_VAULT) if check_audio else 0
+	var grazes_before := _audio_count(Sound.ROCK_GRAZE) if check_audio else 0
+	var takeoffs_before := _audio_count(Sound.TAKEOFF) if check_audio else 0
 	var launched := false
 	var landed := false
 	var upward_velocity := -INF
@@ -366,6 +532,11 @@ func _check_rock_contact() -> void:
 				upward_velocity = (state["velocity"] as Vector3).y
 				_check(state["phase"] == &"airtime", "Rock contact enters airtime")
 				_check(float(state["speed_kmh"]) > 140.0, "Rock contact preserves high forward speed")
+				if check_audio:
+					_check(_audio_count(Sound.ROCK_VAULT) == vault_before + 1 and _audio_count(Sound.ROCK_GRAZE) == grazes_before,
+						"Centered rock vault selects its strong impact cue once")
+					_check(_audio_count(Sound.TAKEOFF) == takeoffs_before + 1, "Rock vault adds one launch-air cue")
+					_check(float(_audio.feedback_state()["duck_gain"]) < 1.0, "Rock vault ducks wind and surface")
 			if state["phase"] == &"airtime":
 				apex = maxf(apex, state["altitude_m"])
 				airborne_s += _step_s
@@ -392,9 +563,10 @@ func _check_landing_feedback() -> void:
 	var high := await _land_from_height(14.0, false)
 	var recovered := await _land_from_height(14.0, true)
 	_check(absf(low["impulse"]) < 0.025 and absf(low["wobble"]) < 0.025, "Low hop barely steers or sways")
-	for signal_name: String in ["height", "impact", "press", "shake", "wobble", "impulse"]:
+	for signal_name: String in ["height", "impact", "press", "shake", "wobble", "impulse", "body", "rebound", "sound_gain"]:
 		_check(float(low[signal_name]) < float(middle[signal_name]) and float(middle[signal_name]) < float(high[signal_name]),
 			"Landing %s strictly increases with actual drop" % signal_name)
+	_check(is_equal_approx(low["duck"], 1.0) and float(high["duck"]) < 0.99, "Heavy landing ducks wind while a light tap leaves it unchanged")
 	_check(high["impulse"] > 2.0 and absf(high["exit"]) > absf(recovered["exit"]) + 0.20 and absf(recovered["exit"]) < 0.24 and recovered["riding"],
 		"Countersteering recovers from a hard landing")
 	_check(is_equal_approx(high["impulse"], recovered["impulse"]) and is_equal_approx(high["height"], recovered["height"]) and
@@ -406,6 +578,15 @@ func _land_from_height(height: float, countersteer: bool) -> Dictionary:
 	_game.set_input_override()
 	var rider = _game.rider
 	var camera := root.get_camera_3d()
+	var landings: Array[Vector3] = []
+	var record_landing := func(drop_m: float, downward_speed_mps: float, strength: float) -> void:
+		landings.append(Vector3(drop_m, downward_speed_mps, strength))
+	rider.landed.connect(record_landing)
+	var clips: Array[int] = [Sound.LAND_LIGHT, Sound.LAND_MEDIUM, Sound.LAND_HARD]
+	var counts_before := PackedInt32Array()
+	for clip in clips:
+		counts_before.append(_audio_count(clip))
+	var wanted := Sound.LAND_LIGHT if height < 1.0 else (Sound.LAND_MEDIUM if height < 10.0 else Sound.LAND_HARD)
 	rider.position.y += height
 	var apex: float = rider.position.y
 	rider._air_apex_y = apex
@@ -427,17 +608,36 @@ func _land_from_height(height: float, countersteer: bool) -> Dictionary:
 	var wobble: float = state["landing_wobble"]
 	var press := 0.0
 	var shake := 0.0
+	var body := float(state["landing_compression_m"])
+	var rebound := float(state["landing_rebound_m"])
+	var duck := float(_audio.feedback_state()["duck_gain"])
 	for _frame in 30:
 		if countersteer:
 			_game.set_input_override(-signf(impulse) * 0.55)
 		state = await _tick()
 		press = maxf(press, -(camera.impact_offset_m as Vector3).y)
 		shake = maxf(shake, (camera.impact_rotation_rad as Vector3).length())
+		body = maxf(body, state["landing_compression_m"])
+		rebound = maxf(rebound, state["landing_rebound_m"])
+		duck = minf(duck, _audio.feedback_state()["duck_gain"])
+	rider.landed.disconnect(record_landing)
+	_check(landings.size() == 1, "Drop %.1f m emits exactly one real landing signal" % height)
+	if landings.size() == 1:
+		var landing := landings[0]
+		_check(landing.is_finite() and landing.y > 0.0 and landing.z > 0.0 and landing.z <= 1.0 and is_equal_approx(landing.x, drop)
+			and is_equal_approx(landing.y, state["last_landing_speed_mps"]), "Drop %.1f m reports measured distance, downward speed and normalized strength" % height)
+	for index in clips.size():
+		var expected := counts_before[index] + int(clips[index] == wanted)
+		_check(_audio_count(clips[index]) == expected, "Drop %.1f m plays only its expected landing tier (%d)" % [height, wanted])
+	var sound_gain := float(_audio.feedback_state()["event_gains"][wanted])
+	_check(is_finite(sound_gain) and sound_gain > 0.0 and body > 0.0 and rebound > 0.0, "Drop %.1f m produces finite sound and a compress/rebound pose" % height)
+	print("AUDIO_LANDING fixture_m=%.1f downward_mps=%.3f clip=%d one_shots=%d gain=%.3f body_m=%.4f rebound_m=%.4f duck=%.3f" %
+		[height, state["last_landing_speed_mps"], wanted, landings.size(), sound_gain, body, rebound, duck])
 	var exit := float(state["lateral_m"])
 	print("LANDING requested_m=%.2f measured_m=%.3f impact=%.3f press_m=%.3f shake_deg=%.3f wobble=%.3f impulse_mps=%.3f exit_m=%.3f counter=%s" %
 		[height, drop, impact, press, rad_to_deg(shake), wobble, impulse, exit, countersteer])
 	return {"height": drop, "impact": impact, "press": press, "shake": shake, "wobble": wobble, "impulse": impulse,
-		"exit": exit, "riding": state["phase"] == &"riding"}
+		"body": body, "rebound": rebound, "duck": duck, "sound_gain": sound_gain, "exit": exit, "riding": state["phase"] == &"riding"}
 
 func _check_rock_dodge() -> void:
 	_game.load_stage(1)
@@ -458,7 +658,7 @@ func _check_rock_dodge() -> void:
 	_check(passed, "Dodge line stays on ridge and passes rock")
 	print("ROCK_DODGE passed=%s" % passed)
 
-func _check_rock_graze() -> void:
+func _check_rock_graze(check_audio := false) -> void:
 	_game.load_stage(4)
 	var rocks: Array = _game.get_stage_info()["rocks"]
 	var rock: Dictionary = rocks[1]
@@ -466,6 +666,9 @@ func _check_rock_graze() -> void:
 	var collision_width := float(rock["half_width_m"]) + 0.17
 	var target := float(rock["lateral_m"]) + side * collision_width * 0.70
 	_game.load_stage(4, float(rock["distance_m"]) - 75.0, 170.0)
+	var graze_before := _audio_count(Sound.ROCK_GRAZE) if check_audio else 0
+	var vault_before := _audio_count(Sound.ROCK_VAULT) if check_audio else 0
+	var takeoffs_before := _audio_count(Sound.TAKEOFF) if check_audio else 0
 	var launched := false
 	var fell := false
 	var impact_ratio := 0.0
@@ -503,11 +706,15 @@ func _check_rock_graze() -> void:
 			break
 	_check(launched and absf(impact_ratio) >= 0.45 and absf(impact_ratio) <= 1.0, "Outside rock graze enters airtime, impact ratio %.3f" % impact_ratio)
 	_check(fell and hit_count == 1, "Outside rock graze remains steerable into a one-hit cliff departure")
+	if check_audio:
+		_check(_audio_count(Sound.ROCK_GRAZE) == graze_before + 1 and _audio_count(Sound.ROCK_VAULT) == vault_before,
+			"Glancing rock contact plays the scrape cue once")
+		_check(_audio_count(Sound.TAKEOFF) == takeoffs_before + 1, "Glancing launch adds one launch-air cue")
 	if not launched:
 		print("GRAZE_APPROACH phase=%s distance=%.3f lateral=%.3f target=%.3f velocity=%s" % [closest["phase"], closest["distance_m"], closest["lateral_m"], target, closest["velocity"]])
 	print("ROCK_GRAZE stage=4 rock=1 impact_ratio=%.3f steer=%.3f hits=%d launched=%s fell=%s launch_m=%.3f departure_m=%.3f" % [impact_ratio, approach_steer, hit_count, launched, fell, launch_station, departure_station])
 
-func _check_fall(from_stage: int, to_stage: int, side: float) -> void:
+func _check_fall(from_stage: int, to_stage: int, side: float, check_audio := false) -> void:
 	_game.load_stage(from_stage)
 	var info: Dictionary = _game.get_stage_info()
 	var start := lerpf(float(info["ridge_start_m"]), float(info["ridge_end_m"]), 0.58)
@@ -515,6 +722,10 @@ func _check_fall(from_stage: int, to_stage: int, side: float) -> void:
 	var absolute := course.stage_start(from_stage) + start
 	_check(course.wall_at(absolute + 25.0, side) < 0.35, "Stage %d has an open edge for the %.0f-side fall" % [from_stage, side])
 	_game.load_stage(from_stage, start, 170.0)
+	var edge_before := _audio_count(Sound.EDGE_SLIP) if check_audio else 0
+	var end_before := _audio_count(Sound.FALL_END) if check_audio else 0
+	var respawn_before := _audio_count(Sound.RESPAWN) if check_audio else 0
+	var peak_shoulder_gain := 0.0
 	var entered := false
 	for _frame in 720:
 		_game.set_input_override(side, 0.0, 0.0)
@@ -522,13 +733,20 @@ func _check_fall(from_stage: int, to_stage: int, side: float) -> void:
 		if state["phase"] == &"freefall":
 			entered = true
 			break
+		if check_audio:
+			peak_shoulder_gain = maxf(peak_shoulder_gain, _audio.feedback_state()["gains"][Sound.EDGE])
 	_check(entered, "Stage %d steering off cliff enters freefall" % from_stage)
 	if not entered:
 		return
+	if check_audio:
+		_check(peak_shoulder_gain > 0.0, "Rider hears the shoulder warning before actually leaving the road")
+		_check(_audio_count(Sound.EDGE_SLIP) == edge_before + 1 and _audio_count(Sound.RESPAWN) == respawn_before,
+			"Cliff departure plays one slip cue before respawn")
 	_game.set_input_override()
 	var elapsed := float(_game.get_run_state()["fall_time_s"])
 	var returned := false
 	var last_fall_time := elapsed
+	var peak_fall_wind := 0.0
 	for _frame in 480:
 		var state := await _tick()
 		elapsed += _step_s
@@ -542,8 +760,38 @@ func _check_fall(from_stage: int, to_stage: int, side: float) -> void:
 			_check_streaming(state)
 			break
 		last_fall_time = float(state["fall_time_s"])
+		if check_audio:
+			peak_fall_wind = maxf(peak_fall_wind, _audio.feedback_state()["gains"][Sound.FALLING])
 	_check(returned and elapsed >= 3.2 - _step_s and elapsed < 3.2 + _step_s * 3.0, "Full 3.2s fall, measured %.4fs last sample %.4fs" % [elapsed, last_fall_time])
+	if check_audio:
+		_check(peak_fall_wind > 0.0 and _audio_count(Sound.EDGE_SLIP) == edge_before + 1, "Freefall sustains valley wind without repeating the edge cue")
+		_check(_audio_count(Sound.FALL_END) == end_before + 1 and _audio_count(Sound.RESPAWN) == respawn_before + 1,
+			"Cliff sequence plays one closing impact and one respawn settle")
+		_check_audio_reset([Sound.RESPAWN], "Cliff respawn")
+		print("AUDIO_FALL shoulder_gain=%.3f peak_fall_gain=%.3f end_cues=%d settle_cues=%d" %
+			[peak_shoulder_gain, peak_fall_wind, _audio_count(Sound.FALL_END) - end_before, _audio_count(Sound.RESPAWN) - respawn_before])
 	print("FALL %d->%d duration_s=%.4f last_sample_s=%.4f returned=%s" % [from_stage, to_stage, elapsed, last_fall_time, returned])
+
+func _check_cliff_contact() -> void:
+	var station := 130.0
+	_game.load_stage(1, station, 65.0)
+	_game.set_input_override()
+	var rider: Rider = _game.rider
+	var contacts: Array[float] = []
+	var record_contact := func(strength: float) -> void: contacts.append(strength)
+	rider.wall_struck.connect(record_contact)
+	rider.phase = Rider.Phase.FREEFALL
+	rider.fall_time_s = 0.8
+	rider.fall_side = 1
+	rider.global_position = rider.landscape.shoulder_point(station, 1.0, 5.0) + Vector3.UP * 2.0
+	rider.velocity = Vector3.DOWN * 22.0
+	var before := _audio_count(Sound.CLIFF_HIT)
+	for _frame in 24:
+		await _tick()
+	rider.wall_struck.disconnect(record_contact)
+	var events := _audio_count(Sound.CLIFF_HIT) - before
+	_check(contacts.size() >= 2 and events == 1, "Physical cliff contacts play one impact within the scrape cooldown")
+	print("AUDIO_CLIFF_CONTACT collisions=%d cues=%d" % [contacts.size(), events])
 
 func _check_braking() -> void:
 	var speeds := PackedFloat64Array()
@@ -774,12 +1022,14 @@ func _sample_camera(state: Dictionary) -> void:
 		_camera_stats.first_failure = {"phase": phase, "station": station, "lane": lane, "eye": eye,
 			"clearance": altitude, "eye_overlap": eye_overlap, "near_overlap": near_overlap, "blocked": blocked}
 
-func _check_gates() -> void:
+func _check_gates(check_audio := false) -> void:
 	var course: Course = _game.course
 	var failures_before := _failures.size()
 	for stage_num in range(1, Course.STAGE_COUNT + 1):
 		var station := course.gate_at(stage_num)
 		_game.load_stage(stage_num, station - course.stage_start(stage_num) - 35.0, 170.0)
+		var cue := Sound.FINISH if stage_num == Course.STAGE_COUNT else Sound.GATE
+		var cue_before := _audio_count(cue) if check_audio else 0
 		_follow(0.55)
 		await _tick()
 		var state := await _tick()
@@ -800,6 +1050,7 @@ func _check_gates() -> void:
 		for _frame in 240:
 			var before := state
 			var previous_eye := camera.global_position
+			var pass_before := _audio_count(Sound.WHOOSH) if check_audio and not crossed else 0
 			_follow(0.55)
 			state = await _tick()
 			max_camera_step = maxf(max_camera_step, camera.global_position.distance_to(previous_eye))
@@ -810,6 +1061,9 @@ func _check_gates() -> void:
 			if not crossed and int(state["stage"]) != stage_num:
 				crossed = true
 				_check_gate_crossing(stage_num, before, state)
+				if check_audio:
+					_check(_audio_count(Sound.WHOOSH) == pass_before + 1 and is_zero_approx(_audio.feedback_state()["pass_side"]),
+						"Gate %d adds one centered pass-by to its crossing cue" % stage_num)
 			if float(state["course_distance_m"]) > station + 18.0 or state["phase"] == &"freefall":
 				break
 		_check(crossed, "Gate %d advances through the checkpoint or stops at the finish" % stage_num)
@@ -827,6 +1081,8 @@ func _check_gates() -> void:
 			_check(float(state["course_distance_m"]) >= station and float(state["course_distance_m"]) < course.length + Course.RUNOUT,
 				"Final gate stops inside its clear runout")
 			_check(is_equal_approx(float(state["stage_elapsed_s"]), finish_elapsed), "Final gate stops the stage timer")
+		if check_audio:
+			_check(_audio_count(cue) == cue_before + 1, "Gate %d plays its crossing or finish cue exactly once" % stage_num)
 		print("GATE %d crossed=%s entry_kmh=%.3f final_kmh=%.3f max_tick_loss_kmh=%.3f max_camera_step_m=%.3f" %
 			[stage_num, crossed, entry_speed, state["speed_kmh"], worst_speed_loss, max_camera_step])
 	if _failures.size() == failures_before:

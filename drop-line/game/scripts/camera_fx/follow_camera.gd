@@ -36,6 +36,7 @@ var _clear_position := Vector3.ZERO
 var _camera_sweep := PhysicsShapeQueryParameters3D.new()
 var _road_sightline := PhysicsRayQueryParameters3D.new()
 var _rock_impact := 0.0
+var _wall_impact := 0.0
 var _frame_retreat := 0.0
 var _crest_view := 0.0
 var _road_focus := Vector3.ZERO
@@ -108,6 +109,7 @@ func snap_to_rider() -> void:
 	_last_takeoff_impact = 0.0
 	_last_landing_impact = 0.0
 	_rock_impact = 0.0
+	_wall_impact = 0.0
 	_frame_retreat = 0.0
 	_crest_view = 0.0
 	_camera_room = 1.0
@@ -117,6 +119,9 @@ func snap_to_rider() -> void:
 
 func rock_punch() -> void:
 	_rock_impact = 1.0
+
+func wall_punch(strength: float) -> void:
+	_wall_impact = maxf(_wall_impact, strength)
 
 func _on_rider_phase_changed(phase: StringName) -> void:
 	if phase == &"freefall":
@@ -437,15 +442,21 @@ func _update_impacts(delta: float, falling: bool) -> void:
 		shake_scale *= 0.25
 	var launch_shake := sin(_takeoff_time * 91.0) * takeoff
 	var landing_shake := sin(_landing_time * 103.0) * landing
+	var landing_sink := maxf(landing * 0.095, _rider.model.landing_compression_m * 0.86)
+	var landing_spring := _rider.model.landing_rebound_m * 0.55
+	var wall_shake := _wall_impact * sin(_elapsed * 83.0) if falling else 0.0
+	_wall_impact = move_toward(_wall_impact, 0.0, delta * 5.5)
 	var wobble := _rider.landing_wobble
 	impact_offset_m = Vector3(
 		launch_shake * 0.025 + landing_shake * 0.034,
-		takeoff * 0.055 - landing * 0.16 + landing_shake * 0.024,
+		takeoff * 0.055 - landing_sink + landing_spring + landing_shake * 0.024,
 		launch_shake * 0.012 + landing * 0.025) * shake_scale
+	impact_offset_m.x += wall_shake * 0.024
 	impact_rotation_rad = Vector3(
 		takeoff * 0.020 - landing * 0.036 + launch_shake * 0.010 + landing_shake * 0.014,
 		launch_shake * 0.009 + landing_shake * 0.011 + wobble * 0.012,
 		launch_shake * 0.012 + landing_shake * 0.016 + wobble * 0.045) * shake_scale
+	impact_rotation_rad.z += wall_shake * 0.017
 
 func _fall_aim(eye: Vector3, fall_time: float) -> Vector3:
 	var subject := eye.direction_to(_rider.model.get_fall_focus())

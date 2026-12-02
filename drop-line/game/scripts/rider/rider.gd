@@ -5,6 +5,9 @@ signal phase_changed(phase: StringName)
 signal respawned(distance_m: float)
 signal course_finished
 signal rock_launched
+signal rock_struck(strength: float)
+signal landed(drop_m: float, downward_speed_mps: float, strength: float)
+signal wall_struck(strength: float)
 
 const Course := preload("res://scripts/world/course.gd")
 const Landscape := preload("res://scripts/world/landscape.gd")
@@ -34,6 +37,7 @@ var steer := 0.0
 var tuck := 0.0
 var slide := 0.0
 var edge_danger := 0.0
+var shoulder_grit := 0.0
 var fall_time_s := -1.0
 var airtime_s := 0.0
 var airborne_s := 0.0
@@ -42,6 +46,7 @@ var rock_airborne := false
 var takeoff_impact := 0.0
 var landing_impact := 0.0
 var last_landing_drop_m := 0.0
+var last_landing_speed_mps := 0.0
 var last_landing_lateral_impulse_mps := 0.0
 var landing_wobble := 0.0
 var fall_side := 0
@@ -113,6 +118,9 @@ func get_run_state() -> Dictionary:
 		"takeoff_impact": takeoff_impact,
 		"landing_impact": landing_impact,
 		"last_landing_drop_m": last_landing_drop_m,
+		"last_landing_speed_mps": last_landing_speed_mps,
+		"landing_compression_m": model.landing_compression_m,
+		"landing_rebound_m": model.landing_rebound_m,
 		"last_landing_lateral_impulse_mps": last_landing_lateral_impulse_mps,
 		"landing_wobble": landing_wobble,
 		"fall_side": fall_side,
@@ -121,6 +129,7 @@ func get_run_state() -> Dictionary:
 		"steer": steer,
 		"tuck": tuck,
 		"slide": slide,
+		"shoulder_grit": shoulder_grit,
 		"laps": laps,
 		"respawns": respawns
 	}
@@ -159,6 +168,7 @@ func _physics_process(delta: float) -> void:
 	_landing_drift_mps *= exp(-delta * 4.0)
 	_landing_wobble_strength *= exp(-delta * 4.6)
 	landing_wobble = _landing_side * _landing_wobble_strength * cos(_landing_age_s * 19.0)
+	shoulder_grit = 0.0
 
 	match phase:
 		Phase.ROAD:
@@ -257,6 +267,7 @@ func _step_road(delta: float) -> void:
 		_change_phase(Phase.CREST)
 		model.rock_kick(impact)
 		rock_launched.emit()
+		rock_struck.emit(lerpf(1.0, 0.28, smoothstep(0.25, 0.88, absf(impact))))
 		_step_crest(delta)
 		return
 
@@ -281,6 +292,8 @@ func _step_road(delta: float) -> void:
 	velocity = contact_velocity
 	speed_mps = lerpf(speed_mps, _ground_speed, 1.0 - exp(-delta * 15.0))
 	edge_danger = smoothstep(edge * 0.66, edge, absf(lateral_m))
+	var next_width := course.half_width_at(next_distance)
+	shoulder_grit = smoothstep(next_width - 0.26, next_width + 0.15, absf(next_lateral))
 	_set_board_transform(next_point, contact_velocity, next_frame.basis.y)
 	if distance_m >= course.gate_at(Course.STAGE_COUNT):
 		_finish_course()
@@ -311,6 +324,7 @@ func _step_crest(delta: float) -> void:
 		_set_board_transform(location, Vector3(velocity.x, 0.0, velocity.z), Vector3.UP)
 	elif location.y <= point.y and airtime_s > 0.10:
 		last_landing_drop_m = maxf(0.0, _air_apex_y - point.y)
+		last_landing_speed_mps = maxf(0.0, -velocity.y)
 		landing_impact = lerpf(0.035, 1.0, smoothstep(0.18, 16.0, last_landing_drop_m))
 		var deflection := smoothstep(0.65, 12.0, last_landing_drop_m)
 		last_landing_lateral_impulse_mps = _landing_side * deflection * 3.0
@@ -326,6 +340,8 @@ func _step_crest(delta: float) -> void:
 		airborne_s = 0.0
 		_change_phase(Phase.ROAD)
 		_set_board_transform(point, velocity, next_frame.basis.y)
+		model.land(landing_impact)
+		landed.emit(last_landing_drop_m, last_landing_speed_mps, landing_impact)
 	else:
 		var board_heading := (-next_frame.basis.z * speed_mps).lerp(velocity, 0.40)
 		_set_board_transform(location, board_heading, next_frame.basis.y)
@@ -372,10 +388,13 @@ func _step_fall(delta: float) -> void:
 		var horizontal_normal := Vector3(normal.x, 0.0, normal.z)
 		var face_grade := horizontal_normal.length_squared()
 		var into_rock := minf(velocity.dot(normal), 0.0)
+		var strike := smoothstep(1.5, 19.0, -into_rock)
 		if face_grade > 0.25:
 			velocity -= horizontal_normal * into_rock * (1.12 / face_grade)
 		else:
 			velocity = velocity.slide(normal) * 0.82
+		if strike > 0.0:
+			wall_struck.emit(strike)
 	speed_mps = velocity.length()
 	edge_danger = 1.0
 	var heading := Vector3(velocity.x, 0.0, velocity.z)
@@ -450,6 +469,7 @@ func _place(distance: float, speed: float) -> void:
 	takeoff_impact = 0.0
 	landing_impact = 0.0
 	last_landing_drop_m = 0.0
+	last_landing_speed_mps = 0.0
 	last_landing_lateral_impulse_mps = 0.0
 	landing_wobble = 0.0
 	_air_apex_y = 0.0
@@ -462,6 +482,7 @@ func _place(distance: float, speed: float) -> void:
 	_respawn_pending = false
 	fall_side = 0
 	edge_danger = 0.0
+	shoulder_grit = 0.0
 	steer = 0.0
 	tuck = 0.0
 	slide = 0.0

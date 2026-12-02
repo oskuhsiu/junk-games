@@ -48,6 +48,9 @@ var _crest_age := 0.0
 var _crest_load := 0.0
 var _unload := 0.0
 var _landing_age := -1.0
+var _landing_strength := 0.0
+var landing_compression_m := 0.0
+var landing_rebound_m := 0.0
 var _rock_age := -1.0
 var _rock_side := 0.0
 var _impact_dust: CPUParticles3D
@@ -187,6 +190,9 @@ func reset_pose() -> void:
 	_crest_load = 0.0
 	_unload = 0.0
 	_landing_age = -1.0
+	_landing_strength = 0.0
+	landing_compression_m = 0.0
+	landing_rebound_m = 0.0
 	_rock_age = -1.0
 	_rock_side = 0.0
 	_was_falling = false
@@ -202,6 +208,10 @@ func reset_pose() -> void:
 	_pebbles.emitting = false
 	_pebbles.hide()
 	update_pose(0.0, 0.0, 0.0, 0.0, 0.0, false, -1.0, 0.0)
+
+func land(strength: float) -> void:
+	_landing_strength = strength
+	_landing_age = 0.0
 
 func rock_kick(lateral_impact: float) -> void:
 	_rock_age = 0.0
@@ -285,18 +295,20 @@ func update_pose(delta: float, speed_mps: float, steer: float, tuck: float, slid
 	var launch := float(falling)
 	if airtime:
 		_crest_age += delta
-		_landing_age = -1.0
 	else:
-		if _crest_age > 0.0 and not falling:
-			_landing_age = 0.0
 		_crest_age = 0.0
-		if _landing_age >= 0.0:
-			_landing_age += delta
+	if airtime or falling or _landing_age >= 0.36:
+		_landing_age = -1.0
+	elif _landing_age >= 0.0:
+		_landing_age += delta
 	_unload = move_toward(_unload, float(airtime), delta * (10.5 if airtime else 7.6))
 	if airtime and rock_punch > 0.0:
 		_unload = maxf(_unload, rock_punch * 0.86)
 	_crest_load = lerpf(_crest_load, crest_load, 1.0 - exp(-delta * 21.0))
-	var compression := smoothstep(0.0, 0.068, _landing_age) * (1.0 - smoothstep(0.09, 0.34, _landing_age))
+	var compression := smoothstep(0.0, 0.036, _landing_age) * (1.0 - smoothstep(0.055, 0.16, _landing_age))
+	var rebound := smoothstep(0.12, 0.193, _landing_age) * (1.0 - smoothstep(0.221, 0.35, _landing_age))
+	landing_compression_m = compression * lerpf(0.018, 0.18, _landing_strength)
+	landing_rebound_m = rebound * lerpf(0.004, 0.045, _landing_strength)
 	var planted := (1.0 - _unload) * (1.0 - launch)
 	var crouch := _tuck * planted
 	var turn := _steer * (1.0 - 0.78 * _unload) * (1.0 - launch)
@@ -309,13 +321,15 @@ func update_pose(delta: float, speed_mps: float, steer: float, tuck: float, slid
 		_wheels[i].rotation.y = _spin if i % 2 == 0 else -_spin
 
 	var nose_lift := _unload * lerpf(0.31, -0.09, smoothstep(0.17, 0.79, _crest_age)) + rock_punch * 0.54
+	nose_lift += landing_rebound_m * 0.16 - landing_compression_m * 0.045
 	var board_yaw := turn * -0.069 + slide_twist * -0.48 - _unload * 0.17
 	var board_lean := -turn * 0.31 - slide_twist * 0.10 + rock_punch * _rock_side * 0.27
 	_board.rotation = Vector3(nose_lift + launch * 0.38 + fall * 5.5,
 		board_yaw + fall_side * (launch * 0.53 + fall * 2.2),
 		board_lean - fall_side * (launch * 0.43 + fall * 3.55))
 	var wheel_lift := absf(sin(board_lean)) * 0.153 * (1.0 - _unload)
-	_board.position = Vector3(0.0, wheel_lift + rock_punch * sin(nose_lift) * 0.43,
+	var deck_spring := landing_rebound_m * 0.12 - landing_compression_m * 0.055
+	_board.position = Vector3(0.0, wheel_lift + rock_punch * sin(nose_lift) * 0.43 + deck_spring,
 		rock_punch * (1.0 - cos(nose_lift)) * 0.43).lerp(
 		Vector3(fall_side * (0.94 + 0.28 * (1.0 - exp(-fall * 1.6))),
 			-0.34 - 0.48 * (1.0 - exp(-fall * 1.9)), 0.14 - 0.24 * sin(fall * 1.1)), release)
@@ -333,13 +347,13 @@ func update_pose(delta: float, speed_mps: float, steer: float, tuck: float, slid
 	var facing := Vector3.FORWARD.rotated(Vector3.UP, shoulder_yaw)
 	var bounce := sin(_time * (7.0 + speed_mps * 0.15)) * minf(speed_mps * 0.00020, 0.007)
 	var hips := Vector3(0.013 + turn * 0.43, 0.725 - crouch * 0.166 - slide_load * 0.10
-		- carve_load * 0.152 - crest_compression * 0.105 - compression * 0.14 + bounce * planted,
+		- carve_load * 0.152 - crest_compression * 0.105 - landing_compression_m + landing_rebound_m + bounce * planted,
 		0.041 + crouch * 0.093 - carve_load * 0.079 + crest_compression * 0.05)
 	hips += Vector3(-0.018, 0.203, 0.002) * _unload
 	hips.y += rock_punch * 0.42
 	hips = hips.lerp(Vector3(0.0, 0.792, 0.014), launch)
 	var spine := Vector3(0.017 + turn * 0.44 - _unload * 0.055,
-		0.388 - crouch * 0.14 - carve_load * 0.11 - crest_compression * 0.058 - compression * 0.043,
+		0.388 - crouch * 0.14 - carve_load * 0.11 - crest_compression * 0.058 - landing_compression_m * 0.29,
 		-0.153 - crouch * 0.29 - carve_load * 0.15 - crest_compression * 0.06
 		+ _unload * 0.08 + launch * 0.14 + rock_punch * 0.13)
 	var shoulders := hips + spine.limit_length(0.56)

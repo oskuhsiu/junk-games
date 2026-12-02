@@ -41,6 +41,7 @@ var _course: Node
 var _first_station := 0.0
 var _last_station := 0.0
 var pace_markers: Array[Dictionary] = []
+var _pass_features: Array[Vector2] = []
 
 
 func build(course: Node, landscape: Node, section: int, checkpoint: Callable = Callable()) -> void:
@@ -111,7 +112,28 @@ func build(course: Node, landscape: Node, section: int, checkpoint: Callable = C
 	await _plant_ledge_groves(landscape, checkpoint)
 	_place_launch_rocks()
 	_place_pace_markers(landscape)
+	_pass_features.sort_custom(_station_precedes)
 	await _bake_batches(checkpoint)
+
+
+func pass_side_between(first: float, last: float, lateral: float) -> float:
+	var index := _pass_features.bsearch_custom(Vector2(first, 0.0), _station_precedes, false)
+	var nearest := 1.12
+	var side := 0.0
+	while index < _pass_features.size():
+		var feature := _pass_features[index]
+		if feature.x > last:
+			break
+		var separation := absf(feature.y - lateral)
+		if separation < nearest:
+			nearest = separation
+			side = signf(feature.y)
+		index += 1
+	return side
+
+
+static func _station_precedes(first: Vector2, second: Vector2) -> bool:
+	return first.x < second.x
 
 
 func _plant_trees(landscape: Node, section: int, checkpoint: Callable) -> void:
@@ -185,7 +207,12 @@ func _place_pine(landscape: Node, distance: float, side: float, beyond: float, s
 		if root.y + _canopy_bases[pine_variant] * size.y < required_height:
 			continue
 		if not _pine_shades_rock(distance, placement, pine_variant):
-			_place(pine_variant, distance, root, size, yaw)
+			var placed: Variant = _place(pine_variant, distance, root, size, yaw)
+			if placed != null:
+				var canopy := (frame.affine_inverse() * placement) * _canopy_bounds[pine_variant]
+				if canopy.position.y < 7.2:
+					var inner := canopy.position.x if candidate_side > 0.0 else -canopy.end.x
+					_pass_features.append(Vector2(distance, candidate_side * maxf(0.85, inner)))
 			return
 
 
@@ -363,6 +390,7 @@ func _place_pace_markers(landscape: Node) -> void:
 				var placement: Variant = _place(PACE_MARKER_INDEX, distance, point, Vector3.ONE, heading)
 				if placement != null:
 					pace_markers.append({"distance_m": distance, "side": side, "transform": placement})
+					_pass_features.append(Vector2(distance, (point - frame.origin).dot(frame.basis.x)))
 			distance += PACE_MARKER_SPACING
 
 
