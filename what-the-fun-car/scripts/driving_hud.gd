@@ -51,6 +51,8 @@ signal metro_gps_toggled
 signal metro_route_cycle_requested
 
 const RailStock := preload("res://scripts/alder_rail_stock.gd")
+const RailNetwork := preload("res://scripts/alder_rail_network.gd")
+const RAIL_SERVICES: Array[String] = ["", "underground", "cross_vale", "surface"]
 const DrivePedalGesture := preload("res://scripts/drive_pedal_gesture.gd")
 const Ticket := preload("res://scripts/postcard_ticket.gd")
 const BirdVisual := preload("res://assets/birds/bird_visual.gd")
@@ -390,7 +392,21 @@ var _pages: Dictionary[String, Control]
 var _art: Dictionary[String, Control]
 var selected_train_id: int = 0
 var _railway_button: Button
-var _rail_train_buttons: Array[Button] = []
+var rail_start_id := "alder"
+var rail_shuttle_id := ""
+var rail_start_reverse := false
+var rail_network: RefCounted
+var _rail_train_button: Button
+var _rail_route_button: Button
+var _rail_start_button: Button
+var _rail_direction_button: Button
+var _rail_launch_button: Button
+var _rail_entry_button: Button
+var _rail_underground_button: Button
+var _rail_train_detail: Label
+var _rail_region: Label
+var _rail_station_buttons: Array[Button] = []
+var _rail_station_back: Button
 var _drive_button: Button
 var _result_return: Button
 var _free_drive_button: Button
@@ -849,34 +865,47 @@ func _build_overlay() -> void:
 	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, open_free_drive_maps)
 	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested.emit)
 	_events_button.hide()
-	_railway_button = _button(start, "ALDER VALE RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, show_overlay.bind("rail_select"))
+	_railway_button = _button(start, "RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, show_overlay.bind("rail_select"))
 	_railway_button.name = "Railway"
 	_fly_button = _button(start, "FLY  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
 	_fly_button.name = "Fly"
 
 	var rail_select := _page("rail_select")
 	rail_select.name = "RailSelection"
-	_label(rail_select, "RAILWAY", Rect2(33, 154, 406, 110), 103, INK, true)
-	_rule(rail_select, 271, INK)
-	var train_node_names := ["TrainAlder27", "TrainPuyuma", "TrainTaroko", "TrainEMU3000"]
-	for train_id in RailStock.train_count():
-		var spec: Dictionary = RailStock.train_spec(train_id)
-		var top := 286.0 + train_id * 91.0
-		var launch := func() -> void:
-			selected_train_id = train_id
-			railway_requested.emit()
-		var choice := _button(rail_select, String(spec.name).to_upper(), Rect2(35, top, 402, 57), spec.accent, INK if train_id == 2 else CREAM, 32, launch)
-		choice.name = train_node_names[train_id]
-		choice.accessibility_description = spec.subtitle
-		_rail_train_buttons.append(choice)
-		_label(rail_select, spec.subtitle, Rect2(39, top + 58, 398, 23), 16, INK)
-	var rail_garage := _button(rail_select, "GARAGE", Rect2(35, 666, 402, 56), INK, CREAM, 29, show_overlay.bind("start"))
+	_label(rail_select, "RAILWAY", Rect2(33, 134, 406, 76), 76, INK, true)
+	_rule(rail_select, 234, INK)
+	_rail_train_button = _rail_picker(rail_select, "TRAIN", "RailTrain", 252, _cycle_rail_train)
+	_rail_train_detail = _label(rail_select, "", Rect2(138, 298, 299, 27), 15, INK)
+	_rail_train_detail.name = "TrainDetails"
+	_rail_route_button = _rail_picker(rail_select, "SERVICE", "RailRoute", 342, _cycle_rail_route)
+	_rail_start_button = _rail_picker(rail_select, "START", "RailStart", 410, _cycle_rail_start, show_overlay.bind("rail_stations"))
+	_rail_region = _label(rail_select, "", Rect2(138, 456, 299, 27), 16, INK)
+	_rail_region.name = "RailRegion"
+	_rail_entry_button = _button(rail_select, "SURFACE ENTRY", Rect2(35, 498, 196, 45), TEAL, INK, 24, _quick_rail_start.bind(false))
+	_rail_entry_button.name = "QuickEntry"
+	_rail_underground_button = _button(rail_select, "UNDERGROUND", Rect2(241, 498, 196, 45), TEAL, INK, 24, _quick_rail_start.bind(true))
+	_rail_underground_button.name = "QuickUnderground"
+	_rail_direction_button = _button(rail_select, "FORWARD DIRECTION", Rect2(35, 558, 402, 45), Color("dfd3b5"), INK, 25, _reverse_rail_start)
+	_rail_direction_button.name = "RailDirection"
+	_rail_launch_button = _button(rail_select, "DRIVE  ››", Rect2(35, 624, 402, 58), CORAL, CREAM, 37, railway_requested.emit)
+	_rail_launch_button.name = "RailLaunch"
+	var rail_garage := _button(rail_select, "GARAGE", Rect2(35, 697, 402, 38), INK, CREAM, 25, show_overlay.bind("start"))
 	rail_garage.name = "Garage"
-	for train_id in _rail_train_buttons.size():
-		var here := _rail_train_buttons[train_id]
-		var below := _rail_train_buttons[train_id + 1] if train_id + 1 < _rail_train_buttons.size() else rail_garage
+	var rail_controls: Array[Button] = [_rail_train_button, _rail_route_button, _rail_start_button, _rail_entry_button, _rail_underground_button, _rail_direction_button, _rail_launch_button, rail_garage]
+	for index in rail_controls.size() - 1:
+		var here := rail_controls[index]
+		var below := rail_controls[index + 1]
 		here.focus_neighbor_bottom = here.get_path_to(below)
 		below.focus_neighbor_top = below.get_path_to(here)
+
+	var rail_stations := _page("rail_stations")
+	rail_stations.name = "RailStations"
+	_label(rail_stations, "START STATION", Rect2(33, 143, 406, 76), 64, INK, true)
+	_rule(rail_stations, 234, INK)
+	_label(rail_stations, "SURFACE", Rect2(35, 241, 402, 28), 22, INK, true)
+	_label(rail_stations, "UNDERGROUND", Rect2(35, 516, 402, 28), 22, INK, true)
+	_rail_station_back = _button(rail_stations, "BACK", Rect2(35, 684, 402, 48), INK, CREAM, 28, close_railway_selection)
+	_rail_station_back.name = "Back"
 
 	var destinations := _page("free_drive_select")
 	destinations.name = "FreeDriveSelection"
@@ -2213,7 +2242,15 @@ func show_overlay(kind: String) -> void:
 		"preferences":
 			_preference_apply.grab_focus()
 		"rail_select":
-			_rail_train_buttons[selected_train_id].grab_focus()
+			_refresh_rail_selection()
+			(_rail_start_button if previous == "rail_stations" else _rail_train_button).grab_focus()
+		"rail_stations":
+			_refresh_rail_selection()
+			_refresh_rail_station_picker()
+			for index in rail_network.stations.size():
+				if rail_network.stations[index].id == rail_start_id:
+					_rail_station_buttons[index].grab_focus()
+					break
 		"free_drive_select":
 			_destination_buttons[selected_free_drive_map].grab_focus()
 		"flight_select":
@@ -2242,8 +2279,120 @@ func _toggle_photo_hud() -> void:
 	_telemetry.visible = not _telemetry.visible
 	_set_text(_orbit_hud_toggle, "HIDE HUD" if _telemetry.visible else "SHOW HUD")
 
+func _rail_picker(parent: Control, caption: String, node_name: String, y: float, cycle: Callable, activate := Callable()) -> Button:
+	_label(parent, caption, Rect2(35, y, 100, 45), 22, INK, true)
+	var previous := _button(parent, "‹", Rect2(138, y, 33, 45), TEAL, INK, 30, cycle.bind(-1))
+	previous.name = node_name + "Previous"
+	var value := _button(parent, "", Rect2(173, y, 229, 45), TEAL, INK, 24, activate if activate.is_valid() else cycle.bind(1))
+	value.name = node_name
+	value.gui_input.connect(func(event: InputEvent) -> void:
+		if event.is_action_pressed("ui_left"):
+			value.accept_event()
+			cycle.call(-1)
+		elif event.is_action_pressed("ui_right"):
+			value.accept_event()
+			cycle.call(1)
+	)
+	var following := _button(parent, "›", Rect2(404, y, 33, 45), TEAL, INK, 30, cycle.bind(1))
+	following.name = node_name + "Next"
+	return value
+
+func _cycle_rail_train(step: int) -> void:
+	selected_train_id = posmod(selected_train_id + step, RailStock.train_count())
+	_refresh_rail_selection()
+
+func _cycle_rail_route(step: int) -> void:
+	var index := RAIL_SERVICES.find(rail_shuttle_id)
+	rail_shuttle_id = RAIL_SERVICES[posmod(index + step, RAIL_SERVICES.size())]
+	_refresh_rail_selection()
+
+func _cycle_rail_start(step: int) -> void:
+	var allowed: Array[String] = rail_network.shuttle_station_ids(rail_shuttle_id)
+	var index := allowed.find(rail_start_id)
+	rail_start_id = allowed[posmod(index + step, allowed.size())]
+	_refresh_rail_selection()
+
+func _quick_rail_start(underground: bool) -> void:
+	var allowed: Array[String] = rail_network.shuttle_station_ids(rail_shuttle_id)
+	for station_id in allowed:
+		var station = rail_network.station_for_id(station_id)
+		if (underground and station.kind == "metro_underground") or (not underground and station_id == "alder"):
+			rail_start_id = station_id
+			break
+	_refresh_rail_selection()
+
+func _reverse_rail_start() -> void:
+	rail_start_reverse = not rail_start_reverse
+	_refresh_rail_selection()
+
+func _refresh_rail_selection() -> void:
+	if rail_network == null:
+		rail_network = RailNetwork.new()
+	var allowed: Array[String] = rail_network.shuttle_station_ids(rail_shuttle_id)
+	if rail_start_id not in allowed:
+		rail_start_id = allowed[0]
+	var spec: Dictionary = RailStock.train_spec(selected_train_id)
+	_set_text(_rail_train_button, String(spec.name).to_upper())
+	_rail_train_button.add_theme_font_size_override("font_size", 20 if String(spec.name).length() > 18 else 24)
+	_set_text(_rail_train_detail, spec.subtitle)
+	_rail_train_button.accessibility_description = AppLocale.t(spec.subtitle)
+	_set_text(_rail_route_button, "FREE RUN" if rail_shuttle_id.is_empty() else String(rail_network.SHUTTLES[rail_shuttle_id].name).to_upper())
+	_rail_route_button.add_theme_font_size_override("font_size", 20 if not rail_shuttle_id.is_empty() else 24)
+	var station = rail_network.station_for_id(rail_start_id)
+	_set_text(_rail_start_button, String(station.label).to_upper())
+	_set_text(_rail_region, "UNDERGROUND" if station.kind == "metro_underground" else "SURFACE")
+	_set_text(_rail_direction_button, "REVERSE DIRECTION" if rail_start_reverse else "FORWARD DIRECTION")
+	_rail_entry_button.disabled = "alder" not in allowed
+	var has_underground := false
+	for station_id in allowed:
+		if rail_network.station_for_id(station_id).kind == "metro_underground":
+			has_underground = true
+			break
+	_rail_underground_button.disabled = not has_underground
+
+func _refresh_rail_station_picker() -> void:
+	if _rail_station_buttons.is_empty():
+		var surface_index := 0
+		var underground_index := 0
+		for station in rail_network.stations:
+			var underground: bool = station.kind == "metro_underground"
+			var index := underground_index if underground else surface_index
+			var top := 550.0 if underground else 275.0
+			var rect := Rect2(35 + (index % 2) * 206, top + floori(float(index) / 2.0) * 39, 196, 36)
+			var choice := _button(_pages["rail_stations"], String(station.label).to_upper(), rect, TEAL if underground else Color("dfd3b5"), INK, 21, _choose_rail_station.bind(station.id))
+			choice.name = "Station_" + station.id
+			choice.add_theme_color_override("font_disabled_color", Color("7e8176"))
+			choice.add_theme_stylebox_override("disabled", _style(Color("e7ddc8")))
+			_rail_station_buttons.append(choice)
+			if underground:
+				underground_index += 1
+			else:
+				surface_index += 1
+	var allowed: Array[String] = rail_network.shuttle_station_ids(rail_shuttle_id)
+	var enabled: Array[Button] = []
+	for index in _rail_station_buttons.size():
+		var choice := _rail_station_buttons[index]
+		choice.disabled = rail_network.stations[index].id not in allowed
+		if not choice.disabled:
+			enabled.append(choice)
+	for index in enabled.size():
+		var choice := enabled[index]
+		var above := enabled[index - 2] if index >= 2 else _rail_station_back
+		var below := enabled[index + 2] if index + 2 < enabled.size() else _rail_station_back
+		choice.focus_neighbor_top = choice.get_path_to(above)
+		choice.focus_neighbor_bottom = choice.get_path_to(below)
+	_rail_station_back.focus_neighbor_top = _rail_station_back.get_path_to(enabled.back())
+	_rail_station_back.focus_neighbor_bottom = _rail_station_back.get_path_to(enabled.front())
+
+func _choose_rail_station(station_id: String) -> void:
+	rail_start_id = station_id
+	show_overlay("rail_select")
+
 func is_choosing_railway() -> bool:
-	return _overlay_kind == "rail_select"
+	return _overlay_kind in ["rail_select", "rail_stations"]
+
+func close_railway_selection() -> void:
+	show_overlay("rail_select" if _overlay_kind == "rail_stations" else "start")
 
 func is_choosing_flight() -> bool:
 	return _overlay_kind == "flight_select"

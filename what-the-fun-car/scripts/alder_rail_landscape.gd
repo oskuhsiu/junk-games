@@ -17,6 +17,16 @@ const WOOD := Color("796451")
 const LEAF := Color("517b59")
 const STEEL := Color("b1bbb5")
 const GAUGE_HALF := 0.7575
+const CAMERA_MASK := 1 << 19
+const METRO_WALL := Color("34494d")
+const METRO_TILE := Color("c5d3ca")
+const METRO_LINE := Color("25857c")
+
+var _trench_polygons: Array[PackedVector2Array] = []
+var _metro_glow_batches: Dictionary = {}
+var _stop_lines: Dictionary[String, MeshInstance3D] = {}
+var _stop_line_extents := Vector2(-1, -1)
+var _stop_line_reverse := false
 
 var _queue_frames: Dictionary[String, Transform3D] = {}
 var _shore: PackedVector2Array
@@ -46,13 +56,20 @@ func build(network: RefCounted) -> void:
 	_material.vertex_color_is_srgb = true
 	_material.roughness = 0.86
 	_build_clearance_grid()
+	_build_trench_polygons()
 	_ground()
 	_tracks(network)
 	_diamonds(network)
 	_service_stations(network)
+	_metro_corridor()
+	_metro_portal(network.PORTAL_IN, false)
+	_metro_portal(network.PORTAL_OUT, true)
+	_rail_overpasses()
 	_river()
 	_landscape()
 	_flush()
+	_flush_metro_lights()
+	update_stop_lines(network, false)
 	_build_points(network)
 	update_points(network, -1)
 	set_active(false)
@@ -129,16 +146,6 @@ func _beam(tint: Color, start: Vector3, finish: Vector3, width: float, depth: fl
 
 
 func _ground() -> void:
-	var ocean := ShaderMaterial.new()
-	ocean.shader = Water
-	var sea := MeshInstance3D.new()
-	sea.name = "AlderSound"
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(7000, 5600)
-	sea.mesh = plane
-	sea.material_override = ocean
-	sea.position.y = -1.45
-	add_child(sea)
 	_shore = PackedVector2Array([
 		Vector2(-1320, -260), Vector2(-1250, -540), Vector2(-1040, -670), Vector2(-840, -720),
 		Vector2(-650, -650), Vector2(-420, -730), Vector2(-130, -690), Vector2(100, -760),
@@ -150,7 +157,8 @@ func _ground() -> void:
 		Vector2(-1290, 260), Vector2(-1230, 80)
 	])
 	_landform(_shore, Vector3.ZERO, Vector2(1.025, -2.6), Vector2(1.0, -0.08), Color("d2c29b"), Color("9ead7e"), false)
-	_landform(_shore, Vector3.ZERO, Vector2(1.045, -3.7), Vector2(1.025, -2.6), Color("647c75"), Color("bcb18d"))
+	_landform(_shore, Vector3.ZERO, Vector2(1.045, -3.7), Vector2(1.025, -2.6), Color("647c75"), Color("bcb18d"), false)
+	_ocean_ring()
 	_field_ground(_shore)
 
 
@@ -205,6 +213,11 @@ func _field_ground(outline: PackedVector2Array) -> void:
 				polygons.append(tile)
 			else:
 				polygons = Geometry2D.intersect_polygons(outline, tile)
+			for trench in _trench_polygons:
+				var clipped: Array[PackedVector2Array] = []
+				for polygon in polygons:
+					clipped.append_array(Geometry2D.clip_polygons(polygon, trench))
+				polygons = clipped
 			for polygon in polygons:
 				var vertices := PackedVector3Array()
 				var normals := PackedVector3Array()
@@ -268,7 +281,7 @@ func _process(delta: float) -> void:
 
 
 func _tracks(network: RefCounted) -> void:
-	var sleeper_positions: Dictionary[Vector2i, bool] = {}
+	var sleeper_positions: Dictionary[Vector3i, bool] = {}
 	var sleeper_cells: Dictionary[Vector2i, Array] = {}
 	var rail_cells: Dictionary[Vector2i, Array] = {}
 	for edge in network.curves.size():
@@ -286,7 +299,7 @@ func _tracks(network: RefCounted) -> void:
 		var current := previous
 		for step in ceili(length / 0.84):
 			var next := curve.sample_baked(minf((step + 1) * 0.84, length))
-			var key := Vector2i(roundi(current.x * 2.0), roundi(current.z * 2.0))
+			var key := Vector3i(roundi(current.x * 2.0), roundi(current.y * 2.0), roundi(current.z * 2.0))
 			if not sleeper_positions.has(key):
 				sleeper_positions[key] = true
 				var basis := Basis.looking_at((next - previous).normalized())
@@ -370,6 +383,9 @@ func _diamonds(network: RefCounted) -> void:
 
 func _service_stations(network: RefCounted) -> void:
 	for station in network.stations:
+		if station.kind == "metro_underground":
+			_metro_station(station)
+			continue
 		var stop: Transform3D = network.edge_frame(station.edge, station.stop_m)
 		var length := ALDER_PLATFORM_LENGTH if station.id == "alder" else PLATFORM_LENGTH
 		for segment in ceili(length / 4.0):
@@ -398,8 +414,8 @@ func _service_stations(network: RefCounted) -> void:
 		for along: float in [-0.4, 0.4]:
 			for across: float in [-1.8, 1.8]:
 				var leg := canopy_center + stop.basis * Vector3(across, 0, along * canopy_length)
-				var leg_height := canopy_center.y - 0.62
-				leg.y = 0.62 + leg_height * 0.5
+				var leg_height := canopy_center.y - stop.origin.y - 0.30
+				leg.y = stop.origin.y + 0.30 + leg_height * 0.5
 				_part(1, tint, leg, Vector3(0.16, leg_height, 0.16), stop.basis)
 		_part(0, roof_tint, canopy_center, Vector3(5.5, 0.25, canopy_length + 2.0), stop.basis)
 		_part(0, CREAM, canopy_center + Vector3.DOWN * 0.16, Vector3(5.5, 0.10, canopy_length + 2.0), stop.basis)
@@ -412,13 +428,9 @@ func _service_stations(network: RefCounted) -> void:
 			_part(1, INK, stop * Vector3(7.6, 2.3, along + 4), Vector3(0.13, 4.0, 0.13), stop.basis)
 			_part(1, CREAM, stop * Vector3(7.6, 4.4, along + 4), Vector3(0.65, 0.35, 0.65), stop.basis)
 		_sign(station.label.to_upper(), stop * Vector3(6.2, 2.35, -10.0), Vector2(5.3, 0.8), stop.basis)
-		var line: Transform3D = network.edge_frame(station.edge, station.stop_m + network.FRONT_EXTENT)
-		var line_center := line * Vector3(5.0, 0.312, 0)
-		line_center.y = 0.632
-		_part(0, Color.WHITE, line_center, Vector3(3.6, 0.024, 0.27), line.basis)
+		_add_stop_line(station.id)
 		var queue: Transform3D = network.edge_frame(station.edge, station.stop_m + Stock.COACH_OFFSET - Stock.SERVICE_DOOR_SILL.z)
 		var mouth := queue * Vector3(3.25, 0.30, 0)
-		mouth.y = 0.62
 		_queue_frames[station.id] = Transform3D(queue.basis, mouth)
 		var stripe := mouth + queue.basis.x * 1.25 + Vector3.UP * 0.025
 		_part(0, INK, stripe, Vector3(2.8, 0.024, 0.44), queue.basis)
@@ -715,7 +727,13 @@ func _river() -> void:
 	var previous := Vector3(75 + sin(-650.0 * 0.007) * 75, -0.035, -650)
 	for z in range(-630, 651, 20):
 		var point := Vector3(75 + sin(z * 0.007) * 75, -0.035, z)
-		_beam(Color("569fba"), previous, point, 9.0, 0.035)
+		var river_point := Vector2((previous.x + point.x) * 0.5, (previous.z + point.z) * 0.5)
+		var open_trench := false
+		for trench in _trench_polygons:
+			if Geometry2D.is_point_in_polygon(river_point, trench):
+				open_trench = true
+		if not open_trench:
+			_beam(Color("569fba"), previous, point, 9.0, 0.035)
 		var direction := (point - previous).normalized()
 		var across := Vector3(-direction.z, 0, direction.x)
 		for side: float in [-1.0, 1.0]:
@@ -785,13 +803,18 @@ func _build_clearance_grid() -> void:
 	for edge in _network.curves.size():
 		var length: float = _network.lengths[edge]
 		for step in ceili(length / 4.0) + 1:
-			var frame: Transform3D = _network.edge_frame(edge, minf(step * 4.0, length))
+			var distance := minf(step * 4.0, length)
+			if edge == _network.METRO_EDGE and _network.inside_tunnel(distance):
+				continue
+			var frame: Transform3D = _network.edge_frame(edge, distance)
 			var point := Vector2(frame.origin.x, frame.origin.z)
 			var key := Vector2i(floori(point.x / CLEARANCE_CELL), floori(point.y / CLEARANCE_CELL))
 			if not _clearance_grid.has(key):
 				_clearance_grid[key] = []
 			_clearance_grid[key].append(point)
 	for station in _network.stations:
+		if station.kind == "metro_underground":
+			continue
 		var length := ALDER_PLATFORM_LENGTH if station.id == "alder" else PLATFORM_LENGTH
 		for segment in ceili(length / 8.0):
 			var along := PLATFORM_CENTER - length * 0.5 + (segment + 0.5) * 8.0
@@ -945,3 +968,255 @@ func update_points(network: RefCounted, active_id: int) -> void:
 		label.text = AppLocale.t(network.EDGE_SHORT_NAMES[branch])
 		label.modulate = OCHRE if index == active_id else CREAM
 		_paddles[index].rotation.z = -0.15 if network.selected[index] else 0.0
+
+
+func _metro_corridor() -> void:
+	var boundaries: Array[float] = [_network.DESCENT_START, _network.PORTAL_IN, _network.PORTAL_OUT, _network.ASCENT_END]
+	for station in _network.stations:
+		if station.kind != "metro_underground":
+			continue
+		for metres: float in [station.stop_m - _network.METRO_HALL_BEFORE_STOP, station.stop_m + _network.METRO_HALL_AFTER_STOP]:
+			boundaries.append(metres)
+			var frame: Transform3D = _network.metro_frame(metres)
+			var position := frame * Vector3(7.4, 2.7, 0)
+			var dimensions := Vector3(6.8, 6.1, 1.8)
+			_part(0, METRO_WALL, position, dimensions, frame.basis)
+			_metro_camera_box(position, dimensions, frame.basis)
+	boundaries.sort()
+	for index in boundaries.size() - 1:
+		var start := boundaries[index]
+		var finish := boundaries[index + 1]
+		var midpoint := (start + finish) * 0.5
+		var underground: bool = _network.inside_tunnel(midpoint)
+		var station_zone: bool = _network.inside_metro_hall(midpoint)
+		var count := ceili((finish - start) / 4.0)
+		var length := (finish - start) / count
+		for segment in count:
+			var frame: Transform3D = _network.metro_frame(start + (segment + 0.5) * length)
+			_metro_corridor_segment(frame, length + 0.8, underground, station_zone, segment % 12 == 6)
+
+
+func _metro_corridor_segment(frame: Transform3D, length: float, underground: bool, station_zone: bool, lamp: bool) -> void:
+	var right := 10.5 if station_zone else 4.3
+	var wall_height := 6.1 if underground else maxf(0.3, 0.9 - frame.origin.y)
+	var level_basis := Basis.looking_at((-frame.basis.z).slide(Vector3.UP).normalized(), Vector3.UP)
+	_part(0, Color("4a5551"), frame * Vector3((right - 4.3) * 0.5, -0.42, 0), Vector3(right + 5.0, 0.30, length), frame.basis)
+	for x: float in [-4.3, right]:
+		var position := frame * Vector3(x, wall_height * 0.5 - 0.28, 0)
+		var dimensions := Vector3(0.6, wall_height, length)
+		var wall_basis := frame.basis
+		if not underground:
+			wall_basis = level_basis
+			position.y = frame.origin.y - 0.28 + wall_height * 0.5
+			var coping := position
+			coping.y = 0.68
+			_part(0, Color("b9c6b3"), coping, Vector3(0.82, 0.14, length), level_basis)
+		_part(0, METRO_WALL if underground else Color("8f9b90"), position, dimensions, wall_basis)
+		_metro_camera_box(position, dimensions, wall_basis)
+		_part(0, METRO_LINE, frame * Vector3(x - signf(x) * 0.33, 1.35, 0), Vector3(0.06, 0.19, length), frame.basis)
+	if underground:
+		var dimensions := Vector3(right + 5.0, 0.7, length)
+		var roof := frame * Vector3((right - 4.3) * 0.5, 5.9, 0)
+		_part(0, Color("2b3d42"), roof, dimensions, frame.basis)
+		_metro_camera_box(roof, dimensions, frame.basis)
+		var cover := frame * Vector3((right - 4.3) * 0.5, 0, 0)
+		cover.y = -0.65
+		_part(0, Color("91a692"), cover, Vector3(right + 5.0, 0.6, length), level_basis)
+		for x: float in [-2.9, 2.9]:
+			_metro_light_strip(frame * Vector3(x, 5.36, 0), Vector3(0.13, 0.08, 2.6), frame.basis, Color("cfdfca"))
+		if lamp and not station_zone:
+			var light := OmniLight3D.new()
+			light.position = frame * Vector3(0, 3.6, 0)
+			light.light_color = Color("c9ded1")
+			light.light_energy = 0.8
+			light.omni_range = 24.0
+			light.shadow_enabled = false
+			add_child(light)
+
+
+func _metro_portal(metres: float, exit_portal: bool) -> void:
+	var frame: Transform3D = _network.metro_frame(metres)
+	var header := frame * Vector3(0, 6.1, 0)
+	var header_size := Vector3(11.2, 1.1, 2.0)
+	_part(0, Color("c4bda5"), header, header_size, frame.basis)
+	_metro_camera_box(header, header_size, frame.basis)
+	for side: float in [-1.0, 1.0]:
+		var position := frame * Vector3(side * 4.8, 2.25, 0)
+		var dimensions := Vector3(1.0, 6.4, 2.0)
+		_part(0, Color("b2b6a4"), position, dimensions, frame.basis)
+		_metro_camera_box(position, dimensions, frame.basis)
+		for stripe in 5:
+			_part(0, METRO_LINE if stripe % 2 == 0 else CREAM, frame * Vector3(side * 4.8, 0.4 + stripe * 0.48, 1.03 if not exit_portal else -1.03), Vector3(0.9, 0.32, 0.035), frame.basis)
+	_metro_light_strip(frame * Vector3(0, 5.59, 0), Vector3(8.0, 0.10, 0.25), frame.basis, Color("ffdda2"))
+
+
+func _metro_station(station) -> void:
+	for segment in 20:
+		var along := -18.0 + segment * 4.0
+		var frame: Transform3D = _network.metro_frame(station.stop_m - along)
+		_part(0, METRO_TILE, frame * Vector3(6.15, -0.01, 0), Vector3(6.7, 0.62, 4.6), frame.basis)
+		_part(0, CREAM, frame * Vector3(3.0, 0.32, 0), Vector3(0.28, 0.04, 4.5), frame.basis)
+		_part(0, Color("99b0a6"), frame * Vector3(6.3, 0.325, 0), Vector3(6.15, 0.015, 0.025), frame.basis)
+		_part(0, METRO_TILE, frame * Vector3(10.1, 2.4, 0), Vector3(0.25, 4.4, 4.8), frame.basis)
+		_part(0, METRO_LINE, frame * Vector3(9.95, 1.65, 0), Vector3(0.04, 0.42, 4.8), frame.basis)
+		_metro_light_strip(frame * Vector3(6.0, 5.15, 0), Vector3(0.3, 0.10, 3.6), frame.basis, Color("ffe7b5"))
+		_metro_light_strip(frame * Vector3(9.9, 3.6, 0), Vector3(0.06, 0.07, 4.8), frame.basis, Color("ffe7b5"))
+	_add_stop_line(station.id)
+	var queue: Transform3D = _network.metro_frame(station.stop_m + Stock.COACH_OFFSET - Stock.SERVICE_DOOR_SILL.z)
+	var mouth := queue * Vector3(3.25, 0.30, 0)
+	_queue_frames[station.id] = Transform3D(queue.basis, mouth)
+	_part(0, INK, mouth + queue.basis.x * 1.25 + Vector3.UP * 0.025, Vector3(2.8, 0.025, 0.44), queue.basis)
+	_part(0, OCHRE, mouth + queue.basis.x * 1.25 + Vector3.UP * 0.042, Vector3(2.56, 0.025, 0.32), queue.basis)
+	for along: float in [-10, 16, 42]:
+		var frame: Transform3D = _network.metro_frame(station.stop_m - along)
+		_part(0, INK, frame * Vector3(7.8, 0.83, 0), Vector3(1.1, 0.3, 3.2), frame.basis)
+		_part(0, METRO_LINE, frame * Vector3(8.3, 1.2, 0), Vector3(0.15, 0.7, 3.2), frame.basis)
+		var light := OmniLight3D.new()
+		light.position = frame * Vector3(6.0, 3.7, 0)
+		light.light_color = Color("ffead0")
+		light.light_energy = 2.2
+		light.omni_range = 22.0
+		light.shadow_enabled = false
+		add_child(light)
+	for along: float in [-7, 32]:
+		var frame: Transform3D = _network.metro_frame(station.stop_m - along)
+		var orientation := frame.basis * Basis(Vector3.UP, -PI * 0.5)
+		_sign(station.label, frame * Vector3(9.75, 2.8, 0), Vector2(9.5, 1.25), orientation)
+	for along: float in [-16, 46]:
+		var frame: Transform3D = _network.metro_frame(station.stop_m - along)
+		_sign(station.label, frame * Vector3(4.5, 4.21, 0), Vector2(4.9, 0.78), frame.basis)
+		for x: float in [2.35, 6.65]:
+			_part(0, STEEL, frame * Vector3(x, 5.05, 0), Vector3(0.04, 0.9, 0.04), frame.basis)
+
+
+func _metro_camera_box(center: Vector3, dimensions: Vector3, orientation: Basis) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = CAMERA_MASK
+	body.collision_mask = 0
+	body.transform = Transform3D(orientation, center)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = dimensions
+	collision.shape = shape
+	body.add_child(collision)
+	add_child(body)
+
+
+func _rail_overpasses() -> void:
+	for center: float in _network.OVERPASS_CENTRES:
+		var span: float = _network.OVERPASS_HALF_LENGTH + _network.OVERPASS_APPROACH_LENGTH
+		var first: float = center - span
+		var last: float = center + span
+		for index in ceili((last - first) / 4.0):
+			var metres := first + index * 4.0 + 2.0
+			var frame: Transform3D = _network.edge_frame(_network.OVERPASS_EDGE, metres)
+			var deck := frame * Vector3(0, -0.50, 0)
+			var dimensions := Vector3(5.5, 0.4, 4.8)
+			_part(0, Color("9daba2"), deck, dimensions, frame.basis)
+			_metro_camera_box(deck, dimensions, frame.basis)
+			for side: float in [-1.0, 1.0]:
+				_part(0, STEEL, frame * Vector3(side * 2.6, 0.7, 0), Vector3(0.13, 0.10, 4.8), frame.basis)
+				_part(0, Color("667c78"), frame * Vector3(side * 2.6, 0.30, 0), Vector3(0.13, 0.75, 0.15), frame.basis)
+			var clear_of_trench := true
+			var at := Vector2(frame.origin.x, frame.origin.z)
+			for trench in _trench_polygons:
+				if Geometry2D.is_point_in_polygon(at, trench):
+					clear_of_trench = false
+				for edge in trench.size():
+					if at.distance_to(Geometry2D.get_closest_point_to_segment(at, trench[edge], trench[(edge + 1) % trench.size()])) < 4.0:
+						clear_of_trench = false
+			if clear_of_trench:
+				var height := maxf(0.1, deck.y - 0.12)
+				var support := Vector3(deck.x, -0.08 + height * 0.5, deck.z)
+				var level_basis := Basis.looking_at((-frame.basis.z).slide(Vector3.UP).normalized(), Vector3.UP)
+				var support_size := Vector3(5.2, height, 4.8)
+				_part(0, Color("7b8b82"), support, support_size, level_basis)
+				_metro_camera_box(support, support_size, level_basis)
+
+
+func _metro_light_strip(center: Vector3, dimensions: Vector3, orientation: Basis, tint: Color) -> void:
+	if not _metro_glow_batches.has(tint):
+		var cells: Dictionary[Vector2i, Array] = {}
+		_metro_glow_batches[tint] = cells
+	_store_track_part(_metro_glow_batches[tint], Transform3D(orientation * Basis.from_scale(dimensions), center))
+
+
+func _flush_metro_lights() -> void:
+	for tint: Color in _metro_glow_batches:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = tint
+		material.emission_enabled = true
+		material.emission = tint
+		material.emission_energy_multiplier = 0.65
+		var mesh := BoxMesh.new()
+		_flush_track_parts(_metro_glow_batches[tint], mesh, material, "MetroLightStrip", 160.0)
+	_metro_glow_batches.clear()
+
+
+func _add_stop_line(station_id: String) -> void:
+	var line := MeshInstance3D.new()
+	line.name = station_id.to_pascal_case() + "StopLine"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(3.6, 0.024, 0.27)
+	line.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color.WHITE
+	line.material_override = material
+	_stop_lines[station_id] = line
+	add_child(line)
+
+
+func update_stop_lines(network: RefCounted, reverse: bool) -> void:
+	var extents := Vector2(network.front_extent, network.rear_extent)
+	if extents == _stop_line_extents and reverse == _stop_line_reverse:
+		return
+	_stop_line_extents = extents
+	_stop_line_reverse = reverse
+	for station in network.stations:
+		var offset: float = -network.rear_extent if reverse else network.front_extent
+		var frame: Transform3D = network.edge_frame(station.edge, station.stop_m + offset)
+		_stop_lines[station.id].transform = Transform3D(frame.basis, frame * Vector3(5.0, 0.312, 0))
+
+
+func alight_point(station_id: String, door_position: Vector3) -> Vector3:
+	for station in _network.stations:
+		if station.id == station_id:
+			var frame: Transform3D = _network.edge_frame(station.edge, station.stop_m)
+			var local := frame.affine_inverse() * door_position
+			return frame * Vector3(6.6, 0.30, local.z - 1.2)
+	assert(false, "Unknown passenger station")
+	return Vector3.ZERO
+
+
+func _build_trench_polygons() -> void:
+	for limits: Vector2 in [Vector2(_network.DESCENT_START - 2.0, _network.PORTAL_IN), Vector2(_network.PORTAL_OUT, _network.ASCENT_END + 2.0)]:
+		var left := PackedVector2Array()
+		var right := PackedVector2Array()
+		var count := ceili((limits.y - limits.x) / 2.0)
+		for index in count + 1:
+			var frame: Transform3D = _network.metro_frame(lerpf(limits.x, limits.y, float(index) / count))
+			var a := frame * Vector3(-4.5, 0, 0)
+			var b := frame * Vector3(4.5, 0, 0)
+			left.append(Vector2(a.x, a.z))
+			right.append(Vector2(b.x, b.z))
+		right.reverse()
+		left.append_array(right)
+		_trench_polygons.append(left)
+
+
+func _ocean_ring() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in _shore.size():
+		var a := _shore[index]
+		var b := _shore[(index + 1) % _shore.size()]
+		for point: Vector2 in [a, b * 4.5, b, a, a * 4.5, b * 4.5]:
+			surface.set_normal(Vector3.UP)
+			surface.add_vertex(Vector3(point.x, -1.45, point.y))
+	var sea := MeshInstance3D.new()
+	sea.name = "AlderSound"
+	sea.mesh = surface.commit()
+	var material := ShaderMaterial.new()
+	material.shader = Water
+	sea.material_override = material
+	add_child(sea)

@@ -4,12 +4,12 @@ extends RefCounted
 const EDGE_NAMES: Array[String] = [
 	"West Coast Return", "Orchard Line", "Kiln West Cut", "Sunbrook Line", "Meadow Line", "Quarry Loop",
 	"East Cliff Return", "Harbour Line", "Reed East Cut", "Highland Line", "Lagoon Line", "Marsh Loop",
-	"Kiln North Cut", "Valley South Dip", "Kiln East Cut", "River South Cut", "Valley North Arch", "Reed West Cut"
+	"Kiln North Cut", "Underground Line", "Kiln East Cut", "River South Cut", "Valley North Arch", "Reed West Cut"
 ]
 const EDGE_SHORT_NAMES: Array[String] = [
 	"ACORN", "APPLE", "KILN CUT", "BROOK", "WOOLLY", "PEBBLE",
 	"CAPE", "CRAB", "VALLEY", "SQUIRREL", "SHELL", "FROG",
-	"KILN", "SOUTH DIP", "EAST CUT", "BUTTERFLY", "NORTH ARCH", "WEST CUT"
+	"KILN", "METRO", "EAST CUT", "BUTTERFLY", "NORTH ARCH", "WEST CUT"
 ]
 const EDGE_START: Array[int] = [7, 0, 0, 1, 2, 2, 3, 4, 4, 5, 6, 6, 8, 8, 9, 10, 10, 11]
 const EDGE_END: Array[int] = [0, 1, 8, 2, 3, 5, 4, 5, 10, 6, 7, 1, 9, 9, 3, 11, 11, 7]
@@ -32,6 +32,29 @@ const JUNCTION_BRANCHES: Array[Vector2i] = [
 const REAR_EXTENT := 18.0
 const FRONT_EXTENT := 6.0
 const TRACK_HEIGHT := 0.32
+const METRO_EDGE := 13
+const METRO_APPROACH_HANDLE := Vector2(58.660567, 54.665783)
+const METRO_HALL_BEFORE_STOP := 64.0
+const METRO_HALL_AFTER_STOP := 28.0
+const OVERPASS_EDGE := 16
+const OVERPASS_CENTRES: Array[float] = [168.231, 817.061]
+const OVERPASS_HALF_LENGTH := 24.0
+const OVERPASS_APPROACH_LENGTH := 120.0
+const OVERPASS_RAISE := 2.5
+const METRO_OVERPASS_START := 168.266
+const METRO_OVERPASS_END := 1455.910
+const DESCENT_START := 40.0
+const DESCENT_END := 280.0
+const ASCENT_START := 1344.0
+const ASCENT_END := ASCENT_START + DESCENT_END - DESCENT_START
+const PORTAL_IN := 250.0
+const PORTAL_OUT := ASCENT_START + DESCENT_END - PORTAL_IN
+const UNDERGROUND_STOPS := ["metro_west", "metro_library", "metro_central", "metro_lantern", "metro_garden", "metro_east"]
+const SHUTTLES := {
+	"underground": {"name": "Underground Shuttle", "edges": [METRO_EDGE], "stops": UNDERGROUND_STOPS},
+	"cross_vale": {"name": "Cross-Vale Shuttle", "edges": [0, 2, METRO_EDGE, 14, 6], "stops": ["alder"] + UNDERGROUND_STOPS + ["east"]},
+	"surface": {"name": "Surface Shuttle", "edges": [0, 1, 3, 4, 6], "stops": ["alder", "orchard", "sunbrook", "meadow", "east"]}
+}
 
 class Station:
 	var id: String
@@ -83,6 +106,8 @@ var selected: Array[bool] = []
 var rear_extent := REAR_EXTENT
 var front_extent := FRONT_EXTENT
 
+var shuttle_id := ""
+var _start_id := "alder"
 var _route: Array[int] = []
 var _index := 0
 var _distance := 0.0
@@ -104,7 +129,10 @@ func _init() -> void:
 		[Vector2(-540, -515)],
 		[Vector2(-575, -230), Vector2(-685, 0), Vector2(-575, 230)],
 		[Vector2(0, -145)],
-		[Vector2(-170, 35), Vector2(0, 235), Vector2(170, 35)],
+		[
+			Vector2(-170, 35), Vector2(-132, 215), Vector2(-132, 436), Vector2(-70, 523),
+			Vector2(70, 523), Vector2(132, 436), Vector2(132, 215), Vector2(170, 35)
+		],
 		[Vector2(475, 5), Vector2(600, 185)],
 		[Vector2(0, 145)],
 		[Vector2(170, -35), Vector2(0, -235), Vector2(-170, -35)],
@@ -130,12 +158,16 @@ func _init() -> void:
 				tangent = JUNCTION_TANGENTS[EDGE_END[edge]] * handle_length
 			elif turnaround:
 				tangent = (Vector2.DOWN if edge == 0 else Vector2.UP) * 168.4
+			elif edge == METRO_EDGE and (index == 1 or index == points.size() - 2):
+				tangent = METRO_APPROACH_HANDLE if index == 1 else METRO_APPROACH_HANDLE * Vector2(1.0, -1.0)
 			else:
 				var before := point - points[index - 1]
 				var after := points[index + 1] - point
 				tangent = (before.normalized() + after.normalized()).normalized() * minf(before.length(), after.length()) * 0.38
 			var handle := Vector3(tangent.x, 0, tangent.y)
 			curve.add_point(Vector3(point.x, TRACK_HEIGHT, point.y), -handle, handle)
+		if edge == METRO_EDGE or edge == OVERPASS_EDGE:
+			curve = _graded_curve(curve, edge)
 		curves.append(curve)
 		lengths.append(curve.get_baked_length())
 	stations.assign([
@@ -152,6 +184,14 @@ func _init() -> void:
 		Station.new("reed", "Frog Pond", 11, lengths[11] * 0.5, ["sunbrook", "meadow", "quarry"], ["sunbrook", "east", "meadow"], "marsh"),
 		Station.new("quarry", "Pebble Canyon", 5, lengths[5] * 0.5, ["pinecross", "lagoon", "reed"], ["pinecross", "alder", "lagoon"], "quarry")
 	])
+	stations.append_array([
+		Station.new("metro_west", "West Arcade", METRO_EDGE, 350.0, ["metro_library", "metro_central", "metro_east"], ["metro_library", "metro_central"], "metro_underground"),
+		Station.new("metro_library", "Library Square", METRO_EDGE, 545.0, ["metro_central", "metro_lantern", "metro_west"], ["metro_central", "metro_west"], "metro_underground"),
+		Station.new("metro_central", "Central Market", METRO_EDGE, 825.0, ["metro_lantern", "metro_library", "metro_east"], ["metro_lantern", "metro_library"], "metro_underground"),
+		Station.new("metro_lantern", "Lantern Walk", METRO_EDGE, 1005.0, ["metro_garden", "metro_central", "metro_east"], ["metro_garden", "metro_central"], "metro_underground"),
+		Station.new("metro_garden", "Garden Court", METRO_EDGE, 1150.0, ["metro_east", "metro_lantern", "metro_central"], ["metro_east", "metro_lantern"], "metro_underground"),
+		Station.new("metro_east", "East Arcade", METRO_EDGE, 1300.0, ["metro_garden", "metro_west", "metro_lantern"], ["metro_garden", "metro_lantern"], "metro_underground")
+	])
 	crossings.assign([
 		LevelCrossingDef.new("alder_ave", "Alder Avenue", 0, lengths[0] * 0.44, 160.0, "town", true),
 		LevelCrossingDef.new("orchard_lane", "Orchard Lane", 1, lengths[1] * 0.24, 132.0, "rural", true),
@@ -166,12 +206,62 @@ func _init() -> void:
 	reset()
 
 
+func configure(start_id: String, selected_shuttle: String) -> void:
+	assert(selected_shuttle.is_empty() or SHUTTLES.has(selected_shuttle))
+	var allowed := shuttle_station_ids(selected_shuttle)
+	_start_id = allowed[0] if start_id.is_empty() else start_id
+	assert(_start_id in allowed)
+	shuttle_id = selected_shuttle
+	reset()
+
+
+func station_for_id(id: String) -> Station:
+	for station in stations:
+		if station.id == id:
+			return station
+	assert(false, "Unknown railway station: " + id)
+	return null
+
+
+func shuttle_station_ids(id: String) -> Array[String]:
+	var result: Array[String] = []
+	if id.is_empty():
+		for station in stations:
+			result.append(station.id)
+	else:
+		assert(SHUTTLES.has(id))
+		result.assign(SHUTTLES[id].stops)
+	return result
+
+
 func reset() -> void:
 	selected.fill(false)
-	_route.assign([0])
-	_index = 0
-	_distance = stations[0].stop_m
+	var station := station_for_id(_start_id)
+	if shuttle_id.is_empty():
+		_route.assign([station.edge])
+		_index = 0
+	else:
+		_route.assign(SHUTTLES[shuttle_id].edges)
+		_index = _route.find(station.edge)
+	_distance = station.stop_m
 	_reserve_footprint()
+
+
+func remaining_to_terminal(reverse: bool) -> float:
+	if shuttle_id.is_empty():
+		return INF
+	var route: Dictionary = SHUTTLES[shuttle_id]
+	var stop_ids: Array = route.stops
+	var terminal := station_for_id(stop_ids[0] if reverse else stop_ids.back())
+	var target := terminal.stop_m
+	for edge: int in route.edges:
+		if edge == terminal.edge:
+			break
+		target += lengths[edge]
+	var position := _distance
+	for index in _index:
+		position += lengths[_route[index]]
+	return maxf(0.0, position - target if reverse else target - position)
 
 
 func set_consist_extents(rear: float, front: float) -> void:
@@ -181,6 +271,8 @@ func set_consist_extents(rear: float, front: float) -> void:
 
 
 func move_train(signed_metres: float) -> void:
+	if not shuttle_id.is_empty():
+		signed_metres = clampf(signed_metres, -remaining_to_terminal(true), remaining_to_terminal(false))
 	_distance += signed_metres
 	while _distance >= lengths[_route[_index]]:
 		_distance -= lengths[_route[_index]]
@@ -238,6 +330,8 @@ func edge_at(offset: float = 0.0) -> int:
 
 
 func upcoming(reverse: bool) -> Dictionary:
+	if not shuttle_id.is_empty():
+		return {}
 	var edge := _route[_index]
 	var route_index := _index
 	var distance := _distance if reverse else lengths[edge] - _distance
@@ -258,14 +352,23 @@ func next_station(reverse: bool) -> Dictionary:
 	var route_index := _index
 	var distance := 0.0
 	var position := _distance
+	var terminal_distance := remaining_to_terminal(reverse)
+	var allowed := shuttle_station_ids(shuttle_id)
 	for step in 32:
+		var nearest: Station
+		var nearest_distance := INF
 		for station in stations:
-			if station.edge != edge:
+			if station.edge != edge or station.id not in allowed:
 				continue
 			var ahead := position - station.stop_m if reverse else station.stop_m - position
-			if ahead > 0.0:
-				return {"station_id": station.id, "distance_m": distance + ahead}
+			if ahead > 0.001 and ahead < nearest_distance:
+				nearest = station
+				nearest_distance = ahead
+		if nearest != null and distance + nearest_distance <= terminal_distance + 0.001:
+			return {"station_id": nearest.id, "distance_m": distance + nearest_distance}
 		distance += position if reverse else lengths[edge] - position
+		if distance > terminal_distance:
+			return {}
 		route_index += -1 if reverse else 1
 		edge = _route_edge(route_index, edge, reverse)
 		position = lengths[edge] if reverse else 0.0
@@ -274,6 +377,7 @@ func next_station(reverse: bool) -> Dictionary:
 
 
 func crossing_ahead_distance(target_edge: int, target_dist: float, reverse: bool, max_distance: float) -> float:
+	max_distance = minf(max_distance, remaining_to_terminal(reverse))
 	var edge := _route[_index]
 	var route_index := _index
 	var distance := 0.0
@@ -311,14 +415,18 @@ func find_diamond_crossings() -> Array[Dictionary]:
 	const STEP := 4.0
 	const CELL := 24.0
 	var samples: Array[PackedVector2Array] = []
+	var height_samples: Array[PackedFloat32Array] = []
 	var buckets: Dictionary[Vector2i, Array] = {}
 	for edge in curves.size():
 		var junctions := [EDGE_START[edge], EDGE_END[edge]]
 		var line := PackedVector2Array()
+		var heights := PackedFloat32Array()
 		for index in ceili(lengths[edge] / STEP) + 1:
 			var point := curves[edge].sample_baked(minf(index * STEP, lengths[edge]))
 			line.append(Vector2(point.x, point.z))
+			heights.append(point.y)
 		samples.append(line)
+		height_samples.append(heights)
 		for index in line.size() - 1:
 			var start := line[index]
 			var end := line[index + 1]
@@ -338,7 +446,13 @@ func find_diamond_crossings() -> Array[Dictionary]:
 						var hit: Variant = Geometry2D.segment_intersects_segment(other_start, other_end, start, end)
 						if hit == null or Vector2i((hit / CELL).floor()) != key:
 							continue
-						var position := Vector3(hit.x, TRACK_HEIGHT, hit.y)
+						var fraction := start.distance_to(hit) / start.distance_to(end)
+						var other_fraction := other_start.distance_to(hit) / other_start.distance_to(other_end)
+						var height := lerpf(heights[index], heights[index + 1], fraction)
+						var other_height := lerpf(height_samples[other.x][other.y], height_samples[other.x][other.y + 1], other_fraction)
+						if absf(height - other_height) > 0.25:
+							continue
+						var position := Vector3(hit.x, (height + other_height) * 0.5, hit.y)
 						var near_junction := false
 						for junction in JUNCTIONS:
 							if position.distance_squared_to(junction) < 225.0:
@@ -360,6 +474,8 @@ func find_diamond_crossings() -> Array[Dictionary]:
 
 
 func throw_points(reverse: bool) -> int:
+	if not shuttle_id.is_empty():
+		return -1
 	var point: int = upcoming(reverse).id
 	selected[point] = not selected[point]
 	return point
@@ -403,6 +519,10 @@ func _route_start() -> float:
 
 
 func _reserve_footprint() -> void:
+	if not shuttle_id.is_empty():
+		for index in _route.size() - 1:
+			_align_points(_route[index], _route[index + 1])
+		return
 	var start := _route_start()
 	while start + lengths[_route[0]] < -rear_extent and _index > 0:
 		start += lengths[_route.pop_front()]
@@ -437,3 +557,64 @@ func _point_occupied(point: int) -> bool:
 			return true
 		boundary += lengths[edge]
 	return false
+
+
+func metro_mileage(world: Vector3) -> float:
+	return curves[METRO_EDGE].get_closest_offset(world)
+
+
+func metro_frame(metres: float) -> Transform3D:
+	return edge_frame(METRO_EDGE, metres)
+
+
+func inside_tunnel(metres: float) -> bool:
+	return metres >= PORTAL_IN and metres <= PORTAL_OUT
+
+
+func inside_metro_hall(metres: float) -> bool:
+	for station in stations:
+		if station.kind == "metro_underground" and metres >= station.stop_m - METRO_HALL_BEFORE_STOP and metres <= station.stop_m + METRO_HALL_AFTER_STOP:
+			return true
+	return false
+
+
+func _graded_curve(planar: Curve3D, edge: int) -> Curve3D:
+	var result := Curve3D.new()
+	result.bake_interval = 0.35
+	var planar_length := planar.get_baked_length()
+	var count := ceili(planar_length)
+	var step := planar_length / count
+	for index in count + 1:
+		var distance := index * step
+		var point := planar.sample_baked(distance, true)
+		var before := planar.sample_baked(maxf(0.0, distance - 0.1), true)
+		var after := planar.sample_baked(minf(planar_length, distance + 0.1), true)
+		var tangent := (after - before).normalized() * step / 3.0
+		point.y = _track_height(distance, edge)
+		tangent.y = (_track_height(distance + 0.1, edge) - _track_height(distance - 0.1, edge)) / 0.2 * step / 3.0
+		result.add_point(point, -tangent, tangent)
+	return result
+
+
+func _track_height(distance: float, edge: int) -> float:
+	if edge == METRO_EDGE:
+		return TRACK_HEIGHT - 7.32 * (_metro_grade(distance, DESCENT_START, DESCENT_END) - _metro_grade(distance, ASCENT_START, ASCENT_END))
+	var rise := 0.0
+	for centre in OVERPASS_CENTRES:
+		rise += _metro_grade(distance, centre - OVERPASS_HALF_LENGTH - OVERPASS_APPROACH_LENGTH, centre - OVERPASS_HALF_LENGTH)
+		rise -= _metro_grade(distance, centre + OVERPASS_HALF_LENGTH, centre + OVERPASS_HALF_LENGTH + OVERPASS_APPROACH_LENGTH)
+	return TRACK_HEIGHT + OVERPASS_RAISE * rise
+
+
+func _metro_grade(distance: float, start: float, finish: float) -> float:
+	var along := clampf(distance - start, 0.0, finish - start)
+	var span := finish - start
+	var integrated: float
+	if along < 20.0:
+		integrated = along * 0.5 - 20.0 * sin(PI * along / 20.0) / (2.0 * PI)
+	elif along <= span - 20.0:
+		integrated = along - 10.0
+	else:
+		var tail := span - along
+		integrated = span - 20.0 - tail * 0.5 + 20.0 * sin(PI * tail / 20.0) / (2.0 * PI)
+	return integrated / (span - 20.0)

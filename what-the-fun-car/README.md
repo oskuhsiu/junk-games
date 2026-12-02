@@ -24,15 +24,19 @@ On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **�
 
 ### Railway
 
-Press **Alder Vale Railway** in the Garage to board diesel No. 27 and its observation coach at Alder Vale. Serve Orchard, Kiln, East Return, North Quay on Harbour Line and Reed Cut on the inner branch. The next-station display follows the selected route, while the map shows all six platforms. **POINTS** changes the next available facing turnout. Once the train enters a turnout, its occupied route stays locked until the entire train clears. At diamond crossings, each line continues on its own rails.
+Press **Railway** in the Garage. Pick a train, service, starting station and direction, then press **Drive**. The unified network has 12 surface stations and six underground stations along the tunnel. In order from west to east, they are West Arcade, Library Square, Central Market, Lantern Walk, Garden Court and East Arcade. **Surface Entry** jumps to Acorn Town and **Underground** jumps to West Arcade when the selected service serves that stop. Metro EMU3000 has a teal and silver livery and a top speed of 65 km/h.
 
-Tap or drag **Throttle** to select F1–F8, 0 or R1–R3. Releasing it keeps the selected notch. F1 and R1 run at 5 km/h for alignment; F8 targets 126 km/h. The train accelerates and slows progressively and stops before reversing. Hold **BRAKE** to override traction; release it to continue toward the selected target. On desktop, **W / ↑** adds a notch, **S / ↓** subtracts one, **X** selects 0 and **Space** brakes.
+In **Free Run**, **POINTS** (F) changes the next available facing turnout. A turnout stays locked while the train occupies it. From Acorn Town, select Kiln West Cut at West Point, then Underground Line at Kiln West to enter the tunnel. At a standstill, use **Switch Ends** or **V** to swap the leading end. F1–F8 drive toward the selected leading end, and R1–R3 provide slow movement in the other direction.
 
-Stop the locomotive's nose near the white platform line. Within 12 m, the HUD shows a signed stopping error: positive means move toward F1, negative toward R1. Once stopped, tap the door icon below **BRAKE** or press **O**. The icon shows the panels together when the doors are closed and apart when they are open. Arriving passengers leave first; when the coach door is within 8.5 m of the amber queue line, waiting passengers board one at a time. **ALIGN DOOR** means close the door and adjust the stop. Six seats are available; **FULL** leaves the remaining queue on the platform. Opening the door selects 0; close it and select a new notch to depart.
+**Underground Shuttle** serves all six underground stops. **Cross-Vale Shuttle** stops at Acorn Town, all six underground stations and Seagull Cape. **Surface Shuttle** runs between those terminals via Apple Mill, Bubble Brook and Woolly Meadow. Each shuttle sets its points, limits start choices to its own stations and stops the train at its terminals. Use **Switch Ends** at either terminal, then use F1–F8 for the return trip. Only passengers with destinations on that shuttle board.
 
-Passengers keep their destinations and have 150 seconds from completed boarding. Opening at their destination before the deadline locks a $1 fare, credited when they finish stepping off. Late passengers stay aboard until the next legal door opening and leave for $0. Closing during a crossing cancels that unfinished transfer. Platforms refill one passenger every 20 seconds, with arrivals deferred while that station's door is open. A first round stopping at Orchard, East Return and Alder Vale reaches $2, $5 and $9.
+Tap or drag **Throttle** to choose a notch. W or Up adds a notch, S or Down subtracts one, X selects 0, and Space holds **BRAKE**. Stop the leading end near the white line. Within 12 m, the HUD shows how far to move toward or away from F1. The same platform serves both directions. At a standstill, tap the door icon or press **O**. Arriving passengers leave first and waiting passengers board if the coach door aligns with the amber queue line. Opening a door selects 0. Close the door and select a new notch to depart.
 
-Chase follows from above and behind the train in either direction so you can see the white stop line and amber queue line. Use **−** / **+**, pinch, the mouse wheel or **-** / **=** to zoom the chase camera in and out. Tilt to look sideways, up or down; horizontal tablet turns also pan through the gyroscope. **Pause → Centre View** or **T** sets a neutral grip. **C** switches Chase/Cab; reverse Cab uses the observation window. **F** throws points, **H / B** sounds the horn, **A / D** looks sideways and **I / K** looks up or down. **P / Esc** pauses. Focus loss or backgrounding holds the train, passengers and all timers until Resume. **R** restarts the operation with initial queues, closed doors, an empty coach and $0. **Pause → Garage** restores your car selection; boarding again starts a new operation.
+Passengers have 150 seconds from completed boarding. A passenger pays $1 after stepping off at their destination on time. Late passengers leave at the next legal door opening for $0. Each platform refills one passenger every 20 seconds while its door is closed.
+
+Tap the minimap or press **M** to open the full network map. The dashed line marks the tunnel. Shuttle routes and terminals are highlighted, and the numbered legend names all 18 stations in English and Traditional Chinese. Tap **Close** or press **M** or **Esc** to return to the controls.
+
+**C** switches between Chase and the leading-end view. Chase automatically switches to the leading end for the tunnel and returns after the train clears. Zoom Chase with **−** / **+**, pinch, the mouse wheel or **-** / **=**. Tilt the tablet to look, or use **A / D** and **I / K**. **T** centres the view and **H / B** sounds the horn. **P / Esc** pauses. **R** resets the selected service at its starting station.
 
 ### Road driving
 
@@ -202,6 +206,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/wreck_view_smoke.g
 godot --headless --fixed-fps 60 --path . --script res://tests/turning_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd
 godot --headless --path . --script res://tests/rail_service_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
 

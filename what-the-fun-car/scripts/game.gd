@@ -1144,6 +1144,10 @@ func enter_railway() -> void:
 	railway.name = "AlderValeRailway"
 	railway.controls = controls
 	railway.train_id = hud.selected_train_id
+	railway.network = hud.rail_network
+	railway.start_station_id = hud.rail_start_id
+	railway.shuttle_id = hud.rail_shuttle_id
+	railway.start_reverse = hud.rail_start_reverse
 	railway.garage_requested.connect(_leave_railway)
 	add_child(railway)
 
@@ -2504,7 +2508,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if hud.is_choosing_railway():
 		if event.physical_keycode == KEY_ESCAPE:
-			hud.show_overlay("start")
+			hud.close_railway_selection()
 		get_viewport().set_input_as_handled()
 		return
 	if hud.is_choosing_flight():

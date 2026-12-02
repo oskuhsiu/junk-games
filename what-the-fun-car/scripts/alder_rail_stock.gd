@@ -1,6 +1,6 @@
 extends Node3D
 
-enum TrainId { ALDER_27, PUYUMA, TAROKO, EMU3000 }
+enum TrainId { ALDER_27, PUYUMA, TAROKO, EMU3000, METRO_EMU3000 }
 
 const CAB_EYE := Vector3(-0.62, 2.82, -3.92)
 const OBSERVATION_EYE := Vector3(-0.62, 2.82, 4.86)
@@ -90,6 +90,8 @@ const TRAIN_SPECS: Array[Dictionary] = [
 ]
 
 var train_id: int = TrainId.ALDER_27
+var metro_livery := false
+var _body_train_id := TrainId.ALDER_27
 var cars: Array[Node3D] = []
 var tail_car: Node3D
 var _spec: Dictionary
@@ -108,6 +110,7 @@ var locomotive_paint: StandardMaterial3D
 var _material: StandardMaterial3D
 var _glass_material: StandardMaterial3D
 var _glow_material: StandardMaterial3D
+var _window_glow: StandardMaterial3D
 var _source_meshes: Dictionary[int, Array] = {}
 var _vertices := PackedVector3Array()
 var _normals := PackedVector3Array()
@@ -123,15 +126,27 @@ var _wheel_angle := 0.0
 
 
 static func train_count() -> int:
-	return TRAIN_SPECS.size()
+	return TrainId.size()
 
 
 static func train_spec(id: int) -> Dictionary:
 	assert(id >= TrainId.ALDER_27 and id < train_count())
-	return TRAIN_SPECS[id]
+	if id != TrainId.METRO_EMU3000:
+		return TRAIN_SPECS[id]
+	return TRAIN_SPECS[TrainId.EMU3000].merged({
+		"id": id,
+		"key": "metro_emu3000",
+		"name": "Metro EMU3000",
+		"short_name": "METRO",
+		"subtitle": "4-CAR METRO EMU  ·  65 KM/H",
+		"accent": Color("25857c"),
+		"notch_kph": [-22.0, -12.0, -5.0, 0.0, 5.0, 10.0, 18.0, 28.0, 38.0, 48.0, 57.0, 65.0]
+	}, true)
 
 
 func build() -> void:
+	metro_livery = train_id == TrainId.METRO_EMU3000
+	_body_train_id = TrainId.EMU3000 if metro_livery else train_id
 	_spec = train_spec(train_id)
 	if train_id == TrainId.ALDER_27:
 		build_locomotive()
@@ -161,9 +176,9 @@ func build() -> void:
 			_hull(profiles, Color("30353c"))
 		var coupler := _finish(self, "ArticulatedCoupler" if train_id == TrainId.ALDER_27 else "ArticulatedGangway%d" % index, _material)
 		_couplers.append(coupler)
-	_diesel = _audio(_render_sound(0 if train_id == TrainId.ALDER_27 else 3 + train_id, 2.0, true), -80.0)
+	_diesel = _audio(_render_sound(0 if train_id == TrainId.ALDER_27 else 3 + _body_train_id, 2.0, true), -80.0)
 	_joints = _audio(_render_sound(1, 1.0, true), -80.0)
-	_horn = _audio(render_horn() if train_id == TrainId.ALDER_27 else _render_sound(6 + train_id, 1.45, false), -8.0)
+	_horn = _audio(render_horn() if train_id == TrainId.ALDER_27 else _render_sound(6 + _body_train_id, 1.45, false), -8.0)
 	_points = _audio(_render_sound(3, 0.32, false), -9.0)
 	_horn.max_polyphony = 2
 	_points.max_polyphony = 2
@@ -202,6 +217,12 @@ func _prepare_materials() -> void:
 	_glow_material.emission_enabled = true
 	_glow_material.emission = Color("ffe6a0")
 	_glow_material.emission_energy_multiplier = 0.55
+	if metro_livery:
+		_window_glow = StandardMaterial3D.new()
+		_window_glow.albedo_color = Color("9b704e")
+		_window_glow.emission_enabled = true
+		_window_glow.emission = Color("ffd8a1")
+		_window_glow.emission_energy_multiplier = 0.32
 
 
 func _add_bogie(z: float) -> void:
@@ -436,26 +457,31 @@ func _build_emu_car(index: int) -> void:
 	var stripe := Color("d1242a")
 	var roof := Color("dfe2df")
 	var skirt := Color("c4c8cb")
-	if train_id == TrainId.TAROKO:
+	if _body_train_id == TrainId.TAROKO:
 		white = Color("eef2f5")
 		ribbon = Color("242c34")
 		stripe = Color("ee8618")
 		roof = Color("46515c")
 		skirt = Color("6b7783")
-	elif train_id == TrainId.EMU3000:
+	elif _body_train_id == TrainId.EMU3000:
 		white = Color("f6f7f8")
 		ribbon = Color("161a20")
 		stripe = Color("c9322c")
 		roof = Color("181c22")
 		skirt = Color("d8dde1")
+	if metro_livery:
+		white = Color("e4e9e9")
+		ribbon = Color("263d41")
+		stripe = _spec.accent
+		roof = Color("6b8388")
 	var cab := index == 0 or index == 3
 	var stations := _emu_stations(cab)
 	_sculpted_hull(stations, white, true, true)
 	_part(0, Color("485158"), Vector3(0, 0.80, 0.15), Vector3(2.22, 0.28, 9.6))
 	_part(0, Color("293036"), Vector3(0, 0.65, 0.2), Vector3(1.66, 0.34, 6.4))
 	if cab:
-		var skirt_tip := -5.82 if train_id == TrainId.EMU3000 else -5.78
-		var skirt_width := 0.48 if train_id == TrainId.EMU3000 else 0.72
+		var skirt_tip := -5.82 if _body_train_id == TrainId.EMU3000 else -5.78
+		var skirt_width := 0.48 if _body_train_id == TrainId.EMU3000 else 0.72
 		_hull([
 			Vector4(skirt_tip, skirt_width, 0.56, 0.99),
 			Vector4(-5.32, 1.06, 0.56, 0.99),
@@ -465,25 +491,29 @@ func _build_emu_car(index: int) -> void:
 	var bay_start := -3.05 if cab else -4.18
 	var bay_end := 3.72
 	var body_start := -3.88 if cab else -5.28
-	if cab and train_id == TrainId.EMU3000:
+	if cab and _body_train_id == TrainId.EMU3000:
 		body_start = stations[4].z
-	elif cab and train_id == TrainId.TAROKO:
+	elif cab and _body_train_id == TrainId.TAROKO:
 		body_start = -3.65
 	var body_end := 5.28
 	var body_len := body_end - body_start
 	var body_mid := (body_start + body_end) * 0.5
 	var bay_len := bay_end - bay_start
 	var bay_mid := (bay_start + bay_end) * 0.5
-	var is_tengyun_car := train_id == TrainId.EMU3000 and index == 1
+	var is_tengyun_car := _body_train_id == TrainId.EMU3000 and index == 1 and not metro_livery
+	var window_count := 4 if cab else 5
+	var pane_span := bay_len / float(window_count)
 	for side: float in [-1.0, 1.0]:
 		_part(0, skirt, Vector3(side * 1.295, 1.13, body_mid), Vector3(0.028, 0.28, body_len))
-		if train_id == TrainId.PUYUMA:
+		if _body_train_id == TrainId.PUYUMA:
 			_part(0, stripe, Vector3(side * 1.314, 1.97, body_mid), Vector3(0.024, 0.26, body_len))
 			_part(0, Color("961a1f"), Vector3(side * 1.318, 1.825, body_mid), Vector3(0.018, 0.035, body_len))
-		elif train_id == TrainId.TAROKO:
+		elif _body_train_id == TrainId.TAROKO:
 			_part(0, stripe, Vector3(side * 1.314, 1.98, body_mid), Vector3(0.024, 0.17, body_len))
 			_part(0, Color("5c6a77"), Vector3(side * 1.312, 1.845, body_mid), Vector3(0.020, 0.085, body_len))
 			_part(0, Color("5c6a77"), Vector3(side * 1.306, 1.29, body_mid), Vector3(0.020, 0.07, body_len))
+		elif metro_livery:
+			_part(0, stripe, Vector3(side * 1.30, 1.94, body_mid), Vector3(0.025, 0.33, body_len))
 		else:
 			_part(0, stripe, Vector3(side * 1.242, 3.24, body_mid), Vector3(0.032, 0.095, body_len))
 			if is_tengyun_car:
@@ -493,8 +523,6 @@ func _build_emu_car(index: int) -> void:
 			else:
 				_part(0, Color("b9c1c8"), Vector3(side * 1.310, 1.96, body_mid), Vector3(0.016, 0.024, body_len))
 		_part(0, ribbon, Vector3(side * 1.278, 2.63, bay_mid), Vector3(0.024, 0.84, bay_len))
-		var window_count := 4 if cab else 5
-		var pane_span := bay_len / float(window_count)
 		for w in window_count:
 			var wz := bay_start + (w + 0.5) * pane_span
 			_part(0, Color("121e28"), Vector3(side * 1.286, 2.63, wz), Vector3(0.018, 0.72, pane_span - 0.18))
@@ -502,19 +530,19 @@ func _build_emu_car(index: int) -> void:
 			_part(0, Color("3c505e"), Vector3(side * 1.294, 2.34, wz), Vector3(0.010, 0.04, pane_span - 0.22))
 			if w < window_count - 1:
 				var pillar_z := bay_start + (w + 1) * pane_span
-				_part(0, ribbon if train_id == TrainId.EMU3000 else white, Vector3(side * 1.295, 2.63, pillar_z), Vector3(0.020, 0.85, 0.11))
+				_part(0, ribbon if _body_train_id == TrainId.EMU3000 else white, Vector3(side * 1.295, 2.63, pillar_z), Vector3(0.020, 0.85, 0.11))
 		if cab:
-			if train_id == TrainId.EMU3000:
+			if _body_train_id == TrainId.EMU3000:
 				_part(0, Color("121d26"), Vector3(side * 1.250, 2.63, -3.55), Vector3(0.024, 0.74, 0.78))
 				_part(0, Color("668599"), Vector3(side * 1.260, 2.91, -3.55), Vector3(0.012, 0.055, 0.70))
-			elif train_id == TrainId.PUYUMA:
+			elif _body_train_id == TrainId.PUYUMA:
 				_part(0, Color("121d26"), Vector3(side * 1.252, 2.62, -3.60), Vector3(0.024, 0.68, 0.72))
 				_part(0, Color("668599"), Vector3(side * 1.262, 2.88, -3.60), Vector3(0.012, 0.05, 0.64))
 			else:
 				_part(0, Color("121d26"), Vector3(side * 1.246, 2.62, -3.65), Vector3(0.024, 0.68, 0.72))
 				_part(0, Color("668599"), Vector3(side * 1.256, 2.88, -3.65), Vector3(0.012, 0.05, 0.64))
 	var roof_start := -3.55 if cab else -5.22
-	if cab and train_id == TrainId.EMU3000:
+	if cab and _body_train_id == TrainId.EMU3000:
 		roof_start = body_start
 	_hull([
 		Vector4(roof_start, 1.04, 3.46, 3.63),
@@ -523,20 +551,26 @@ func _build_emu_car(index: int) -> void:
 		Vector4(5.26, 1.00, 3.46, 3.60)
 	], roof)
 	_finish(shell, "%sBody" % _spec.short_name, _material)
+	if metro_livery:
+		for side: float in [-1.0, 1.0]:
+			for window in window_count:
+				var z := bay_start + (window + 0.5) * pane_span
+				_part(0, Color.WHITE, Vector3(side * 1.304, 2.60, z), Vector3(0.014, 0.52, pane_span - 0.30))
+		_finish(shell, "PassengerWindowLight", _window_glow).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if cab:
 		_build_emu_nose(shell, index == 3, stations, ribbon, stripe)
 	_roof_equipment(shell, index, roof)
 	for side: float in [-1.0, 1.0]:
 		var side_label: String
 		var label_color: Color
-		if train_id == TrainId.PUYUMA:
+		if _body_train_id == TrainId.PUYUMA:
 			side_label = "PYM" if cab else "PUYUMA"
 			label_color = stripe
-		elif train_id == TrainId.TAROKO:
+		elif _body_train_id == TrainId.TAROKO:
 			side_label = "TRK 1000" if cab else "TAROKO"
 			label_color = Color("3a4550")
 		else:
-			side_label = "TENGYUN" if is_tengyun_car else "EMU3000"
+			side_label = "METRO" if metro_livery else ("TENGYUN" if is_tengyun_car else "EMU3000")
 			label_color = Color("d8ab54") if is_tengyun_car else ribbon
 		_letter(shell, side_label, Vector3(side * 1.326, 1.56, 0.25), side * PI * 0.5, 0.0029, label_color)
 		_letter(shell, str(index + 1), Vector3(side * 1.326, 3.12, 4.15), side * PI * 0.5, 0.0024, Color("f6f7f8") if is_tengyun_car else ribbon)
@@ -557,7 +591,7 @@ func _build_emu_car(index: int) -> void:
 func _emu_stations(cab: bool) -> Array[Dictionary]:
 	var stations: Array[Dictionary] = []
 	if cab:
-		match train_id:
+		match _body_train_id:
 			TrainId.PUYUMA:
 				stations.assign([
 					{"z": -5.82, "bow": 0.28, "w": 0.66, "yb": 1.04, "yw": 1.56, "ys": 1.74, "yc": 1.88, "yr": 1.94, "tt": 0.05},
@@ -670,7 +704,7 @@ func _build_emu_nose(parent: Node3D, rear_cab: bool, stations: Array[Dictionary]
 	lamp_material.emission_enabled = true
 	lamp_material.emission = Color("ff2418") if rear_cab else Color("fff0c2")
 	lamp_material.emission_energy_multiplier = 1.35 if rear_cab else 0.95
-	match train_id:
+	match _body_train_id:
 		TrainId.PUYUMA:
 			_sculpted_hull([stations[1], stations[2], stations[3]], stripe, false, false, 0.015, [2, 3, 4, 5, 6, 7, 8, 9])
 			_sculpted_hull([stations[0], stations[1]], stripe, false, false, 0.015, [3, 4, 5, 6, 7, 8])
@@ -743,7 +777,7 @@ func _build_emu_door(parent: Node3D, z: float, white: Color, stripe: Color, ribb
 	_part(0, STEEL, Vector3(1.36, 0.99, z), Vector3(0.26, 0.07, 0.84))
 	_part(0, ribbon if tengyun else white, Vector3(-1.315, 1.99, z), Vector3(0.032, 1.94, 0.82))
 	_part(0, Color("142029"), Vector3(-1.334, 2.52, z), Vector3(0.016, 0.72, 0.46))
-	_part(0, Color("d8ab54") if tengyun else stripe, Vector3(-1.336, 1.98, z), Vector3(0.020, 0.14 if train_id == TrainId.PUYUMA else 0.08, 0.82))
+	_part(0, Color("d8ab54") if tengyun else stripe, Vector3(-1.336, 1.98, z), Vector3(0.020, 0.14 if _body_train_id == TrainId.PUYUMA else 0.08, 0.82))
 	_finish(parent, "FlushDoorFrames", _material)
 	var door := Node3D.new()
 	door.name = "ServiceDoorPanel" if is_equal_approx(z, SERVICE_DOOR_SILL.z) else "PassengerDoorPanel"
@@ -755,11 +789,11 @@ func _build_emu_door(parent: Node3D, z: float, white: Color, stripe: Color, ribb
 	var band_color := Color("d8ab54") if tengyun else stripe
 	_part(0, panel_color, Vector3(-0.045, 0.975, 0), Vector3(0.042, 1.94, 0.82))
 	_part(0, Color("142029"), Vector3(-0.020, 1.53, 0), Vector3(0.014, 0.72, 0.46))
-	if train_id == TrainId.EMU3000:
+	if _body_train_id == TrainId.EMU3000 and not metro_livery:
 		_part(0, band_color, Vector3(-0.018, 0.975, -0.38), Vector3(0.016, 1.92, 0.055))
 		_part(0, band_color, Vector3(-0.018, 0.975, 0.38), Vector3(0.016, 1.92, 0.055))
 	else:
-		_part(0, band_color, Vector3(-0.018, 0.99, 0), Vector3(0.018, 0.24 if train_id == TrainId.PUYUMA else 0.16, 0.82))
+		_part(0, band_color, Vector3(-0.018, 0.99, 0), Vector3(0.018, 0.24 if _body_train_id == TrainId.PUYUMA else 0.16, 0.82))
 	_part(0, STEEL, Vector3(-0.012, 1.02, -0.29), Vector3(0.020, 0.15, 0.04))
 	_finish(door, "SlidingDoor", _material)
 	return door
@@ -775,18 +809,21 @@ func _roof_equipment(parent: Node3D, index: int, roof: Color) -> void:
 			_part(1, Color("b8b9af"), Vector3(x, 3.83, 0.0), Vector3(0.18, 0.3, 0.18))
 		_part(0, Color("303940"), Vector3(0, 3.96, 0), Vector3(1.45, 0.10, 1.05))
 		var arm_pairs: Array[PackedVector3Array] = []
-		if train_id == TrainId.TAROKO:
+		if _body_train_id == TrainId.TAROKO:
 			arm_pairs.assign([
 				PackedVector3Array([Vector3(0, 4.0, -0.65), Vector3(0, 4.55, 0), Vector3(0, 5.06, -0.65)]),
 				PackedVector3Array([Vector3(0, 4.0, -0.65), Vector3(0, 4.55, -1.3), Vector3(0, 5.06, -0.65)])
 			])
+		elif metro_livery:
+			arm_pairs.append(PackedVector3Array([Vector3(0, 4.0, -0.55), Vector3(0, 4.16, 0.42), Vector3(0, 4.36, -0.45)]))
 		else:
 			arm_pairs.append(PackedVector3Array([Vector3(0, 4.0, -0.55), Vector3(0, 4.5, 0.42), Vector3(0, 5.06, -0.45)]))
 		for arm in arm_pairs:
 			for joint in 2:
 				var direction := arm[joint + 1] - arm[joint]
 				_part(0, Color("313b43"), (arm[joint] + arm[joint + 1]) * 0.5, Vector3(0.095, 0.095, direction.length()), Basis(Quaternion(Vector3.BACK, direction.normalized())))
-		_part(0, Color("20272b"), Vector3(0, 5.09, -0.65 if train_id == TrainId.TAROKO else -0.45), Vector3(1.72, 0.065, 0.22))
+		var contact_height := 4.39 if metro_livery else 5.09
+		_part(0, Color("20272b"), Vector3(0, contact_height, -0.65 if _body_train_id == TrainId.TAROKO else -0.45), Vector3(1.72, 0.065, 0.22))
 	_finish(parent, "PantographAndHVAC" if index in [1, 2] else "RoofHVAC", _material)
 
 

@@ -13,9 +13,10 @@ signal notch_requested(notch: int)
 signal door_requested
 signal garage_requested
 signal train_requested(train_id: int)
+signal reverse_requested
+signal map_requested
 
 const Stock := preload("res://scripts/alder_rail_stock.gd")
-const Crossings := preload("res://scripts/alder_rail_crossings.gd")
 const INK := Color("152d35")
 const CREAM := Color("faedce")
 const CORAL := Color("c74224")
@@ -25,6 +26,7 @@ const DISPLAY := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY := preload("res://assets/type/Barlow-SemiBold.ttf")
 class Throttle extends Control:
 	var selected_notch := 0
+	var minimum_notch := -3
 
 	func _draw() -> void:
 		var panel := StyleBoxFlat.new()
@@ -34,8 +36,8 @@ class Throttle extends Control:
 		panel.set_corner_radius_all(6)
 		draw_style_box(panel, Rect2(Vector2.ZERO, size))
 		draw_string(AppLocale.body_font(), Vector2(8, -9), AppLocale.t("Throttle"), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, CREAM)
-		for notch in range(-3, 9):
-			var y := 14.0 + (8 - notch) * (size.y - 28.0) / 11.0
+		for notch in range(minimum_notch, 9):
+			var y := 14.0 + (8 - notch) * (size.y - 28.0) / (8 - minimum_notch)
 			var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
 			var selected := notch == selected_notch
 			if selected:
@@ -45,122 +47,24 @@ class Throttle extends Control:
 			draw_line(Vector2(58, y), Vector2(92, y), CREAM, 2.0)
 
 
-class RailMap extends Control:
-	var network: RefCounted
-	var world_lines: Array[PackedVector2Array] = []
-	var projected_lines: Array[PackedVector2Array] = []
-	var point_positions := PackedVector2Array()
-	var station_positions := PackedVector2Array()
-	var crossing_positions := PackedVector2Array()
-	var crossing_states: Array = []
-	var crossing_clock := 0.0
-	var bounds := Rect2()
-	var projection_scale := 1.0
-	var projection_origin := Vector2.ZERO
-	var current_edge := 0
-	var next_edge := 1
-	var point_id := 0
-	var train_position := Vector2.ZERO
-	var train_forward := Vector2.UP
-	var panel_style: StyleBoxFlat
-
-	func _ready() -> void:
-		panel_style = StyleBoxFlat.new()
-		panel_style.bg_color = Color(0.055, 0.13, 0.16, 0.9)
-		panel_style.border_color = Color("7d9b8e")
-		panel_style.set_border_width_all(1)
-		panel_style.set_corner_radius_all(5)
-		resized.connect(_project_lines)
-
-	func setup(source: RefCounted, states: Array = []) -> void:
-		network = source
-		crossing_states = states
-		world_lines.clear()
-		var start: Vector3 = network.curves[0].sample_baked(0.0)
-		bounds = Rect2(Vector2(start.x, start.z), Vector2.ZERO)
-		for curve: Curve3D in network.curves:
-			var line := PackedVector2Array()
-			var steps := maxi(2, ceili(curve.get_baked_length() / 6.0))
-			for index in range(steps + 1):
-				var point := curve.sample_baked(curve.get_baked_length() * index / steps)
-				var flat := Vector2(point.x, point.z)
-				line.append(flat)
-				bounds = bounds.expand(flat)
-			world_lines.append(line)
-		_project_lines()
-
-	func _project_lines() -> void:
-		if world_lines.is_empty():
-			return
-		var available := size - Vector2(34, 30)
-		projection_scale = minf(available.x / bounds.size.x, available.y / bounds.size.y)
-		projection_origin = size * 0.5 - bounds.get_center() * projection_scale
-		projected_lines.clear()
-		for world_line: PackedVector2Array in world_lines:
-			var line := PackedVector2Array()
-			for point: Vector2 in world_line:
-				line.append(map_point(point))
-			projected_lines.append(line)
-		point_positions.clear()
-		for index in network.JUNCTIONS.size():
-			var world: Vector3 = network.junction_position(index)
-			point_positions.append(map_point(Vector2(world.x, world.z)))
-		station_positions.clear()
-		for station in network.stations:
-			var frame: Transform3D = network.edge_frame(station.edge, station.stop_m)
-			station_positions.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
-		crossing_positions.clear()
-		for crossing in network.crossings:
-			var frame: Transform3D = network.edge_frame(crossing.edge, crossing.distance_m)
-			crossing_positions.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
-		queue_redraw()
-
-	func _process(delta: float) -> void:
-		if is_visible_in_tree():
-			crossing_clock += delta
-			queue_redraw()
-
-	func map_point(point: Vector2) -> Vector2:
-		return projection_origin + point * projection_scale
-
-	func _draw() -> void:
-		draw_style_box(panel_style, Rect2(Vector2.ZERO, size))
-		for index in projected_lines.size():
-			var selected := index == next_edge
-			var occupied := index == current_edge
-			var color := GOLD if selected else (TEAL if occupied else Color("778986"))
-			draw_polyline(projected_lines[index], color, 3.0 if selected or occupied else 1.3, true)
-		for index in point_positions.size():
-			var point := point_positions[index]
-			draw_circle(point, 5.8 if index == point_id else 3.0, INK, true, -1.0, true)
-			draw_circle(point, 3.7 if index == point_id else 1.8, GOLD if index == point_id else CREAM, true, -1.0, true)
-		for station: Vector2 in station_positions:
-			draw_rect(Rect2(station - Vector2(4, 4), Vector2(8, 8)), INK)
-			draw_rect(Rect2(station - Vector2(2.5, 2.5), Vector2(5, 5)), CREAM)
-		for index in crossing_positions.size():
-			var crossing := crossing_positions[index]
-			var tint := GOLD
-			if index < crossing_states.size():
-				var state: Dictionary = crossing_states[index]
-				var flashing: bool = state.phase in [Crossings.Phase.WARNING, Crossings.Phase.CLOSED] or (state.phase == Crossings.Phase.REOPENING and state.arm_fraction > 0.5)
-				if flashing:
-					tint = CORAL.lerp(Color("ffb28b"), (sin(crossing_clock * TAU / 0.72) + 1.0) * 0.5)
-			draw_circle(crossing, 4.0, INK, true, -1.0, true)
-			draw_line(crossing - Vector2(2.5, 2.5), crossing + Vector2(2.5, 2.5), tint, 1.7, true)
-			draw_line(crossing - Vector2(2.5, -2.5), crossing + Vector2(2.5, -2.5), tint, 1.7, true)
-		var marker := map_point(train_position)
-		var side := train_forward.orthogonal()
-		draw_circle(marker, 7.0, INK, true, -1.0, true)
-		draw_colored_polygon(PackedVector2Array([marker + train_forward * 8.0, marker - train_forward * 5.0 + side * 4.5, marker - train_forward * 3.0, marker - train_forward * 5.0 - side * 4.5]), Color("ff916d"))
-
+const RailMap := preload("res://scripts/rail_network_map.gd")
 
 var _train_id := 0
-var _train_short_name := "ALDER 27"
 var _train_buttons: Array[Button] = []
 var _crossing_states: Array = []
 var _network: RefCounted
 var _deck: Control
+var map_open := false
 var _map: RailMap
+var _detail_map: RailMap
+var _map_layer: Control
+var _map_card: Panel
+var _map_legend: Control
+var _map_title: Label
+var _map_next: Label
+var _map_key: Label
+var _map_close: Button
+var _reverse_button: Button
 var _board: Panel
 var _point_name: Label
 var _destination: Label
@@ -230,6 +134,7 @@ func _ready() -> void:
 	_zoom_in = _button(_deck, "ZoomIn", "+", Vector2(61, 42), CREAM, INK, 26, zoom_in_requested)
 	_pause = _button(_deck, "Pause", "PAUSE", Vector2(97, 48), CREAM, INK, 22, pause_requested)
 	_points = _button(_deck, "Points", "POINTS  ⇄", Vector2(220, 65), GOLD, INK, 33, points_requested)
+	_reverse_button = _button(_deck, "ReverseDirection", "SWITCH ENDS", Vector2(220, 52), TEAL, INK, 25, reverse_requested)
 	_horn = _button(_deck, "Horn", "HORN", Vector2(128, 52), CREAM, INK, 25, horn_requested)
 	_throttle = Throttle.new()
 	_throttle.name = "Throttle"
@@ -251,9 +156,10 @@ func _ready() -> void:
 	_passengers = _label(_service_board, "", Rect2(14, 69, 264, 101), 17, CREAM)
 	_passengers.name = "Passengers"
 	_passengers.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	_fare = _label(_service_board, "$0", Rect2(14, 170, 160, 33), 29, GOLD, true)
+	var fare_y := 170.0
+	_fare = _label(_service_board, "$0", Rect2(14, fare_y, 160, 33), 29, GOLD, true)
 	_fare.name = "Fare"
-	_earned = _label(_service_board, "+1", Rect2(179, 170, 90, 33), 27, TEAL, true)
+	_earned = _label(_service_board, "+1", Rect2(179, fare_y, 90, 33), 27, TEAL, true)
 	_earned.name = "Earned"
 	_earned.hide()
 	_brake = _pedal("Brake", "BRAKE", INK)
@@ -279,6 +185,8 @@ func _ready() -> void:
 	_message.add_theme_constant_override("shadow_offset_y", 2)
 	_message.hide()
 	_build_pause()
+	_build_map()
+	map_requested.connect(toggle_map)
 	resized.connect(_layout)
 	_layout()
 	if _network != null:
@@ -297,34 +205,35 @@ func _build_pause() -> void:
 	_pause_layer.add_child(dim)
 	_pause_card = Panel.new()
 	_pause_card.name = "PauseCard"
-	_pause_card.size = Vector2(408, 550)
+	var train_space := 68.0
+	_pause_card.size = Vector2(408, 482.0 + train_space)
 	_pause_card.add_theme_stylebox_override("panel", _style(CREAM))
 	_pause_layer.add_child(_pause_card)
 	_label(_pause_card, "ALL STOP", Rect2(23, 20, 362, 96), 81, INK, true)
-	var train_node_names := ["TrainAlder27", "TrainPuyuma", "TrainTaroko", "TrainEMU3000"]
+	var train_node_names := ["TrainAlder27", "TrainPuyuma", "TrainTaroko", "TrainEMU3000", "TrainMetro"]
 	for train_id in Stock.train_count():
 		var spec: Dictionary = Stock.train_spec(train_id)
 		var button := Button.new()
 		button.name = train_node_names[train_id]
 		button.text = AppLocale.t(spec.short_name)
-		button.position = Vector2(28 + train_id * 90, 127)
-		button.size = Vector2(82, 49)
+		button.position = Vector2(18 + train_id * 75, 127)
+		button.size = Vector2(70, 49)
 		button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 		button.add_theme_font_override("font", AppLocale.title_font())
-		button.add_theme_font_size_override("font_size", 19)
+		button.add_theme_font_size_override("font_size", 17)
 		button.pressed.connect(train_requested.emit.bind(train_id))
 		_pause_card.add_child(button)
 		_train_buttons.append(button)
 	set_train(_train_id)
 	_resume = _button(_pause_card, "Resume", "RESUME", Vector2(352, 65), CORAL, CREAM, 37, pause_requested)
-	_resume.position = Vector2(28, 195)
+	_resume.position = Vector2(28, 127.0 + train_space)
 	var restart := _button(_pause_card, "Restart", "RETURN TO STATION", Vector2(352, 60), TEAL, INK, 29, restart_requested)
-	restart.position = Vector2(28, 275)
+	restart.position = Vector2(28, 207.0 + train_space)
 	var center := _button(_pause_card, "CenterView", "CENTRE VIEW", Vector2(352, 60), TEAL, INK, 30, center_requested)
-	center.position = Vector2(28, 350)
+	center.position = Vector2(28, 282.0 + train_space)
 	var garage := _button(_pause_card, "Garage", "GARAGE", Vector2(352, 60), INK, CREAM, 31, garage_requested)
-	garage.position = Vector2(28, 425)
-	_pause_message = _label(_pause_card, "", Rect2(28, 503, 352, 29), 21, INK)
+	garage.position = Vector2(28, 357.0 + train_space)
+	_pause_message = _label(_pause_card, "", Rect2(28, 435.0 + train_space, 352, 29), 21, INK)
 	_pause_message.name = "PauseMessage"
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_message.hide()
@@ -340,7 +249,72 @@ func _build_pause() -> void:
 		button.focus_neighbor_left = button.get_path_to(_train_buttons[posmod(index - 1, _train_buttons.size())])
 		button.focus_neighbor_right = button.get_path_to(_train_buttons[(index + 1) % _train_buttons.size()])
 		button.focus_neighbor_bottom = button.get_path_to(_resume)
-	_resume.focus_neighbor_top = _resume.get_path_to(_train_buttons[_train_id])
+	if not _train_buttons.is_empty():
+		_resume.focus_neighbor_top = _resume.get_path_to(_train_buttons[_train_id])
+
+func _build_map() -> void:
+	_map_layer = Control.new()
+	_map_layer.name = "DetailedMapOverlay"
+	_map_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_map_layer)
+	_map_card = Panel.new()
+	_map_card.name = "DetailedMapCard"
+	_map_card.add_theme_stylebox_override("panel", _style(INK, TEAL))
+	_map_layer.add_child(_map_card)
+	_map_title = _label(_map_card, "TRACK MAP", Rect2(20, 10, 500, 40), 30, CREAM, true)
+	_map_next = _label(_map_card, "", Rect2(20, 52, 700, 30), 20, GOLD)
+	_detail_map = RailMap.new()
+	_detail_map.name = "DetailedRailMap"
+	_detail_map.detailed = true
+	_map_card.add_child(_detail_map)
+	_map_legend = Control.new()
+	_map_legend.name = "StationLegend"
+	_map_card.add_child(_map_legend)
+	_map_close = _button(_map_card, "CloseMap", "CLOSE MAP", Vector2(170, 46), CREAM, INK, 23, map_requested)
+	_map_key = _label(_map_card, "", Rect2(20, 0, 750, 24), 15, TEAL)
+	_map_key.text = "── 地面 / Surface    - - 地下 / Underground    ∩ 洞口 / Portal    ● 終點 / Terminal"
+	_map_layer.hide()
+
+func _layout_map(view: Vector2) -> void:
+	_map_layer.size = size
+	_map_layer.scale = Vector2.ONE * _interface_scale
+	_map_card.position = Vector2(18, 18)
+	_map_card.size = view - Vector2(36, 36)
+	_map_close.position = Vector2(_map_card.size.x - 190, 14)
+	_map_next.size.x = _map_card.size.x - 50
+	_detail_map.position = Vector2(16, 98)
+	_detail_map.size = Vector2(_map_card.size.x - 440, _map_card.size.y - 150)
+	_map_legend.position = Vector2(_map_card.size.x - 407, 99)
+	_map_legend.size = Vector2(390, _map_card.size.y - 153)
+	_map_key.position.y = _map_card.size.y - 36
+	if _network != null:
+		_populate_legend()
+
+func _populate_legend() -> void:
+	for child in _map_legend.get_children():
+		child.free()
+	var shuttle: bool = not _network.shuttle_id.is_empty()
+	var row_height: float = minf(38.0, _map_legend.size.y / _network.stations.size())
+	for index in _network.stations.size():
+		var station = _network.stations[index]
+		var y: float = index * row_height
+		var active: bool = shuttle and station.id in _network.SHUTTLES[_network.shuttle_id].stops
+		var color := GOLD if active else CREAM
+		_label(_map_legend, str(index + 1), Rect2(0, y, 30, row_height), 19, color)
+		var english := String(station.label)
+		var chinese: String = AppLocale.EXACT_ZH[english.to_upper()]
+		_label(_map_legend, "", Rect2(38, y, 180, row_height), 17, color).text = english
+		_label(_map_legend, "", Rect2(222, y, 168, row_height), 17, TEAL).text = chinese
+
+func toggle_map() -> void:
+	if _paused:
+		return
+	_clear_inputs()
+	map_open = not map_open
+	_map_layer.visible = map_open
+	_deck.visible = not map_open
+	if map_open:
+		_populate_legend()
 
 func _style(background: Color, border: Color = Color.TRANSPARENT) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -420,22 +394,27 @@ func _layout() -> void:
 	_throttle.position = Vector2(view.x - 152, view.y - 350)
 	_door.position = _brake.position + Vector2(0, _brake.size.y + 8)
 	_points.position = Vector2(view.x - 244, view.y - 455)
+	_reverse_button.position = Vector2(view.x - 244, view.y - 515)
 	_horn.position = Vector2(34, pedal_y - 72)
 	_deck.get_node("SpeedBoard").position = Vector2(view.x * 0.5 - 85, view.y - 130)
 	_message.position = Vector2(view.x * 0.5 - 325, 190)
 	_pause_layer.size = size
 	_pause_card.scale = Vector2.ONE * _interface_scale
 	_pause_card.position = (size - _pause_card.size * _interface_scale) * 0.5
+	_layout_map(view)
 
 func setup(network: RefCounted, crossing_states: Array = []) -> void:
 	_network = network
+	_throttle.minimum_notch = -3 if _network.shuttle_id.is_empty() else 0
+	_throttle.queue_redraw()
 	_crossing_states = crossing_states
 	if _map != null:
 		_map.setup(network, crossing_states)
+		_detail_map.setup(network, crossing_states)
+		_populate_legend()
 
 func set_train(train_id: int) -> void:
 	_train_id = train_id
-	_train_short_name = Stock.train_spec(train_id).short_name
 	for index in _train_buttons.size():
 		var button := _train_buttons[index]
 		var selected := index == train_id
@@ -449,25 +428,49 @@ func set_train(train_id: int) -> void:
 		var focus := _style(background, CORAL)
 		focus.set_border_width_all(3)
 		button.add_theme_stylebox_override("focus", focus)
-	if _resume != null:
+	if _resume != null and not _train_buttons.is_empty():
 		_resume.focus_neighbor_top = _resume.get_path_to(_train_buttons[train_id])
 
-func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Dictionary, train_pose: Transform3D, cab_view: bool) -> void:
+func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Dictionary, train_pose: Transform3D, next_station: Dictionary) -> void:
 	_speed.text = str(roundi(absf(speed_kph)))
-	_view.text = AppLocale.t(("OBSERVATION" if reverse else "CAB VIEW") if cab_view else "CHASE VIEW")
+	var shuttle: bool = not _network.shuttle_id.is_empty()
 	var current_name: String = _network.EDGE_NAMES[current_edge]
-	_current_line.text = "%s  ·  %s" % [AppLocale.t(_train_short_name), ("位於 " + AppLocale.t(current_name)) if AppLocale.is_zh() else ("ON " + current_name.to_upper())]
-	var point_id: int = upcoming.id
-	var point_label: String = AppLocale.t(_network.POINT_NAMES[point_id]) if AppLocale.is_zh() else _network.POINT_NAMES[point_id].to_upper()
-	_point_name.text = "%s  ·  %d m" % [point_label, roundi(upcoming.distance)]
-	_destination.text = AppLocale.t(_network.EDGE_NAMES[int(upcoming.branch)])
+	_current_line.text = AppLocale.t(_network.SHUTTLES[_network.shuttle_id].name) if shuttle else AppLocale.t(current_name)
+	if not upcoming.is_empty():
+		var branch: String = _network.EDGE_NAMES[int(upcoming.branch)]
+		_current_line.text = "%s · %d m" % [AppLocale.t(branch), roundi(upcoming.distance)]
+	if not next_station.is_empty():
+		var station = _network.station_for_id(next_station.station_id)
+		_point_name.text = "%s · %d m" % [AppLocale.t("NEXT STATION"), roundi(next_station.distance_m)]
+		_destination.text = AppLocale.t(station.label)
+	else:
+		_point_name.text = AppLocale.t("TERMINAL") if shuttle else AppLocale.t("NEXT STATION")
+		_destination.text = AppLocale.t("CHANGE ENDS") if shuttle else ""
 	_map.current_edge = current_edge
-	_map.next_edge = int(upcoming.branch)
-	_map.point_id = point_id
+	_map.next_edge = int(upcoming.branch) if not upcoming.is_empty() else -1
+	_map.point_id = int(upcoming.id) if not upcoming.is_empty() else -1
 	_map.train_position = Vector2(train_pose.origin.x, train_pose.origin.z)
 	var forward := -train_pose.basis.z
 	_map.train_forward = Vector2(forward.x, forward.z).normalized() * (-1.0 if reverse else 1.0)
+	_map.next_station_id = next_station.station_id if not next_station.is_empty() else ""
 	_map.queue_redraw()
+	_detail_map.current_edge = _map.current_edge
+	_detail_map.next_edge = _map.next_edge
+	_detail_map.point_id = _map.point_id
+	_detail_map.train_position = _map.train_position
+	_detail_map.train_forward = _map.train_forward
+	_detail_map.next_station_id = _map.next_station_id
+	_detail_map.queue_redraw()
+	_map_next.text = _point_name.text + "  " + _destination.text
+
+func set_direction_controls(can_reverse: bool, shuttle: bool) -> void:
+	_reverse_button.disabled = not can_reverse
+	_points.disabled = shuttle
+	_points.text = AppLocale.t("POINTS LOCKED" if shuttle else "POINTS  ⇄")
+
+func set_view(in_cab: bool, constrained: bool) -> void:
+	_view.text = AppLocale.t("DRIVER VIEW" if in_cab else "CHASE VIEW")
+	_view.disabled = constrained
 
 func set_chase_zoom(visible_controls: bool, can_zoom_in: bool, can_zoom_out: bool) -> void:
 	_zoom_out.visible = visible_controls
@@ -481,6 +484,8 @@ func set_paused(paused: bool) -> void:
 	if _deck == null:
 		return
 	_clear_inputs()
+	map_open = false
+	_map_layer.hide()
 	_deck.visible = not paused
 	_pause_layer.visible = paused
 	_message.hide()
@@ -508,6 +513,18 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			get_viewport().set_input_as_handled()
+			return
+	if not _paused and event is InputEventScreenTouch and event.pressed:
+		var local: Vector2 = _map.get_global_transform_with_canvas().affine_inverse() * event.position
+		if not map_open and Rect2(Vector2.ZERO, _map.size).has_point(local):
+			toggle_map()
+			get_viewport().set_input_as_handled()
+			return
+	if not _paused and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var local: Vector2 = _map.get_global_transform_with_canvas().affine_inverse() * event.position
+		if not map_open and Rect2(Vector2.ZERO, _map.size).has_point(local):
+			toggle_map()
 			get_viewport().set_input_as_handled()
 			return
 	if _handle_throttle(event):
@@ -609,9 +626,19 @@ func update_service(station_text: String, status_text: String, passenger_text: S
 	elif fare_total == 0:
 		_earned_remaining = 0.0
 		_earned.hide()
+	var y := 7.0
+	for label: Label in [_station, _service_status, _passengers]:
+		label.visible = not label.text.is_empty()
+		if label.visible:
+			label.position.y = y
+			y += 20.0 * label.get_line_count() + 5.0
+	var compact := y == 7.0 and not _earned.visible
+	_service_board.size = Vector2(100.0 if compact else 292.0, y + 33.0)
+	_fare.position.y = y - 3.0
+	_earned.position.y = y - 3.0
 
 func _handle_throttle(event: InputEvent) -> bool:
-	if _paused:
+	if _paused or map_open:
 		return false
 	var point := Vector2.ZERO
 	var pointer := -1
@@ -658,7 +685,7 @@ func _handle_throttle(event: InputEvent) -> bool:
 		return false
 	var local := _throttle_inverse * point
 	var t := clampf((local.y - 14.0) / (_throttle.size.y - 28.0), 0.0, 1.0)
-	var notch := roundi(8.0 - 11.0 * t)
+	var notch := roundi(8.0 - (8 - _throttle.minimum_notch) * t)
 	if notch != _pointer_notch:
 		_pointer_notch = notch
 		notch_requested.emit(notch)

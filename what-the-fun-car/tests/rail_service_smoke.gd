@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: String in ["_transfer_boundaries", "_deadline_boundaries", "_refill_boundaries", "_capacity_and_reset", "_door_geometry"]:
+	for test: String in ["_transfer_boundaries", "_deadline_boundaries", "_refill_boundaries", "_capacity_and_reset", "_shuttle_passengers", "_door_geometry"]:
 		if call(test) != true:
 			_check(false, test + " completed without runtime errors")
 	await process_frame
@@ -132,6 +132,61 @@ func _capacity_and_reset() -> bool:
 	service.open("alder", false)
 	service.advance(1.0)
 	_check(service.onboard.is_empty() and service.phase == Service.Phase.OPEN_IDLE, "Unaligned opening never boards")
+	return true
+
+
+func _shuttle_passengers() -> bool:
+	var network := Network.new()
+	var stations := network.stations
+	var service := Service.new()
+	var route: Array[String] = ["alder", "orchard"]
+	service.reset(stations, route)
+	for station_id in route:
+		var eligible := 0
+		for passenger in service.waiting_at(station_id):
+			eligible += int(passenger.destination_id in route and passenger.destination_id != station_id)
+		_check(eligible >= 2, "Every shuttle stop offers at least two on-route passengers")
+	var rejected = service.waiting_at("alder")[0]
+	_check(rejected.destination_id == "east", "Shuttle queue retains an off-route passenger at the front")
+	service.open("alder", true)
+	_check(service.current_passenger != rejected and service.current_passenger.destination_id == "orchard", "Eligible passengers board past an off-route queue leader")
+	service.advance(0.2)
+	service.close()
+	_check(service.onboard.is_empty() and service.waiting_at("alder").size() == 3, "Closing an unfinished shuttle transfer preserves both passenger kinds")
+	service.open("alder", true)
+	service.advance(0.45)
+	service.advance(0.45)
+	service.advance(0.45)
+	_check(service.onboard.size() == 2 and service.phase == Service.Phase.OPEN_IDLE, "Shuttle boarding completes without waiting on an ineligible passenger")
+	_check(service.waiting_at("alder").size() == 1 and service.waiting_at("alder")[0] == rejected and rejected.deadline_at == INF, "Rejected passenger stays waiting with no deadline or fare")
+	service.close()
+	service.open("orchard", true)
+	_check(service.phase == Service.Phase.ALIGHTING, "Shuttle unloads on-route passengers first")
+	_check(service.advance(0.45) == 1 and service.advance(0.45) == 1 and service.fare_total == 2, "On-route passengers collect exactly two normal fares")
+	service.advance(0.45)
+	service.advance(0.45)
+	_check(service.onboard.size() == 2 and service.onboard[0].destination_id == "alder" and service.onboard[1].destination_id == "alder", "Return shuttle passengers use the route destination")
+	service.close()
+	service.advance(20.0)
+	_check(service.waiting_at("alder").size() == 2 and service.waiting_at("alder")[1].destination_id == "orchard", "Shuttle vacancies refill with an on-route destination")
+	service.advance(20.0)
+	_check(service.waiting_at("alder").size() == 3 and service.waiting_at("alder")[2].destination_id == "orchard", "Off-route candidates leave room for continued useful replenishment")
+	_check(service.fare_total == 2 and rejected not in service.onboard, "Rejected passengers never affect fares or occupy seats")
+	service.reset(stations)
+	_check(service.waiting_at("alder")[0].destination_id == "orchard" and service.waiting_at("alder")[1].destination_id == "east", "Free reset restores the original unfiltered queue")
+	service.open("alder", true)
+	service.advance(0.45)
+	service.advance(0.45)
+	_check(service.onboard[1].destination_id == "east", "Free mode can board a previously excluded destination")
+	for shuttle_id in ["underground", "cross_vale"]:
+		var stops := network.shuttle_station_ids(shuttle_id)
+		service.reset(stations, stops)
+		for id in Network.UNDERGROUND_STOPS:
+			var destinations: Array[String] = []
+			for passenger in service.waiting_at(id):
+				if passenger.destination_id in stops and passenger.destination_id != id:
+					destinations.append(passenger.destination_id)
+			_check(destinations.size() >= 2, "%s has eligible passengers at %s" % [shuttle_id, id])
 	return true
 
 

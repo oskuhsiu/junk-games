@@ -3,7 +3,7 @@ extends SceneTree
 const Network := preload("res://scripts/alder_rail_network.gd")
 const Stock := preload("res://scripts/alder_rail_stock.gd")
 const Crossings := preload("res://scripts/alder_rail_crossings.gd")
-const STATION_IDS := ["alder", "orchard", "sunbrook", "meadow", "east", "quay", "pinecross", "lagoon", "kiln", "riverbend", "reed", "quarry"]
+const STATION_IDS := ["alder", "orchard", "sunbrook", "meadow", "east", "quay", "pinecross", "lagoon", "kiln", "riverbend", "reed", "quarry"] + Network.UNDERGROUND_STOPS
 const CROSSING_IDS := ["alder_ave", "orchard_lane", "sunbrook_rd", "meadow_way", "eastcliff_hwy", "quay_rd", "pine_trail", "valley_rd"]
 
 var game: Node
@@ -52,7 +52,12 @@ func _verify_alignment() -> void:
 		var height_error := 0.0
 		for point in curve.get_baked_points():
 			height_error = maxf(height_error, absf(point.y - 0.32))
-		_check(height_error < 0.0001, "Track stays level at 0.32 m", {"edge": edge, "height_error_m": height_error})
+		if edge == network.METRO_EDGE:
+			_check(absf(height_error - 7.32) < 0.002, "Connected metro descends to Y -7 m", {"height_error_m": height_error})
+		elif edge == network.OVERPASS_EDGE:
+			_check(absf(height_error - network.OVERPASS_RAISE) < 0.002, "The upper rail rises to clear both open metro cuts", {"height_error_m": height_error})
+		else:
+			_check(height_error < 0.0001, "Surface track stays level at 0.32 m", {"edge": edge, "height_error_m": height_error})
 		var last := start
 		for metre in range(1, floori(length) + 1):
 			var current := network.edge_frame(edge, float(metre))
@@ -61,13 +66,14 @@ func _verify_alignment() -> void:
 	_check(total >= 13000.0 and total <= 15000.0, "The unique connected track spans approximately 14 km", {"total_m": total})
 	_check(maximum_heading < 5.0, "Curves turn by less than five degrees per metre", {"maximum_deg": maximum_heading})
 	var diamonds := network.find_diamond_crossings()
-	_check(diamonds.size() == 12, "Twelve distinct at-grade rail diamonds")
+	_check(diamonds.size() == 8, "Eight distinct at-grade rail diamonds exclude underground crossings")
 	var minimum_angle := 90.0
 	for crossing in diamonds:
 		var first := network.edge_frame(crossing.edge_a, crossing.dist_a)
 		var second := network.edge_frame(crossing.edge_b, crossing.dist_b)
 		var angle := rad_to_deg(acos(clampf(absf(first.basis.z.dot(second.basis.z)), 0.0, 1.0)))
 		minimum_angle = minf(minimum_angle, angle)
+		_check(absf(first.origin.y - second.origin.y) < 0.25, "Diamond rails occupy the same vertical layer", {"edge_a": crossing.edge_a, "edge_b": crossing.edge_b})
 		_check(first.origin.distance_to(crossing.position) < 0.08 and second.origin.distance_to(crossing.position) < 0.08 and angle > 20.0, "Rail alignments intersect cleanly at grade", {"edge_a": crossing.edge_a, "edge_b": crossing.edge_b, "angle_deg": angle})
 		for reverse in [false, true]:
 			for side: String in ["a", "b"]:
@@ -87,7 +93,7 @@ func _verify_stations_and_crossings() -> void:
 	scenario = "Station and road placement"
 	var network := Network.new()
 	var diamonds := network.find_diamond_crossings()
-	_check(network.stations.map(func(station: Network.Station) -> String: return station.id) == STATION_IDS, "The twelve service stops are present in order")
+	_check(network.stations.map(func(station: Network.Station) -> String: return station.id) == STATION_IDS, "The eighteen service stops are present in order")
 	_check(network.crossings.map(func(crossing: Network.LevelCrossingDef) -> String: return crossing.id) == CROSSING_IDS, "The eight level crossings are present in order")
 	_check(network.location_at() == Vector2(0, network.stations[0].stop_m), "The stopped train spawns at Alder Vale")
 	_check(network.next_station(false).station_id == "orchard" and network.next_station(true).station_id == "lagoon", "Default previews lead to Orchard and Heron Bay")
@@ -105,9 +111,12 @@ func _verify_stations_and_crossings() -> void:
 		for point in network.JUNCTIONS:
 			nearest_point = minf(nearest_point, at.distance_to(point))
 		for diamond in diamonds:
-			nearest_diamond = minf(nearest_diamond, at.distance_to(diamond.position))
+			if absf(at.y - diamond.position.y) < 2.0:
+				nearest_diamond = minf(nearest_diamond, at.distance_to(diamond.position))
 		for crossing in network.crossings:
-			nearest_road = minf(nearest_road, at.distance_to(network.edge_frame(crossing.edge, crossing.distance_m).origin))
+			var road_position := network.edge_frame(crossing.edge, crossing.distance_m).origin
+			if absf(at.y - road_position.y) < 2.0:
+				nearest_road = minf(nearest_road, at.distance_to(road_position))
 		_check(nearest_point >= 55.0 and nearest_diamond >= 45.0 and nearest_road >= 55.0, "Station is clear of junctions and both crossing types", {"station": station.id, "junction_m": nearest_point, "diamond_m": nearest_diamond, "road_m": nearest_road})
 	var minimum_road_clearance := INF
 	for crossing in network.crossings:
@@ -121,7 +130,8 @@ func _verify_stations_and_crossings() -> void:
 		for diamond in diamonds:
 			nearest_diamond = minf(nearest_diamond, at.distance_to(diamond.position))
 		for station in station_positions:
-			nearest_station = minf(nearest_station, at.distance_to(station))
+			if absf(at.y - station.y) < 2.0:
+				nearest_station = minf(nearest_station, at.distance_to(station))
 		_check(nearest_point >= 65.0 and nearest_diamond >= 50.0 and nearest_station >= 75.0, "Road deck is clear of stations and rail junctions", {"crossing": crossing.id, "junction_m": nearest_point, "diamond_m": nearest_diamond, "station_m": nearest_station})
 		var nearest_track := INF
 		var extent := crossing.road_length * 0.5 + 5.2
@@ -131,7 +141,9 @@ func _verify_stations_and_crossings() -> void:
 				var point := frame * Vector3(along, 0.0, across)
 				for edge in network.curves.size():
 					if edge != crossing.edge:
-						nearest_track = minf(nearest_track, network.curves[edge].get_closest_point(point).distance_to(point))
+						var nearest := network.curves[edge].get_closest_point(point)
+						if absf(nearest.y - point.y) < 2.0:
+							nearest_track = minf(nearest_track, nearest.distance_to(point))
 		minimum_road_clearance = minf(minimum_road_clearance, nearest_track)
 		_check(nearest_track >= 10.0, "The entire traffic corridor stays clear of neighboring tracks", {"crossing": crossing.id, "clearance_m": nearest_track})
 		for reverse in [false, true]:
@@ -327,7 +339,7 @@ func _verify_game() -> void:
 	_check(not rail.paused and not rail.reverse and is_zero_approx(rail.speed_mps), "The train begins stopped and faces forward")
 	_check(rail.camera.far == 3200.0 and is_equal_approx(game._environment.fog_density, 0.00045) and is_equal_approx(game._sun.directional_shadow_max_distance, 220.0), "Railway enters with clear daylight and distant visibility")
 	var map: Control = rail.hud.get_node("RailDeck/RailMap")
-	_check(map.size == Vector2(300, 196) and map.station_positions.size() == 12 and map.point_positions.size() == 12 and map.projected_lines.size() == 18 and map.crossing_positions.size() == 8, "The 300 by 196 map plots the expanded network")
+	_check(map.size == Vector2(300, 196) and map.station_positions.size() == 18 and map.point_positions.size() == 12 and map.projected_lines.size() == 18 and map.crossing_positions.size() == 8, "The 300 by 196 map plots all eighteen stations and the connected network")
 	await _verify_train_notches(rail, spawn)
 	await _verify_passenger_loop(rail)
 	await _verify_road_animation(rail)
@@ -342,14 +354,19 @@ func _verify_game() -> void:
 	scenario = "Garage train choices"
 	for id in Stock.train_count():
 		_tap(railway_button)
-		var buttons: Array[Button] = game.hud._rail_train_buttons
-		_check(game.hud.is_choosing_railway() and buttons[game.hud.selected_train_id].has_focus(), "Railway picker focuses the currently selected train", {"id": id})
+		var picker: Button = game.hud._rail_train_button
+		_check(game.hud.is_choosing_railway() and picker.has_focus(), "Railway settings focus the train picker", {"id": id})
+		for selection_step in Stock.train_count():
+			if game.hud.selected_train_id == id:
+				break
+			_tap(picker)
+		_check(game.railway == null and game.hud.selected_train_id == id, "Train picker selects without launching", {"id": id})
 		built_at = Time.get_ticks_usec()
-		_tap(buttons[id])
+		_tap(game.hud._rail_launch_button)
 		builds_ms.append((Time.get_ticks_usec() - built_at) / 1000.0)
 		await _frames(2)
 		rail = game.railway
-		_check(rail != null and rail.train_id == id and game.hud.selected_train_id == id, "Garage postcard boards its named train", {"id": id})
+		_check(rail != null and rail.train_id == id and game.hud.selected_train_id == id, "Garage launch boards the selected train", {"id": id})
 		if rail == null:
 			break
 		_check(rail.service.onboard.is_empty() and rail.service.fare_total == 0 and rail.drive_notch == 0 and rail.service.phase == rail.Service.Phase.CLOSED, "Each launch starts a fresh passenger operation", {"id": id})
@@ -460,9 +477,9 @@ func _verify_camera(rail: Node) -> void:
 
 func _verify_fleet(rail: Node) -> void:
 	scenario = "Selectable rolling stock"
-	var limits := [126.0, 140.0, 140.0, 150.0]
+	var limits := [126.0, 140.0, 140.0, 150.0, 65.0]
 	var speed_results := {}
-	for id in [Stock.TrainId.PUYUMA, Stock.TrainId.TAROKO, Stock.TrainId.EMU3000, Stock.TrainId.ALDER_27]:
+	for id in [Stock.TrainId.PUYUMA, Stock.TrainId.TAROKO, Stock.TrainId.EMU3000, Stock.TrainId.METRO_EMU3000, Stock.TrainId.ALDER_27]:
 		var spec := Stock.train_spec(id)
 		rail._restart()
 		rail._toggle_doors()
@@ -750,7 +767,8 @@ func _verify_station_boundaries(rail: Node) -> void:
 				if offset == 0.0 or (station.id == "alder" and offset == 8.0):
 					await _frames(90)
 					_check(rail.service.onboard.size() == 3, "Each station boards its visible queue including relaxed offset and reverse arrival", {"station":station.id,"offset":offset,"reverse":rail.reverse})
-			_check(is_equal_approx(rail.landscape.queue_mouth(station.id).y, 0.62), "Queue feet share platform top", {"station":station.id})
+			var platform_height: float = rail.network.edge_frame(station.edge, station.stop_m).origin.y + 0.30
+			_check(is_equal_approx(rail.landscape.queue_mouth(station.id).y, platform_height), "Queue feet share the local platform top", {"station":station.id})
 
 
 func _verify_service_pause(rail: Node) -> void:

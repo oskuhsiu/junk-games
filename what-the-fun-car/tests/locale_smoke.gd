@@ -4,6 +4,7 @@ const Network := preload("res://scripts/alder_rail_network.gd")
 const City := preload("res://scripts/metro_city.gd")
 const Roads := preload("res://scripts/metro_city_roads.gd")
 const Transit := preload("res://scripts/metro_city_transit.gd")
+const Stock := preload("res://scripts/alder_rail_stock.gd")
 const METRO_NAMES_ZH := {
 	"Midtown Strip": "中城商業區",
 	"Financial Core": "金融核心區",
@@ -92,6 +93,8 @@ func _run() -> void:
 	_verify_os_detection()
 	_verify_metro_translations()
 	await _verify_live_ui_and_persistence()
+	OS.delay_msec(120)
+	await process_frame
 	AppLocale.system_locale_override = ""
 	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
 	print("%s Locale & Whimsical Stations: %d checks, %d failures" % ["PASS" if failures == 0 else "FAIL", checks, failures])
@@ -116,10 +119,18 @@ func _verify_os_detection() -> void:
 	AppLocale.set_mode(AppLocale.LanguageMode.ZH_TW)
 	var expected_zh := [
 		"橡果小鎮", "蘋果風車", "泡泡溪小鎮", "綿羊牧場", "海鷗燈塔", "螃蟹碼頭",
-		"松鼠森林", "貝殼海灣", "紅磚煙囪", "蝴蝶花谷", "青蛙蘆葦塘", "積木石頭谷"
+		"松鼠森林", "貝殼海灣", "紅磚煙囪", "蝴蝶花谷", "青蛙蘆葦塘", "積木石頭谷",
+		"西側拱廊站", "圖書館廣場站", "中央市場站", "燈籠步道站", "花園廣場站", "東側拱廊站"
 	]
+	_check(network.stations.size() == expected_zh.size(), "All eighteen railway stations have expected translations")
 	for index in network.stations.size():
-		_check(AppLocale.t(network.stations[index].label) == expected_zh[index], "Whimsical station translates to Traditional Chinese", {"id": network.stations[index].id, "got": AppLocale.t(network.stations[index].label)})
+		var station := network.stations[index]
+		var translated := AppLocale.t(station.label)
+		_check(translated == expected_zh[index], "Whimsical station translates to Traditional Chinese", {"id": station.id, "got": translated})
+		if station.kind == "metro_underground":
+			_check(AppLocale.EXACT_ZH.get(station.label.to_upper()) == translated, "Underground station uses its exact Traditional Chinese name", {"id": station.id})
+			_check_bundled_glyphs(AppLocale.title_font(), translated)
+			_check_bundled_glyphs(AppLocale.body_font(), translated)
 	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
 	AppLocale.system_locale_override = ""
 
@@ -171,9 +182,14 @@ func _verify_live_ui_and_persistence() -> void:
 	root.add_child(game)
 	await _frames(3)
 	_check(game.hud._drive_button.text == "出發  ››", "Chinese OS boots Garage into Traditional Chinese", {"drive": game.hud._drive_button.text})
-	_check(game.hud._railway_button.text == "阿爾德谷鐵路", "Railway button translates in Traditional Chinese", {"railway": game.hud._railway_button.text})
+	_check(game.hud._railway_button.text == "鐵路模式", "Railway button translates in Traditional Chinese", {"railway": game.hud._railway_button.text})
 	_check_bundled_glyphs(game.hud._railway_button.get_theme_font("font"), game.hud._railway_button.text)
-	_check(game.hud._rail_train_buttons[1].text == "普悠瑪號" and game.hud._rail_train_buttons[2].text == "太魯閣號" and game.hud._rail_train_buttons[3].text == "騰雲號 EMU3000", "Taiwan trains display localized names in Garage RailSelection")
+	game.hud._railway_button.pressed.emit()
+	_check(game.hud._rail_route_button.text == "自由行駛" and game.hud._rail_start_button.text.contains("橡果小鎮"), "Unified railway settings localize service and starting station")
+	for id in Stock.train_count():
+		_check(game.hud._rail_train_button.text == AppLocale.t(String(Stock.train_spec(id).name).to_upper()), "Every train option displays its localized name", {"id": id})
+		game.hud._rail_train_button.pressed.emit()
+	game.hud.close_railway_selection()
 	game.hud.railway_requested.emit()
 	await _frames(3)
 	_check(game.railway != null, "Railway launches under Traditional Chinese")
@@ -202,7 +218,10 @@ func _verify_live_ui_and_persistence() -> void:
 	_check(game.hud._preference_values[&"language"].text == "English", "Settings steps to English")
 	game.hud._apply_preferences()
 	await _frames(2)
-	_check(game.hud._drive_button.text == "DRIVE  ››" and game.hud._railway_button.text == "ALDER VALE RAILWAY", "Applying English immediately updates live Garage UI")
+	_check(game.hud._drive_button.text == "DRIVE  ››" and game.hud._railway_button.text == "RAILWAY", "Applying English immediately updates live Garage UI")
+	game.hud._railway_button.pressed.emit()
+	_check(game.hud._rail_route_button.text == "FREE RUN" and game.hud._rail_start_button.text.contains("ACORN TOWN"), "Applying English also updates unified railway settings")
+	game.hud.close_railway_selection()
 	game.queue_free()
 	await _frames(2)
 

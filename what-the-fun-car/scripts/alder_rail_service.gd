@@ -39,19 +39,37 @@ var _queues: Dictionary[String, StationQueue] = {}
 var _alighting: Array[Passenger] = []
 var _next_id := 1
 var _transfer_elapsed := 0.0
+var _route_station_ids: Array[String] = []
 
 
-func reset(stations: Array) -> void:
+func reset(stations: Array, route_station_ids: Array[String] = []) -> void:
 	close()
 	elapsed = 0.0
 	fare_total = 0
 	onboard.clear()
 	_queues.clear()
 	_next_id = 1
+	_route_station_ids.assign(route_station_ids)
 	for station in stations:
 		var queue := StationQueue.new()
 		queue.refill_destinations.assign(station.refill_destinations)
-		for destination: String in station.initial_destinations:
+		var destinations: Array[String] = []
+		destinations.assign(station.initial_destinations)
+		if station.id in _route_station_ids:
+			var eligible: Array[String] = []
+			var origin := _route_station_ids.find(station.id)
+			for step in range(1, _route_station_ids.size()):
+				eligible.append(_route_station_ids[(origin + step) % _route_station_ids.size()])
+			assert(not eligible.is_empty())
+			destinations.clear()
+			for destination: String in station.initial_destinations:
+				if destination not in _route_station_ids:
+					destinations.append(destination)
+					break
+			for index in range(destinations.size(), QUEUE_CAPACITY):
+				destinations.append(eligible[index % eligible.size()])
+			queue.refill_destinations.assign(eligible)
+		for destination: String in destinations:
 			queue.waiting.append(Passenger.new(_next_id, destination))
 			_next_id += 1
 		_queues[station.id] = queue
@@ -113,8 +131,8 @@ func advance(delta: float) -> int:
 	else:
 		assert(phase == Phase.BOARDING)
 		var queue := _queues[current_station_id]
-		assert(queue.waiting[0] == current_passenger)
-		queue.waiting.pop_front()
+		assert(queue.waiting.has(current_passenger))
+		queue.waiting.erase(current_passenger)
 		if queue.refill_at == INF:
 			queue.refill_at = elapsed + REFILL_SECONDS
 		current_passenger.deadline_at = elapsed + PATIENCE_SECONDS
@@ -130,8 +148,11 @@ func _select_transfer() -> void:
 	if not _alighting.is_empty():
 		phase = Phase.ALIGHTING
 		current_passenger = _alighting[0]
-	elif boarding_aligned and onboard.size() < SEATS and not _queues[current_station_id].waiting.is_empty():
-		phase = Phase.BOARDING
-		current_passenger = _queues[current_station_id].waiting[0]
 	else:
 		phase = Phase.OPEN_IDLE
+		if boarding_aligned and onboard.size() < SEATS:
+			for passenger: Passenger in _queues[current_station_id].waiting:
+				if _route_station_ids.is_empty() or passenger.destination_id in _route_station_ids:
+					phase = Phase.BOARDING
+					current_passenger = passenger
+					break
