@@ -89,6 +89,8 @@ With **Parade Tank** selected, choose **North Ring Range** from **Event**. Aim a
 
 With **Fire Engine** selected, choose **Alley Fires** from **Event**. Stop in either marked Market Passage bay, aim the engine toward its fire and toggle the pump with **F**. Water drains while the pump runs. Refill if needed at Passage Refill, then hand over after both fires are out.
 
+With **Ambulance** selected, choose **Old Town Transfer** from **Event**. Stop at Old Town Pickup and use **Pick Up**. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop at Metro Hospital and use **Hand Off**. The Duty Log ranks smoother rides first and uses time to break ties.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -227,6 +229,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smo
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_fire_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_ambulance_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```

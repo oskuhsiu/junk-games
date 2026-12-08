@@ -52,7 +52,7 @@ func setup(vehicle_id: String, track: RacingTrack, stations: PackedFloat32Array)
 				if index == 0:
 					_build_pickup(station)
 				elif index == stations.size() - 1:
-					_build_clinic(station)
+					_build_clinic(station, "BAYSIDE CLINIC")
 			_:
 				_build_flags(station)
 	match vehicle_id:
@@ -75,6 +75,15 @@ func setup_fire_sites(poses: Array[Transform3D]) -> void:
 		station.global_transform = poses[index]
 		_build_fire(station, index)
 	_build_stream()
+
+
+func setup_medical_sites(pickup: Transform3D, hospital: Transform3D, hospital_name: String) -> void:
+	var pickup_site := _node(self, Vector3.ZERO)
+	pickup_site.global_transform = pickup
+	_build_pickup(pickup_site)
+	var hospital_site := _node(self, Vector3.ZERO)
+	hospital_site.global_transform = hospital
+	_build_clinic(hospital_site, hospital_name)
 
 
 func set_stage(stage: int) -> void:
@@ -293,7 +302,7 @@ func _build_stretcher(patient: Node3D) -> void:
 	_part(patient, "sphere", Vector3(0, 0.88, -0.17), Vector3(0.59, 0.30, 1.29), MINT)
 
 
-func _build_clinic(station: Node3D) -> void:
+func _build_clinic(station: Node3D, caption: String) -> void:
 	var clinic := _node(station, Vector3(13.0, 0, -7.25))
 	clinic.rotation.y = -0.53
 	_part(clinic, "box", Vector3(0, 1.74, 0), Vector3(5.4, 3.48, 4.3), IVORY)
@@ -305,7 +314,7 @@ func _build_clinic(station: Node3D) -> void:
 	_part(clinic, "box", Vector3(0, 1.04, 2.22), Vector3(1.48, 2.08, 0.13), TEAL)
 	_part(clinic, "box", Vector3(0, 2.36, 2.46), Vector3(5.16, 0.20, 0.78), TEAL)
 	_part(clinic, "box", Vector3(0, 2.99, 2.18), Vector3(4.0, 0.69, 0.11), INK)
-	_label(clinic, "BAYSIDE CLINIC", Vector3(0, 2.99, 2.26), 0.010)
+	_label(clinic, caption, Vector3(0, 2.99, 2.26), 0.010)
 	_cross(clinic, Vector3(0, 4.12, 0.85))
 	var side_sign := _node(clinic, Vector3(-2.75, 2.68, 0.55))
 	side_sign.rotation.y = -PI * 0.5
