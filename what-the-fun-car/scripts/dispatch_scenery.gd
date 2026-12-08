@@ -8,6 +8,7 @@ const RED := Color("#d53428")
 const GOLD := Color("#ffc04b")
 const CORAL := Color("#ef7256")
 const TARGET_OFFSET := Vector3(0, 1.35, -7.0)
+const FIRE_AIM_TOLERANCE := 1.25
 const FLAME_HEIGHTS := [1.6, 2.1, 1.4]
 
 var _track: RacingTrack
@@ -17,6 +18,7 @@ var _labels: Array[Label3D] = []
 var _paint: Array[StandardMaterial3D] = []
 var _flames: Array[Node3D] = []
 var _fire_remaining: Array[float] = []
+var _fire_positions: Array[Vector3] = []
 var _float: Node3D
 var _patient: Node3D
 var _handoff: Node3D
@@ -55,10 +57,7 @@ func setup(vehicle_id: String, track: RacingTrack, stations: PackedFloat32Array)
 				_build_flags(station)
 	match vehicle_id:
 		"fire_engine":
-			for index in 10:
-				var color_index := Color("#bffaff") if index % 3 == 0 else Color("#37cfff")
-				_water.append(_part(self, "sphere", Vector3.ZERO, Vector3.ONE, color_index, true))
-			set_stream(Vector3.ZERO, Vector3.ZERO, false)
+			_build_stream()
 		"ambulance":
 			pass
 		_:
@@ -70,8 +69,12 @@ func station_position(index: int) -> Vector3:
 	return _track.sample_transform(_stations[index]).origin
 
 
-func fire_position(index: int) -> Vector3:
-	return _track.sample_transform(_stations[index]) * TARGET_OFFSET
+func setup_fire_sites(poses: Array[Transform3D]) -> void:
+	for index in poses.size():
+		var station := _node(self, Vector3.ZERO)
+		station.global_transform = poses[index]
+		_build_fire(station, index)
+	_build_stream()
 
 
 func set_stage(stage: int) -> void:
@@ -95,23 +98,29 @@ func set_fire(index: int, remaining: float) -> void:
 	_flames[index].visible = remaining > 0.0
 
 
-func set_stream(origin: Vector3, direction: Vector3, active: bool) -> void:
-	if not active:
-		for droplet in _water:
-			droplet.hide()
-		return
-	var aim := direction.normalized()
+func stop_stream() -> void:
+	for droplet in _water:
+		droplet.hide()
+
+
+func spray_from(car: ArcadeCar, fire_index: int) -> bool:
+	var forward := -car.global_basis.z
+	var origin := car.global_position + forward * 2.35 + Vector3.UP * 1.15
+	var target := _fire_positions[fire_index] - origin
+	var flat_forward := Vector2(forward.x, forward.z).normalized()
+	var flat_target := Vector2(target.x, target.z)
+	var aim := Vector3(flat_forward.x, target.y / maxf(flat_target.length(), 0.1), flat_forward.y).normalized()
 	var across := aim.cross(Vector3.UP)
 	var droplet_basis := Basis.looking_at(aim, Vector3.UP)
-	var target := fire_position(_stage) - origin
 	var hit_distance := target.dot(aim)
-	var spray_distance := clampf(hit_distance, 0.5, 8.3) if hit_distance > 0.0 and target.slide(aim).length() < 1.25 else 8.3
+	var spray_distance := clampf(hit_distance, 0.5, 8.3) if hit_distance > 0.0 and target.slide(aim).length() < FIRE_AIM_TOLERANCE else 8.3
 	for index in _water.size():
 		var droplet := _water[index]
 		var offset := (float(index) + fposmod(_elapsed * 18.0, 1.0)) / _water.size() * spray_distance
 		var drift := sin(index * 2.4 + _elapsed * 18.0) * offset * 0.021
 		droplet.show()
 		droplet.global_transform = Transform3D(droplet_basis.scaled_local(Vector3(0.17 + offset * 0.018, 0.16, spray_distance * 0.13)), origin + aim * offset + across * drift)
+	return flat_forward.dot(flat_target) > 0.0 and absf(flat_forward.cross(flat_target)) <= FIRE_AIM_TOLERANCE
 
 
 func set_medical_loaded(loaded: bool) -> void:
@@ -214,6 +223,7 @@ func _build_float() -> void:
 
 
 func _build_fire(station: Node3D, index: int) -> void:
+	_fire_positions.append(station.to_global(TARGET_OFFSET))
 	var base := _node(station, Vector3(0, 0, TARGET_OFFSET.z))
 	var wood := Color("#91654f")
 	var crate := Color("#ac7d5c")
@@ -249,6 +259,13 @@ func _build_fire(station: Node3D, index: int) -> void:
 		_part(fire, "sphere", Vector3(i * 0.48 - 0.48, 2.15, -0.2), Vector3.ONE * (0.43 + i * 0.11), Color("#627576"))
 	_flames.append(fire)
 	_fire_remaining.append(1.0)
+
+
+func _build_stream() -> void:
+	for index in 10:
+		var color := Color("#bffaff") if index % 3 == 0 else Color("#37cfff")
+		_water.append(_part(self, "sphere", Vector3.ZERO, Vector3.ONE, color, true))
+	stop_stream()
 
 
 func _build_pickup(station: Node3D) -> void:

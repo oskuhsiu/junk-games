@@ -87,6 +87,8 @@ With **Excavator** selected, choose **Midtown Drain Work** from **Event**. Park 
 
 With **Parade Tank** selected, choose **North Ring Range** from **Event**. Aim at the two marked empty practice buildings and use **Fire** or press **F**. Land two hits on each building, then park in the marked bay and use **Hand Over**.
 
+With **Fire Engine** selected, choose **Alley Fires** from **Event**. Stop in either marked Market Passage bay, aim the engine toward its fire and toggle the pump with **F**. Water drains while the pump runs. Refill if needed at Passage Refill, then hand over after both fires are out.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -224,6 +226,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recove
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_fire_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```

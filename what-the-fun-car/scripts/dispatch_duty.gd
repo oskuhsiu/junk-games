@@ -13,7 +13,6 @@ const JUNCTION_SPEED_KPH := 18.0
 const PUMP_BAY_RADIUS := 2.5
 const PARK_SPEED_KPH := 2.5
 const FIRE_SPRAY_TIME := 2.6
-const FIRE_AIM_TOLERANCE := 1.25
 const MEDICAL_STOP_RADIUS := 3.0
 const MEDICAL_GUIDE_RADIUS := 7.0
 const SCENE_RADIUS := 12.0
@@ -172,15 +171,7 @@ func _advance_fire(delta: float, car: ArcadeCar, distance: float) -> void:
 			detail = "Face the fire and start the pump"
 		return
 
-	var forward := -car.global_basis.z
-	var origin := car.global_position + forward * 2.35 + Vector3.UP * 1.15
-	var fire_offset := _world.fire_position(stage) - origin
-	var flat_forward := Vector2(forward.x, forward.z).normalized()
-	var flat_offset := Vector2(fire_offset.x, fire_offset.z)
-	var forward_distance := flat_forward.dot(flat_offset)
-	var direction := Vector3(flat_forward.x, fire_offset.y / maxf(flat_offset.length(), 0.1), flat_forward.y).normalized()
-	_world.set_stream(origin, direction, true)
-	var aligned := forward_distance > 0.0 and absf(flat_forward.cross(flat_offset)) <= FIRE_AIM_TOLERANCE
+	var aligned := _world.spray_from(car, stage)
 	if distance > PUMP_BAY_RADIUS or not aligned or car.speed_kph > PARK_SPEED_KPH:
 		quality += delta
 		detail = "Turn off pump and line up with the fire"
@@ -198,7 +189,7 @@ func _advance_fire(delta: float, car: ArcadeCar, distance: float) -> void:
 func _stop_pump() -> void:
 	pump_on = false
 	action_label = "PUMP ON"
-	_world.set_stream(Vector3.ZERO, Vector3.FORWARD, false)
+	_world.stop_stream()
 
 
 func _advance_medical(car: ArcadeCar, distance: float, brake_input: float) -> void:
