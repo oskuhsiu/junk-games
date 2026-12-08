@@ -445,7 +445,6 @@ var signal_root: Node3D
 var parked_root: Node3D
 var traffic_root: Node3D
 var pedestrians_root: Node3D
-var train_root: Node3D
 
 var traffic_cars: Array[Dictionary] = []
 var pedestrians: Array[Dictionary] = []
@@ -467,9 +466,6 @@ var _detail_box_mesh := BoxMesh.new()
 var _vehicle_details: Dictionary[int, ArrayMesh] = {}
 var _car_materials: Array[StandardMaterial3D] = []
 var _ped_part_meshes: Dictionary = {}
-var _train_x := -380.0
-var _train_dir := 1.0
-var _train_dwell := 0.0
 var _smoke_intensity := 1.0
 
 
@@ -480,7 +476,6 @@ func _ready() -> void:
 	_build_parked_cars()
 	_build_traffic_cars()
 	_build_pedestrians()
-	_build_elevated_train()
 	_update_signal_materials()
 
 
@@ -509,11 +504,6 @@ func reset_actors() -> void:
 		ped.hop = 0.0
 		ped.stride = 0.0
 		_place_pedestrian(ped, 0.0, Vector3(9999.0, 0.0, 9999.0))
-	_train_x = -380.0
-	_train_dir = 1.0
-	_train_dwell = 0.0
-	if train_root != null:
-		train_root.position = Vector3(_train_x, Layout.VIADUCT_Y + 0.72, Layout.VIADUCT_Z)
 
 
 func signal_state(group: int, axis: int) -> SignalColor:
@@ -561,7 +551,6 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 			active_traffic.append(car)
 	_update_pedestrians(delta, player_pos)
 	_update_traffic(delta, player_pos, active_traffic, wrecks)
-	_update_train(delta)
 
 
 func _init_shared_resources() -> void:
@@ -1468,46 +1457,3 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 		ped.right_leg.rotation.x = 0.0
 		ped.left_arm.rotation.x = 0.0
 		ped.right_arm.rotation.x = 0.0
-
-
-func _build_elevated_train() -> void:
-	train_root = Node3D.new()
-	train_root.name = "ElevatedMetroTrain"
-	train_root.position = Vector3(_train_x, Layout.VIADUCT_Y + 0.72, Layout.VIADUCT_Z)
-	add_child(train_root)
-
-	var silver := _simple_mat(Color("e6ecec"), 0.42, 0.18)
-	var teal_stripe := _simple_mat(Color("24847e"), 0.45, 0.1)
-	var win_glow := _simple_mat(Color("ffe8b0"), 0.25, 0.0, Color("ffe29c"), 0.85)
-	for car_i in range(4):
-		var x := (float(car_i) - 1.5) * 14.8
-		_v_box(train_root, Vector3(13.8, 3.1, 3.1), Vector3(x, 1.85, 0.0), silver)
-		_v_box(train_root, Vector3(13.9, 0.75, 3.16), Vector3(x, 1.15, 0.0), teal_stripe)
-		_v_box(train_root, Vector3(12.2, 0.92, 3.18), Vector3(x, 2.25, 0.0), win_glow)
-		_v_box(train_root, Vector3(13.2, 0.35, 2.4), Vector3(x, 3.55, 0.0), _trim_mat)
-		_v_box(train_root, Vector3(11.6, 0.50, 2.3), Vector3(x, 0.35, 0.0), _trim_mat)
-	for end_s: float in [-1.0, 1.0]:
-		var ex := end_s * 29.2
-		_v_box(train_root, Vector3(0.14, 0.45, 2.2), Vector3(ex, 1.1, 0.0), _headlight_mat if end_s > 0.0 else _brake_mat)
-
-
-func _update_train(delta: float) -> void:
-	if train_root == null:
-		return
-	if _train_dwell > 0.0:
-		_train_dwell -= delta
-		return
-	var prev_x := _train_x
-	_train_x += _train_dir * 22.0 * delta
-	if (prev_x < 0.0 and _train_x >= 0.0) or (prev_x > 0.0 and _train_x <= 0.0):
-		_train_x = 0.0
-		_train_dwell = 2.4
-	if _train_x > 410.0:
-		_train_x = 410.0
-		_train_dir = -1.0
-		_train_dwell = 1.2
-	elif _train_x < -410.0:
-		_train_x = -410.0
-		_train_dir = 1.0
-		_train_dwell = 1.2
-	train_root.position.x = _train_x

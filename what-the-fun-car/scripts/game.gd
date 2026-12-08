@@ -27,6 +27,7 @@ const MARKET_CAPTION_SECONDS := 8.0
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
 const SunlitRoom = preload("res://scripts/sunlit_room.gd")
 const MetroCity = preload("res://scripts/metro_city.gd")
+const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
@@ -123,6 +124,7 @@ var coastal_fog := true
 var rail_crossing: RailCrossing
 var local_room: LocalRoom
 var railway: Railway
+var city_rail: MetroCityRail
 var flight: Flight
 var car: ArcadeCar
 var camera: Camera3D
@@ -1168,6 +1170,44 @@ func _leave_railway() -> void:
 	_return_to_garage()
 
 
+func _enter_city_rail(city: MetroCity) -> void:
+	city_rail = city.elevated_rail
+	var parked_pose := car.global_transform
+	car.set_controls(0.0, 0.0, 0.0)
+	car.freeze = true
+	PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, parked_pose)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car.set_physics_process(false)
+	set_physics_process(false)
+	set_process_unhandled_key_input(false)
+	_stop_driving_feedback()
+	_sync_responder()
+	hud.set_driving_enabled(false)
+	hud.hide()
+	hud.process_mode = Node.PROCESS_MODE_DISABLED
+	controls.clear_gamepad()
+	city_rail.garage_requested.connect(_leave_city_rail, CONNECT_ONE_SHOT)
+	city_rail.take_over(controls)
+
+
+func _leave_city_rail() -> void:
+	city_rail.return_to_road()
+	city_rail = null
+	car.freeze = false
+	car.set_physics_process(true)
+	set_physics_process(true)
+	set_process_unhandled_key_input(true)
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	hud.show()
+	hud.set_driving_enabled(true)
+	_sync_responder()
+	controls.sample(0.0)
+	hud.set_opposite_bottom(controls.opposite_bottom)
+	camera.make_current()
+	_update_camera(1.0)
+
+
 func enter_flight(bird_species: int) -> void:
 	if _started or railway != null or flight != null:
 		return
@@ -1626,6 +1666,8 @@ func _can_repair() -> bool:
 
 
 func _operate() -> void:
+	if city_rail != null:
+		return
 	if flight != null:
 		match flight.phase:
 			Flight.Phase.AIRBORNE: flight.request_landing()
@@ -1636,7 +1678,12 @@ func _operate() -> void:
 		return
 	if running and free_drive and track is MetroCity:
 		var city := track as MetroCity
-		if city.near_plaza_lookout(car.global_position):
+		if city.near_rail_entry(car.global_position):
+			if car.grounded and car.damage < 1.0 and car.linear_velocity.length() * 3.6 < 1.0:
+				_enter_city_rail(city)
+			else:
+				hud.show_message("PARK TO BOARD")
+		elif city.near_plaza_lookout(car.global_position):
 			toggle_pause()
 			hud.orbit_requested.emit(true)
 			hud.show_message("METRO PLAZA  ·  FINANCIAL CORE", 3.6)
@@ -1716,9 +1763,10 @@ func _toggle_siren() -> void:
 
 
 func _sync_responder() -> void:
-	var active := running and siren_on
+	var driving := running and city_rail == null
+	var active := driving and siren_on
 	car.set_beacons(active)
-	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, running and duty != null and duty.pump_on)
+	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, driving and duty != null and duty.pump_on)
 	hud.set_responder_controls(RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]), siren_on, siren_volume, siren_muted)
 
 
@@ -1773,6 +1821,11 @@ func _process(delta: float) -> void:
 		if _replay_playing:
 			_set_replay_time(_replay_time + delta)
 		return
+	if city_rail != null:
+		if not city_rail.paused:
+			(track as MetroCity).update_city(city_rail.camera.global_position, delta)
+		audio.soundscape.update_destination(&"" if city_rail.paused else &"metro_city", delta)
+		return
 	if flight != null:
 		var active := not flight.paused and not flight.crashed
 		var on_road := active and flight.uses_road_controls()
@@ -1808,7 +1861,10 @@ func _process(delta: float) -> void:
 				city.update_city(car.global_position, delta)
 				_update_metro_service(city, delta)
 				_update_metro_navigation(city, delta)
-				hud.set_repair_action("PANORAMA" if city.near_plaza_lookout(car.global_position) else "")
+				if city.near_rail_entry(car.global_position):
+					hud.set_repair_action("DRIVE METRO")
+				else:
+					hud.set_repair_action("PANORAMA" if city.near_plaza_lookout(car.global_position) else "")
 			elif track is SunlitRoom:
 				var room := track as SunlitRoom
 				room.update_exploration(car.global_position)
@@ -2031,6 +2087,9 @@ func start_run() -> void:
 
 
 func toggle_pause() -> void:
+	if city_rail != null:
+		city_rail.set_paused(not city_rail.paused)
+		return
 	if flight != null:
 		flight.set_paused(not flight.paused)
 		if flight.paused:
@@ -2070,6 +2129,9 @@ func toggle_pause() -> void:
 
 
 func restart_run() -> void:
+	if city_rail != null:
+		city_rail._restart()
+		return
 	if _is_postcard() and flight == null:
 		_start_postcard_attempt()
 		return
@@ -2213,7 +2275,7 @@ func _cycle_exterior() -> void:
 
 
 func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3) -> void:
-	if not running:
+	if not running or city_rail != null:
 		return
 	var effective_strength := strength
 	if track is SunlitRoom and target.is_in_group(&"driving_terrain") and normal.y > 0.7:
@@ -2456,7 +2518,7 @@ func _save_record() -> void:
 
 
 func _uses_road_gamepad() -> bool:
-	return running and free_drive and track is PortAlder and not OS.has_feature("mobile")
+	return running and city_rail == null and free_drive and track is PortAlder and not OS.has_feature("mobile")
 
 
 func _input(event: InputEvent) -> void:
@@ -2477,7 +2539,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
+	if city_rail == null and running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
 		toggle_pause()
 
 

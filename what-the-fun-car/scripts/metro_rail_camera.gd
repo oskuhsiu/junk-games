@@ -28,27 +28,29 @@ func setup(fade: ColorRect) -> void:
 func sample_clearance(network: RefCounted, camera: Camera3D, stock: Node3D, reverse: bool, chase_zoom: float, chase_offset: Vector3) -> void:
 	var leading: Transform3D = stock.tail_car.global_transform if reverse else stock.locomotive.global_transform
 	var trailing: Transform3D = stock.locomotive.global_transform if reverse else stock.tail_car.global_transform
-	var margin := APPROACH_MARGIN + (RELEASE_MARGIN if constrained else 0.0)
 	var occupied := false
-	var entrance: float = network.METRO_OVERPASS_START
-	var exit: float = network.METRO_OVERPASS_END
-	var closest := INF
-	var segments := ceili((network.rear_extent + network.front_extent) / 4.0)
-	for index in range(segments + 1):
-		var offset: float = lerpf(-network.rear_extent, network.front_extent, float(index) / segments)
-		var location: Vector2 = network.location_at(offset)
-		if int(location.x) == network.METRO_EDGE:
-			occupied = occupied or (location.y >= entrance - margin and location.y <= exit + margin)
-			closest = minf(closest, minf(absf(location.y - entrance), absf(location.y - exit)))
-	compression = 1.0 - smoothstep(APPROACH_MARGIN, 110.0, closest)
 	var normal_offset := Vector3(chase_offset.x, chase_offset.y, -chase_offset.z if reverse else chase_offset.z) * chase_zoom
-	var close_offset := Vector3(0.5, 4.6, -8.0 if reverse else 8.0)
-	chase_position = trailing * normal_offset.lerp(close_offset, compression)
-	var eye_metres: float = network.metro_mileage(chase_position)
-	var eye_frame: Transform3D = network.edge_frame(network.METRO_EDGE, eye_metres)
-	var local_eye := eye_frame.affine_inverse() * chase_position
-	var eye_in_corridor := absf(local_eye.x) < 5.0 and absf(local_eye.z) < 5.0 and local_eye.y > -1.0 and local_eye.y < 6.0
-	occupied = occupied or (eye_in_corridor and eye_metres >= entrance - margin and eye_metres <= exit + margin)
+	chase_position = trailing * normal_offset
+	if not network.is_single_line:
+		var margin := APPROACH_MARGIN + (RELEASE_MARGIN if constrained else 0.0)
+		var entrance: float = network.METRO_OVERPASS_START
+		var exit: float = network.METRO_OVERPASS_END
+		var closest := INF
+		var segments := ceili((network.rear_extent + network.front_extent) / 4.0)
+		for index in range(segments + 1):
+			var offset: float = lerpf(-network.rear_extent, network.front_extent, float(index) / segments)
+			var location: Vector2 = network.location_at(offset)
+			if int(location.x) == network.METRO_EDGE:
+				occupied = occupied or (location.y >= entrance - margin and location.y <= exit + margin)
+				closest = minf(closest, minf(absf(location.y - entrance), absf(location.y - exit)))
+		compression = 1.0 - smoothstep(APPROACH_MARGIN, 110.0, closest)
+		var close_offset := Vector3(0.5, 4.6, -8.0 if reverse else 8.0)
+		chase_position = trailing * normal_offset.lerp(close_offset, compression)
+		var eye_metres: float = network.metro_mileage(chase_position)
+		var eye_frame: Transform3D = network.edge_frame(network.METRO_EDGE, eye_metres)
+		var local_eye := eye_frame.affine_inverse() * chase_position
+		var eye_in_corridor := absf(local_eye.x) < 5.0 and absf(local_eye.z) < 5.0 and local_eye.y > -1.0 and local_eye.y < 6.0
+		occupied = occupied or (eye_in_corridor and eye_metres >= entrance - margin and eye_metres <= exit + margin)
 	var anchor := trailing.origin + Vector3.UP * 3.8
 	var focus := trailing.origin.lerp(leading.origin, 0.5) + Vector3.UP * 2.0
 	var space := camera.get_world_3d().direct_space_state

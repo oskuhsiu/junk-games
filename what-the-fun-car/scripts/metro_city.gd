@@ -4,6 +4,7 @@ const Roads = preload("res://scripts/metro_city_roads.gd")
 const CityLayout = preload("res://scripts/metro_city_layout.gd")
 const CityScenery = preload("res://scripts/metro_city_scenery.gd")
 const CityActors = preload("res://scripts/metro_city_actors.gd")
+const CityRail = preload("res://scripts/metro_city_rail.gd")
 const Guidance = preload("res://scripts/metro_city_guidance.gd")
 const Transit = preload("res://scripts/metro_city_transit.gd")
 
@@ -24,6 +25,7 @@ const OFF_ROUTE_DISTANCE := 14.0
 const LANDMARK_ARRIVAL_RADIUS := 18.0
 
 var actors: CityActors
+var elevated_rail: CityRail
 var guidance: Guidance
 var bus_service: Transit.BusService
 var taxi_service: Transit.TaxiService
@@ -50,6 +52,9 @@ func _ready() -> void:
 	CityScenery.localize_transit_signs(_transit_signs)
 	actors = CityActors.new()
 	add_child(actors)
+	elevated_rail = CityRail.new()
+	elevated_rail.name = "MetroCityRail"
+	add_child(elevated_rail)
 	_build_road_objects(CityLayout.roadwork_props())
 	if not for_flight:
 		bus_service = Transit.BusService.new()
@@ -114,9 +119,14 @@ func near_plaza_lookout(car_pos: Vector3) -> bool:
 	return Vector2(car_pos.x, car_pos.z).distance_to(Vector2(CityLayout.PLAZA_LOOKOUT.x, CityLayout.PLAZA_LOOKOUT.z)) <= LOOKOUT_RADIUS
 
 
+func near_rail_entry(car_pos: Vector3) -> bool:
+	return car_pos.y < 3.0 and CityLayout.RAIL_ENTRY.grow(1.8).has_point(Vector2(car_pos.x, car_pos.z))
+
+
 func update_city(player_pos: Vector3, delta: float) -> void:
 	if actors != null:
 		actors.step_city(delta, player_pos)
+	elevated_rail.step_automatic(delta)
 
 
 func configure_vehicle(vehicle_id: String) -> void:
@@ -405,6 +415,7 @@ func reset_road_props() -> void:
 	super.reset_road_props()
 	if actors != null:
 		actors.reset_actors()
+		elevated_rail.reset_automatic()
 	if guidance != null:
 		clear_navigation_target()
 		route_assist_enabled = true

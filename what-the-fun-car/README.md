@@ -48,10 +48,11 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
 - **Sunlit Room** is a giant-scale indoor bedroom with five zones (Block Canyon, Carpet Meadow, Book Mountain Ruins, Under-Desk Valley and Sunlit Windowsill), ten golden relics, climbable wooden ruler ramps, and a panoramic windowsill lookout.
-- **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. The commuter train runs above Transit Quarter, and **Panorama** at Metro Plaza opens Photo Mode.
+- **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. **Panorama** at Metro Plaza opens Photo Mode.
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Stop in a yellow bay to let passengers off and board automatically. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
   - **Route Assist** shows road arrows, a minimap path and turn prompts. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle.
+  - Park in the **Metro Driver Entry** bay at Central Terminal and choose **Drive Metro** or press **F**. Serve five elevated stations from West End to East Shore. Use **Switch Ends** at a terminus to drive back. **Pause → Return to Road** brings you back to the parked car while the train resumes automatic service.
 - **Alder Vale Railway** starts on Orchard Lane. Follow the road over Orchard Gully Bridge and through Apple Mill Tunnel to the Sunbrook Road crossing. At either crossing, wait behind the stop line while the lights flash or the gates are down. Use **Pause → Restart** to return to Orchard Lane with the same vehicle.
 
 Choose **Ridge Ascent** or **Meadow Run** from the Free Drive map picker to take the Rally Pickup through timed gates. Park the whole pickup inside the finish lines to set a time. In desktop Port Alder Free Drive, a standard controller uses the left stick to steer, the right trigger for throttle and the left trigger to brake.
@@ -209,6 +210,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/alder_rail_road_traffic_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/alder_rail_bridge_tunnel_smoke.gd
 godot --headless --path . --script res://tests/rail_service_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_rail_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```

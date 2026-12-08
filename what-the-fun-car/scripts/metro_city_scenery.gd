@@ -1087,46 +1087,94 @@ func _build_alley_details() -> void:
 func _build_viaduct() -> void:
 	var vz := Layout.VIADUCT_Z
 	var vy := Layout.VIADUCT_Y
-	var length := Layout.VIADUCT_LENGTH
-	_batch_box("viaduct_deck", Color("9a9c99"), Vector3(0.0, vy, vz), Vector3(length, 1.35, 8.6))
+	var rail_y := Layout.TRACK_Y
+	var length := Layout.VIADUCT_EAST - Layout.VIADUCT_WEST
+	var midpoint := (Layout.VIADUCT_WEST + Layout.VIADUCT_EAST) * 0.5
+	var viaduct := Node3D.new()
+	viaduct.name = "MetroViaduct"
+	_root.add_child(viaduct)
+	_solid_box(viaduct, "Deck", Vector3(midpoint, vy, vz), Vector3(length, 1.35, 8.6), "viaduct_deck", Color("9a9c99"))
+	for x in range(int(Layout.VIADUCT_WEST) + 1, int(Layout.VIADUCT_EAST), 2):
+		_batch_box("viaduct_sleeper", CHARCOAL, Vector3(x, rail_y - 0.14, vz), Vector3(0.26, 0.09, 2.28))
 	for side: float in [-1.0, 1.0]:
-		_batch_box("steel", STEEL, Vector3(0.0, vy + 1.05, vz + side * 4.1), Vector3(length, 0.85, 0.32))
-		_batch_box("charcoal", CHARCOAL, Vector3(0.0, vy + 0.78, vz + side * 1.15), Vector3(length, 0.14, 0.16))
-	var terminal := Node3D.new()
-	terminal.name = "CentralTerminal"
-	_root.add_child(terminal)
-	_batch_box("teal_roof", TEAL, Vector3(0.0, vy + 6.3, vz), Vector3(72.0, 0.6, 15.0))
-	_batch_box("terminal_platform", CREAM, Vector3(0.0, vy + 0.8, vz - 6.0), Vector3(76.0, 0.5, 3.2))
-	_batch_box("terminal_platform", CREAM, Vector3(0.0, vy + 0.8, vz + 6.0), Vector3(76.0, 0.5, 3.2))
-	for x: float in [-32.0, -16.0, 0.0, 16.0, 32.0]:
-		for side: float in [-1.0, 1.0]:
-			_batch_box("steel", STEEL, Vector3(x, vy + 3.5, vz + side * 6.2), Vector3(0.45, 5.4, 0.45))
-	_solid_box(terminal, "TerminalConcourse", Vector3(0.0, 5.0, -390.0), Vector3(54.0, 10.0, 22.0), "terminal_white", Color("dbd9cb"))
-	_batch_box("terminal_glass", GLASS, Vector3(0.0, 4.4, -378.85), Vector3(45.0, 6.0, 0.15))
-	_batch_box("teal_roof", TEAL, Vector3(0.0, 10.5, -390.0), Vector3(59.0, 0.6, 25.0))
-	var sign := Label3D.new()
-	sign.name = "TerminalName"
-	sign.text = "CENTRAL TERMINAL"
-	sign.font = AppLocale.title_font()
-	sign.font_size = 68
-	sign.pixel_size = 0.035
-	sign.position = Vector3(0.0, 8.4, -378.6)
-	sign.modulate = GOLD
-	sign.outline_size = 0
-	sign.visibility_range_end = 220.0
-	terminal.add_child(sign)
-	_transit_signs[sign] = sign.text
+		_batch_box("steel", STEEL, Vector3(midpoint, vy + 1.05, vz + side * 4.1), Vector3(length, 0.85, 0.32))
+		_batch_box("viaduct_rail", Color("a3adae"), Vector3(midpoint, rail_y - 0.065, vz + side * 0.7175), Vector3(length, 0.13, 0.11))
+	for station: Array in Layout.RAIL_STATIONS:
+		_build_rail_platform(viaduct, station[0], station[1], station[2])
 	var piers := Node3D.new()
 	piers.name = "MetroViaductPiers"
 	_root.add_child(piers)
-	for i in range(21):
-		var x := -420.0 + float(i) * 42.0
+	for x in range(int(Layout.VIADUCT_WEST) + 20, int(Layout.VIADUCT_EAST) - 10, 42):
 		for side: float in [-1.0, 1.0]:
 			var point := Vector2(x, vz + side * 15.0)
 			if float(Roads.distance_to_roads(point).dist_asphalt) < 2.2 or Layout.curb_reserved(point, 2.0):
 				continue
-			_solid_box(piers, "ViaductPier_%02d_%d" % [i, int(side)], Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
+			_solid_box(piers, "ViaductPier_%d_%d" % [x, int(side)], Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
 			_batch_box("viaduct_deck", Color("9a9c99"), Vector3(point.x, vy - 1.0, vz + side * 8.0), Vector3(3.0, 1.3, 15.5))
+
+	var terminal := Node3D.new()
+	terminal.name = "CentralTerminal"
+	_root.add_child(terminal)
+	_solid_box(terminal, "TerminalConcourse", Vector3(0.0, 5.0, -390.0), Vector3(54.0, 10.0, 22.0), "terminal_white", Color("dbd9cb"))
+	_batch_box("terminal_glass", GLASS, Vector3(0.0, 4.4, -378.85), Vector3(45.0, 6.0, 0.15))
+	_batch_box("teal_roof", TEAL, Vector3(0.0, 10.5, -390.0), Vector3(59.0, 0.6, 25.0))
+	_batch_box("terminal_white", Color("dbd9cb"), Vector3(0.0, rail_y + 0.72, -371.0), Vector3(6.6, 0.52, 24.0))
+	for side: float in [-1.0, 1.0]:
+		_batch_box("terminal_glass", GLASS, Vector3(side * 3.22, rail_y + 1.5, -371.0), Vector3(0.16, 1.45, 24.0))
+	var entry := Layout.RAIL_ENTRY
+	var bay := entry.get_center()
+	_batch_box("metro_entry_pavement", CHARCOAL, Vector3(bay.x, 0.097, bay.y), Vector3(entry.size.x, 0.014, entry.size.y))
+	for side: float in [-1.0, 1.0]:
+		_batch_box("metro_entry_gold", GOLD, Vector3(bay.x + side * (entry.size.x * 0.5 - 0.1), 0.113, bay.y), Vector3(0.18, 0.015, entry.size.y))
+		_batch_box("metro_entry_gold", GOLD, Vector3(bay.x, 0.113, bay.y + side * (entry.size.y * 0.5 - 0.1)), Vector3(entry.size.x, 0.015, 0.18))
+	_rail_sign(terminal, "TerminalName", "CENTRAL TERMINAL", Vector3(0.0, 8.4, -378.6), 0.035)
+	_batch_box("terminal_driver_entry", TEAL, Vector3(0.0, 4.75, -378.5), Vector3(18.0, 2.15, 0.32))
+	_rail_sign(terminal, "MetroDriverEntry", "METRO DRIVER ENTRY", Vector3(0.0, 4.75, -378.31), 0.021)
+
+
+func _build_rail_platform(parent: Node3D, id: String, label: String, x: float) -> void:
+	var station := Node3D.new()
+	station.name = id.to_pascal_case() + "Platforms"
+	parent.add_child(station)
+	var floor_y := Layout.TRACK_Y + Layout.PLATFORM_HEIGHT
+	var vz := Layout.VIADUCT_Z
+	var length := Layout.PLATFORM_LENGTH
+	var width := Layout.PLATFORM_WIDTH
+	var edge := Layout.PLATFORM_EDGE
+	for side: float in [-1.0, 1.0]:
+		var platform_z := vz + side * (edge + width * 0.5)
+		var outbound := x + Layout.TRAIN_STOP_OFFSET + 6.0
+		var inbound := x + Layout.TRAIN_STOP_OFFSET - 42.5
+		_solid_box(station, "PlatformNorth" if side < 0.0 else "PlatformSouth", Vector3(x, floor_y - 0.31, platform_z), Vector3(length, 0.62, width), "terminal_platform", CREAM)
+		_batch_box("platform_safety_edge", GOLD, Vector3(x, floor_y + 0.012, vz + side * (edge + 0.2)), Vector3(length, 0.025, 0.36))
+		for mark: float in [inbound, outbound]:
+			_batch_box("platform_stop_line", TEAL, Vector3(mark, floor_y + 0.018, platform_z), Vector3(0.26, 0.03, width - 0.85))
+		var outer_z := vz + side * (edge + width - 0.22)
+		_batch_box("rail_platform_wall", STEEL, Vector3(x, floor_y + 0.53, outer_z), Vector3(length, 1.06, 0.15))
+		_batch_box("teal_roof", TEAL, Vector3(x, floor_y + 3.95, platform_z + side * 0.32), Vector3(64.0, 0.4, width - 0.25))
+		for offset: float in [-30.0, -15.0, 15.0, 30.0]:
+			_batch_box("steel", STEEL, Vector3(x + offset, floor_y + 1.85, outer_z), Vector3(0.34, 3.7, 0.34))
+		_batch_box("rail_platform_sign", INK, Vector3(x, floor_y + 2.75, outer_z), Vector3(17.0, 1.32, 0.18))
+		for face: float in [-1.0, 1.0]:
+			var sign := _rail_sign(station, "StationName", label.to_upper(), Vector3(x, floor_y + 2.75, outer_z + face * 0.11), 0.015)
+			if face < 0.0:
+				sign.rotation.y = PI
+
+
+func _rail_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float) -> Label3D:
+	var sign := Label3D.new()
+	sign.name = sign_name
+	sign.text = caption
+	sign.font = AppLocale.title_font()
+	sign.font_size = 68
+	sign.pixel_size = pixel_size
+	sign.position = at
+	sign.modulate = GOLD
+	sign.outline_size = 0
+	sign.visibility_range_end = 220.0
+	parent.add_child(sign, true)
+	_transit_signs[sign] = caption
+	return sign
 
 
 func _build_perimeter_barriers() -> void:

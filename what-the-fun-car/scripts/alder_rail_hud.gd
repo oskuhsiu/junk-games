@@ -50,6 +50,7 @@ class Throttle extends Control:
 const RailMap := preload("res://scripts/rail_network_map.gd")
 
 var _train_id := 0
+var fixed_service := false
 var _train_buttons: Array[Button] = []
 var _crossing_states: Array = []
 var _network: RefCounted
@@ -134,6 +135,7 @@ func _ready() -> void:
 	_zoom_in = _button(_deck, "ZoomIn", "+", Vector2(61, 42), CREAM, INK, 26, zoom_in_requested)
 	_pause = _button(_deck, "Pause", "PAUSE", Vector2(97, 48), CREAM, INK, 22, pause_requested)
 	_points = _button(_deck, "Points", "POINTS  ⇄", Vector2(220, 65), GOLD, INK, 33, points_requested)
+	_points.visible = not fixed_service
 	_reverse_button = _button(_deck, "ReverseDirection", "SWITCH ENDS", Vector2(220, 52), TEAL, INK, 25, reverse_requested)
 	_horn = _button(_deck, "Horn", "HORN", Vector2(128, 52), CREAM, INK, 25, horn_requested)
 	_throttle = Throttle.new()
@@ -205,13 +207,13 @@ func _build_pause() -> void:
 	_pause_layer.add_child(dim)
 	_pause_card = Panel.new()
 	_pause_card.name = "PauseCard"
-	var train_space := 68.0
+	var train_space := 0.0 if fixed_service else 68.0
 	_pause_card.size = Vector2(408, 482.0 + train_space)
 	_pause_card.add_theme_stylebox_override("panel", _style(CREAM))
 	_pause_layer.add_child(_pause_card)
 	_label(_pause_card, "ALL STOP", Rect2(23, 20, 362, 96), 81, INK, true)
 	var train_node_names := ["TrainAlder27", "TrainPuyuma", "TrainTaroko", "TrainEMU3000", "TrainMetro"]
-	for train_id in Stock.train_count():
+	for train_id in (0 if fixed_service else Stock.train_count()):
 		var spec: Dictionary = Stock.train_spec(train_id)
 		var button := Button.new()
 		button.name = train_node_names[train_id]
@@ -231,7 +233,9 @@ func _build_pause() -> void:
 	restart.position = Vector2(28, 207.0 + train_space)
 	var center := _button(_pause_card, "CenterView", "CENTRE VIEW", Vector2(352, 60), TEAL, INK, 30, center_requested)
 	center.position = Vector2(28, 282.0 + train_space)
-	var garage := _button(_pause_card, "Garage", "GARAGE", Vector2(352, 60), INK, CREAM, 31, garage_requested)
+	var exit_name := "ReturnToRoad" if fixed_service else "Garage"
+	var exit_caption := "RETURN TO ROAD" if fixed_service else "GARAGE"
+	var garage := _button(_pause_card, exit_name, exit_caption, Vector2(352, 60), INK, CREAM, 31, garage_requested)
 	garage.position = Vector2(28, 357.0 + train_space)
 	_pause_message = _label(_pause_card, "", Rect2(28, 435.0 + train_space, 352, 29), 21, INK)
 	_pause_message.name = "PauseMessage"
@@ -272,7 +276,7 @@ func _build_map() -> void:
 	_map_card.add_child(_map_legend)
 	_map_close = _button(_map_card, "CloseMap", "CLOSE MAP", Vector2(170, 46), CREAM, INK, 23, map_requested)
 	_map_key = _label(_map_card, "", Rect2(20, 0, 750, 24), 15, TEAL)
-	_map_key.text = "── 地面 / Surface    - - 地下 / Underground    ∩ 洞口 / Portal    ● 終點 / Terminal"
+	_map_key.text = "── 高架 / Elevated    ● 終點 / Terminal" if fixed_service else "── 地面 / Surface    - - 地下 / Underground    ∩ 洞口 / Portal    ● 終點 / Terminal"
 	_map_layer.hide()
 
 func _layout_map(view: Vector2) -> void:
@@ -293,12 +297,12 @@ func _layout_map(view: Vector2) -> void:
 func _populate_legend() -> void:
 	for child in _map_legend.get_children():
 		child.free()
-	var shuttle: bool = not _network.shuttle_id.is_empty()
+	var route: Dictionary = _network.shuttle_definition(_network.shuttle_id) if not _network.shuttle_id.is_empty() else {}
 	var row_height: float = minf(38.0, _map_legend.size.y / _network.stations.size())
 	for index in _network.stations.size():
 		var station = _network.stations[index]
 		var y: float = index * row_height
-		var active: bool = shuttle and station.id in _network.SHUTTLES[_network.shuttle_id].stops
+		var active: bool = not route.is_empty() and station.id in route.stops
 		var color := GOLD if active else CREAM
 		_label(_map_legend, str(index + 1), Rect2(0, y, 30, row_height), 19, color)
 		var english := String(station.label)
@@ -394,7 +398,7 @@ func _layout() -> void:
 	_throttle.position = Vector2(view.x - 152, view.y - 350)
 	_door.position = _brake.position + Vector2(0, _brake.size.y + 8)
 	_points.position = Vector2(view.x - 244, view.y - 455)
-	_reverse_button.position = Vector2(view.x - 244, view.y - 515)
+	_reverse_button.position = Vector2(view.x - 244, view.y - (445 if fixed_service else 515))
 	_horn.position = Vector2(34, pedal_y - 72)
 	_deck.get_node("SpeedBoard").position = Vector2(view.x * 0.5 - 85, view.y - 130)
 	_message.position = Vector2(view.x * 0.5 - 325, 190)
@@ -434,8 +438,8 @@ func set_train(train_id: int) -> void:
 func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Dictionary, train_pose: Transform3D, next_station: Dictionary) -> void:
 	_speed.text = str(roundi(absf(speed_kph)))
 	var shuttle: bool = not _network.shuttle_id.is_empty()
-	var current_name: String = _network.EDGE_NAMES[current_edge]
-	_current_line.text = AppLocale.t(_network.SHUTTLES[_network.shuttle_id].name) if shuttle else AppLocale.t(current_name)
+	var current_name: String = _network.shuttle_definition(_network.shuttle_id).name if shuttle else _network.EDGE_NAMES[current_edge]
+	_current_line.text = AppLocale.t(current_name)
 	if not upcoming.is_empty():
 		var branch: String = _network.EDGE_NAMES[int(upcoming.branch)]
 		_current_line.text = "%s · %d m" % [AppLocale.t(branch), roundi(upcoming.distance)]

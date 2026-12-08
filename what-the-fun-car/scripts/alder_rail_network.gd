@@ -55,6 +55,7 @@ const SHUTTLES := {
 	"cross_vale": {"name": "Cross-Vale Shuttle", "edges": [0, 2, METRO_EDGE, 14, 6], "stops": ["alder"] + UNDERGROUND_STOPS + ["east"]},
 	"surface": {"name": "Surface Shuttle", "edges": [0, 1, 3, 4, 6], "stops": ["alder", "orchard", "sunbrook", "meadow", "east"]}
 }
+const SINGLE_LINE_SHUTTLE := "line"
 
 class Station:
 	var id: String
@@ -112,9 +113,20 @@ var _route: Array[int] = []
 var _index := 0
 var _distance := 0.0
 var _diamonds: Array[Dictionary] = []
+var _single_line_shuttle: Dictionary
+var is_single_line: bool:
+	get:
+		return not _single_line_shuttle.is_empty()
 
 
-func _init() -> void:
+func _init(line: Curve3D = null, stops: Array[Station] = [], line_name := "") -> void:
+	if line != null:
+		curves.append(line)
+		lengths.append(line.get_baked_length())
+		stations.assign(stops)
+		_single_line_shuttle = {"name": line_name, "edges": [0], "stops": shuttle_station_ids("")}
+		configure(stations[0].id, SINGLE_LINE_SHUTTLE)
+		return
 	var waypoints: Array[Array] = [
 		[Vector2(-1150, 0)],
 		[Vector2(-540, 515)],
@@ -207,7 +219,6 @@ func _init() -> void:
 
 
 func configure(start_id: String, selected_shuttle: String) -> void:
-	assert(selected_shuttle.is_empty() or SHUTTLES.has(selected_shuttle))
 	var allowed := shuttle_station_ids(selected_shuttle)
 	_start_id = allowed[0] if start_id.is_empty() else start_id
 	assert(_start_id in allowed)
@@ -229,9 +240,15 @@ func shuttle_station_ids(id: String) -> Array[String]:
 		for station in stations:
 			result.append(station.id)
 	else:
-		assert(SHUTTLES.has(id))
-		result.assign(SHUTTLES[id].stops)
+		result.assign(shuttle_definition(id).stops)
 	return result
+
+
+func shuttle_definition(id: String) -> Dictionary:
+	if is_single_line:
+		assert(id == SINGLE_LINE_SHUTTLE)
+		return _single_line_shuttle
+	return SHUTTLES[id]
 
 
 func reset() -> void:
@@ -241,7 +258,7 @@ func reset() -> void:
 		_route.assign([station.edge])
 		_index = 0
 	else:
-		_route.assign(SHUTTLES[shuttle_id].edges)
+		_route.assign(shuttle_definition(shuttle_id).edges)
 		_index = _route.find(station.edge)
 	_distance = station.stop_m
 	_reserve_footprint()
@@ -250,7 +267,7 @@ func reset() -> void:
 func remaining_to_terminal(reverse: bool) -> float:
 	if shuttle_id.is_empty():
 		return INF
-	var route: Dictionary = SHUTTLES[shuttle_id]
+	var route := shuttle_definition(shuttle_id)
 	var stop_ids: Array = route.stops
 	var terminal := station_for_id(stop_ids[0] if reverse else stop_ids.back())
 	var target := terminal.stop_m
@@ -316,7 +333,7 @@ func edge_frame(edge: int, distance: float) -> Transform3D:
 	var curve := curves[edge]
 	var position := curve.sample_baked(distance)
 	var tangent: Vector3
-	if distance == 0.0 or distance == lengths[edge]:
+	if not is_single_line and (distance == 0.0 or distance == lengths[edge]):
 		var point := EDGE_START[edge] if distance == 0.0 else EDGE_END[edge]
 		var direction := JUNCTION_TANGENTS[point]
 		tangent = Vector3(direction.x, 0.0, direction.y)
@@ -347,7 +364,7 @@ func upcoming(reverse: bool) -> Dictionary:
 	return {}
 
 
-func next_station(reverse: bool) -> Dictionary:
+func next_station(reverse: bool, departed_station_id := "") -> Dictionary:
 	var edge := _route[_index]
 	var route_index := _index
 	var distance := 0.0
@@ -358,7 +375,7 @@ func next_station(reverse: bool) -> Dictionary:
 		var nearest: Station
 		var nearest_distance := INF
 		for station in stations:
-			if station.edge != edge or station.id not in allowed:
+			if station.edge != edge or station.id not in allowed or station.id == departed_station_id:
 				continue
 			var ahead := position - station.stop_m if reverse else station.stop_m - position
 			if ahead > 0.001 and ahead < nearest_distance:

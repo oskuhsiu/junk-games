@@ -1946,7 +1946,7 @@ func set_market_caption(active: bool) -> void:
 	_market_caption.visible = active
 
 func set_repair_action(action: String) -> void:
-	var caption := action
+	var caption := AppLocale.t(action)
 	if not action.is_empty() and not OS.has_feature("mobile"):
 		caption += "  /  F"
 	if _work_button.text == caption:

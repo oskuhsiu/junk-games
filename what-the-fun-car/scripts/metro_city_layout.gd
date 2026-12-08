@@ -8,7 +8,22 @@ const BOUNDS := Roads.BOUNDS
 const WRECK_OBSTACLE_MASK := 4
 const VIADUCT_Z := Roads.VIADUCT_Z
 const VIADUCT_Y := 10.6
-const VIADUCT_LENGTH := 880.0
+const VIADUCT_WEST := -744.0
+const VIADUCT_EAST := 920.0
+const TRACK_Y := VIADUCT_Y + 0.84
+const PLATFORM_LENGTH := 76.0
+const PLATFORM_EDGE := 1.58
+const PLATFORM_WIDTH := 4.0
+const PLATFORM_HEIGHT := 0.98
+const TRAIN_STOP_OFFSET := 18.0
+const RAIL_ENTRY := Rect2(-22.0, -375.6, 44.0, 10.0)
+const RAIL_STATIONS := [
+	["west_end", "West End", -654.0],
+	["uptown_park", "Uptown Park", -260.0],
+	["central_terminal", "Central Terminal", 0.0],
+	["museum_avenue", "Museum Avenue", 312.0],
+	["east_shore", "East Shore", 820.0],
+]
 const LANDING_RUN := Rect2(50.0, 40.0, 20.0, 180.0)
 const AIRFIELD_RUN := Rect2(-70.0, 55.0, 20.0, 170.0)
 const SPAWN := Vector3(62.4, 0.76, 112.0)
@@ -58,6 +73,8 @@ static var _pedestrians: Array[Dictionary] = []
 
 
 static func curb_reserved(point: Vector2, padding := 0.0) -> bool:
+	if RAIL_ENTRY.grow(padding).has_point(point):
+		return true
 	if LANDING_RUN.grow(padding + 0.01).has_point(point) or AIRFIELD_RUN.grow(padding + 0.01).has_point(point):
 		return true
 	if point.distance_to(Vector2(SPAWN.x, SPAWN.z)) < 18.0 + padding or point.distance_to(Vector2(AIRFIELD_SPAWN.x, AIRFIELD_SPAWN.z)) < 22.0 + padding:
@@ -74,6 +91,10 @@ static func curb_reserved(point: Vector2, padding := 0.0) -> bool:
 static func landmark_reserved(point: Vector2, padding := 0.0) -> bool:
 	if PLAZA.grow(padding).has_point(point) or MUSEUM_PLAZA.grow(padding).has_point(point) or TERMINAL_HALL.grow(padding).has_point(point):
 		return true
+	for station: Array in RAIL_STATIONS:
+		var platform := Rect2(float(station[2]) - PLATFORM_LENGTH * 0.5, VIADUCT_Z - 6.0, PLATFORM_LENGTH, 12.0)
+		if platform.grow(padding).has_point(point):
+			return true
 	if point.distance_to(Roads.CIVIC_CENTER) < 34.0 + padding:
 		return true
 	if ((point - Roads.PARK_CENTER) / (Roads.PARK_RADII + Vector2.ONE * padding)).length_squared() < 0.96:

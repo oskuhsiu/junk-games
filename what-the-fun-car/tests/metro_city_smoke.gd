@@ -832,29 +832,20 @@ func _verify_districts_plaza_and_train() -> bool:
 	await process_frame
 	game.start_run()
 	await _frames(4)
-	var train_x0 := city.actors.train_root.position.x
+	var rail := city.elevated_rail
+	rail.reset_automatic()
+	var train_x0 := rail.stock.locomotive.position.x
 	for _i in range(120):
-		city.actors.step_city(1.0 / 60.0, Vector3(999.0, 0.0, 999.0))
-	_check(absf(city.actors.train_root.position.x - train_x0) > 10.0, "Elevated metro train glides across northern viaduct")
-	_check(is_equal_approx(city.actors.train_root.position.z, -355.0), "Elevated train uses the extended northern corridor")
-	city.actors._train_x = 409.0
-	city.actors._train_dir = 1.0
-	city.actors._train_dwell = 0.0
-	city.actors._update_train(1.0)
-	_check(city.actors._train_x == 410.0 and city.actors._train_dir == -1.0, "Elevated train reverses at the eastern end of its extended range")
-	city.actors._train_x = -409.0
-	city.actors._train_dir = -1.0
-	city.actors._train_dwell = 0.0
-	city.actors._update_train(1.0)
-	_check(city.actors._train_x == -410.0 and city.actors._train_dir == 1.0, "Elevated train reverses at the western end of its extended range")
-	city.actors._train_x = -1.0
-	city.actors._train_dir = 1.0
-	city.actors._train_dwell = 0.0
-	city.actors._update_train(0.1)
-	city.actors._update_train(1.0)
-	_check(city.actors._train_x == 0.0 and city.actors._train_dwell > 1.0, "Elevated train pauses at Central Terminal")
-	city.actors._train_x = 8.0
-	city.actors.train_root.position.x = 8.0
+		city.update_city(Vector3(999.0, 0.0, 999.0), 1.0 / 60.0)
+	_check(absf(rail.stock.locomotive.position.x - train_x0) > 10.0, "Elevated metro train glides across northern viaduct")
+	_check(is_equal_approx(rail.stock.locomotive.position.z, -355.0), "Elevated train uses the extended northern corridor")
+	var central := rail.network.station_for_id("central_terminal").stop_m
+	for _i in range(480):
+		rail.step_automatic(1.0 / 60.0)
+		if rail.speed_mps == 0.0:
+			break
+	rail.step_automatic(1.0)
+	_check(is_equal_approx(rail.network.location_at().y, central) and rail.speed_mps == 0.0, "Elevated train pauses at Central Terminal")
 	await _place_at(Vector3(24.0, 0.76, -355.0), 0.35)
 	await _capture("08-transit-viaduct-train")
 	await _capture_overview()

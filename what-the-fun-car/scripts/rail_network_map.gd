@@ -71,13 +71,13 @@ func _project_lines() -> void:
 		return
 	var padding := 40.0 if detailed else 17.0
 	var available := size - Vector2.ONE * padding * 2.0
-	projection_scale = minf(available.x / bounds.size.x, available.y / bounds.size.y)
+	projection_scale = minf(available.x / maxf(1.0, bounds.size.x), available.y / maxf(1.0, bounds.size.y))
 	projection_origin = size * 0.5 - bounds.get_center() * projection_scale
 	projected_lines.clear()
 	for line in world_lines:
 		projected_lines.append(_project_line(line))
 	var shuttle: bool = not network.shuttle_id.is_empty()
-	var route: Dictionary = network.SHUTTLES[network.shuttle_id] if shuttle else {}
+	var route: Dictionary = network.shuttle_definition(network.shuttle_id) if shuttle else {}
 	var tunnel_line := PackedVector2Array()
 	for segment in _segments:
 		var line := _project_line(segment.line)
@@ -93,7 +93,7 @@ func _project_lines() -> void:
 			if last > first:
 				segment.highlight = _project_line(_sample(network.curves[segment.edge], first, last), segment.underground)
 	point_positions.clear()
-	for index in network.JUNCTIONS.size():
+	for index in network.selected.size():
 		var world: Vector3 = network.junction_position(index)
 		point_positions.append(map_point(Vector2(world.x, world.z)))
 	station_positions.clear()
@@ -102,9 +102,10 @@ func _project_lines() -> void:
 		var point := map_point(Vector2(frame.origin.x, frame.origin.z))
 		station_positions.append(point)
 	_portals.clear()
-	for metres: float in [network.PORTAL_IN, network.PORTAL_OUT]:
-		var frame: Transform3D = network.edge_frame(network.METRO_EDGE, metres)
-		_portals.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
+	if not network.is_single_line:
+		for metres: float in [network.PORTAL_IN, network.PORTAL_OUT]:
+			var frame: Transform3D = network.edge_frame(network.METRO_EDGE, metres)
+			_portals.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
 	_markers.clear()
 	for index in station_positions.size():
 		var point := station_positions[index]
@@ -145,6 +146,7 @@ func _draw() -> void:
 	if network == null:
 		return
 	var shuttle: bool = not network.shuttle_id.is_empty()
+	var stops: Array = network.shuttle_definition(network.shuttle_id).stops if shuttle else []
 	for segment in _segments:
 		var color := TEAL if segment.edge == current_edge else Color("778986")
 		_draw_segment(segment.projected, segment.underground, color, 1.7)
@@ -165,10 +167,7 @@ func _draw() -> void:
 	for index in station_positions.size():
 		var point := station_positions[index]
 		var station = network.stations[index]
-		var endpoint := false
-		if shuttle:
-			var stops: Array = network.SHUTTLES[network.shuttle_id].stops
-			endpoint = station.id == stops.front() or station.id == stops.back()
+		var endpoint: bool = shuttle and (station.id == stops.front() or station.id == stops.back())
 		var tint := CORAL if endpoint else (GOLD if station.id == next_station_id else CREAM)
 		draw_rect(Rect2(point - Vector2(4, 4), Vector2(8, 8)), INK)
 		draw_circle(point, 3.0, tint)

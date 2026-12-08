@@ -43,10 +43,12 @@ var drive_notch := 0
 var service := Service.new()
 var metro_camera: MetroCamera
 var metro_atmosphere: MetroAtmosphere
+var _cab_layer: CanvasLayer
 var _train_spec: Dictionary
 var _people: Dictionary[int, Node3D] = {}
 var _pinch_contacts: Dictionary[int, Vector2] = {}
 var _braking := false
+var _departed_station_id := ""
 
 
 func _ready() -> void:
@@ -63,26 +65,33 @@ func _ready() -> void:
 	add_child(crossings)
 	crossings.build(network)
 	select_train(train_id)
+	_build_cab()
+	_restart()
+
+
+func _build_cab() -> void:
 	camera = Camera3D.new()
 	camera.name = "TrainCamera"
 	camera.near = 0.07
 	camera.far = 3200.0
 	add_child(camera)
 	camera.make_current()
-	var layer := CanvasLayer.new()
-	add_child(layer)
+	_cab_layer = CanvasLayer.new()
+	add_child(_cab_layer)
 	var fade := ColorRect.new()
 	fade.name = "MetroCameraFade"
-	layer.add_child(fade)
+	_cab_layer.add_child(fade)
 	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	metro_camera = MetroCamera.new()
 	metro_camera.setup(fade)
-	metro_atmosphere = MetroAtmosphere.new()
-	add_child(metro_atmosphere)
-	metro_atmosphere.setup(camera)
+	if not network.is_single_line:
+		metro_atmosphere = MetroAtmosphere.new()
+		add_child(metro_atmosphere)
+		metro_atmosphere.setup(camera)
 	hud = RailHud.new()
-	layer.add_child(hud)
-	hud.setup(network, crossings.crossings)
+	hud.fixed_service = network.is_single_line
+	_cab_layer.add_child(hud)
+	hud.setup(network, crossings.crossings if crossings != null else [])
 	hud.set_train(train_id)
 	hud.notch_requested.connect(set_drive_notch)
 	hud.door_requested.connect(_toggle_doors)
@@ -95,9 +104,9 @@ func _ready() -> void:
 	hud.pause_requested.connect(_pause)
 	hud.restart_requested.connect(_restart)
 	hud.center_requested.connect(_centre_view)
-	hud.train_requested.connect(select_train)
+	if not network.is_single_line:
+		hud.train_requested.connect(select_train)
 	hud.garage_requested.connect(func() -> void: garage_requested.emit())
-	_restart()
 
 
 func _physics_process(delta: float) -> void:
@@ -136,9 +145,10 @@ func _physics_process(delta: float) -> void:
 	var earned := service.advance(delta)
 	_sync_train(earned)
 	_refresh_chase()
-	crossings.listener_position = camera.global_position
-	crossings.enclosure = metro_atmosphere.enclosure
-	crossings.update_crossings(delta, network, speed_mps, reverse, not paused)
+	if crossings != null:
+		crossings.listener_position = camera.global_position
+		crossings.enclosure = metro_atmosphere.enclosure
+		crossings.update_crossings(delta, network, speed_mps, reverse, not paused)
 
 
 func _process(delta: float) -> void:
@@ -156,18 +166,26 @@ func _process(delta: float) -> void:
 		metro_camera.update(delta, cab_view)
 		_update_camera()
 		_sync_zoom_hud()
+	_update_rail_audio(delta)
+
+
+func _update_rail_audio(delta: float, immediate := false) -> void:
 	var in_cab := _cab_active()
-	metro_atmosphere.update(delta, camera.global_position, network, speed_mps, not paused, false, in_cab)
-	crossings.enclosure = metro_atmosphere.enclosure
-	stock.update_audio(speed_mps, not paused, metro_atmosphere.enclosure, metro_atmosphere.consist_coverage, _braking, in_cab, delta)
+	if metro_atmosphere != null:
+		metro_atmosphere.update(delta, camera.global_position, network, speed_mps, not paused, immediate, in_cab)
+		crossings.enclosure = metro_atmosphere.enclosure
+		stock.update_audio(speed_mps, not paused, metro_atmosphere.enclosure, metro_atmosphere.consist_coverage, _braking, in_cab, delta)
+	else:
+		stock.update_audio(speed_mps, not paused, 0.0, 0.0, _braking, in_cab, delta)
 
 
 func _sync_train(earned: int = 0) -> void:
 	stock.update_pose(network, speed_mps)
 	var points := network.upcoming(reverse)
-	var next := network.next_station(reverse)
-	landscape.update_points(network, points.get("id", -1))
-	landscape.update_stop_lines(network, reverse)
+	var next := network.next_station(reverse, _departed_station_id)
+	if landscape != null:
+		landscape.update_points(network, points.get("id", -1))
+		landscape.update_stop_lines(network, reverse)
 	hud.set_status(speed_mps * 3.6, reverse, network.edge_at(), points, network.pose_at(), next)
 	hud.set_direction_controls(_can_switch_ends(), not shuttle_id.is_empty())
 	_update_service(earned)
@@ -219,6 +237,8 @@ func _throw_points() -> void:
 
 
 func _can_switch_ends() -> bool:
+	if network.is_single_line and service.phase != Service.Phase.CLOSED:
+		return false
 	return speed_mps == 0.0 and (shuttle_id.is_empty() or minf(network.remaining_to_terminal(false), network.remaining_to_terminal(true)) <= PLATFORM_STOP_LIMIT)
 
 
@@ -226,11 +246,15 @@ func _switch_ends() -> void:
 	if paused or hud.map_open:
 		return
 	if not _can_switch_ends():
-		hud.toast("STOP TO CHANGE ENDS" if speed_mps != 0.0 else "TERMINAL ONLY")
+		if network.is_single_line and service.phase != Service.Phase.CLOSED:
+			hud.toast("CLOSE DOORS")
+		else:
+			hud.toast("STOP TO CHANGE ENDS" if speed_mps != 0.0 else "TERMINAL ONLY")
 		return
 	service_reversed = not service_reversed
 	reverse = service_reversed
 	drive_notch = 0
+	_departed_station_id = ""
 	_sync_train()
 	_refresh_chase()
 	metro_camera.update(0.0, cab_view, true)
@@ -283,13 +307,11 @@ func set_paused(value: bool) -> void:
 		_pinch_contacts.clear()
 		if hud.map_open:
 			hud.toggle_map()
-	landscape.set_active(not paused)
-	crossings.set_active(not paused)
-	var in_cab := _cab_active()
-	metro_atmosphere.update(0.0, camera.global_position, network, speed_mps, not paused, false, in_cab)
-	crossings.enclosure = metro_atmosphere.enclosure
+	if landscape != null:
+		landscape.set_active(not paused)
+		crossings.set_active(not paused)
 	hud.set_paused(paused)
-	stock.update_audio(speed_mps, not paused, metro_atmosphere.enclosure, metro_atmosphere.consist_coverage, _braking, in_cab, 0.0)
+	_update_rail_audio(0.0)
 
 
 func _restart() -> void:
@@ -297,6 +319,7 @@ func _restart() -> void:
 	speed_mps = 0.0
 	drive_notch = 0
 	_braking = false
+	_departed_station_id = ""
 	chase_zoom = CHASE_ZOOM_DEFAULT
 	_pinch_contacts.clear()
 	var route_stations: Array[String] = []
@@ -304,6 +327,7 @@ func _restart() -> void:
 		route_stations = network.shuttle_station_ids(shuttle_id)
 	service.reset(network.stations, route_stations)
 	stock.set_doors_open(false)
+	stock.reset_pose(network)
 	service_reversed = start_reverse
 	reverse = service_reversed
 	controls.sample(0.0)
@@ -312,10 +336,11 @@ func _restart() -> void:
 	_refresh_chase()
 	metro_camera.update(0.0, cab_view, true)
 	_update_camera()
-	metro_atmosphere.update(0.0, camera.global_position, network, speed_mps, true, true, _cab_active())
-	crossings.listener_position = camera.global_position
-	crossings.enclosure = metro_atmosphere.enclosure
-	crossings.reset(network)
+	paused = false
+	_update_rail_audio(0.0, true)
+	if crossings != null:
+		crossings.listener_position = camera.global_position
+		crossings.reset(network)
 	set_paused(false)
 	_sync_zoom_hud()
 
@@ -439,6 +464,8 @@ func _toggle_doors() -> void:
 		return
 	if service.phase != Service.Phase.CLOSED:
 		var station_id := service.current_station_id
+		if network.is_single_line and service.boarding_aligned:
+			_departed_station_id = station_id
 		var underground := not station_id.is_empty() and network.station_for_id(station_id).kind == "metro_underground"
 		service.close()
 		stock.set_doors_open(false)
@@ -451,12 +478,12 @@ func _toggle_doors() -> void:
 			hud.toast("AT PLATFORM ONLY")
 			return
 		var sill := Vector2(stock.door_sill.global_position.x, stock.door_sill.global_position.z)
-		var mouth: Vector3 = landscape.queue_mouth(station.id)
+		var mouth := _queue_mouth(station)
 		service.open(station.id, sill.distance_to(Vector2(mouth.x, mouth.z)) <= BOARDING_ALIGN_DISTANCE)
 		drive_notch = 0
 		stock.set_doors_open(true)
 		stock.play_door_sound(station.kind == "metro_underground", true)
-	_update_service()
+	_sync_train()
 
 
 func _update_service(earned: int = 0) -> void:
@@ -497,14 +524,14 @@ func _update_people() -> void:
 		var queue = service.waiting_at(station.id)
 		for index in queue.size():
 			var passenger = queue[index]
-			var at: Vector3 = landscape.queue_mouth(station.id) + landscape.queue_direction(station.id) * index * 0.95
+			var at := _queue_mouth(station) + _queue_direction(station) * index * 0.95
 			if service.phase == Service.Phase.BOARDING and service.current_passenger == passenger:
 				at = at.lerp(stock.door_sill.global_position, service.transfer_progress)
 			_show_person(passenger.id, at, stock.door_sill.global_position)
 			visible_ids[passenger.id] = true
 	if service.phase == Service.Phase.ALIGHTING and service.current_passenger != null:
 		var passenger = service.current_passenger
-		var destination := landscape.alight_point(service.current_station_id, stock.door_sill.global_position)
+		var destination := _alight_point(network.station_for_id(service.current_station_id))
 		var at := stock.door_sill.global_position.lerp(destination, service.transfer_progress)
 		_show_person(passenger.id, at, destination)
 		visible_ids[passenger.id] = true
@@ -512,6 +539,18 @@ func _update_people() -> void:
 		if not visible_ids.has(id):
 			_people[id].queue_free()
 			_people.erase(id)
+
+
+func _queue_mouth(station: Network.Station) -> Vector3:
+	return landscape.queue_mouth(station.id)
+
+
+func _queue_direction(station: Network.Station) -> Vector3:
+	return landscape.queue_direction(station.id)
+
+
+func _alight_point(station: Network.Station) -> Vector3:
+	return landscape.alight_point(station.id, stock.door_sill.global_position)
 
 
 func _show_person(id: int, at: Vector3, facing: Vector3) -> void:
