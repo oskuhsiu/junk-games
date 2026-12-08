@@ -50,16 +50,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_props.set_process(false)
 	match vehicle_id:
 		"excavator":
-			metric_unit = "operation errors" if relay else "spilled scoops"
-			for i in (1 if relay else 2):
-				var bay := make_bay(21 + i * 28, "DRAIN %d" % (i + 1))
-				bays.append(bay)
-				var parts := _props.drain(bay)
-				_pieces.append(parts[0])
-				_bins.append(parts[1])
-			if relay:
-				bays.append(make_bay(26, "LOAD SOIL", 3.2, Vector2(5.2, 8)))
-				bays.append(make_bay(64, "SOIL DELIVERY", 1.6, Vector2(5.2, 8)))
+			_setup_excavator()
 			_load = _props.bucket_load(self)
 			_load.hide()
 		"forklift":
@@ -108,6 +99,22 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_show_work()
 
 
+func _setup_excavator() -> void:
+	metric_unit = "operation errors" if relay else "spilled scoops"
+	for i in (1 if relay else 2):
+		_add_drain(make_bay(21 + i * 28, "DRAIN %d" % (i + 1)))
+	if relay:
+		bays.append(make_bay(26, "LOAD SOIL", 3.2, Vector2(5.2, 8)))
+		bays.append(make_bay(64, "SOIL DELIVERY", 1.6, Vector2(5.2, 8)))
+
+
+func _add_drain(bay: Node3D) -> void:
+	bays.append(bay)
+	var parts := _props.drain(bay)
+	_pieces.append(parts[0])
+	_bins.append(parts[1])
+
+
 func describe_quality(value: float) -> String:
 	if metric_seconds or value != 1.0:
 		return super.describe_quality(value)
@@ -154,8 +161,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 					play_tool("carriage_swing", 89, 154, 0.37, 0.20, true)
 				_phase_time += delta
 				_swing = -1.5 * (0.5 - 0.5 * cos(_phase_time * 1.8))
-				car.set_work_pose(1.0, _swing, 1.0)
-				_load.global_position = car.work_tip_world()
+				_pose_loaded_bucket(car)
 				detail = "Hopper aligned · tip now" if _over_bin(car) else "Wait for the bucket to swing over yellow"
 			else:
 				detail = "Stop with the bucket facing the mound" if not _digger_ready(car) else "Bucket at the blockage"
@@ -181,8 +187,6 @@ func operate(car: ArcadeCar) -> void:
 				var caught := _over_bin(car)
 				park_lock = false
 				_load.hide()
-				if not relay or not caught:
-					car.set_work_pose(0.0)
 				play_tool("soil_tipping", 142, 61, 0.46, 0.89)
 				if caught:
 					_bins[stage].show()
@@ -194,8 +198,12 @@ func operate(car: ArcadeCar) -> void:
 						return
 					work_done += 1
 					stage += 1
-					completed = work_done == 2
+					if stage == _pieces.size():
+						_on_blockages_cleared(car)
+					else:
+						car.set_work_pose(0.0)
 				else:
+					car.set_work_pose(0.0)
 					quality += 1.0
 					_spill = _props.bucket_load(self)
 					_spill.global_position = _load.global_position.slide(Vector3.UP) + Vector3.UP * 0.22
@@ -210,8 +218,7 @@ func operate(car: ArcadeCar) -> void:
 				_phase_time = 0.0
 				_swing = 0.0
 				_load.show()
-				car.set_work_pose(1.0, 0.0, 1.0)
-				_load.global_position = car.work_tip_world()
+				_pose_loaded_bucket(car)
 				objective = "Tip the loaded bucket over the yellow hopper"
 				action_label = "TIP"
 				play_tool("digging_teeth", 177, 50, 0.43, 0.72)
@@ -244,6 +251,20 @@ func operate(car: ArcadeCar) -> void:
 				action_label = "STOW DISH"
 				objective = "Hold the signal until the segment is on tape"
 				_sound_due = 0.0
+
+
+func _pose_loaded_bucket(car: ArcadeCar) -> void:
+	car.set_work_pose(_loaded_deployment(), _swing, 1.0)
+	_load.global_position = car.work_tip_world()
+
+
+func _loaded_deployment() -> float:
+	return 1.0
+
+
+func _on_blockages_cleared(car: ArcadeCar) -> void:
+	car.set_work_pose(0.0)
+	completed = true
 
 
 func _advance_relay(delta: float, car: ArcadeCar) -> void:

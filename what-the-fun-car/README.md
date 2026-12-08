@@ -83,6 +83,8 @@ Select any of the 20 working vehicles in the Garage. **Take Call** starts an eme
 
 With **Flatbed Tow** selected, advance **Event** from **Roadside Recovery** to **Metro Roadside Tow** and choose **Take Job**. Back up to the disabled coupe, stop and use **Winch**. Follow Route Assist to Midtown Repair and drive fully into the marked unload bay before choosing **Unload**.
 
+With **Excavator** selected, choose **Midtown Drain Work** from **Event**. Park between the alignment marks facing each blockage, dig and tip the scoop into its yellow hopper. Use **Stow** and **Hand Over** after both blockages are cleared.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -218,6 +220,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_rail_sm
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_repair_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recovery_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
