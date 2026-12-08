@@ -266,6 +266,12 @@ func set_wheel_angle(angle: float) -> void:
 		wheel.rotation.x = angle
 
 
+func reset_pose(network) -> void:
+	_posed = false
+	_wheel_angle = 0.0
+	update_pose(network)
+
+
 func update_pose(network, speed_mps := 0.0) -> void:
 	for index in cars.size():
 		var offset := COACH_OFFSET * index

@@ -3,11 +3,14 @@ extends "res://scripts/port_alder.gd"
 const Network := preload("res://scripts/alder_rail_network.gd")
 const Landscape := preload("res://scripts/alder_rail_landscape.gd")
 const Crossings := preload("res://scripts/alder_rail_crossings.gd")
+const Stock := preload("res://scripts/alder_rail_stock.gd")
 const LINK_HEIGHT := Network.TRACK_HEIGHT + Crossings.ROAD_TOP
+const TRAIN_SPEED := 18.0
 
 var network := Network.new()
 var landscape: Landscape
 var crossings: Crossings
+var stock: Stock
 var _roads: Array = []
 var _spawn: Transform3D
 
@@ -38,6 +41,45 @@ func _ready() -> void:
 	crossings.name = "LevelCrossings"
 	add_child(crossings)
 	crossings.build(network, true)
+	stock = Stock.new()
+	stock.name = "RailTraffic"
+	add_child(stock)
+	stock.build()
+	stock.reset_pose(network)
+	_add_train_collision(stock.locomotive, Vector3(0.0, 1.96, -0.04), Vector3(2.62, 3.12, 11.60))
+	_add_train_collision(stock.coach, Vector3(0.0, 2.07, -0.05), Vector3(2.68, 3.02, 11.30))
+
+
+func _add_train_collision(car: Node3D, center: Vector3, size: Vector3) -> void:
+	var body := AnimatableBody3D.new()
+	body.name = "RoadCollision"
+	body.sync_to_physics = false
+	var box := BoxShape3D.new()
+	box.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = box
+	collider.position = center
+	body.add_child(collider)
+	car.add_child(body)
+
+
+func _physics_process(delta: float) -> void:
+	network.move_train(TRAIN_SPEED * delta)
+	stock.update_pose(network, TRAIN_SPEED)
+	crossings.listener_position = get_viewport().get_camera_3d().global_position
+	crossings.update_crossings(delta, network, TRAIN_SPEED, false, true)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_DISABLED, NOTIFICATION_ENABLED] and is_node_ready():
+		crossings.set_active(what == NOTIFICATION_ENABLED)
+
+
+func reset_road_props() -> void:
+	super.reset_road_props()
+	network.reset()
+	stock.reset_pose(network)
+	crossings.reset(network)
 
 
 func _build_connector(start: Vector3, end: Vector3, start_direction: Vector3, end_direction: Vector3) -> Curve3D:
