@@ -1,0 +1,331 @@
+extends SceneTree
+
+const BoxTruck = preload("res://scripts/metro_box_truck_duty.gd")
+const City = preload("res://scripts/metro_city.gd")
+const Haul = preload("res://scripts/haul_duty.gd")
+const Roads = preload("res://scripts/metro_city_roads.gd")
+const Driver = preload("res://tools/circuit_driver.gd")
+const RECORD := "dispatch/metro_city/box_truck/" + BoxTruck.CALL[0]
+
+var game: RacingGame
+var city: City
+var duty: BoxTruck
+var checks := 0
+var failures := 0
+var _collision_events := 0
+var _impact_speed := 0.0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var storage := DirAccess.create_temp("metro-box-truck-duty-smoke")
+	root.size = Vector2i(1280, 800)
+	game = preload("res://scenes/main.tscn").instantiate()
+	game.record_path = storage.get_current_dir().path_join("record.cfg")
+	root.add_child(game)
+	await process_frame
+	var preferences := DrivingPreferences.new()
+	preferences.values[&"language"] = AppLocale.LanguageMode.EN
+	var hud := game.hud
+	hud.preferences_applied.emit(preferences)
+	for index in RacingGame.VEHICLE_IDS.find("box_truck"):
+		_tap(hud._vehicle)
+	_check(game.duty is Haul and hud._vehicle.text == "Box Truck" and hud._event.text == "Dock Manifest",
+		"The Box Truck keeps its original Dock assignment")
+	_tap(hud._event)
+	city = game.track as City
+	duty = game.duty as BoxTruck
+	if not _check(city != null and duty != null and hud._course.text == "Metro City" and hud._event.text == BoxTruck.CALL[1]
+		and hud._drive_button.text.begins_with("TAKE JOB"), "Touch Event offers the separate City exhibition job"):
+		await _finish()
+		return
+	_tap(hud._drive_button)
+	await _frames(25)
+	_check(_load_ready() and _sites_on_roads(), "The job opens at Harborfront and marks four bays in the requested districts on existing asphalt")
+	_check(hud._duty_progress.get_line_count() == 1, "Delivery count and cargo rating fit together above the clock")
+	_tap(hud._work_button)
+	_check(duty.stage == 0, "Work at the approach does not collect cargo")
+	await _park_at(0, PI * 0.5)
+	_press(KEY_F)
+	_check(duty.stage == 0, "A stopped but crosswise truck cannot load")
+	await _park_at(0)
+	_tap(hud._work_button)
+	await _frames(3)
+	_check(_all_aboard() and _navigation(1) and hud._work_button.text.begins_with("DELIVER CARGO"),
+		"Touch Work collects all three marked crates at once and sets the Arts District target")
+	_press(KEY_F)
+	_check(_all_aboard() and duty.work_done == 0, "A second Work press at Harborfront adds no cargo")
+	await _park_at(2)
+	_press(KEY_F)
+	_check(_all_aboard() and duty.work_done == 0 and duty.quality == 0.0 and _navigation(1)
+		and hud._duty_detail.text == "Arts District · Go there first",
+		"Early Financial Core delivery preserves all cargo and points back to the Arts District")
+	_check(await _strike_barrier(), "A %.1f m/s physical collision reports one cargo fault and the truck can drive away" % _impact_speed)
+	for index in range(1, BoxTruck.SITES.size()):
+		await _park_at(index)
+		_press(KEY_F)
+		await _frames(3)
+		_check(_delivered(index), "Damage still permits the %s delivery" % BoxTruck.SITES[index].district)
+	_check(_result(1, "Cargo damage  ·  1"), "Duty Log reports all three stops and saves the damaged run")
+	var previous_duty := duty
+	var damaged_time := game.lap_time
+	_tap(hud._retry_button)
+	await _frames(25)
+	duty = game.duty as BoxTruck
+	_check(not is_instance_valid(previous_duty) and _load_ready() and game.lap_time < 1.0,
+		"Touch Retry restores the initial stack, route, clock and damage count")
+	if not await _drive_the_manifest():
+		await _finish()
+		return
+	_check(_result(0, "No cargo damage") and game.lap_time > damaged_time
+		and hud._result_best.text.begins_with("NEW BEST"), "A slower but clean road run earns No cargo damage and beats the damaged record")
+	_tap(hud._retry_button)
+	await _frames(25)
+	duty = game.duty as BoxTruck
+	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
+	hud.preferences_applied.emit(preferences)
+	await _frames(3)
+	_check(hud._duty_objective.text == "展覽物資" and hud._duty_detail.text == "海濱港灣區"
+		and hud._duty_progress.text.contains("無貨損") and duty._signs[1].text == "易碎展品",
+		"Traditional Chinese HUD and road signs identify the shipment")
+	_press(KEY_P)
+	_tap(hud._pause_garage)
+	hud._event.grab_focus()
+	_press(KEY_LEFT)
+	_check(game.duty is Haul and not game.track is City, "Keyboard Event selection returns to the original Dock assignment")
+	_tap(hud._free_drive_button)
+	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	await _frames(15)
+	_check(game.running and game.free_drive and game.track is City and game.car.free_drive_impacts and game.duty == null,
+		"Ordinary Box Truck Free Drive keeps City vehicle damage")
+	await _finish()
+
+
+func _sites_on_roads() -> bool:
+	for index in BoxTruck.SITES.size():
+		var bay := duty._bays[index]
+		if city.district_at(_flat(bay.global_position)) != BoxTruck.SITES[index].district:
+			return false
+		for across: float in [-0.5, 0.5]:
+			for along: float in [-0.5, 0.5]:
+				var point := _at(bay, across * BoxTruck.BAY_SIZE.x, along * BoxTruck.BAY_SIZE.y)
+				if Roads.distance_to_roads(point).dist_asphalt >= 0.0:
+					return false
+	return true
+
+
+func _load_ready() -> bool:
+	return game.running and duty.stage == 0 and duty.work_done == 0 and duty.quality == 0.0 and _navigation(0) \
+		and game.hud._work_button.text.begins_with("LOAD CARGO") and duty._cargo.all(func(parcel: Node3D) -> bool:
+			return parcel.visible and parcel.get_parent() == duty._bays[0])
+
+
+func _all_aboard() -> bool:
+	return duty.stage == 1 and duty._cargo.all(func(parcel: Node3D) -> bool: return not parcel.visible)
+
+
+func _delivered(index: int) -> bool:
+	var parcel := duty._cargo[index - 1]
+	return duty.work_done == index and parcel.visible and parcel.get_parent() == duty._bays[index] \
+		and (game.finished if index == duty._cargo.size() else _navigation(index + 1))
+
+
+func _result(damage: int, rating: String) -> bool:
+	var hud := game.hud
+	var saved := ConfigFile.new()
+	return game.finished and duty.completed and hud._result_title.text == "DUTY LOG" \
+		and hud._result_splits[0].text == "Delivered  ·  3/3" and hud._result_splits[1].text == rating \
+		and hud._result_time.text == hud.format_time(game.lap_time) and saved.load(game.record_path) == OK \
+		and saved.get_value(RECORD, "quality", -1) == damage
+
+
+func _navigation(index: int) -> bool:
+	var site: Dictionary = BoxTruck.SITES[index]
+	var position := _flat(duty._bays[index].global_position)
+	var hud := game.hud
+	var route := hud._map.nav_path
+	return city.nav_target_name == site.district and city.nav_target_pos == position and hud._metro_target_label.text == site.district \
+		and hud._duty_objective.text == site.cargo and hud._duty_progress.text.begins_with("Delivered  ·  %d/3" % duty.work_done) \
+		and not route.is_empty() and route[-1] == position and city.guidance._destination.visible
+
+
+func _park_at(index: int, yaw := 0.0) -> void:
+	var pose := duty._bays[index].global_transform.translated(Vector3.UP * 0.74)
+	pose.basis = pose.basis.rotated(Vector3.UP, yaw)
+	game.car.reset_to(pose)
+	await _frames(25)
+
+
+func _strike_barrier() -> bool:
+	var car := game.car
+	car.reset_to(Transform3D(Basis.IDENTITY, Vector3(-60.0, 0.76, -480.0)))
+	await _frames(25)
+	var barrier := StaticBody3D.new()
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(3.0, 2.4, 0.2)
+	collider.shape = shape
+	barrier.add_child(collider)
+	root.add_child(barrier)
+	barrier.global_transform = car.global_transform.translated_local(Vector3(0.0, 0.0, -140.0))
+	car.collision_event.connect(func(impact: float, direction: Vector3) -> void:
+		if absf(direction.y) < 0.6:
+			_collision_events += 1
+			_impact_speed = maxf(_impact_speed, impact))
+	Input.action_press("accelerate_max")
+	for frame in 720:
+		await process_frame
+		if _collision_events > 0:
+			break
+	Driver.release()
+	Input.action_press("brake")
+	await _frames(20)
+	Driver.release()
+	barrier.queue_free()
+	var warning := game.hud._duty_detail.text.contains("Cargo damaged") \
+		and game.hud._duty_progress.text.ends_with("Cargo damage  ·  1")
+	Input.action_press("reverse")
+	await _frames(45)
+	Input.action_release("reverse")
+	var wreck_speed := 4.0 + car.mass * 0.0009 + ArcadeCar.CRUSH_SPEED_RANGE
+	return _collision_events == 1 and duty.quality == 1.0 and _all_aboard() and game.running \
+		and warning and _impact_speed > wreck_speed and car.damage < 1.0 and car.reverse_gear and car.speed_kph > 3.0
+
+
+func _drive_the_manifest() -> bool:
+	var load := duty._bays[0]
+	var arts := duty._bays[1]
+	var finance := duty._bays[2]
+	var transit := duty._bays[3]
+	var routes: Array = [
+		[_flat(load.global_position)],
+		[_at(load, 0.0, -9.0), _at(load, -8.5, -30.0), "mid_e", "liberty_e",
+			_at(arts, -6.5, 30.0), _at(arts, 0.0, 9.0), _flat(arts.global_position)],
+		[_at(arts, 0.0, -8.0), _at(arts, -6.5, -27.0), "arts_hub", "art_cross", "fin_e_n",
+			"core_e_n", "alley_n", _at(finance, 0.0, 9.0), _flat(finance.global_position)],
+		["core_w_n", "fin_w_n", _at(transit, -8.5, 26.0), _at(transit, 0.0, 9.0), _flat(transit.global_position)],
+	]
+	for index in routes.size():
+		if index == 3:
+			if not _check(await _drive([_at(finance, 0.0, -6.0), Vector2(-48.0, -61.5)]) and await _wait_for_financial_turn(),
+				"The truck pulls clear of the Financial Core bay and yields before its turn"):
+				return false
+		if not _check(await _drive(routes[index], index == 0),
+			"Driving controls park at %s (%s)" % [BoxTruck.SITES[index].district, _flat(game.car.global_position)]):
+			return false
+		_press(KEY_F)
+		await _frames(3)
+		if not _check(_all_aboard() and _navigation(1) if index == 0 else _delivered(index),
+			"Keyboard Work advances the manifest at %s" % BoxTruck.SITES[index].district):
+			return false
+	return true
+
+
+func _wait_for_financial_turn() -> bool:
+	var junction: Vector2 = Roads.node_by_id("core_w_n").pos
+	for frame in 1500:
+		var clear := not city.actors.traffic_cars.any(func(car: Dictionary) -> bool:
+			return _flat(car.pos).distance_to(junction) < 23.0)
+		if clear:
+			return true
+		await process_frame
+	return false
+
+
+func _drive(waypoints: Array, check_moving := false) -> bool:
+	var path: Array[Vector2] = [_flat(game.car.global_position)]
+	for waypoint: Variant in waypoints:
+		path.append(Roads.node_by_id(waypoint).pos if waypoint is String else waypoint)
+	var curve := Curve2D.new()
+	curve.add_point(path[0])
+	for index in range(1, path.size() - 1):
+		var corner := path[index]
+		var entry := corner.move_toward(path[index - 1], minf(11.0, corner.distance_to(path[index - 1]) * 0.36))
+		var exit := corner.move_toward(path[index + 1], minf(11.0, corner.distance_to(path[index + 1]) * 0.36))
+		for step in 6:
+			var ratio := float(step) / 5.0
+			curve.add_point(entry.lerp(corner, ratio).lerp(corner.lerp(exit, ratio), ratio))
+	curve.add_point(path[-1])
+	var length := curve.get_baked_length()
+	var braking := false
+	for frame in 7800:
+		var car := game.car
+		var point := _flat(car.global_position)
+		var offset := curve.get_closest_offset(point)
+		var remaining := length - offset
+		var aim := curve.sample_baked(minf(offset + 4.7, length), true)
+		var steering := clampf(_flat(-car.global_basis.z).angle_to(point.direction_to(aim)) * 3.1, -1.0, 1.0)
+		var speed := car.speed_kph / 3.6
+		var requested := 7.4 if remaining > 10.0 else 2.6
+		braking = braking or remaining <= 0.38
+		Driver.release()
+		Input.action_press("steer_right", maxf(steering, 0.0))
+		Input.action_press("steer_left", maxf(-steering, 0.0))
+		if braking:
+			Input.action_press("brake")
+		elif speed < requested:
+			Input.action_press("accelerate", clampf((requested - speed) * 0.9, 0.01, 1.0))
+		elif speed > requested + 0.3:
+			Input.action_press("brake", 0.22)
+		await process_frame
+		if check_moving and remaining < 1.3 and speed > BoxTruck.PARK_SPEED:
+			_press(KEY_F)
+			_check(duty.stage == 0, "Work while rolling through the load bay keeps the cargo on the dock")
+			check_moving = false
+		if braking and car.grounded and car.speed_kph < 0.25:
+			Driver.release()
+			return point.distance_to(path[-1]) < 1.0 and not check_moving
+	Driver.release()
+	return false
+
+
+func _at(bay: Node3D, across: float, along: float) -> Vector2:
+	return _flat(bay.to_global(Vector3(across, 0.0, along)))
+
+
+func _flat(point: Vector3) -> Vector2:
+	return Vector2(point.x, point.z)
+
+
+func _frames(count: int) -> void:
+	for frame in count:
+		await process_frame
+
+
+func _tap(button: Button) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = button.get_global_rect().get_center()
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _press(key: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.physical_keycode = key
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _check(condition: bool, label: String) -> bool:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error("FAIL " + label)
+	return condition
+
+
+func _finish() -> void:
+	Driver.release()
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(120)
+	await process_frame
+	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
+	print("Metro Box Truck duty: %d checks, %d failures" % [checks, failures])
+	quit(1 if failures else 0)

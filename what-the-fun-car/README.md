@@ -101,6 +101,8 @@ With **Forklift** selected, choose **Harbor Pallet Storage** from **Event**. Ali
 
 With **Mobile Crane** selected, choose **Terminal Equipment Swap** from **Event**. Line up with the bay’s center marks and stop at its line before deploying the supports. Use **GO** and **BRAKE** to slew, then use **Work** to lift or release the equipment when aligned. Move the old unit to recycling before seating its replacement, keep the passenger lane clear, and stow the supports to finish.
 
+With **Box Truck** selected, choose **Exhibition Deliveries** from **Event**. Stop at Harborfront and load once. Deliver the artifacts to the Arts District, the display stands to Financial Core, and the packing material to Transit Quarter in that order. The Duty Log records cargo damage from impacts during the delivery.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -245,6 +247,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_refuse_duty_
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_bucket_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_forklift_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_mobile_crane_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_box_truck_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
