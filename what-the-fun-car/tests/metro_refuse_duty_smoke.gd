@@ -1,0 +1,249 @@
+extends SceneTree
+
+const City = preload("res://scripts/metro_city.gd")
+const Roads = preload("res://scripts/metro_city_roads.gd")
+const Haul = preload("res://scripts/haul_duty.gd")
+const Refuse = preload("res://scripts/metro_refuse_duty.gd")
+const Driver = preload("res://tools/circuit_driver.gd")
+const RECORD := "dispatch/metro_city/refuse_truck/" + Refuse.CALL[0]
+
+var game: RacingGame
+var duty: Refuse
+var city: City
+var checks := 0
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var storage := DirAccess.create_temp("metro-refuse-duty-smoke")
+	root.size = Vector2i(1280, 800)
+	game = preload("res://scenes/main.tscn").instantiate()
+	game.record_path = storage.get_current_dir().path_join("record.cfg")
+	root.add_child(game)
+	await process_frame
+	var preferences := DrivingPreferences.new()
+	preferences.values[&"language"] = AppLocale.LanguageMode.EN
+	var hud := game.hud
+	hud.preferences_applied.emit(preferences)
+	for index in RacingGame.VEHICLE_IDS.find("refuse_truck"):
+		_tap(hud._vehicle)
+	_check(game.duty is Haul and not game.duty is Refuse and hud._event.text == "Alley Collection", "Garage preserves the original Refuse Truck duty")
+	_tap(hud._event)
+	duty = game.duty as Refuse
+	city = game.track as City
+	if not _check(duty != null and city != null and hud._event.text == Refuse.CALL[1] and hud._course.text == "Metro City"
+		and hud._drive_button.text.begins_with("TAKE JOB"), "Garage Event offers the night market job"):
+		await _finish()
+		return
+	_tap(hud._drive_button)
+	await _frames(25)
+	await _check_shift()
+	await _finish()
+
+
+func _check_shift() -> void:
+	var hud := game.hud
+	_check(game.running and _navigation(0, [0, 1, 2, 3]) and _has_progress(0, 0) and hud._work_button.text.begins_with("LIFT BIN"),
+		"Taking the job shows all three pickup points, the transfer station and empty progress")
+	var closest_markers := INF
+	for first in Refuse.STOPS.size():
+		for second in range(first + 1, Refuse.STOPS.size()):
+			closest_markers = minf(closest_markers, hud._map._map_point(_bay_point(first)).distance_to(hud._map._map_point(_bay_point(second))))
+	_check(closest_markers >= 3.6, "All stop markers have separate minimap centers (closest pair %.2f px apart)" % closest_markers)
+	for index in Refuse.STOPS.size():
+		var stop: Array = Refuse.STOPS[index]
+		var route := Roads.distance_to_roads(_bay_point(index))
+		_check(route.edge.id == Roads.edge_between(stop[0], stop[1]).id and city.district_at(_bay_point(index)) == "Old Town Alleys",
+			"Stop %d uses its original Old Town road (%s)" % [index + 1, city.district_at(_bay_point(index))])
+	_press_work()
+	_check(not duty.locked and duty._collected == 0 and duty.quality == 0, "Work away from a stop leaves the equipment and counters idle")
+	if not _check(await _drive_to(0, [], false, true), "Drive from the normal spawn and park at the first bin"):
+		return
+	var bin_position := duty._items[0].global_position
+	var retracted_tip := game.car.work_tip_world()
+	_press_work()
+	await _frames(45)
+	_check(duty.locked and duty.detail == "Lift and compact" and duty._items[0].global_position.y > bin_position.y + 1.05
+		and game.car.work_tip_world().distance_to(retracted_tip) > 0.35 and duty._tool_samples.has("bin_compact"), "F visibly lifts the bin and operates the compactor")
+	await _frames(65)
+	_check(duty._collected == 1 and not duty._items[0].visible and _has_progress(1, 0) and _navigation(1, [1, 2, 3]),
+		"The lifted bin counts once and Route Assist moves to bin two")
+	_tap(hud._work_button)
+	_check(not duty.locked and duty._collected == 1 and _has_progress(1, 0), "Work at a collected bin does not count it again")
+	if not _check(await _drive_to(1), "The loaded truck drives and parks at the second bin"):
+		return
+	_tap(hud._work_button)
+	await _frames(110)
+	_check(duty._collected == 2 and _has_progress(2, 0) and _navigation(3, [2, 3]) and hud._work_button.text.begins_with("UNLOAD"),
+		"Touch work fills the two-bin body and makes the transfer station active")
+	var corner := [Vector2(-302.9, 278.0), Vector2(-301.0, 292.0), Vector2(-298.7, 300.0), Vector2(-294.6, 305.8), Vector2(-288.5, 310.0)]
+	if not _check(await _drive_to(2, corner), "Drive the loaded truck around the Lantern Street turn to the third bin"):
+		return
+	bin_position = duty._items[2].global_position
+	_press_work()
+	await _frames(22)
+	_check(duty.quality == 1 and duty._collected == 2 and duty._items[2].visible and duty._items[2].global_position == bin_position
+		and hud._duty_detail.text.ends_with("Body full · empty at transfer") and _has_progress(2, 0) and _navigation(3, [2, 3]),
+		"One full-load attempt shows the transfer hint and leaves the third bin in place")
+	var crooked_street := [Vector2(-236.7, 315.6), Vector2(-202.4, 319.3), Vector2(-195.0, 319.8), Vector2(-188.9, 318.0)]
+	if not _check(await _drive_to(3, crooked_street), "Drive the full truck into the marked transfer bay"):
+		return
+	_press_work()
+	await _frames(40)
+	_check(duty.locked and duty._waste[0].visible and duty._waste[1].visible and duty.work_done == 0 and not game.finished,
+		"The transfer visibly tips the waste while completion waits for unload")
+	await _frames(43)
+	_check(not duty.locked and _has_progress(0, 2) and _navigation(2, [2, 3]) and not game.finished,
+		"The first transfer clears the load and routes back to the final bin")
+	var return_street := crooked_street.duplicate()
+	return_street.reverse()
+	if not _check(await _drive_to(2, return_street, true), "Drive back to the third bin and park aligned"):
+		return
+	_tap(hud._work_button)
+	await _frames(110)
+	_check(duty._collected == 3 and not duty._items[2].visible and _has_progress(1, 2) and _navigation(3, [3]) and not game.finished,
+		"Collecting the final bin still requires delivery at the station")
+	if not _check(await _drive_to(3, crooked_street), "Return to the station with the last bin"):
+		return
+	_tap(hud._work_button)
+	await _frames(83)
+	_check(game.finished and not game.running and duty.completed and duty._load == 0 and duty._waste[2].visible
+		and hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "3/3 delivered" and hud._result_splits[1].text == "1 full-load attempt"
+		and game._record.get_value(RECORD, "quality", -1) == 1, "Only the final unload opens Duty Log with three delivered and one full-load attempt")
+	_tap(hud._retry_button)
+	await _frames(25)
+	duty = game.duty as Refuse
+	city = game.track as City
+	_check(game.running and not game.finished and duty.stage == 0 and duty.quality == 0 and duty._collected == 0 and not duty.locked
+		and _has_progress(0, 0) and _navigation(0, [0, 1, 2, 3]) and _point().distance_to(_xz(Refuse.spawn_transform().origin)) < 0.15,
+		"Duty Log Retry resets the truck, counters, route and spawn")
+	for index in Refuse.TRANSFER:
+		_check(duty._items[index].visible and duty._items[index].position.is_equal_approx(Vector3(1.5, 0, 2.9)) and not duty._waste[index].visible,
+			"Retry restores bin %d and clears the transfer hopper" % [index + 1])
+
+
+func _drive_to(index: int, waypoints: Array = [], reverse := false, check_moving := false) -> bool:
+	var bay := duty._bays[index]
+	var direction := _xz(-bay.global_basis.z) * (-1.0 if reverse else 1.0)
+	var target := _bay_point(index)
+	var curve := Curve2D.new()
+	curve.add_point(_point())
+	for point: Vector2 in waypoints:
+		curve.add_point(point)
+	curve.add_point(target - direction * 3.5)
+	curve.add_point(target)
+	var length := curve.get_baked_length()
+	var stopping := false
+	var collided := false
+	for frame in 2600:
+		var car := game.car
+		var point := _point()
+		var offset := curve.get_closest_offset(point)
+		var remaining := length - offset
+		var aim := curve.sample_baked(minf(length, offset + 3.7), true) + direction * maxf(0.0, 3.7 - remaining)
+		var facing := _xz(car.global_basis.z) if reverse else _xz(-car.global_basis.z)
+		var steering := clampf(facing.angle_to(point.direction_to(aim)) * (-3.1 if reverse else 3.1), -1.0, 1.0)
+		var speed := car.speed_kph / 3.6
+		var target_speed := 4.5 if remaining > 4.0 else 1.6
+		stopping = stopping or remaining <= 0.48
+		Driver.release()
+		Input.action_release("reverse")
+		Input.action_press("steer_right", maxf(steering, 0.0))
+		Input.action_press("steer_left", maxf(-steering, 0.0))
+		if stopping or speed > target_speed + 0.25:
+			Input.action_press("brake", 1.0 if stopping else 0.22)
+		else:
+			Input.action_press("reverse" if reverse else "accelerate", clampf((target_speed - speed) * 0.95, 0.01, 1.0))
+		await process_frame
+		collided = collided or car.obstacle_contact
+		if check_moving and remaining < 1.4 and car.speed_kph > 1.0:
+			_press_work()
+			_check(not duty.locked and duty._collected == 0 and duty.quality == 0, "Moving work inside the first bay does not lift the bin")
+			check_moving = false
+		if stopping and car.grounded and car.speed_kph < 0.25:
+			Driver.release()
+			Input.action_release("reverse")
+			await _frames(6)
+			var local := bay.to_local(car.global_position)
+			var heading := car.global_basis.z.dot(bay.global_basis.z)
+			print("Stop %d: local %s, heading %.3f, collision %s" % [index + 1, local, heading, collided])
+			return not collided and not check_moving and absf(local.x) < 1.0 and absf(local.z) < 1.75 and heading > 0.94
+	Driver.release()
+	Input.action_release("reverse")
+	print("Stop %d: stalled at %s" % [index + 1, _point()])
+	return false
+
+
+func _has_progress(load: int, delivered: int) -> bool:
+	var hud := game.hud
+	return duty._load == load and duty.work_done == delivered and hud._duty_progress.text.begins_with("%d/3 delivered" % delivered) \
+		and hud._duty_progress.get_line_count() == 1 and hud._duty_detail.text.begins_with("%d/2 loaded" % load) and hud._duty_detail.get_line_count() <= 2
+
+
+func _navigation(active: int, remaining: Array) -> bool:
+	var markers := game.hud._map.poi_markers
+	if (city.nav_target_pos != _bay_point(active) or game.hud._duty_objective.text != Refuse.STOPS[active][3]
+		or not city.guidance._destination.visible or markers.size() != remaining.size() or markers[0].kind != "destination"):
+		return false
+	for index in remaining:
+		if not markers.any(func(marker: Dictionary) -> bool: return marker.pos == _bay_point(index)):
+			return false
+	return true
+
+
+func _bay_point(index: int) -> Vector2:
+	return _xz(duty._bays[index].global_position)
+
+
+func _point() -> Vector2:
+	return _xz(game.car.global_position)
+
+
+func _xz(point: Vector3) -> Vector2:
+	return Vector2(point.x, point.z)
+
+
+func _press_work() -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_F
+		event.physical_keycode = KEY_F
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _tap(button: Button) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = button.get_global_rect().get_center()
+		event.pressed = pressed
+		root.push_input(event, true)
+
+
+func _frames(count: int) -> void:
+	for frame in count:
+		await process_frame
+
+
+func _check(condition: bool, label: String) -> bool:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error("FAIL " + label)
+	return condition
+
+
+func _finish() -> void:
+	Driver.release()
+	Input.action_release("reverse")
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(120)
+	await process_frame
+	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
+	print("Metro refuse truck duty: %d checks, %d failures" % [checks, failures])
+	quit(1 if failures else 0)

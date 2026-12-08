@@ -381,12 +381,13 @@ func cycle_free_waypoint() -> Dictionary:
 	return _select_free_waypoint()
 
 
-func set_activity_destination(pos: Vector2, label: String, color: Color) -> void:
+func set_activity_destination(pos: Vector2, label: String, color: Color, other_markers: Array[Dictionary] = []) -> void:
 	if for_flight:
 		return
 	repair_navigation_active = false
 	_activity_destination = true
 	_set_navigation_target(pos, label, color, active_service_mode == "bus")
+	_nav_poi_markers.append_array(other_markers)
 
 
 func clear_activity_destination() -> void:

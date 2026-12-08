@@ -36,6 +36,7 @@ const MetroTankDuty = preload("res://scripts/metro_tank_duty.gd")
 const MetroFireDuty = preload("res://scripts/metro_fire_duty.gd")
 const MetroAmbulanceDuty = preload("res://scripts/metro_ambulance_duty.gd")
 const MetroSweeperDuty = preload("res://scripts/metro_sweeper_duty.gd")
+const MetroRefuseDuty = preload("res://scripts/metro_refuse_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
@@ -86,7 +87,7 @@ const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
 const METRO_DUTY := 25
-const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty, "street_sweeper": MetroSweeperDuty}
+const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty, "street_sweeper": MetroSweeperDuty, "refuse_truck": MetroRefuseDuty}
 const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
@@ -1627,7 +1628,7 @@ func _update_trial_hud() -> void:
 
 
 func _update_duty_hud() -> void:
-	hud.set_duty_progress(duty.objective, duty.detail, duty.work_label, duty.quality_label, duty.action_label, duty.target_position)
+	hud.set_duty_progress(duty.objective, duty.describe_detail(), duty.work_label, duty.quality_label, duty.action_label, duty.target_position)
 
 
 func _on_room_zone_entered(zone_name: String, visited_count: int, total_zones: int) -> void:

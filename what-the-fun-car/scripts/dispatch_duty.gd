@@ -61,6 +61,11 @@ func describe_work() -> String:
 	return ["Awaiting patient", "0 / 2 guides", "1 / 2 guides", "2 / 2 guides", "1 patient delivered"][work_done]
 
 
+func describe_detail() -> String:
+	return detail
+
+
+
 func quality_scale() -> float:
 	return 1.0 if _vehicle_id == "ambulance" else 10.0
 

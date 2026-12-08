@@ -103,17 +103,24 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			Parts.block(_bays[1], Vector3(0, 3.65, 0), Vector3(6.25, 0.25, 0.18), Yard.GOLD)
 		"refuse_truck":
 			metric_unit = "full-load attempts"
+			_bays = _refuse_bays()
 			for i in 3:
-				var bay := make_bay([23, 51, 92][i], "BIN %d" % (i + 1), 1.7)
-				_bays.append(bay)
-				_items.append(Yard.refuse_bin(bay, i))
-			_bays.append(make_bay(72, "TRANSFER", -2.0))
+				_items.append(Yard.refuse_bin(_bays[i], i))
 			Yard.hopper(_bays[3])
 			for i in 3:
 				var bale := Parts.block(_bays[3], Vector3.ZERO, Vector3(0.79, 0.54, 0.66), Yard.COLORS[i])
 				bale.hide()
 				_waste.append(bale)
 	_show_order()
+
+
+func _refuse_bays() -> Array[Node3D]:
+	var bays: Array[Node3D] = []
+	for i in 3:
+		bays.append(make_bay([23, 51, 92][i], "BIN %d" % (i + 1), 1.7))
+	bays.append(make_bay(72, "TRANSFER", -2.0))
+	return bays
+
 
 
 func _setup_flatbed() -> void:
@@ -183,14 +190,19 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		return
 	_hint_time = maxf(0.0, _hint_time - delta)
 	if _hint_time == 0:
-		var distance := car.global_position.distance_to(target_position)
-		detail = "%d m to marker" % roundi(distance)
-		if _vehicle_id == "box_truck":
-			detail += " · %d aboard · %d cargo hits" % [_load, _cargo_hits]
-		elif _vehicle_id == "refuse_truck":
-			detail += " · %d/2 aboard" % _load
-		elif _vehicle_id == "baggage_tug":
-			detail += " · %d/2 coupled" % _coupled
+		detail = _idle_detail(roundi(car.global_position.distance_to(target_position)))
+
+
+func _idle_detail(distance: int) -> String:
+	var marker := "%d m to marker" % distance
+	match _vehicle_id:
+		"box_truck":
+			return marker + " · %d aboard · %d cargo hits" % [_load, _cargo_hits]
+		"refuse_truck":
+			return marker + " · %d/2 aboard" % _load
+		"baggage_tug":
+			return marker + " · %d/2 coupled" % _coupled
+	return marker
 
 
 func operate(car: ArcadeCar) -> void:
