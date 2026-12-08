@@ -30,6 +30,7 @@ const MetroCity = preload("res://scripts/metro_city.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
+const AlderRailDrive = preload("res://scripts/alder_rail_drive.gd")
 const LocalRoom = preload("res://scripts/local_race_room.gd")
 const LOCAL_RACE := 19
 const Flight = preload("res://scripts/airplane_flight.gd")
@@ -38,7 +39,7 @@ const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const WRECK_PULLBACK_SECONDS := 2.4
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
-const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass", &"sunlit_room", &"metro_city"]
+const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass", &"sunlit_room", &"metro_city", &""]
 const VEHICLE_NAMES := [
 	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
 	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
@@ -379,6 +380,8 @@ func _build_course() -> void:
 		track = room
 	elif free_drive and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY:
 		track = MetroCity.new()
+	elif free_drive and hud.selected_free_drive_map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
+		track = AlderRailDrive.new()
 	elif free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
 		var backcountry := Backcountry.new()
 		backcountry.pine = hud.selected_free_drive_map == DrivingHud.Destination.PINE_PASS

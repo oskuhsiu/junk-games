@@ -48,7 +48,7 @@ var _smoke_pivots: Array[Node3D] = []
 var _animation_clock := 0.0
 
 
-func build(network: RefCounted) -> void:
+func build(network: RefCounted, road_link: Curve3D = null) -> void:
 	_network = network
 	_rng.seed = 76493
 	_material = StandardMaterial3D.new()
@@ -56,8 +56,14 @@ func build(network: RefCounted) -> void:
 	_material.vertex_color_is_srgb = true
 	_material.roughness = 0.86
 	_build_clearance_grid()
+	if road_link != null:
+		var length := road_link.get_baked_length()
+		var steps := ceili(length / 8.0)
+		for step in range(steps):
+			var frame := road_link.sample_baked_with_rotation((step + 0.5) * length / steps)
+			_register_footprint(frame, Vector2.ZERO, Vector2(4.65, 4.2))
 	_build_trench_polygons()
-	_ground()
+	_ground(road_link != null)
 	_tracks(network)
 	_diamonds(network)
 	_service_stations(network)
@@ -145,7 +151,11 @@ func _beam(tint: Color, start: Vector3, finish: Vector3, width: float, depth: fl
 	_part(0, tint, (start + finish) * 0.5, Vector3(width, depth, direction.length()), Basis(Quaternion(Vector3.BACK, direction.normalized())), detail)
 
 
-func _ground() -> void:
+func shoreline() -> PackedVector2Array:
+	return _shore
+
+
+func _ground(road_mode: bool) -> void:
 	_shore = PackedVector2Array([
 		Vector2(-1320, -260), Vector2(-1250, -540), Vector2(-1040, -670), Vector2(-840, -720),
 		Vector2(-650, -650), Vector2(-420, -730), Vector2(-130, -690), Vector2(100, -760),
@@ -159,7 +169,7 @@ func _ground() -> void:
 	_landform(_shore, Vector3.ZERO, Vector2(1.025, -2.6), Vector2(1.0, -0.08), Color("d2c29b"), Color("9ead7e"), false)
 	_landform(_shore, Vector3.ZERO, Vector2(1.045, -3.7), Vector2(1.025, -2.6), Color("647c75"), Color("bcb18d"), false)
 	_ocean_ring()
-	_field_ground(_shore)
+	_field_ground(_shore, road_mode)
 
 
 func _landform(outline: PackedVector2Array, center: Vector3, lower: Vector2, upper: Vector2, side: Color, top: Color, cap := true) -> void:
@@ -201,7 +211,8 @@ func _landform(outline: PackedVector2Array, center: Vector3, lower: Vector2, upp
 	_append(source, Transform3D(Basis.IDENTITY, center), top, false)
 
 
-func _field_ground(outline: PackedVector2Array) -> void:
+func _field_ground(outline: PackedVector2Array, road_mode: bool) -> void:
+	var faces := PackedVector3Array()
 	for x in range(-1344, 1344, 48):
 		for z in range(-768, 768, 48):
 			var tile := PackedVector2Array([Vector2(x, z), Vector2(x + 48, z), Vector2(x + 48, z + 48), Vector2(x, z + 48)])
@@ -237,8 +248,23 @@ func _field_ground(outline: PackedVector2Array) -> void:
 				arrays[Mesh.ARRAY_VERTEX] = vertices
 				arrays[Mesh.ARRAY_NORMAL] = normals
 				arrays[Mesh.ARRAY_COLOR] = colors
-				arrays[Mesh.ARRAY_INDEX] = Geometry2D.triangulate_polygon(polygon)
-				_append(arrays, Transform3D(Basis.IDENTITY, Vector3(x + 24, 0, z + 24)), Color.WHITE, false)
+				var indices := Geometry2D.triangulate_polygon(polygon)
+				arrays[Mesh.ARRAY_INDEX] = indices
+				var origin := Vector3(x + 24, 0, z + 24)
+				_append(arrays, Transform3D(Basis.IDENTITY, origin), Color.WHITE, false)
+				if road_mode:
+					for index in indices:
+						faces.append(vertices[index] + origin)
+	if road_mode:
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(faces)
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		var ground := StaticBody3D.new()
+		ground.name = "ValeGround"
+		ground.add_to_group(&"driving_terrain")
+		ground.add_child(collider)
+		add_child(ground)
 
 
 func _ground_color(point: Vector2) -> Color:

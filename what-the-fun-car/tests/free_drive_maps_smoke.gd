@@ -54,7 +54,7 @@ func _run() -> void:
 	game.record_path = record_path
 	root.add_child(game)
 	await process_frame
-	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_race, _verify_aircraft, _verify_trial]:
+	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_race, _verify_aircraft, _verify_trial]:
 		if await scenario.call() != true:
 			_check(false, "Scenario did not complete: " + scenario.get_method())
 			break
@@ -82,7 +82,7 @@ func _verify_picker_and_port() -> bool:
 		return false
 	_check(not game.free_drive and game.track == original_track and game.gates != null, "Opening the picker leaves the event course and gates loaded")
 	var choices: Array[Button] = []
-	for node_name: String in ["PortAlder", "CopperBasin", "PinePass", "Garage"]:
+	for node_name: String in ["PortAlder", "CopperBasin", "PinePass", "SunlitRoom", "MetroCity", "AlderValeRailway", "Garage"]:
 		var choice := picker.get_node_or_null(NodePath(node_name)) as Button
 		if not _check(choice != null and choice.is_visible_in_tree() and not choice.disabled and choice.focus_mode != Control.FOCUS_NONE, "Picker exposes %s as an enabled, keyboard-focusable button" % node_name):
 			return false
@@ -90,6 +90,9 @@ func _verify_picker_and_port() -> bool:
 		for previous in choices:
 			_check(not previous.get_rect().intersects(choice.get_rect()), "%s and %s have separate hit regions" % [previous.name, choice.name])
 		choices.append(choice)
+	var metro_details := picker.get_node("MetroCityDetails") as Label
+	var alder_choice := picker.get_node("AlderValeRailway") as Button
+	_check(metro_details.get_visible_line_count() == 2 and metro_details.get_rect().end.y <= alder_choice.position.y, "Both lines of Metro City details fit above the Alder Vale button", {"details_bottom": metro_details.get_rect().end.y, "button_top": alder_choice.position.y})
 	var focused := root.gui_get_focus_owner()
 	_check(focused in choices, "Keyboard focus starts on a visible picker button")
 	await _key(KEY_TAB)
@@ -289,6 +292,121 @@ func _verify_impact_and_restart(destination: String, map: Dictionary) -> bool:
 	return true
 
 
+func _verify_alder_vale() -> bool:
+	var original_vehicle: String = RacingGame.VEHICLE_IDS[game.vehicle_index]
+	for vehicle: String in ["city_hatch", "concrete_mixer"]:
+		await _select_vehicle(vehicle)
+		var picker := await _open_picker()
+		if picker == null:
+			return false
+		var button := picker.get_node_or_null("AlderValeRailway") as Button
+		if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "Alder Vale Railway is available for " + vehicle):
+			return false
+		if vehicle == "city_hatch":
+			button.grab_focus()
+			await _key(KEY_ENTER)
+		else:
+			await _touch(button)
+		await _frames(35)
+		var crossing := game.track.get_node_or_null("LevelCrossings/OrchardLane") as Node3D
+		if not _check(game.running and game.free_drive and game.railway == null and crossing != null, "The Free Drive picker launches Alder Vale road mode"):
+			return false
+		var spawn := game.track.get_spawn_transform().origin
+		var before := crossing.to_local(game.car.global_position)
+		var map := game.hud._map
+		_check(RacingGame.VEHICLE_IDS[game.car.vehicle_index] == vehicle and game.car.grounded and _point(spawn).distance_to(_point(game.car.global_position)) < 1.0 and before.x < -30.0 and absf(before.z) < 2.5, vehicle + " starts grounded on its Orchard Lane approach", {"spawn_in_crossing": str(before)})
+		_check(map.open_area and map.course_bounds.has_point(_point(spawn)) and game.hud._lap.text == "ORCHARD LANE" and game.hud._speed_group.is_visible_in_tree() and map.is_visible_in_tree(), "The road HUD shows the crossing and map from spawn")
+		if vehicle == "city_hatch":
+			await physics_frame
+			var connector: Array = map.streets.back()
+			var supported := true
+			for point: Vector2 in connector:
+				var query := PhysicsRayQueryParameters3D.create(Vector3(point.x, 1.0, point.y), Vector3(point.x, 0.0, point.y))
+				var hit := game.get_world_3d().direct_space_state.intersect_ray(query)
+				supported = supported and not hit.is_empty()
+			var second_crossing := game.track.get_node("LevelCrossings/SunbrookRd") as Node3D
+			_check(supported and connector.size() > 2 and absf(crossing.to_local(Vector3(connector[0].x, 0.0, connector[0].y)).x - 66.0) < 1.0 and absf(second_crossing.to_local(Vector3(connector[-1].x, 0.0, connector[-1].y)).x - 82.0) < 1.0, "The mapped connector joins both grade crossings and every sample has road collision")
+		var input: InputEvent
+		if vehicle == "city_hatch":
+			var key := InputEventKey.new()
+			key.physical_keycode = KEY_W
+			input = key
+		else:
+			var touch := InputEventScreenTouch.new()
+			touch.index = 1
+			var pedal := game.hud._accelerator
+			touch.position = pedal.get_global_transform_with_canvas() * (pedal.texture_normal.get_size() * 0.5)
+			input = touch
+		_alder_accelerator(input, true)
+		_check(Input.is_action_pressed("accelerate"), vehicle + " receives accelerator input")
+		var on_deck := false
+		var airborne_frames := 0
+		var crossed_in_lane := true
+		for frame in 700:
+			await physics_frame
+			var position := crossing.to_local(game.car.global_position)
+			if absf(position.x) < 4.0:
+				on_deck = true
+				airborne_frames += int(not game.car.grounded)
+				crossed_in_lane = crossed_in_lane and absf(position.z) < 3.8
+			if position.x > 16.0:
+				break
+		_alder_accelerator(input.duplicate(), false)
+		await process_frame
+		var after := crossing.to_local(game.car.global_position)
+		_check(on_deck and crossed_in_lane and airborne_frames <= 3 and after.x > 16.0 and absf(after.z) < 3.8 and game.car.grounded and game.car.damage == 0.0, vehicle + " drives across Orchard Lane and remains supported by the road", {"crossing_local": str(after), "airborne_frames": airborne_frames})
+		_check(game.hud._speed.text.to_int() > 0 and map.heading.dot(_point(crossing.global_basis.x)) > 0.95 and map.car_position.distance_to(_point(game.car.global_position)) < 2.0 and map.car_position.distance_to(_point(spawn)) > 45.0, "The speed and minimap track the live crossing")
+		if not await _pause():
+			return false
+		var paused_pose := game.car.global_transform
+		var trip := game.distance_driven
+		await _frames(10)
+		_check(game.car.global_transform.is_equal_approx(paused_pose) and is_equal_approx(game.distance_driven, trip), "Pause holds the car and odometer beyond the crossing")
+		await _touch(game.hud._resume_button)
+		await _frames(8)
+		_check(game.running and game.distance_driven > trip and game.car.global_position.distance_to(paused_pose.origin) > 0.1, "Touch Resume restores road driving from the paused position")
+		if not await _pause() or not _press(_button_with_text(game.hud._pages["pause"], "RESTART"), "Restart Alder Vale"):
+			return false
+		await _frames(35)
+		_check(game.running and game.car.grounded and _point(game.car.global_position).distance_to(_point(spawn)) < 1.0 and game.distance_driven < 1.0 and RacingGame.VEHICLE_IDS[game.car.vehicle_index] == vehicle, "Restart returns the selected vehicle to its original road spawn")
+		if vehicle == "city_hatch":
+			if not await _pause() or not _open_destination_garage():
+				return false
+			await _verify_alder_garage_title()
+			if not _press(game.hud._drive_button, "Explore Alder Vale again"):
+				return false
+		if not await _return_to_events():
+			return false
+	_check(game.hud._start_line_one.get_theme_font_size("font_size") == 103, "Events restores the full-size English Garage title")
+	await _select_vehicle(original_vehicle)
+	return true
+
+
+func _verify_alder_garage_title() -> void:
+	var language := AppLocale.mode
+	var first := game.hud._start_line_one
+	var second := game.hud._start_line_two
+	await process_frame
+	_check(first.text == "ALDER VALE" and second.text == "RAILWAY" and first.get_rect().end.x <= 440.0, "The full English Alder Vale heading fits inside the Garage title width", {"first_line_right": first.get_rect().end.x})
+	AppLocale.set_mode(AppLocale.LanguageMode.ZH_TW)
+	game.hud.refresh_language()
+	await process_frame
+	_check(first.text + second.text == AppLocale.t("Alder Vale Railway") and first.get_theme_font_size("font_size") == 74 and second.get_theme_font_size("font_size") == 76, "Changing to Traditional Chinese preserves the full map heading and its title sizes")
+	AppLocale.set_mode(language)
+	game.hud.refresh_language()
+	await process_frame
+	_check(first.text == "ALDER VALE" and second.text == "RAILWAY" and first.get_rect().end.x <= 440.0, "Switching back to English restores the fitted two-line heading")
+
+
+func _alder_accelerator(input: InputEvent, pressed: bool) -> void:
+	input.set(&"pressed", pressed)
+	if input is InputEventScreenTouch:
+		root.push_input(input, true)
+	else:
+		Input.parse_input_event(input)
+		Input.flush_buffered_events()
+
+
 func _verify_car_damage(destination: String, runup: Vector2, wall: StringName) -> void:
 	await _place(runup, -PI * 0.5)
 	var impacts: Array[float] = []
@@ -331,6 +449,7 @@ func _verify_aircraft() -> bool:
 		_check(_point(before).distance_to(expected_point) < 1.0 and (-game.car.global_basis.z).dot(expected_heading) > 0.95 and game.car.grounded, "%s aircraft starts grounded with the expected taxi heading" % destination, {"position": str(before), "heading": str(-game.car.global_basis.z)})
 		if is_town:
 			_check(TownLayout.RUNWAY.has_point(_point(before)) and game.hud._lap.text == "ALDER AIRFIELD", "Port Alder keeps the established runway placement and district")
+			_check(game.hud._start_line_one.get_theme_font_size("font_size") == 103, "Port Alder keeps the full-size English Garage title after visiting Alder Vale")
 		await _accelerate(150)
 		var distance := (game.car.global_position - before).dot(expected_heading)
 		_check(distance > 12.0 and game.car.grounded and game.flight == null, "%s aircraft taxis on live ground physics" % destination, {"distance_m": distance})

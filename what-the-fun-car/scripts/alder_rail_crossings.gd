@@ -10,6 +10,9 @@ const AMBER := Color("e3b754")
 const RATE := 22050
 const RAISED_ANGLE := -PI * 0.46
 const STOP_OFFSET := 11.2
+const ROAD_HALF_WIDTH := 3.8
+const ROAD_TOP := -0.185
+const DECK_TOP := -0.05
 
 var crossings: Array[Dictionary] = []
 var clock := 0.0
@@ -23,7 +26,7 @@ var _primitives: Dictionary[int, Array] = {}
 var _material: StandardMaterial3D
 
 
-func build(network: RefCounted) -> void:
+func build(network: RefCounted, road_mode := false) -> void:
 	assert(crossings.is_empty())
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
@@ -37,6 +40,8 @@ func build(network: RefCounted) -> void:
 		crossing.transform = frame
 		var state := {"id": definition.id, "definition": definition, "phase": Phase.OPEN, "arm_fraction": 0.0, "world_position": frame.origin, "vehicles": [], "lamps": [], "arms": [], "root": crossing, "clock": 0.0}
 		_build_road(crossing, definition)
+		if road_mode:
+			_build_road_collision(crossing, definition.road_length)
 		for index in 2:
 			var lamp := StandardMaterial3D.new()
 			lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -47,7 +52,7 @@ func build(network: RefCounted) -> void:
 			state.lamps.append(lamp)
 		for side: float in [-1.0, 1.0]:
 			_build_gate(crossing, state, side)
-		if definition.has_traffic:
+		if definition.has_traffic and not road_mode:
 			for index in 2:
 				_build_vehicle(crossing, state, index, definition.road_length)
 		_flush(crossing)
@@ -66,7 +71,7 @@ func _build_road(parent: Node3D, definition) -> void:
 	var gravel: bool = definition.style == "rural"
 	var road: Color = Color("9a8b70") if gravel else Color("62686a")
 	_box(parent, road.lightened(0.12), Vector3(0, -0.285, 0), Vector3(definition.road_length, 0.10, 9.3))
-	_box(parent, road, Vector3(0, -0.22, 0), Vector3(definition.road_length, 0.07, 7.6))
+	_box(parent, road, Vector3(0, ROAD_TOP - 0.035, 0), Vector3(definition.road_length, 0.07, ROAD_HALF_WIDTH * 2.0))
 	for stripe in range(-floori(definition.road_length / 14.0), floori(definition.road_length / 14.0) + 1):
 		var along := stripe * 7.0
 		if absf(along) > 11.0:
@@ -78,11 +83,37 @@ func _build_road(parent: Node3D, definition) -> void:
 			_box(parent, Color("85765f"), Vector3(side * 1.9, -0.13, offset * 3.7), Vector3(1.0, 0.11, 2.15))
 	for index in 23:
 		var z := -3.6 + index * 0.32
-		_box(parent, Color("8b7c64") if index % 3 else Color("a3957b"), Vector3(0, -0.092, z), Vector3(1.27, 0.084, 0.28))
+		_box(parent, Color("8b7c64") if index % 3 else Color("a3957b"), Vector3(0, DECK_TOP - 0.042, z), Vector3(1.27, 0.084, 0.28))
 		for side: float in [-1.0, 1.0]:
-			_box(parent, Color("a99f86"), Vector3(side * 1.18, -0.092, z), Vector3(0.50, 0.084, 0.28))
+			_box(parent, Color("a99f86"), Vector3(side * 1.18, DECK_TOP - 0.042, z), Vector3(0.50, 0.084, 0.28))
 	for side: float in [-1.0, 1.0]:
 		_box(parent, Color("919e9d"), Vector3(side * 0.61, -0.066, 0), Vector3(0.045, 0.035, 7.6))
+
+
+func _build_road_collision(parent: Node3D, length: float) -> void:
+	var profile := PackedVector2Array([Vector2(-length * 0.5, ROAD_TOP)])
+	for metres in range(-10, 11):
+		var grade := smoothstep(1.5, 10.0, absf(metres))
+		profile.append(Vector2(metres, lerpf(DECK_TOP, ROAD_TOP, grade)))
+	profile.append(Vector2(length * 0.5, ROAD_TOP))
+	var faces := PackedVector3Array()
+	for index in range(1, profile.size()):
+		var start := profile[index - 1]
+		var end := profile[index]
+		var a := Vector3(start.x, start.y, -ROAD_HALF_WIDTH)
+		var b := Vector3(end.x, end.y, -ROAD_HALF_WIDTH)
+		var c := Vector3(end.x, end.y, ROAD_HALF_WIDTH)
+		var d := Vector3(start.x, start.y, ROAD_HALF_WIDTH)
+		faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	var body := StaticBody3D.new()
+	body.name = "RoadDeck"
+	body.add_to_group(&"driving_terrain")
+	body.add_child(collider)
+	parent.add_child(body)
 
 
 func _build_gate(parent: Node3D, state: Dictionary, side: float) -> void:

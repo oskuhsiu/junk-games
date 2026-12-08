@@ -64,15 +64,17 @@ const GOLD := Color("ffd38a")
 const TITLE_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
-enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY }
+const START_TITLE_WIDTH := 407.0
+enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY, ALDER_VALE_RAILWAY }
 const FLIGHT_MAPS: Array[Destination] = [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY]
-const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass", "Sunlit Room", "Metro City"]
+const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass", "Sunlit Room", "Metro City", "Alder Vale Railway"]
 const FREE_DRIVE_MAP_DETAILS := [
 	"Island streets, orchard hills and coastal switchbacks.",
 	"Quarry terraces, red rock and haul roads.",
 	"Forested climbs, an alpine pass and a meadow trail.",
 	"Giant sunlit room with blocks, books and ruler ramps.",
 	"Roundabout, diagonals, waterfront promenade.\nBus stops, taxi fares and GPS route assist.",
+	"Orchard Lane and Sunbrook Road level crossings.",
 ]
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
@@ -838,8 +840,8 @@ func _build_overlay() -> void:
 
 	var start := _page("start")
 	_start_brand = _label(start, "POSTCARD RALLY", Rect2(38, 150, 400, 33), 31, INK, true)
-	_start_line_one = _label(start, "WHAT THE", Rect2(33, 177, 407, 112), 103, INK, true)
-	_start_line_two = _label(start, "FUN CAR", Rect2(33, 255, 407, 112), 106, INK, true)
+	_start_line_one = _label(start, "WHAT THE", Rect2(33, 177, START_TITLE_WIDTH, 112), 103, INK, true)
+	_start_line_two = _label(start, "FUN CAR", Rect2(33, 255, START_TITLE_WIDTH, 112), 106, INK, true)
 	_rule(start, 372, INK)
 	_course = _selector(start, "Course", "Breakwater Bay", 392, course_requested, course_previous_requested)
 	_course.add_theme_color_override("font_disabled_color", INK)
@@ -909,18 +911,21 @@ func _build_overlay() -> void:
 
 	var destinations := _page("free_drive_select")
 	destinations.name = "FreeDriveSelection"
-	_label(destinations, "FREE DRIVE", Rect2(33, 148, 406, 98), 80, INK, true)
-	_rule(destinations, 252, INK)
-	var destination_colors := [TEAL, GOLD, Color("b4cba9"), Color("f0b775"), Color("8fb6c9")]
+	_label(destinations, "FREE DRIVE", Rect2(33, 132, 406, 98), 80, INK, true)
+	_rule(destinations, 236, INK)
+	var destination_colors := [TEAL, GOLD, Color("b4cba9"), Color("f0b775"), Color("8fb6c9"), Color("bbca9e")]
 	for index in FREE_DRIVE_MAP_NAMES.size():
 		var map_name: String = FREE_DRIVE_MAP_NAMES[index]
-		var top := 262.0 + 76.0 * index
+		var top := 246.0 + 67.0 * index
+		if index == Destination.ALDER_VALE_RAILWAY:
+			top += 33.0
 		var choice := _button(destinations, map_name.to_upper(), Rect2(35, top, 402, 44), destination_colors[index], INK, 26, _choose_free_drive_map.bind(index))
 		choice.name = map_name.replace(" ", "")
 		choice.accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
-		_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 45, 400, 24), 14, INK).name = String(choice.name) + "Details"
+		if index != Destination.ALDER_VALE_RAILWAY:
+			_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 45, 400, 24), 14, INK).name = String(choice.name) + "Details"
 		_destination_buttons.append(choice)
-	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 663, 402, 56), INK, CREAM, 28, close_free_drive_maps)
+	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 664, 402, 56), INK, CREAM, 28, close_free_drive_maps)
 	_map_picker_back.name = "Garage"
 	for index in _destination_buttons.size():
 		var here := _destination_buttons[index]
@@ -1229,22 +1234,39 @@ func _refresh_preferences() -> void:
 
 
 func refresh_language() -> void:
-	var zh := AppLocale.is_zh()
-	_start_line_one.add_theme_font_size_override("font_size", 74 if zh else 103)
-	_start_line_two.add_theme_font_size_override("font_size", 76 if zh else 106)
-	_start_line_one.position.y = 186 if zh else 177
-	_start_line_one.size.y = 84 if zh else 112
-	_start_line_two.position.y = 272 if zh else 255
-	_start_line_two.size.y = 88 if zh else 112
 	for node in _l10n_nodes:
 		if is_instance_valid(node) and node.has_meta("_l10n_en"):
 			node.text = AppLocale.t(String(node.get_meta("_l10n_en")), node.get_meta("_l10n_stop_names"))
+	_layout_start_title()
 	for index in _destination_buttons.size():
 		_destination_buttons[index].accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
 	_refresh_preferences()
 	_update_accelerator_caption()
 	_layout_metro_navigation()
 	_refresh_metro_navigation()
+
+
+func _layout_start_title() -> void:
+	var zh := AppLocale.is_zh()
+	var first_size := 74 if zh else 103
+	if not zh and _free_drive and selected_free_drive_map == Destination.ALDER_VALE_RAILWAY:
+		first_size = 92
+	_start_line_one.add_theme_font_size_override("font_size", first_size)
+	_start_line_two.add_theme_font_size_override("font_size", 76 if zh else 106)
+	if _free_drive:
+		var map_name: String = FREE_DRIVE_MAP_NAMES[selected_free_drive_map]
+		var name_split := map_name.rfind(" ")
+		_set_text(_start_line_one, map_name.left(name_split).to_upper())
+		_set_text(_start_line_two, map_name.substr(name_split + 1).to_upper())
+		if zh:
+			var zh_map := AppLocale.t(map_name)
+			var split_at := ceili(zh_map.length() * 0.5)
+			_start_line_one.text = zh_map.substr(0, split_at)
+			_start_line_two.text = zh_map.substr(split_at)
+	_start_line_one.position.y = 186 if zh else 177
+	_start_line_one.size = Vector2(START_TITLE_WIDTH, 84 if zh else 112)
+	_start_line_two.position.y = 272 if zh else 255
+	_start_line_two.size = Vector2(START_TITLE_WIDTH, 88 if zh else 112)
 
 
 func _set_text(node: Control, raw: String, stop_names := false) -> void:
@@ -1503,7 +1525,7 @@ func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
 
 func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
-	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562")][selected_free_drive_map]
+	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562"), Color("647b59")][selected_free_drive_map]
 	_map.set_open_area(streets, shore, bounds)
 
 func set_metro_navigation(state: Dictionary) -> void:
@@ -1629,6 +1651,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_set_text(_start_brand, "POSTCARD RALLY")
 	_set_text(_start_line_one, "WHAT THE")
 	_set_text(_start_line_two, "FUN CAR")
+	_layout_start_title()
 	_set_text(_drive_button, "DRIVE  ››")
 	_drive_button.add_theme_font_size_override("font_size", 36)
 	_set_text(_result_title, "FINISH")
@@ -1818,18 +1841,7 @@ func set_free_drive_selection(at_airfield: bool) -> void:
 		for arrow: Node in picker.get_children():
 			arrow.hide()
 	_set_text(_start_brand, "FREE DRIVE")
-	var map_name: String = FREE_DRIVE_MAP_NAMES[selected_free_drive_map]
-	if AppLocale.is_zh():
-		var zh_map := AppLocale.t(map_name)
-		var split_at := ceili(zh_map.length() * 0.5)
-		_start_line_one.set_meta("_l10n_en", map_name.to_upper().split(" ")[0])
-		_start_line_two.set_meta("_l10n_en", map_name.to_upper().split(" ")[1])
-		_start_line_one.text = zh_map.substr(0, split_at)
-		_start_line_two.text = zh_map.substr(split_at)
-	else:
-		var words: PackedStringArray = map_name.to_upper().split(" ")
-		_set_text(_start_line_one, words[0])
-		_set_text(_start_line_two, words[1])
+	_layout_start_title()
 	_set_text(_drive_button, "EXPLORE  ››")
 	_drive_button.add_theme_font_size_override("font_size", 32)
 	if selected_free_drive_map == Destination.METRO_CITY:

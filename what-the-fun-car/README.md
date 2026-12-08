@@ -52,12 +52,13 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Stop in a yellow bay to let passengers off and board automatically. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
   - **Route Assist** shows road arrows, a minimap path and turn prompts. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle.
+- **Alder Vale Railway** starts on Orchard Lane. Drive across the tracks and follow the road to the Sunbrook Road crossing. Use **Pause → Restart** to return to Orchard Lane with the same vehicle.
 
 Choose **Ridge Ascent** or **Meadow Run** from the Free Drive map picker to take the Rally Pickup through timed gates. Park the whole pickup inside the finish lines to set a time. In desktop Port Alder Free Drive, a standard controller uses the left stick to steer, the right trigger for throttle and the left trigger to brake.
 
 In Port Alder, pause and choose **Photo Mode** to compose a shot around your vehicle. Drag to orbit, then pinch or use the mouse wheel to zoom. **Show HUD** toggles the instruments. **Back** returns to the pause menu.
 
-On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On Copper Basin and Pine Pass, all vehicles start at the trailhead. The **Alder Vale Railway** button in the Garage boards the train on its tracks.
+On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi south into town. The **Alder Vale Locomotive** and road vehicles start on Market Street. On Copper Basin and Pine Pass, all vehicles start at the trailhead. Use **Garage → Railway** to choose a train, service, starting station and direction.
 
 All 803 loose objects on Port Alder can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. A heavier vehicle delivers a stronger hit at the same closing speed.
 
