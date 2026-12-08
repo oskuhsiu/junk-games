@@ -308,6 +308,7 @@ var _siren_mute_button: Button
 var _responder_available := false
 var _wreck_reset_available := false
 var _duty := false
+var _metro_duty := false
 var _free_drive := false
 var _touch_actions: Dictionary[Button, Callable]
 var _touch_contacts: Dictionary[int, Button]
@@ -1540,8 +1541,8 @@ func set_opposite_bottom(opposite: bool) -> void:
 func setup_course(curve: Curve3D) -> void:
 	_map.set_course(curve)
 
-func setup_open_area(streets: Array, shore: Array, bounds: Rect2) -> void:
-	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562"), Color("647b59")][selected_free_drive_map]
+func setup_open_area(streets: Array, shore: Array, bounds: Rect2, map: Destination) -> void:
+	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562"), Color("647b59")][map]
 	_map.set_open_area(streets, shore, bounds)
 
 func set_metro_navigation(state: Dictionary) -> void:
@@ -1587,7 +1588,7 @@ func clear_metro_navigation() -> void:
 	_refresh_metro_navigation()
 
 func _metro_hud_active() -> bool:
-	return _free_drive and selected_free_drive_map == Destination.METRO_CITY and _overlay_kind == "hidden"
+	return (_metro_duty or (_free_drive and selected_free_drive_map == Destination.METRO_CITY)) and _overlay_kind == "hidden"
 
 func _refresh_metro_service_status() -> void:
 	var active := _metro_hud_active() and not _metro_service_status.is_empty()
@@ -1660,6 +1661,7 @@ func set_selection(course: String, vehicle: String, event_name: String, distance
 	_lesson_panel.hide()
 	_map.show()
 	_duty = false
+	_metro_duty = false
 	_free_drive = false
 	if event_name != "Free Drive":
 		selected_flight_map = _events_flight_map
@@ -1980,6 +1982,10 @@ func _update_flight_map() -> void:
 func set_free_drive_progress(district: String, distance_m: float, forward: Vector3) -> void:
 	_set_text(_lap, district.to_upper())
 	_time.text = "%.2f KM" % (distance_m / 1000.0)
+	set_map_heading(forward)
+
+
+func set_map_heading(forward: Vector3) -> void:
 	_map.heading = Vector2(forward.x, forward.z).normalized()
 
 func set_market_caption(active: bool) -> void:
@@ -2010,8 +2016,9 @@ func set_wreck_reset_visible(available: bool) -> void:
 func _sync_wreck_reset() -> void:
 	_wreck_reset_button.visible = _wreck_reset_available and _overlay_kind == "hidden"
 
-func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false) -> void:
+func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false, metro := false) -> void:
 	_duty = true
+	_metro_duty = metro
 	_map.duty_marker = true
 	_course.disabled = true
 	_set_text(_course_caption, "ROUTE")
@@ -2019,7 +2026,7 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 		arrow.hide()
 	if _course.has_focus():
 		_vehicle.grab_focus()
-	_set_text(_start_brand, "ROAD TRIAL" if trial else "COAST DISPATCH")
+	_set_text(_start_brand, "ROAD TRIAL" if trial else ("METRO DISPATCH" if metro else "COAST DISPATCH"))
 	if trial:
 		_set_text(_start_line_one, "ROAD")
 		_set_text(_start_line_two, "TRIAL")
@@ -2038,6 +2045,7 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 	_set_text(_result_heading, title.to_upper())
 	for art: Control in _art.values():
 		art.service = vehicle_id
+		art.city = metro
 		art.queue_redraw()
 	_timing.hide()
 	_duty_panel.show()
@@ -2048,7 +2056,7 @@ func set_duty_progress(objective: String, detail: String, work_label: String, qu
 	_set_text(_duty_detail, detail)
 	_set_text(_duty_progress, "   /   ".join(PackedStringArray([work_label, quality_label])) if not work_label.is_empty() and not quality_label.is_empty() else work_label + quality_label)
 	_set_text(_work_button, action_label + ("  /  F" if not OS.has_feature("mobile") else "") if not action_label.is_empty() else "")
-	_map.has_stamp = not objective.is_empty()
+	_map.has_stamp = not _metro_duty and not objective.is_empty()
 	_map.stamp_position = Vector2(target.x, target.z)
 	_map.queue_redraw()
 	_sync_responder_buttons()

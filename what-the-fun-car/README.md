@@ -81,6 +81,8 @@ For a tight turn, slow to about 10 km/h and apply full steering. The pickup foll
 
 Select any of the 20 working vehicles in the Garage. **Take Call** starts an emergency assignment. **Take Job** starts work such as a bus route, a dock delivery, a crane lift or a broadcast link. Follow the diamond on the map and use the work button above GO for the action shown. The Duty Log records work completed, elapsed time and the job's quality measure. Lower penalties win, with elapsed time breaking ties. **Retry** starts the same assignment and **Change Event** returns to the Garage. [Vehicle and assignment guide](docs/FLEET.md)
 
+With **Flatbed Tow** selected, advance **Event** from **Roadside Recovery** to **Metro Roadside Tow** and choose **Take Job**. Back up to the disabled coupe, stop and use **Winch**. Follow Route Assist to Midtown Repair and drive fully into the marked unload bay before choosing **Unload**.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -215,6 +217,7 @@ godot --headless --path . --script res://tests/rail_service_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_rail_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_repair_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recovery_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```

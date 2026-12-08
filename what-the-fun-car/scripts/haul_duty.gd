@@ -63,16 +63,12 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				_items.append(Yard.parcel(_bays[0], Vector3(3.15, 0.8, 0.9 - 1.7 * i), i))
 		"flatbed_tow":
 			metric_unit = "recovery faults"
-			_bays.append(make_bay(27, "BREAKDOWN", 1.0, Vector2(4, 10)))
-			_bays.append(make_bay(89, "GARAGE", -1.6, Vector2(4.8, 16.2)))
+			_setup_flatbed()
 			var coupe := Parts.comet(Yard.RED)
 			_bays[0].add_child(coupe)
 			coupe.position = Vector3(0, 0.04, 4.55)
 			coupe.rotation.y = PI
 			_items.append(coupe)
-			for x: float in [-2.3, 2.3]:
-				Parts.block(_bays[1], Vector3(x, 1.6, 4.75), Vector3(0.17, 3.2, 0.17), Yard.TEAL)
-			Parts.block(_bays[1], Vector3(0, 3.24, 4.75), Vector3(4.77, 0.15, 0.17), Yard.TEAL)
 		"mail_van":
 			metric_unit = "missed slots"
 			for i in 3:
@@ -118,6 +114,14 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				bale.hide()
 				_waste.append(bale)
 	_show_order()
+
+
+func _setup_flatbed() -> void:
+	_bays.append(make_bay(27, "BREAKDOWN", 1.0, Vector2(4, 10)))
+	_bays.append(make_bay(89, "GARAGE", -1.6, Vector2(4.8, 16.2)))
+	for x: float in [-2.3, 2.3]:
+		Parts.block(_bays[1], Vector3(x, 1.6, 4.75), Vector3(0.17, 3.2, 0.17), Yard.TEAL)
+	Parts.block(_bays[1], Vector3(0, 3.24, 4.75), Vector3(4.77, 0.15, 0.17), Yard.TEAL)
 
 
 func describe_quality(value: float) -> String:
@@ -217,16 +221,12 @@ func operate(car: ArcadeCar) -> void:
 			_begin("load freight" if stage == 0 else "unload freight", 1.2, "Moving consignments")
 			play_tool("cargo_latch", 730, 180, 0.17, 0.55)
 		"flatbed_tow":
-			var aligned := _aligned(car, _bays[stage], 0.95 if stage == 0 else 1.45, 1.45, 0.94)
-			if stage == 0:
-				var nose := _items[0].to_global(Vector3(0, 0.35, 1.53))
-				var gap := (car.work_tip_world() - nose).slide(Vector3.UP)
-				aligned = aligned and gap.length() < 1.4
-			if not aligned:
+			var failure_message := _tow_alignment_failure(car)
+			if not failure_message.is_empty():
 				quality += 1
-				_feedback("Align the rear of the bed inside the marked bay")
+				_feedback(failure_message)
 				return
-			_begin("winch" if stage == 0 else "unload tow", 1.65, "Winch running")
+			_begin("winch" if stage == 0 else "unload tow", 1.65, _tow_operation_message())
 			play_tool("flatbed_winch", 108, 206, 0.48, 0.27, true)
 		"mail_van":
 			var slot := car.work_tip_world()
@@ -274,6 +274,19 @@ func _aligned(car: ArcadeCar, bay: Node3D, width: float, length: float, heading:
 	return car.speed_kph <= 2.5 and absf(local.x) <= width and absf(local.z) <= length and car.global_basis.z.dot(bay.global_basis.z) >= heading
 
 
+func _tow_alignment_failure(car: ArcadeCar) -> String:
+	var aligned := _aligned(car, _bays[stage], 0.95 if stage == 0 else 1.45, 1.45, 0.94)
+	if stage == 0:
+		var nose := _items[0].to_global(Vector3(0, 0.35, 1.53))
+		var gap := (car.work_tip_world() - nose).slide(Vector3.UP)
+		aligned = aligned and gap.length() < 1.4
+	return "" if aligned else "Align the rear of the bed inside the marked bay"
+
+
+func _tow_operation_message() -> String:
+	return "Winch running"
+
+
 func _feedback(message: String) -> void:
 	detail = message
 	_hint_time = 2.0
@@ -291,6 +304,12 @@ func _begin(operation: String, duration: float, message: String) -> void:
 
 func _bed_pose(car: ArcadeCar) -> Transform3D:
 	return car.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.34, 0.90))
+
+
+func _tow_drop_pose(car: ArcadeCar) -> Transform3D:
+	var rear := car.to_global(Vector3(0, 0, 4.95))
+	rear.y = _bays[1].global_position.y + 0.04
+	return Transform3D(Basis(Vector3.UP, car.global_rotation.y + PI), rear)
 
 
 func _move_equipment(car: ArcadeCar, t: float) -> void:
@@ -321,9 +340,7 @@ func _move_equipment(car: ArcadeCar, t: float) -> void:
 			car.set_work_pose(stroke)
 			var parked := _bays[stage].global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.04, 4.55))
 			if stage == 1:
-				var rear := car.to_global(Vector3(0, 0, 4.95))
-				rear.y = _bays[1].global_position.y + 0.04
-				parked = Transform3D(Basis(Vector3.UP, car.global_rotation.y + PI), rear)
+				parked = _tow_drop_pose(car)
 			var p := smoothstep(0.16, 0.83, t)
 			_items[0].global_transform = parked.interpolate_with(_bed_pose(car), p if stage == 0 else 1.0 - p)
 		"post":
@@ -424,7 +441,7 @@ func _show_order() -> void:
 		"flatbed_tow":
 			work_text = "%d/1 vehicle" % work_done
 			if stage < 2:
-				set_target(_bays[stage], "Park just ahead of the coupe" if stage == 0 else "Unload in the garage bay", "WINCH" if stage == 0 else "UNLOAD")
+				_show_tow_order()
 		"mail_van":
 			work_text = "%d/3 postcards" % work_done
 			if stage < 3:
@@ -456,6 +473,10 @@ func _show_order() -> void:
 	if completed:
 		action_label = ""
 		objective = "Shift complete"
+
+
+func _show_tow_order() -> void:
+	set_target(_bays[stage], "Park just ahead of the coupe" if stage == 0 else "Unload in the garage bay", "WINCH" if stage == 0 else "UNLOAD")
 
 
 func _follow_carts(car: ArcadeCar) -> void:

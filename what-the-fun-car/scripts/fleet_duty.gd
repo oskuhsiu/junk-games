@@ -31,9 +31,13 @@ func describe_quality(value: float) -> String:
 
 
 func make_bay(distance: float, caption: String, lateral: float = 0.0, size: Vector2 = Vector2(5, 8)) -> Node3D:
+	return make_bay_at(_track.sample_transform(distance).translated_local(Vector3.RIGHT * lateral), caption, size)
+
+
+func make_bay_at(pose: Transform3D, caption: String, size: Vector2) -> Node3D:
 	var bay := Node3D.new()
 	add_child(bay)
-	bay.global_transform = _track.sample_transform(distance).translated_local(Vector3.RIGHT * lateral)
+	bay.global_transform = pose
 	for side: float in [-1.0, 1.0]:
 		BAY_PARTS.block(bay, Vector3(side * size.x * 0.5, 0.045, 0), Vector3(0.14, 0.035, size.y), LINE_COLOR)
 		BAY_PARTS.block(bay, Vector3(0, 0.045, side * size.y * 0.5), Vector3(size.x, 0.035, 0.14), LINE_COLOR)

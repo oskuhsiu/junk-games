@@ -441,7 +441,7 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
 		if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_bus_route:
 			active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor()) if bus_route else Roads.compute_route(point, nav_target_pos, nav_bus_only)
-			if repair_navigation_active and active_route.valid and active_route.polyline[-1] != nav_target_pos:
+			if _activity_destination and active_route.valid and active_route.polyline[-1] != nav_target_pos:
 				active_route.polyline.append(nav_target_pos)
 			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
 			maneuver = Roads.analyze_maneuver(active_route, point, forward)

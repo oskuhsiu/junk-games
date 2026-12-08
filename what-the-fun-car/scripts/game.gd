@@ -30,6 +30,7 @@ const Backcountry = preload("res://scripts/backcountry_drive.gd")
 const SunlitRoom = preload("res://scripts/sunlit_room.gd")
 const MetroCity = preload("res://scripts/metro_city.gd")
 const MetroCraneRecovery = preload("res://scripts/metro_crane_recovery.gd")
+const MetroTowDuty = preload("res://scripts/metro_tow_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
@@ -79,6 +80,8 @@ const DRIFT_RECORD := "breakwater_bay_v1/rally_pickup_v1/drift_45s_v1"
 const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
+const METRO_DUTY := 25
+const METRO_JOBS := {"flatbed_tow": MetroTowDuty}
 const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
@@ -383,18 +386,20 @@ func _build_course() -> void:
 		duty = null
 		trial = null
 		lesson = null
-	if free_drive and hud.selected_free_drive_map == DrivingHud.Destination.SUNLIT_ROOM:
+	var open_road := free_drive or _is_metro_duty()
+	var map := DrivingHud.Destination.METRO_CITY if _is_metro_duty() else hud.selected_free_drive_map
+	if open_road and map == DrivingHud.Destination.SUNLIT_ROOM:
 		var room := SunlitRoom.new()
 		room.zone_entered.connect(_on_room_zone_entered)
 		room.relic_collected.connect(_on_room_relic_collected)
 		track = room
-	elif free_drive and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY:
+	elif open_road and map == DrivingHud.Destination.METRO_CITY:
 		track = MetroCity.new()
-	elif free_drive and hud.selected_free_drive_map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
+	elif open_road and map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
 		track = AlderRailDrive.new()
-	elif free_drive and hud.selected_free_drive_map != DrivingHud.Destination.PORT_ALDER:
+	elif open_road and map != DrivingHud.Destination.PORT_ALDER:
 		var backcountry := Backcountry.new()
-		backcountry.pine = hud.selected_free_drive_map == DrivingHud.Destination.PINE_PASS
+		backcountry.pine = map == DrivingHud.Destination.PINE_PASS
 		track = backcountry
 	elif free_drive:
 		var town := PortAlder.new()
@@ -403,12 +408,12 @@ func _build_course() -> void:
 	else:
 		track = RacingTrack.new()
 	track.course_index = course_index
-	track.name = DrivingHud.FREE_DRIVE_MAP_NAMES[hud.selected_free_drive_map].replace(" ", "") if free_drive else "Circuit"
+	track.name = DrivingHud.FREE_DRIVE_MAP_NAMES[map].replace(" ", "") if open_road else "Circuit"
 	add_child(track)
-	if free_drive:
+	if open_road:
 		var area := track as PortAlder
 		area.crash_effect_intensity = _effect_intensity
-		hud.setup_open_area(area.destination_lines(), area.destination_shore(), area.destination_bounds())
+		hud.setup_open_area(area.destination_lines(), area.destination_shore(), area.destination_bounds(), map)
 	else:
 		hud.setup_course(track.curve)
 	_set_course_light(_is_desert())
@@ -529,9 +534,10 @@ func _cycle_vehicle(direction: int = 1) -> void:
 		_build_car()
 		_enter_grid()
 		return
+	var was_metro_duty := _is_metro_duty()
 	event_index = DISPATCH if CALLS.has(VEHICLE_IDS[vehicle_index]) else _race_event
 	var next_course := 0 if event_index == DISPATCH else _race_course
-	if course_index != next_course:
+	if course_index != next_course or was_metro_duty:
 		course_index = next_course
 		_build_course()
 	_build_car()
@@ -548,6 +554,8 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(DISPATCH)
 		if EXTRA_CALLS.has(id):
 			available.append(EXTRA_DUTY)
+	if METRO_JOBS.has(id):
+		available.append(METRO_DUTY)
 	if vehicle_index == 0 and bay_selected:
 		available.append_array([DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL])
 		if not OS.has_feature("mobile") and not OS.has_feature("web"):
@@ -565,32 +573,30 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(SEEDED_POSTCARD)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
+	var previous_course := course_index
+	var was_metro_duty := _is_metro_duty()
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
 	if event_index == CUP:
-		var previous_course := course_index
 		course_index = 0
 		_cup_first_seconds = 0.0
 		_restore_cup()
-		if course_index != previous_course:
-			_build_course()
 	elif event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
-		var route_course := int(RoadTrial.ROUTES[id][1])
-		if course_index != route_course:
-			course_index = route_course
-			_build_course()
-	elif event_index in [DISPATCH, EXTRA_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR, SEEDED_POSTCARD]:
-		if course_index != 0:
-			course_index = 0
-			_build_course()
+		course_index = int(RoadTrial.ROUTES[id][1])
+	elif event_index in [DISPATCH, EXTRA_DUTY, METRO_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR, SEEDED_POSTCARD]:
+		course_index = 0
 	else:
 		if event_index == REVERSE_TRIAL:
 			_race_course = 0
 		if event_index != HOT_SEAT:
 			_race_event = event_index
-		if course_index != _race_course:
-			course_index = _race_course
-			_build_course()
+		course_index = _race_course
+	if course_index != previous_course or was_metro_duty != _is_metro_duty():
+		_build_course()
 	_enter_grid()
+
+
+func _is_metro_duty() -> bool:
+	return not free_drive and event_index == METRO_DUTY
 
 
 func _restore_cup() -> bool:
@@ -823,7 +829,7 @@ func _prepare_attempt() -> void:
 	finished = false
 	_started = false
 	car.freeze = true
-	car.free_drive_impacts = free_drive
+	car.free_drive_impacts = track is PortAlder
 	siren_on = false
 	car.set_physics_process(false)
 	track.reversed = not free_drive and event_index == REVERSE_TRIAL
@@ -842,7 +848,10 @@ func _prepare_attempt() -> void:
 		lesson.queue_free()
 		lesson = null
 	var spawn := lesson.spawn if lesson != null else track.get_spawn_transform()
-	if free_drive and car.is_aircraft:
+	if _is_metro_duty():
+		var job: GDScript = METRO_JOBS[VEHICLE_IDS[vehicle_index]]
+		spawn = job.spawn_transform()
+	elif free_drive and car.is_aircraft:
 		spawn = (track as PortAlder).get_airfield_spawn_transform()
 	if destination_trial != null:
 		track.remove_child(destination_trial)
@@ -856,7 +865,7 @@ func _prepare_attempt() -> void:
 		car.reset_to(spawn)
 	track.reset_road_props()
 	_grid_opponents()
-	if free_drive:
+	if track is PortAlder:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
 		hud.set_free_drive_damage(0.0)
 	distance_driven = 0.0
@@ -881,7 +890,7 @@ func _prepare_attempt() -> void:
 	_next_checkpoint = 0
 	_next_stamp = 0
 	_last_position = car.global_position
-	_last_progress = 0.0 if free_drive else track.progress_at(_last_position)
+	_last_progress = 0.0 if track is PortAlder else track.progress_at(_last_position)
 	_last_speed = 0.0
 	_acceleration = 0.0
 	_stop_driving_feedback()
@@ -914,7 +923,7 @@ func _prepare_attempt() -> void:
 		track.remove_child(rail_crossing)
 		rail_crossing.queue_free()
 		rail_crossing = null
-	if not free_drive and course_index == 0:
+	if not track is PortAlder and course_index == 0:
 		track.set_crossing_opening(event_index == RAIL_CROSSING)
 		if event_index == RAIL_CROSSING:
 			rail_crossing = RailCrossing.new()
@@ -925,8 +934,9 @@ func _prepare_attempt() -> void:
 		gates = Gates.new()
 		track.add_child(gates)
 		gates.setup(track)
-	if not free_drive and event_index in [DISPATCH, EXTRA_DUTY]:
-		var job: GDScript = _fleet_jobs.get(VEHICLE_IDS[vehicle_index], Duty)
+	if not free_drive and event_index in [DISPATCH, EXTRA_DUTY, METRO_DUTY]:
+		var id: String = VEHICLE_IDS[vehicle_index]
+		var job: GDScript = METRO_JOBS[id] if _is_metro_duty() else _fleet_jobs.get(id, Duty)
 		duty = job.new()
 		track.add_child(duty)
 		duty.setup(_selected_call()[0] if event_index == EXTRA_DUTY else VEHICLE_IDS[vehicle_index], track)
@@ -1019,10 +1029,11 @@ func _enter_grid() -> void:
 			event_title = "Reverse Time Trial"
 		else:
 			event_title = EVENT_NAMES[event_index]
-		hud.set_selection(COURSE_NAMES[course_index], VEHICLE_NAMES[vehicle_index], event_title, track.track_length * laps_required, best_lap)
+		var course: String = DrivingHud.FREE_DRIVE_MAP_NAMES[DrivingHud.Destination.METRO_CITY] if _is_metro_duty() else COURSE_NAMES[course_index]
+		hud.set_selection(course, VEHICLE_NAMES[vehicle_index], event_title, track.track_length * laps_required, best_lap)
 		if duty != null:
 			var call := _selected_call()
-			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary())
+			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary(), false, _is_metro_duty())
 			_update_duty_hud()
 		else:
 			_update_race_hud()
@@ -1097,7 +1108,7 @@ func leave_free_drive() -> void:
 		_cup_first_seconds = 0.0
 		_restore_cup()
 	var selected_id: String = VEHICLE_IDS[vehicle_index]
-	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id))
+	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id)) or (_is_metro_duty() and not METRO_JOBS.has(selected_id))
 	if missing_call or _is_postcard() or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE, DRIVING_LESSON] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
@@ -1286,6 +1297,8 @@ func _return_to_garage() -> void:
 
 func _selected_call() -> Array:
 	var id: String = VEHICLE_IDS[vehicle_index]
+	if _is_metro_duty():
+		return METRO_JOBS[id].CALL
 	return EXTRA_CALLS[id] if event_index == EXTRA_DUTY else CALLS[id]
 
 
@@ -1313,7 +1326,8 @@ func _change_relay_vehicle(truck: ArcadeCar) -> void:
 func _record_section() -> String:
 	assert(not free_drive and lesson == null)
 	if duty != null:
-		return "dispatch/%s/%s/%s" % [COURSE_IDS[course_index], VEHICLE_IDS[vehicle_index], _selected_call()[0]]
+		var map: String = "metro_city" if _is_metro_duty() else COURSE_IDS[course_index]
+		return "dispatch/%s/%s/%s" % [map, VEHICLE_IDS[vehicle_index], _selected_call()[0]]
 	var rule: String
 	if coastal_trial != null:
 		rule = "coastal_%s_1lap_v1" % ("fog" if coastal_fog else "clear")
@@ -1389,7 +1403,7 @@ func _physics_process(delta: float) -> void:
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
 		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake, controls.drive_tier)
-	if free_drive:
+	if track is PortAlder:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
 		if _repair_remaining > 0.0:
@@ -1412,7 +1426,7 @@ func _physics_process(delta: float) -> void:
 		lap_time += delta
 	if tailwind != null:
 		tailwind.advance(track, delta)
-	var progress := 0.0 if free_drive else track.progress_at(car.global_position)
+	var progress := 0.0 if track is PortAlder else track.progress_at(car.global_position)
 	if rail_crossing != null:
 		var previous := rail_crossing.phase
 		rail_crossing.advance(delta, progress, car)
@@ -1633,7 +1647,7 @@ func _port_exploration() -> bool:
 
 
 func _change_metro_navigation(cycle_destination: bool) -> void:
-	if not running or not free_drive or not track is MetroCity or hud._overlay_kind != "hidden" or _metro_crane != null:
+	if not running or not track is MetroCity or hud._overlay_kind != "hidden" or _metro_crane != null:
 		return
 	var city := track as MetroCity
 	if city.repair_navigation_active:
@@ -1644,7 +1658,8 @@ func _change_metro_navigation(cycle_destination: bool) -> void:
 			hud.show_message(String(target.name).to_upper())
 	else:
 		city.toggle_route_assist()
-	_update_metro_service(city, 0.0)
+	if free_drive:
+		_update_metro_service(city, 0.0)
 	_update_metro_navigation(city, 0.0)
 
 
@@ -1738,7 +1753,9 @@ func _show_taxi_payout(service: Dictionary) -> void:
 
 func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 	var state := city.step_navigation(car.global_position, -car.global_basis.z, delta)
-	state["repair_available"] = _can_request_metro_repair_navigation()
+	state["repair_available"] = free_drive and _can_request_metro_repair_navigation()
+	if _is_metro_duty():
+		hud.set_map_heading(-car.global_basis.z)
 	hud.set_metro_navigation(state)
 	if state.just_arrived:
 		audio.play_cue("stamp")
@@ -1942,6 +1959,12 @@ func _process(delta: float) -> void:
 	if running:
 		music_context = &"drive"
 		hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
+		if track is MetroCity:
+			var city := track as MetroCity
+			city.update_city(car.global_position, delta)
+			if _is_metro_duty():
+				destination = &"metro_city"
+				_update_metro_navigation(city, delta)
 		if free_drive:
 			destination = DESTINATION_SOUNDS[hud.selected_free_drive_map]
 			_update_free_drive_hud()
@@ -1952,7 +1975,6 @@ func _process(delta: float) -> void:
 				action = "REPAIR"
 			if track is MetroCity:
 				var city := track as MetroCity
-				city.update_city(car.global_position, delta)
 				if _metro_crane == null:
 					_update_metro_service(city, delta)
 					_update_metro_navigation(city, delta)
@@ -1980,7 +2002,7 @@ func _process(delta: float) -> void:
 
 
 func _road_roughness() -> float:
-	if not running or free_drive or not car.grounded:
+	if not running or track is PortAlder or not car.grounded:
 		return 0.0
 	var center := track.sample_transform(_last_progress).origin
 	var lateral := Vector2(car.global_position.x - center.x, car.global_position.z - center.z).length()
@@ -2023,7 +2045,7 @@ func _update_camera(delta: float, roughness: float = 0.0) -> void:
 		var eye := subject + (right * 4.45 + forward * 5.65 + Vector3.UP * 0.97) * car.chase_scale
 		if tall:
 			eye = subject + right * 5.85 + forward * 6.05 + Vector3.UP * 1.46
-		if duty != null and _started:
+		if duty != null and _started and not track is PortAlder:
 			var road := track.sample_transform(track.progress_at(car.global_position)).basis
 			eye = subject - road.x * 5.5 - road.z * 5.0 + Vector3.UP * 3.6
 		var viewport := get_viewport().get_visible_rect().size
@@ -2038,7 +2060,7 @@ func _update_camera(delta: float, roughness: float = 0.0) -> void:
 		_camera_initialized = false
 		return
 	var speed_ratio := clampf(car.speed_kph / 145.0, 0.0, 1.0)
-	var road_forward := -car.global_basis.z if free_drive else forward
+	var road_forward := -car.global_basis.z if track is PortAlder else forward
 	var target_position: Vector3
 	var look_target: Vector3
 	if camera_mode == 0:
@@ -2066,7 +2088,7 @@ func _update_camera(delta: float, roughness: float = 0.0) -> void:
 	else:
 		_camera_base = _camera_base.lerp(target_position, 1.0 - exp(-12.0 * delta))
 	camera.global_position = _camera_base + _impact_offset * _motion_scale
-	if free_drive and camera_mode == 1:
+	if track is PortAlder and camera_mode == 1:
 		var camera_anchor := car.global_position + Vector3.UP * ((1.45 if tall else 0.9) * car.chase_scale)
 		camera.global_position = _clear_camera_position(camera_anchor, camera.global_position)
 	camera.look_at(look_target, Vector3.UP)
@@ -2154,7 +2176,7 @@ func start_run() -> void:
 		postcard.open(track, event_index == SEEDED_POSTCARD)
 		return
 	car.freeze = _metro_crane != null or _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
-	if free_drive:
+	if track is PortAlder:
 		track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
 		car.linear_velocity = _paused_velocity
@@ -2197,9 +2219,10 @@ func start_run() -> void:
 		_update_lesson_hud()
 	_sync_responder()
 	hud.update_state(car.speed_kph, lap, lap_time, best_lap, car.drift_strength, car.global_position)
-	if free_drive and track is MetroCity and _metro_crane == null:
+	if track is MetroCity and _metro_crane == null:
 		var city := track as MetroCity
-		_update_metro_service(city, 0.0)
+		if free_drive:
+			_update_metro_service(city, 0.0)
 		_update_metro_navigation(city, 0.0)
 
 
@@ -2226,7 +2249,7 @@ func toggle_pause() -> void:
 	_paused_angular_velocity = car.angular_velocity
 	running = false
 	audio.market_radio.stream_paused = true
-	if free_drive:
+	if track is PortAlder:
 		track.process_mode = Node.PROCESS_MODE_DISABLED
 	if duty != null:
 		if duty is FleetDuty:
@@ -2635,7 +2658,7 @@ func _save_record() -> void:
 
 
 func _uses_road_gamepad() -> bool:
-	return running and city_rail == null and _metro_crane == null and free_drive and track is PortAlder and not OS.has_feature("mobile")
+	return running and city_rail == null and _metro_crane == null and track is PortAlder and not OS.has_feature("mobile")
 
 
 func _input(event: InputEvent) -> void:
@@ -2656,7 +2679,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if city_rail == null and running and (free_drive or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
+	if city_rail == null and running and (track is PortAlder or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
 		toggle_pause()
 
 
