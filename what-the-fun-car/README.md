@@ -99,6 +99,8 @@ With **Bucket Truck** selected, choose **Evening Light Repair** from **Event**. 
 
 With **Forklift** selected, choose **Harbor Pallet Storage** from **Event**. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
 
+With **Mobile Crane** selected, choose **Terminal Equipment Swap** from **Event**. Line up with the bay’s center marks and stop at its line before deploying the supports. Use **GO** and **BRAKE** to slew, then use **Work** to lift or release the equipment when aligned. Move the old unit to recycling before seating its replacement, keep the passenger lane clear, and stow the supports to finish.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -242,6 +244,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_sweeper_duty
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_refuse_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_bucket_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_forklift_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_mobile_crane_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
