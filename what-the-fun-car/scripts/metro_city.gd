@@ -22,6 +22,7 @@ const BUS_STOP_ABBREVIATIONS := {
 }
 const ROUTE_RECALC_INTERVAL := 0.25
 const OFF_ROUTE_DISTANCE := 14.0
+const BUS_ROUTE_REVERSE_ALIGNMENT := -0.65
 const LANDMARK_ARRIVAL_RADIUS := 18.0
 
 var actors: CityActors
@@ -371,12 +372,17 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 	if has_target:
 		var point := Vector2(car_pos.x, car_pos.z)
 		var forward := Vector2(car_forward.x, car_forward.z)
+		var bus_route := active_service_mode == "bus"
 		_nav_recalc_remaining -= delta
-		if _nav_recalc_remaining > 0.0:
+		var recalc_due := _nav_recalc_remaining <= 0.0
+		if not recalc_due or (bus_route and not active_route.is_empty()):
 			maneuver = Roads.analyze_maneuver(active_route, point, forward)
-		if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE:
-			var arrival_direction: Vector2 = bus_service.next_stop_anchor().dir if active_service_mode == "bus" else Vector2.ZERO
-			active_route = Roads.compute_route(point, nav_target_pos, nav_bus_only, arrival_direction)
+		var against_bus_route := false
+		if bus_route and recalc_due and not maneuver.is_empty():
+			against_bus_route = forward.dot(maneuver.path_heading) < BUS_ROUTE_REVERSE_ALIGNMENT
+			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
+		if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_bus_route:
+			active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor()) if bus_route else Roads.compute_route(point, nav_target_pos, nav_bus_only)
 			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
 			maneuver = Roads.analyze_maneuver(active_route, point, forward)
 		if _nav_landmark_active and not nav_arrived and point.distance_to(nav_target_pos) <= LANDMARK_ARRIVAL_RADIUS:

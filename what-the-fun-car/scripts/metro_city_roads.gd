@@ -166,14 +166,13 @@ static func sample_edge(edge: Dictionary, dist_m: float) -> Dictionary:
 	return {"pos": start.lerp(finish, fraction), "dir": tangent, "right": right_of(tangent)}
 
 
-static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false, arrival_direction := Vector2.ZERO) -> Dictionary:
+static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false) -> Dictionary:
 	_build_graph()
 	var start := _nearest_route_edge(from_pos, bus_only)
 	var goal := _nearest_route_edge(to_pos, bus_only)
 	var start_id: String = start.node_id if start.node_id != "" else ROUTE_START
 	var goal_id: String = goal.node_id if goal.node_id != "" else ROUTE_GOAL
-	var arrival_tangent: Vector2 = sample_edge(goal.edge, goal.dist_m).dir
-	var legs := _find_route(start, goal, start_id, goal_id, bus_only, arrival_direction.dot(arrival_tangent))
+	var legs := _find_route(start, goal, start_id, goal_id, bus_only)
 	var valid := start_id == goal_id or not legs.is_empty()
 	var polyline := PackedVector2Array()
 	var edge_ids: Array[String] = []
@@ -195,15 +194,7 @@ static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false,
 				roundabout_entries.append(polyline.size() - 1)
 			on_roundabout = roundabout
 			edge_ids.append(edge.id)
-			var distances: PackedFloat32Array = edge.distances
-			var points: PackedVector2Array = edge.points
-			var first := distances.bsearch(minf(leg.start_m, leg.end_m) + 0.001)
-			var end := distances.bsearch(maxf(leg.start_m, leg.end_m) - 0.001)
-			if leg.reverse:
-				for i in range(end - 1, first - 1, -1):
-					polyline.append(points[i])
-			elif first < end:
-				polyline.append_array(points.slice(first, end))
+			polyline.append_array(_intermediate_points(edge, leg.start_m, leg.end_m))
 			var finish: Vector2 = goal.pos if leg.to == goal_id else _nodes_by_id[leg.to].pos
 			if polyline[-1] != finish:
 				polyline.append(finish)
@@ -218,12 +209,125 @@ static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false,
 	return route
 
 
+static func compute_bus_route(from_pos: Vector2, from_forward: Vector2, stop: Dictionary) -> Dictionary:
+	_build_graph()
+	var start := _nearest_route_edge(from_pos, true)
+	var goal_edge := edge_by_id(stop.edge_id)
+	var goal_sample := sample_edge(goal_edge, stop.dist_m)
+	var goal := {"edge": goal_edge, "pos": goal_sample.pos, "dist_m": stop.dist_m}
+	var start_tangent: Vector2 = sample_edge(start.edge, start.dist_m).dir
+	var departure := 1.0 if start.edge.one_way or from_forward.dot(start_tangent) >= 0.0 else -1.0
+	var arrival := 1.0 if stop.dir.dot(goal_sample.dir) > 0.0 else -1.0
+	var legs := _find_route(start, goal, ROUTE_START, ROUTE_GOAL, true, departure, arrival)
+	var polyline := PackedVector2Array()
+	var edge_ids: Array[String] = []
+	var node_ids: Array[String] = []
+	var turns: Dictionary[int, String] = {}
+	var trims := PackedFloat32Array()
+	trims.resize(legs.size() + 1)
+	for i in range(1, legs.size()):
+		var previous: Dictionary = legs[i - 1]
+		var next: Dictionary = legs[i]
+		var angle := _leg_direction(previous, previous.end_m).angle_to(_leg_direction(next, next.start_m))
+		if absf(angle) >= 0.001 or _bus_lane_offset(previous.edge) != _bus_lane_offset(next.edge):
+			trims[i] = lerpf(4.0, 11.0 if angle > 0.0 else 15.0, minf(absf(angle) / (PI * 0.5), 1.0))
+	for i in legs.size():
+		var leg: Dictionary = legs[i]
+		var edge: Dictionary = leg.edge
+		var length := absf(leg.end_m - leg.start_m)
+		var dir_sign := -1.0 if leg.reverse else 1.0
+		var start_dir := _leg_direction(leg, leg.start_m)
+		var end_dir := _leg_direction(leg, leg.end_m)
+		var first := i == 0
+		var last := i == legs.size() - 1
+		if not last:
+			node_ids.append(leg.to)
+		if length < 0.001:
+			continue
+		var start_side := right_of(start_dir).dot(from_pos - start.pos)
+		var from_right_lane := first and start_side > 0.0 and start_side < float(edge.width) * 0.5
+		var offset := _bus_lane_offset(edge)
+		var start_blend := minf(18.0, length * 0.42) if from_right_lane and absf(start_side - offset) > 0.05 else 0.0
+		var end_blend := minf(22.0, length * 0.45) if last else 0.0
+		var begin_m: float = leg.start_m + dir_sign * maxf(start_blend, minf(trims[i], length * 0.28))
+		var end_m: float = leg.end_m - dir_sign * maxf(end_blend, minf(trims[i + 1], length * 0.28))
+		var centerline := PackedVector2Array([sample_edge(edge, begin_m).pos])
+		centerline.append_array(_intermediate_points(edge, begin_m, end_m))
+		centerline.append(sample_edge(edge, end_m).pos)
+		var lane := offset_points(centerline, offset)
+		if from_right_lane:
+			polyline.append(from_pos)
+			if start_blend > 0.0:
+				polyline.append(from_pos + start_dir * minf(2.0, start_blend * 0.15))
+			_join_bus_lane(polyline, lane[0], start_dir, lane[0].direction_to(lane[1]))
+		elif polyline.size() >= 2:
+			var incoming := polyline[-2].direction_to(polyline[-1])
+			var outgoing := lane[0].direction_to(lane[1])
+			var angle := incoming.angle_to(outgoing)
+			if edge.road_class == "roundabout" and legs[i - 1].edge.road_class != "roundabout":
+				turns[polyline.size() - 1] = "roundabout"
+			elif incoming.dot(outgoing) <= TURN_ALIGNMENT:
+				turns[polyline.size() - 1] = "left" if angle < 0.0 else "right"
+			_join_bus_lane(polyline, lane[0], incoming, outgoing)
+		else:
+			polyline.append(lane[0])
+		polyline.append_array(lane.slice(1))
+		edge_ids.append(edge.id)
+		if last:
+			var approach: Vector2 = stop.pos - end_dir * minf(5.5, length * 0.15)
+			_join_bus_lane(polyline, approach, lane[-2].direction_to(lane[-1]), end_dir)
+			polyline.append(stop.pos)
+	if polyline.is_empty() and not legs.is_empty():
+		polyline.append(stop.pos)
+	var route := {
+		"valid": not legs.is_empty(), "polyline": polyline, "edge_ids": edge_ids,
+		"node_ids": node_ids, "turns": turns,
+	}
+	var maneuver := analyze_maneuver(route, from_pos, from_forward)
+	route["distance_m"] = maneuver.remaining_m
+	route["next_turn"] = maneuver.next_turn
+	route["turn_dist_m"] = maneuver.turn_dist_m
+	return route
+
+
+static func _intermediate_points(edge: Dictionary, start_m: float, end_m: float) -> PackedVector2Array:
+	var distances: PackedFloat32Array = edge.distances
+	var points: PackedVector2Array = edge.points
+	var first := distances.bsearch(minf(start_m, end_m) + 0.001)
+	var end := distances.bsearch(maxf(start_m, end_m) - 0.001)
+	var middle := points.slice(first, maxi(first, end))
+	if start_m > end_m:
+		middle.reverse()
+	return middle
+
+
+static func _leg_direction(leg: Dictionary, distance: float) -> Vector2:
+	var direction: Vector2 = sample_edge(leg.edge, distance).dir
+	return -direction if leg.reverse else direction
+
+
+static func _bus_lane_offset(edge: Dictionary) -> float:
+	return 2.15 if edge.one_way else float(edge.width) * (0.22 if edge.road_class == "old_street" else 0.25)
+
+
+static func _join_bus_lane(path: PackedVector2Array, to: Vector2, incoming: Vector2, outgoing: Vector2) -> void:
+	var from := path[-1]
+	var span := from.distance_to(to)
+	if span < 0.02:
+		return
+	var handle := span * 0.36
+	var steps := maxi(2, ceili(span / 2.5))
+	for i in range(1, steps + 1):
+		path.append(from.bezier_interpolate(from + incoming * handle, to - outgoing * handle, to, float(i) / steps))
+
+
 static func analyze_maneuver(route: Dictionary, player_pos: Vector2, player_forward: Vector2) -> Dictionary:
 	var points: PackedVector2Array = route.polyline
 	var remaining := 0.0
 	var off_route := INF
 	var turn_distance := 0.0
 	var next_turn := "straight"
+	var path_heading := Vector2.ZERO
 	var trimmed := PackedVector2Array()
 	if points.size() == 1:
 		off_route = player_pos.distance_to(points[0])
@@ -232,11 +336,13 @@ static func analyze_maneuver(route: Dictionary, player_pos: Vector2, player_forw
 		var projection := _project_on_polyline(points, player_pos, player_forward)
 		var previous: Vector2 = projection.pos
 		var first: int = projection.end_index
+		path_heading = points[first - 1].direction_to(points[first])
 		var entries: PackedInt32Array = route.get("roundabout_entries", PackedInt32Array())
+		var turns: Dictionary = route.get("turns", {})
 		off_route = sqrt(projection.distance_squared)
 		trimmed.append(previous)
-		if previous == points[first - 1] and entries.has(first - 1):
-			next_turn = "roundabout"
+		if previous == points[first - 1]:
+			next_turn = "roundabout" if entries.has(first - 1) else turns.get(first - 1, "straight")
 		for i in range(first, points.size()):
 			var point := points[i]
 			if point != previous:
@@ -249,6 +355,8 @@ static func analyze_maneuver(route: Dictionary, player_pos: Vector2, player_forw
 			var outgoing := point.direction_to(points[i + 1])
 			if entries.has(i):
 				next_turn = "roundabout"
+			elif turns.has(i):
+				next_turn = turns[i]
 			elif incoming.dot(outgoing) <= TURN_ALIGNMENT:
 				next_turn = "left" if incoming.cross(outgoing) < 0.0 else "right"
 			if next_turn != "straight":
@@ -260,6 +368,7 @@ static func analyze_maneuver(route: Dictionary, player_pos: Vector2, player_forw
 	return {
 		"next_turn": next_turn, "turn_dist_m": turn_distance,
 		"remaining_m": remaining, "off_route_m": off_route, "trimmed_polyline": trimmed,
+		"path_heading": path_heading,
 	}
 
 
@@ -317,28 +426,32 @@ static func _project_on_polyline(points: PackedVector2Array, point: Vector2, for
 	return {"pos": pos, "end_index": end_index, "distance_squared": best}
 
 
-static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, goal_id: String, bus_only: bool, arrival_alignment: float) -> Array[Dictionary]:
+static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, goal_id: String, bus_only: bool, departure := 0.0, arrival := 0.0) -> Array[Dictionary]:
 	var start_edge: Dictionary = start.edge
 	var goal_edge: Dictionary = goal.edge
 	var connectors: Dictionary[String, Array] = {}
 	if start_id == ROUTE_START:
-		var exits := [_route_leg(start_edge, start_edge.to_id, start.dist_m, start_edge.length)]
-		if not start_edge.one_way:
+		var exits: Array[Dictionary] = []
+		if departure >= 0.0:
+			exits.append(_route_leg(start_edge, start_edge.to_id, start.dist_m, start_edge.length))
+		if departure <= 0.0 and not start_edge.one_way:
 			exits.append(_route_leg(start_edge, start_edge.from_id, start.dist_m, 0.0))
 		if goal_id == ROUTE_GOAL and start_edge.id == goal_edge.id and (not start_edge.one_way or start.dist_m <= goal.dist_m):
-			if (goal.dist_m - start.dist_m) * arrival_alignment >= 0.0:
+			if departure == arrival and (goal.dist_m - start.dist_m) * arrival >= 0.0:
 				exits.append(_route_leg(start_edge, goal_id, start.dist_m, goal.dist_m))
 		connectors[start_id] = exits
 	if goal_id == ROUTE_GOAL:
-		if arrival_alignment >= 0.0:
+		if arrival >= 0.0:
 			connectors[goal_edge.from_id] = [_route_leg(goal_edge, goal_id, 0.0, goal.dist_m)]
-		if arrival_alignment <= 0.0 and not goal_edge.one_way:
+		if arrival <= 0.0 and not goal_edge.one_way:
 			connectors[goal_edge.to_id] = [_route_leg(goal_edge, goal_id, goal_edge.length, goal.dist_m)]
 	var destination: Vector2 = goal.pos
 	var origin: Vector2 = start.pos
 	var frontier: Dictionary[String, float] = {start_id: origin.distance_to(destination) * MIN_WEIGHT}
 	var costs: Dictionary[String, float] = {start_id: 0.0}
 	var previous: Dictionary[String, Dictionary] = {}
+	var locations: Dictionary[String, String] = {start_id: start_id}
+	var directional := departure != 0.0
 	while not frontier.is_empty():
 		var current := ""
 		var best := INF
@@ -349,18 +462,26 @@ static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, g
 		if current == goal_id:
 			break
 		frontier.erase(current)
-		var outgoing: Array = _incident.get(current, [])
-		if connectors.has(current):
-			outgoing = outgoing + connectors[current]
+		var location := locations[current]
+		var outgoing: Array = _incident.get(location, [])
+		if connectors.has(location):
+			outgoing = outgoing + connectors[location]
 		for leg: Dictionary in outgoing:
 			if (leg.reverse and leg.edge.one_way) or (bus_only and not leg.edge.bus_allowed):
 				continue
-			var next: String = leg.to
+			var next_location: String = leg.to
+			var next := next_location
+			if directional and current != start_id:
+				if leg.edge.id == previous[current].leg.edge.id or (leg.edge.id == goal_edge.id and next_location != goal_id):
+					continue
+			if directional and next_location != goal_id:
+				next = leg.edge.id + ":" + next_location
 			var cost := costs[current] + float(leg.cost)
 			if cost >= costs.get(next, INF):
 				continue
 			costs[next] = cost
-			var next_pos: Vector2 = destination if next == goal_id else _nodes_by_id[next].pos
+			locations[next] = next_location
+			var next_pos: Vector2 = destination if next == goal_id else _nodes_by_id[next_location].pos
 			frontier[next] = cost + next_pos.distance_to(destination) * MIN_WEIGHT
 			previous[next] = {"from": current, "leg": leg}
 	var path: Array[Dictionary] = []
@@ -823,7 +944,7 @@ static func _build_anchors(rows: Array) -> Array[Dictionary]:
 		var curb := center + right * half
 		var anchor := {
 			"id": row[0], "name": row[1], "district": district_at(curb), "edge_id": edge.id,
-			"pos": center + right * (half - 2.15), "curb_pos": curb, "dir": direction,
+			"pos": center + right * (half - 2.15), "curb_pos": curb, "dir": direction, "dist_m": distance,
 		}
 		anchor.make_read_only()
 		anchors.append(anchor)
