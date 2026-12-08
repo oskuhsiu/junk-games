@@ -42,6 +42,8 @@ var nav_bus_only := false
 var nav_arrived := false
 var nav_mode_button_label := "DEST"
 var repair_navigation_active := false
+var bucket_lamp_work := false
+var bucket_lamps: Array[MeshInstance3D] = []
 var _nav_landmark_active := false
 var _activity_destination := false
 var _nav_recalc_remaining := 0.0
@@ -52,7 +54,9 @@ var _localized_signs: Dictionary[Label3D, String]
 
 func _ready() -> void:
 	road_width = 22.0
-	_localized_signs = CityScenery.new().build(self)
+	var scenery := CityScenery.new()
+	_localized_signs = scenery.build(self, bucket_lamp_work)
+	bucket_lamps = scenery.bucket_lamps
 	CityScenery.localize_signs(_localized_signs)
 	actors = CityActors.new()
 	add_child(actors)

@@ -3,6 +3,8 @@ extends RefCounted
 const Layout = preload("res://scripts/metro_city_layout.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Transit = preload("res://scripts/metro_city_transit.gd")
+const CivicWorksite = preload("res://scripts/civic_worksite.gd")
+const Parts = preload("res://assets/cars/rally_bodywork.gd")
 const AlderLayout = preload("res://scripts/port_alder_layout.gd")
 const Textures = preload("res://scripts/metro_city_textures.gd")
 const BreakableBuilding = preload("res://scripts/breakable_building.gd")
@@ -27,7 +29,11 @@ const WOOD := Color("7d5b42")
 const CURB := Color("9f9b90")
 const GLASS := Color("335a69")
 const REPAIR_PAVEMENT := Rect2(-11.0, 0.0, 22.0, Layout.REPAIR_BAY.end.y + 1.0)
+const BUCKET_LAMP_EDGES := ["ring_w_old__ring_w_civic", "transit_outer_w__transit_park"]
+const BUCKET_LAMP_SAMPLES := [0, 2]
+const BUCKET_LAMP_REACH := 4.6
 
+var bucket_lamps: Array[MeshInstance3D] = []
 var _root: Node3D
 var _materials: Dictionary[String, StandardMaterial3D] = {}
 var _color_batches: Dictionary[String, Dictionary] = {}
@@ -40,8 +46,10 @@ var _crown_arrays: Array
 var _localized_signs: Dictionary[Label3D, String]
 
 
-func build(root: Node3D) -> Dictionary[Label3D, String]:
+func build(root: Node3D, bucket_lamp_work := false) -> Dictionary[Label3D, String]:
 	_root = root
+	if bucket_lamp_work:
+		bucket_lamps.resize(BUCKET_LAMP_EDGES.size())
 	var box := BoxMesh.new()
 	_box_arrays = box.get_mesh_arrays()
 	var cyl := CylinderMesh.new()
@@ -931,6 +939,7 @@ func _build_street_furniture() -> void:
 	for edge: Dictionary in Roads.edges():
 		if edge.road_class == "alley":
 			continue
+		var lamp_work := BUCKET_LAMP_EDGES.find(edge.id) if not bucket_lamps.is_empty() else -1
 		var distance := maxf(25.0, Roads.junction_clearance(edge, true) + 10.0)
 		var end := float(edge.length) - maxf(25.0, Roads.junction_clearance(edge, false) + 10.0)
 		var index := 0
@@ -944,7 +953,8 @@ func _build_street_furniture() -> void:
 					continue
 				if index % 2 == 0:
 					var inward: Vector2 = -sample.right * side
-					_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture)
+					var work_index := lamp_work if lamp_work >= 0 and index == BUCKET_LAMP_SAMPLES[lamp_work] and side > 0.0 else -1
+					_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture, work_index)
 				else:
 					_place_tree(point, 1.0)
 			index += 1
@@ -1048,12 +1058,27 @@ func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
 	sign.add_child(body)
 
 
-func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D) -> void:
+func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D, work_index: int) -> void:
 	var arm := Vector3(arm_x, 0.0, arm_z)
 	var rotation := Basis(Vector3.UP, atan2(arm_x, arm_z))
-	_batch_cyl("charcoal", CHARCOAL, pos + Vector3.UP * 3.6, Vector3(0.22, 7.2, 0.22))
-	_batch_box("charcoal", CHARCOAL, pos + Vector3.UP * 7.15 + arm * 1.1, Vector3(0.18, 0.18, 2.3), false, rotation)
-	_batch_box("lamp_glow", Color("fff1c4"), pos + Vector3.UP * 6.95 + arm * 2.1, Vector3(0.68, 0.18, 0.42), true, rotation)
+	var height := 6.95
+	var reach := 2.1
+	if work_index >= 0:
+		height = CivicWorksite.LAMP_HEIGHTS[work_index] - pos.y
+		reach = BUCKET_LAMP_REACH
+	var pole_height := height + 0.25
+	_batch_cyl("charcoal", CHARCOAL, pos + Vector3.UP * pole_height * 0.5, Vector3(0.22, pole_height, 0.22))
+	_batch_box("charcoal", CHARCOAL, pos + Vector3.UP * (height + 0.2) + arm * (reach * 0.5 + 0.05), Vector3(0.18, 0.18, reach + 0.2), false, rotation)
+	var lens_pos := pos + Vector3.UP * height + arm * reach
+	var lens_size := Vector3(0.68, 0.18, 0.42)
+	if work_index >= 0:
+		var lens := Parts.block(parent, lens_pos, lens_size, Color("5a625b"))
+		lens.name = "ServiceLamp%d" % (work_index + 1)
+		lens.basis = rotation
+		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bucket_lamps[work_index] = lens
+	else:
+		_batch_box("lamp_glow", Color("fff1c4"), lens_pos, lens_size, true, rotation)
 	var body := StaticBody3D.new()
 	body.name = "Streetlamp"
 	body.position = pos + Vector3.UP * 1.8

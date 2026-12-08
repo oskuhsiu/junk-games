@@ -37,6 +37,7 @@ const MetroFireDuty = preload("res://scripts/metro_fire_duty.gd")
 const MetroAmbulanceDuty = preload("res://scripts/metro_ambulance_duty.gd")
 const MetroSweeperDuty = preload("res://scripts/metro_sweeper_duty.gd")
 const MetroRefuseDuty = preload("res://scripts/metro_refuse_duty.gd")
+const MetroBucketDuty = preload("res://scripts/metro_bucket_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
@@ -87,7 +88,7 @@ const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
 const METRO_DUTY := 25
-const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty, "street_sweeper": MetroSweeperDuty, "refuse_truck": MetroRefuseDuty}
+const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty, "street_sweeper": MetroSweeperDuty, "refuse_truck": MetroRefuseDuty, "bucket_truck": MetroBucketDuty}
 const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
@@ -400,7 +401,9 @@ func _build_course() -> void:
 		room.relic_collected.connect(_on_room_relic_collected)
 		track = room
 	elif open_road and map == DrivingHud.Destination.METRO_CITY:
-		track = MetroCity.new()
+		var city := MetroCity.new()
+		city.bucket_lamp_work = _is_metro_duty() and VEHICLE_IDS[vehicle_index] == "bucket_truck"
+		track = city
 	elif open_road and map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
 		track = AlderRailDrive.new()
 	elif open_road and map != DrivingHud.Destination.PORT_ALDER:
@@ -447,6 +450,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.directional_shadow_max_distance = 220.0
 		return
 	if show_map_lighting and area is MetroCity:
+		var evening := (area as MetroCity).bucket_lamp_work
 		_sky_material.set_shader_parameter("mesa", 0.14)
 		_environment.ambient_light_color = Color("d8e8f2")
 		_environment.ambient_light_energy = 0.46
@@ -455,9 +459,9 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_environment.fog_light_color = Color("cde0e6")
 		_environment.fog_sky_affect = 0.0
 		_environment.fog_density = 0.00085
-		_sun.rotation_degrees = Vector3(-36.0, -52.0, 0.0)
-		_sun.light_color = Color("fff0d4")
-		_sun.light_energy = 0.84
+		_sun.rotation_degrees = Vector3(-11.0, -72.0, 0.0) if evening else Vector3(-36.0, -52.0, 0.0)
+		_sun.light_color = Color("f3b1a0") if evening else Color("fff0d4")
+		_sun.light_energy = 0.28 if evening else 0.84
 		_sun.directional_shadow_max_distance = 230.0
 		return
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)

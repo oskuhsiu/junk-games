@@ -55,15 +55,11 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			work_text = "0 / 2 drifts banked"
 			set_target(site.bays[0], "Push both drifts to a blue shoulder", "LOWER PLOW")
 		"bucket_truck":
-			var camera := get_viewport().get_camera_3d()
-			if camera:
-				tree_exiting.connect(camera.set_environment.bind(camera.environment), CONNECT_ONE_SHOT)
-				camera.environment = site.evening_environment(get_world_3d().environment)
-			for i in 2:
-				site.build_lamp(make_bay(38 + 29 * i, "LAMP %d" % (i + 1), 2.2), i)
+			_setup_bucket_evening()
 			metric_unit = "wrong-height repairs"
 			work_text = "0 / 2 lamps lit"
-			set_target(site.bays[0], "Park beside the first lamp", "DEPLOY")
+			_setup_bucket_site()
+			_show_bucket_target()
 		"mobile_crane":
 			site.build_cargo(make_bay(43, "HOIST BAY", 0, Vector2(2.9, 6.2)), CRANE_PIVOT_Z, CRANE_REACH)
 			metric_unit = "misplaced crates"
@@ -255,6 +251,31 @@ func _parked(car: ArcadeCar, bay: Node3D, radius: float, aligned := false) -> bo
 	return Vector2(offset.x, offset.z).length() <= radius and car.speed_kph <= 2.0 and (not aligned or car.global_basis.z.dot(bay.global_basis.z) >= 0.94)
 
 
+func _setup_bucket_evening() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		tree_exiting.connect(camera.set_environment.bind(camera.environment), CONNECT_ONE_SHOT)
+		camera.environment = site.evening_environment(get_world_3d().environment)
+
+
+func _setup_bucket_site() -> void:
+	for i in Worksite.LAMP_HEIGHTS.size():
+		var bay := make_bay(38 + 29 * i, "LAMP %d" % (i + 1), 2.2)
+		site.build_lamp(bay, i)
+
+
+func _show_bucket_target() -> void:
+	set_target(site.bays[stage], "Park beside the first lamp" if stage == 0 else "Park beside the second lamp", "DEPLOY")
+
+
+func _parked_for_bucket(car: ArcadeCar) -> bool:
+	return _parked(car, site.bays[stage], 2.0)
+
+
+func _bucket_target_height() -> float:
+	return Worksite.LAMP_HEIGHTS[stage]
+
+
 func _advance_bucket(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if not park_lock:
 		detail = "Stop in lamp bay · %d m" % roundi(car.global_position.distance_to(target_position))
@@ -272,12 +293,12 @@ func _advance_bucket(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			stop_tool()
 	_in_contact = moving
 	var height := car.work_tip_world().y - site.bays[stage].global_position.y
-	detail = "Gas up / brake down · %.1f / %.1f m" % [height, Worksite.LAMP_HEIGHTS[stage]]
+	detail = "Gas up / brake down · %.1f / %.1f m" % [height, _bucket_target_height()]
 
 
 func _operate_bucket(car: ArcadeCar) -> void:
 	if not park_lock:
-		if not _parked(car, site.bays[stage], 2.0):
+		if not _parked_for_bucket(car):
 			detail = "Stop inside the lamp bay first"
 			return
 		park_lock = true
@@ -292,15 +313,15 @@ func _operate_bucket(car: ArcadeCar) -> void:
 		park_lock = false
 		stage += 1
 		play_tool("basket_stow", 252, 96, 0.42)
-		if stage == 2:
+		if stage == site.bays.size():
 			completed = true
 		else:
-			set_target(site.bays[stage], "Park beside the second lamp", "DEPLOY")
+			_show_bucket_target()
 		return
 	var height := car.work_tip_world().y - site.bays[stage].global_position.y
-	if absf(height - Worksite.LAMP_HEIGHTS[stage]) > 0.26:
+	if absf(height - _bucket_target_height()) > 0.26:
 		quality += 1
-		detail = "Wrong height · %.1f m needed" % Worksite.LAMP_HEIGHTS[stage]
+		detail = "Wrong height · %.1f m needed" % _bucket_target_height()
 		return
 	site.light_lamp(stage)
 	work_done += 1

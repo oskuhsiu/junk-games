@@ -95,6 +95,8 @@ With **Street Sweeper** selected, choose **Market Cleanup** from **Event**. Lowe
 
 With **Refuse Truck** selected, choose **Night Market Collection** from **Event**. Stop aligned at each marked bin and use the work button to load it. The truck holds two bins. Unload at the transfer station before collecting the third, then return to unload it and complete the job.
 
+With **Bucket Truck** selected, choose **Evening Light Repair** from **Event**. Park in each marked bay and deploy the bucket. Use **GO** to raise it and **BRAKE** to lower it. Match the indicated height, use **Repair**, and stow the bucket before moving on.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -236,6 +238,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_fire_duty_sm
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_ambulance_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_sweeper_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_refuse_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_bucket_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```

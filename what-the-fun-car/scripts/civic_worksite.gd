@@ -127,16 +127,23 @@ func build_lamp(bay: Node3D, index: int) -> void:
 	Parts.cylinder(pole, Vector3(0, height * 0.5, 0), 0.11, height, BLUE, 12)
 	Parts.block(pole, Vector3(-0.32, height, 0), Vector3(0.84, 0.15, 0.18), INK)
 	var lens := Parts.cylinder(pole, Vector3(-0.69, height - 0.09, 0), 0.36, 0.17, Color("5a625b"), 12)
+	add_faulty_lamp(lens, pole)
+	sign_text(pole, Vector3(0.4, height + 0.65, 0), "%.1f m" % height, GOLD)
+
+
+func add_faulty_lamp(lens: MeshInstance3D, light_parent: Node3D) -> void:
+	var material := lens.material_override as StandardMaterial3D
+	material.albedo_color = Color("5a625b")
+	material.emission_enabled = false
 	lamps.append(lens)
 	var glow := OmniLight3D.new()
-	pole.add_child(glow)
-	glow.position = Vector3(-0.69, height - 0.18, 0)
+	light_parent.add_child(glow)
+	glow.global_position = lens.global_position - Vector3.UP * 0.09
 	glow.light_color = GOLD
 	glow.light_energy = 1.4
 	glow.omni_range = 8.0
 	glow.hide()
 	glows.append(glow)
-	sign_text(pole, Vector3(0.4, height + 0.65, 0), "%.1f m" % height, GOLD)
 
 
 func light_lamp(index: int) -> void:
