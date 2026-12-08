@@ -35,6 +35,10 @@ const LOT_PROFILES := {
 	"Transit Quarter": {"limit": 23, "width": Vector2(22, 40), "depth": Vector2(17, 31), "height": Vector2(20, 53), "styles": [1, 3, 5]},
 	"Arts District": {"limit": 23, "width": Vector2(20, 37), "depth": Vector2(19, 33), "height": Vector2(20, 55), "styles": [0, 3, 1, 5]},
 	"Harborfront": {"limit": 17, "width": Vector2(20, 34), "depth": Vector2(17, 29), "height": Vector2(16, 45), "styles": [3, 4, 5, 1]},
+	"West End": {"limit": 36, "width": Vector2(28, 48), "depth": Vector2(22, 39), "height": Vector2(16, 37), "styles": [1, 2, 4]},
+	"East Shore": {"limit": 30, "width": Vector2(32, 52), "depth": Vector2(25, 42), "height": Vector2(20, 45), "styles": [3, 5, 1]},
+	"Northgate": {"limit": 34, "width": Vector2(28, 48), "depth": Vector2(24, 40), "height": Vector2(32, 65), "styles": [0, 1, 5]},
+	"Southbank": {"limit": 34, "width": Vector2(27, 45), "depth": Vector2(22, 39), "height": Vector2(18, 42), "styles": [2, 3, 4]},
 }
 const ROADWORK := [
 	{"kind": "cone", "point": Vector2(431.0, -148.0), "yaw": 0.0},
@@ -204,13 +208,14 @@ static func _lot_corners(center: Vector2, half: Vector2, yaw: float) -> PackedVe
 
 static func _append_skyline(rng: RandomNumberGenerator) -> void:
 	var centers := PackedVector2Array()
-	for meters in range(-450, 451, 75):
-		centers.append(Vector2(meters, -550))
-		centers.append(Vector2(-550, meters))
-		if meters <= 75:
-			centers.append(Vector2(meters, 550))
-		if meters < -100:
-			centers.append(Vector2(550, meters))
+	var backdrop_distance := HALF_EXTENT + 50.0
+	for meters in range(-900, 901, 150):
+		centers.append(Vector2(meters, -backdrop_distance))
+		centers.append(Vector2(-backdrop_distance, meters))
+		if meters <= 0:
+			centers.append(Vector2(meters, backdrop_distance))
+		if meters < -200:
+			centers.append(Vector2(backdrop_distance, meters))
 	for center in centers:
 		var size := Vector3(rng.randf_range(35.0, 54.0), rng.randf_range(34.0, 93.0), rng.randf_range(30.0, 52.0))
 		var lot := _lot(center, size, 0.0, rng.randi_range(0, 5))

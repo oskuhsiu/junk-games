@@ -1,9 +1,10 @@
 class_name MetroCityRoads
 extends RefCounted
 
-const HALF_EXTENT := 500.0
-const BARRIER_LIMIT := 486.0
+const HALF_EXTENT := 1000.0
+const BARRIER_LIMIT := HALF_EXTENT - 14.0
 const BOUNDS := Rect2(-HALF_EXTENT, -HALF_EXTENT, HALF_EXTENT * 2.0, HALF_EXTENT * 2.0)
+const INNER_CITY_HALF_EXTENT := 500.0
 const CIVIC_CENTER := Vector2(-180.0, -40.0)
 const CIVIC_RADIUS := 44.0
 const PARK_CENTER := Vector2(-319.0, -235.0)
@@ -62,6 +63,20 @@ const NODE_POSITIONS := {
 	"ring_sw": Vector2(-440, 430), "ring_market": Vector2(-246, 430),
 	"ring_old_e": Vector2(-133, 430), "ring_s_w": Vector2(-60, 430),
 	"ring_s_e": Vector2(60, 430), "ring_marina": Vector2(152, 404),
+	"west_park_outer": Vector2(-870, -235), "west_park_inner": Vector2(-650, -235),
+	"west_civic_outer": Vector2(-870, -40), "west_civic_inner": Vector2(-650, -40),
+	"west_market_outer": Vector2(-870, 155), "west_market_inner": Vector2(-650, 155),
+	"west_south_outer": Vector2(-870, 305), "west_south_inner": Vector2(-650, 305),
+	"north_park_outer": Vector2(-319, -870), "north_park_inner": Vector2(-319, -650),
+	"north_terminal_outer": Vector2(-60, -870), "north_terminal_inner": Vector2(-60, -650),
+	"north_arts_outer": Vector2(262, -870), "north_arts_inner": Vector2(262, -650),
+	"east_north_inner": Vector2(650, -650), "east_north_outer": Vector2(870, -650),
+	"east_mid_inner": Vector2(650, -440), "east_mid_outer": Vector2(870, -440),
+	"east_shore_inner": Vector2(650, -270), "east_shore_outer": Vector2(870, -270),
+	"south_west_outer": Vector2(-440, 870), "south_west_inner": Vector2(-440, 650),
+	"south_market_outer": Vector2(-246, 870), "south_market_inner": Vector2(-246, 650),
+	"south_financial_outer": Vector2(-60, 870), "south_financial_inner": Vector2(-60, 650),
+	"south_marina_outer": Vector2(60, 870), "south_marina_inner": Vector2(60, 650),
 }
 const SIGNAL_GROUPS := {
 	"core_w_n": 0, "fin_w_n": 1, "fin_e_n": 1, "arts_hub": 0, "mid_e": 1,
@@ -429,6 +444,14 @@ static func footprint_clear_of_roads(center: Vector2, half_size: Vector2, yaw: f
 
 
 static func district_at(point: Vector2) -> String:
+	if point.x < -INNER_CITY_HALF_EXTENT:
+		return "West End"
+	if point.x > INNER_CITY_HALF_EXTENT:
+		return "East Shore"
+	if point.y < -INNER_CITY_HALF_EXTENT:
+		return "Northgate"
+	if point.y > INNER_CITY_HALF_EXTENT:
+		return "Southbank"
 	if point.y < -315.0:
 		return "Transit Quarter"
 	if point.x > 96.0 and point.y < -87.0:
@@ -512,10 +535,14 @@ static func coastline() -> PackedVector2Array:
 		var edge := edge_between(COAST_NODES[i], COAST_NODES[i + 1])
 		var points: PackedVector2Array = edge.points
 		centerline.append_array(points.slice(0 if i == 0 else 1))
-	_coastline = PackedVector2Array([Vector2(HALF_EXTENT, -112.0)])
+	_coastline = PackedVector2Array([
+		Vector2(HALF_EXTENT, -170), Vector2(865, -188), Vector2(690, -168), Vector2(INNER_CITY_HALF_EXTENT, -112),
+	])
 	_coastline.append_array(offset_points(centerline, -25.0))
-	_coastline.append(Vector2(146.0, 472.0))
-	_coastline.append(Vector2(132.0, HALF_EXTENT))
+	_coastline.append_array(PackedVector2Array([
+		Vector2(146, 472), Vector2(132, INNER_CITY_HALF_EXTENT), Vector2(122, 660), Vector2(105, 820),
+		Vector2(95, HALF_EXTENT),
+	]))
 	return _coastline
 
 
@@ -641,6 +668,28 @@ static func _build_graph() -> void:
 	_add_chain(["old_shortcut_n", "old_alley_w", "old_alley_e", "old_shortcut_s"], "alley", "Market Passage")
 	_add_chain(["market_lane_t", "old_alley_w"], "alley", "Ramen Alley")
 	_add_chain(["old_alley_e", "old_lane_t"], "alley", "Lantern Alley")
+
+	_add_chain(["west_park_outer", "west_park_inner", "ring_w_park"], "avenue", "Garden Gate")
+	_add_chain(["west_civic_outer", "west_civic_inner", "ring_w_civic"], "avenue", "Civic West Avenue")
+	_add_chain(["west_market_outer", "west_market_inner", "ring_w_old"], "avenue", "Market Street")
+	_add_chain(["west_south_outer", "west_south_inner", "ring_w_s"], "avenue", "West End Avenue")
+	_add_chain(["west_park_outer", "west_civic_outer", "west_market_outer", "west_south_outer"], "avenue", "Cedar Avenue")
+	_add_chain(["west_park_inner", "west_civic_inner", "west_market_inner", "west_south_inner"], "avenue", "West End Boulevard")
+	_add_chain(["north_park_outer", "north_park_inner", "ring_n_park"], "avenue", "Botanical Avenue")
+	_add_chain(["north_terminal_outer", "north_terminal_inner", "ring_n_w"], "boulevard", "West Financial Boulevard")
+	_add_chain(["north_arts_outer", "north_arts_inner", "ring_n_arts"], "avenue", "Museum Avenue")
+	_add_chain(["north_park_outer", "north_terminal_outer", "north_arts_outer"], "avenue", "Northgate Avenue")
+	_add_chain(["north_park_inner", "north_terminal_inner", "north_arts_inner", "east_north_inner", "east_north_outer"], "boulevard", "Northgate Boulevard")
+	_add_chain(["ring_ne", "east_mid_inner", "east_mid_outer"], "avenue", "East Shore Avenue")
+	_add_chain(["ring_e_arts", "east_shore_inner", "east_shore_outer"], "avenue", "Quayside Avenue")
+	_add_chain(["east_north_inner", "east_mid_inner", "east_shore_inner"], "avenue", "Breakwater Street")
+	_add_chain(["east_north_outer", "east_mid_outer", "east_shore_outer"], "avenue", "East Shore Road")
+	_add_chain(["south_west_outer", "south_west_inner", "ring_sw"], "avenue", "West Ring")
+	_add_chain(["south_market_outer", "south_market_inner", "ring_market"], "avenue", "Lantern Street")
+	_add_chain(["south_financial_outer", "south_financial_inner", "ring_s_w"], "boulevard", "West Financial Boulevard")
+	_add_chain(["south_marina_outer", "south_marina_inner", "ring_s_e"], "boulevard", "Midtown Boulevard")
+	_add_chain(["south_west_inner", "south_market_inner", "south_financial_inner", "south_marina_inner"], "avenue", "Marina Drive")
+	_add_chain(["south_west_outer", "south_market_outer", "south_financial_outer", "south_marina_outer"], "avenue", "Southbank Avenue")
 
 	for id: String in _incident:
 		var legs: Array = _incident[id]

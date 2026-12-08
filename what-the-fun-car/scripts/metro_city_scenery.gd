@@ -10,7 +10,7 @@ const DestructibleProp = preload("res://scripts/destructible_prop.gd")
 const Asphalt = preload("res://scripts/course_asphalt.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 
-const GROUND_HALF := 700.0
+const GROUND_HALF := Layout.HALF_EXTENT + 200.0
 const CIVIC_ISLAND_RADIUS := Roads.CIVIC_RADIUS - 13.0
 const BOTANICAL_LAWN_RADII := Roads.PARK_RADII - Vector2(17.0, 17.0)
 const INK := Color("1d2d35")
@@ -754,32 +754,36 @@ void fragment() {
 	var seawall := Node3D.new()
 	seawall.name = "HarborSeawall"
 	bay.add_child(seawall)
+	var wall := Roads.offset_points(coastline, -2.6)
+	var rail := Roads.offset_points(coastline, -2.15)
 	for i in range(coastline.size() - 1):
 		var a := coastline[i]
 		var b := coastline[i + 1]
 		var direction := (b - a).normalized()
 		var outward := Vector2(direction.y, -direction.x)
 		var center := (a + b) * 0.5
-		var rotation := Basis(Vector3.UP, atan2(direction.x, direction.y))
 		_batch_line("harbor_boardwalk", Color("967451"), a - outward * 1.0, b - outward * 1.0, 0.16, 6.0, 0.10)
 		var start := (a - closest).dot(tangent)
 		var end := (b - closest).dot(tangent)
 		var spans: Array[Vector2] = [Vector2(0.0, 1.0)]
-		if start < 8.75 and end > -8.75:
+		if start < 8.75 and end > -8.75 and closest.distance_to(Geometry2D.get_closest_point_to_segment(closest, a, b)) < 9.0:
 			spans = [Vector2(0.0, clampf(inverse_lerp(start, end, -8.75), 0.0, 1.0)),
 				Vector2(clampf(inverse_lerp(start, end, 8.75), 0.0, 1.0), 1.0)]
 		for span in spans:
-			var wall_start := a.lerp(b, span.x)
-			var wall_end := a.lerp(b, span.y)
+			var wall_start := wall[i].lerp(wall[i + 1], span.x)
+			var wall_end := wall[i].lerp(wall[i + 1], span.y)
 			var length := wall_start.distance_to(wall_end)
 			if length < 0.01:
 				continue
-			var wall_center := (wall_start + wall_end) * 0.5 + outward * 2.6
+			var wall_center := (wall_start + wall_end) * 0.5
+			var wall_direction := wall_start.direction_to(wall_end)
+			var rotation := Basis(Vector3.UP, atan2(wall_direction.x, wall_direction.y))
 			_solid_box(seawall, "Seawall_%02d_%d" % [i, int(span.y == 1.0)], Vector3(wall_center.x, 0.46, wall_center.y),
 				Vector3(0.9, 0.9, length + 0.12), "harbor_seawall", Color("b0b2a7"), rotation)
-			_batch_line("steel", STEEL, wall_start + outward * 2.15, wall_end + outward * 2.15, 1.2, 0.12, 0.12)
-			for endpoint: Vector2 in [wall_start, (wall_start + wall_end) * 0.5]:
-				var post := endpoint + outward * 2.15
+			var rail_start := rail[i].lerp(rail[i + 1], span.x)
+			var rail_end := rail[i].lerp(rail[i + 1], span.y)
+			_batch_line("steel", STEEL, rail_start, rail_end, 1.2, 0.12, 0.12)
+			for post: Vector2 in [rail_start, (rail_start + rail_end) * 0.5]:
 				_batch_box("steel", STEEL, Vector3(post.x, 0.72, post.y), Vector3(0.13, 1.3, 0.13))
 		var glint := center + outward * (12.0 + float(i % 5) * 5.0)
 		_batch_line("water_glint", Color("83c6cc"), glint - direction * 1.5, glint + direction * 1.5, 0.025, 0.17)

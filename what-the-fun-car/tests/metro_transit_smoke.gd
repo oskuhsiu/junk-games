@@ -90,8 +90,8 @@ func _verify_routes() -> void:
 	var weighted := Roads.compute_route(junction.pos, alley_goal.pos)
 	var heavier := Roads.compute_route(junction.pos, alley_goal.pos, true)
 	_check("old_alley_e__old_lane_t" in weighted.edge_ids and weighted.distance_m > heavier.distance_m, "A* chooses the cheaper weighted edges even when they add distance")
-	var outside := Roads.compute_route(Vector2(60, 900), Vector2(60, 195))
-	_check(outside.valid and outside.polyline[0] == Roads.node_by_id("ring_s_e").pos and _follows_roads(outside, false), "Nearest-road projection also works beyond the local search cells")
+	var outside := Roads.compute_route(Vector2(60, 1040), Vector2(60, 195))
+	_check(outside.valid and outside.polyline[0] == Roads.node_by_id("south_marina_outer").pos and _follows_roads(outside, false), "Nearest-road projection also works beyond the local search cells")
 
 
 func _follows_roads(route: Dictionary, bus_only: bool) -> bool:
