@@ -391,15 +391,15 @@ func _operate_forks(car: ArcadeCar) -> void:
 		park_lock = false
 		_bad_rack = rack
 		var shelf := bays[rack * 2 + 1]
-		var height := 0.65 if _fork_height < 0.55 else 2.20
-		_load.global_transform = shelf.global_transform.translated_local(Vector3(0, height, -2.1))
+		var level := 0 if _fork_height < 0.55 else 1
+		_load.global_transform = shelf.global_transform.translated_local(WORKS_SCENERY.RACK_DECKS[level])
 		set_target(shelf, "Retrieve the misplaced pallet", "PICK BACK UP")
 		return
 	_lifting = false
 	_placed = true
 	park_lock = false
 	var shelf := bays[stage * 2 + 1]
-	_load.global_transform = shelf.global_transform.translated_local(Vector3(0, 0.65 + stage * 1.55, -2.1))
+	_load.global_transform = shelf.global_transform.translated_local(WORKS_SCENERY.RACK_DECKS[stage])
 	_withdraw_from = shelf.to_local(car.global_position)
 	play_tool("pallet_seated", 139, 62, 0.27, 0.50)
 	action_label = ""

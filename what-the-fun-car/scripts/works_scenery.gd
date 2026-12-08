@@ -5,6 +5,9 @@ const SEED := Color("#e6bf65")
 const LIME := Color("#7daf53")
 const STEEL := Color("#46737b")
 const WOOD := Color("#b98656")
+const PALLET_HALF_DEPTH := 0.74
+const PALLET_DECK_BOTTOM := 0.225
+const RACK_DECKS := [Vector3(0, 0.65, -2.1), Vector3(0, 2.20, -2.1)]
 
 
 func drain(bay: Node3D) -> Array[Node3D]:
@@ -29,9 +32,9 @@ func bucket_load(parent: Node3D) -> Node3D:
 func pallet(bay: Node3D, index: int) -> Node3D:
 	var load_node := _node(bay, Vector3(0, 0.05, -2.0))
 	for x: float in [-0.66, 0.0, 0.66]:
-		_part(load_node, "box", Vector3(x, 0.12, 0), Vector3(0.18, 0.23, 1.48), WOOD)
+		_part(load_node, "box", Vector3(x, 0.12, 0), Vector3(0.18, 0.23, PALLET_HALF_DEPTH * 2.0), WOOD)
 	for z in 5:
-		_part(load_node, "box", Vector3(0, 0.27, z * 0.32 - 0.64), Vector3(1.84, 0.09, 0.23), WOOD)
+		_part(load_node, "box", Vector3(0, PALLET_DECK_BOTTOM + 0.045, z * 0.32 - 0.64), Vector3(1.84, 0.09, 0.23), WOOD)
 	_part(load_node, "box", Vector3(0, 0.75, 0), Vector3(1.62, 0.86, 1.33), [CORAL, TEAL][index])
 	for x: float in [-0.53, 0.53]:
 		_part(load_node, "box", Vector3(x, 0.76, 0), Vector3(0.1, 0.89, 1.35), IVORY)
@@ -40,15 +43,14 @@ func pallet(bay: Node3D, index: int) -> Node3D:
 	return load_node
 
 
-func rack(bay: Node3D, index: int) -> void:
+func rack(bay: Node3D, index: int) -> Label3D:
 	for x: float in [-1.4, 1.4]:
 		for z: float in [-3.1, -1.2]:
 			_part(bay, "box", Vector3(x, 1.9, z), Vector3(0.13, 3.8, 0.15), STEEL)
 	for level in 2:
-		var y := 0.65 + level * 1.55
-		_part(bay, "box", Vector3(0, y - 0.075, -2.1), Vector3(2.9, 0.15, 2.0), [CORAL, TEAL][index] if index == level else STEEL)
+		_part(bay, "box", RACK_DECKS[level] - Vector3.UP * 0.075, Vector3(2.9, 0.15, 2.0), [CORAL, TEAL][index] if index == level else STEEL)
 	_part(bay, "box", Vector3(0, 3.55, -2.85), Vector3(3.2, 0.67, 0.16), INK)
-	_label(bay, ["A  /  LOW", "B  /  HIGH"][index], Vector3(0, 3.55, -2.74), 0.0065)
+	return _label(bay, ["A  /  LOW", "B  /  HIGH"][index], Vector3(0, 3.55, -2.74), 0.0065)
 
 
 func field(plot: Node3D) -> void:

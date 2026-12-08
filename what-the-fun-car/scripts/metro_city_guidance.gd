@@ -60,9 +60,10 @@ func _ready() -> void:
 	reset_guidance()
 
 
-func set_route_visual(polyline: PackedVector2Array, color: Color, enabled: bool) -> void:
+func set_route_visual(polyline: PackedVector2Array, color: Color, enabled: bool, surface_height := 0.0) -> void:
 	_path = polyline if enabled else PackedVector2Array()
 	_color = color
+	_chevrons.position.y = surface_height
 	if _path.size() < 2:
 		_chevrons.multimesh.visible_instance_count = 0
 		_chevrons.hide()

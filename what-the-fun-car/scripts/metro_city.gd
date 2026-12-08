@@ -46,6 +46,8 @@ var bucket_lamp_work := false
 var bucket_lamps: Array[MeshInstance3D] = []
 var _nav_landmark_active := false
 var _activity_destination := false
+var _activity_area := Rect2()
+var _activity_surface_height := 0.0
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
@@ -385,11 +387,13 @@ func cycle_free_waypoint() -> Dictionary:
 	return _select_free_waypoint()
 
 
-func set_activity_destination(pos: Vector2, label: String, color: Color, other_markers: Array[Dictionary] = []) -> void:
+func set_activity_destination(pos: Vector2, label: String, color: Color, other_markers: Array[Dictionary] = [], local_area := Rect2(), surface_height := 0.0) -> void:
 	if for_flight:
 		return
 	repair_navigation_active = false
 	_activity_destination = true
+	_activity_area = local_area
+	_activity_surface_height = surface_height
 	_set_navigation_target(pos, label, color, active_service_mode == "bus")
 	_nav_poi_markers.append_array(other_markers)
 
@@ -422,6 +426,8 @@ func _clear_navigation_target() -> void:
 	nav_arrived = false
 	nav_mode_button_label = "DEST"
 	_nav_landmark_active = false
+	_activity_area = Rect2()
+	_activity_surface_height = 0.0
 	_nav_recalc_remaining = 0.0
 	active_route.clear()
 	_nav_poi_markers.clear()
@@ -432,31 +438,25 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 	var has_target := not for_flight and not nav_target_name.is_empty()
 	var just_arrived := false
 	var maneuver: Dictionary
+	var on_activity_site := false
 	if has_target:
 		var point := Vector2(car_pos.x, car_pos.z)
 		var forward := Vector2(car_forward.x, car_forward.z)
-		var bus_route := active_service_mode == "bus" and not _activity_destination
-		_nav_recalc_remaining -= delta
-		var recalc_due := _nav_recalc_remaining <= 0.0
-		if not recalc_due or (bus_route and not active_route.is_empty()):
-			maneuver = Roads.analyze_maneuver(active_route, point, forward)
-		var against_bus_route := false
-		if bus_route and recalc_due and not maneuver.is_empty():
-			against_bus_route = forward.dot(maneuver.path_heading) < BUS_ROUTE_REVERSE_ALIGNMENT
-			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
-		if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_bus_route:
-			active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor()) if bus_route else Roads.compute_route(point, nav_target_pos, nav_bus_only)
-			if _activity_destination and active_route.valid and active_route.polyline[-1] != nav_target_pos:
-				active_route.polyline.append(nav_target_pos)
-			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
-			maneuver = Roads.analyze_maneuver(active_route, point, forward)
+		on_activity_site = _activity_destination and _activity_area.has_point(point)
+		if on_activity_site:
+			var site_path := PackedVector2Array([nav_target_pos])
+			if not point.is_equal_approx(nav_target_pos):
+				site_path.insert(0, point)
+			maneuver = Roads.analyze_maneuver({"polyline": site_path}, point, forward)
+		else:
+			maneuver = _road_maneuver(point, forward, delta)
 		if _nav_landmark_active and not nav_arrived and point.distance_to(nav_target_pos) <= LANDMARK_ARRIVAL_RADIUS:
 			nav_arrived = true
 			just_arrived = true
 	var route_visible := enabled and has_target
 	var polyline: PackedVector2Array = maneuver.trimmed_polyline if route_visible else PackedVector2Array()
 	if guidance != null:
-		guidance.set_route_visual(polyline, nav_color, route_visible)
+		guidance.set_route_visual(polyline, nav_color, route_visible, _activity_surface_height if on_activity_site else 0.0)
 		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and (_nav_landmark_active or _activity_destination))
 		guidance.step_guidance(delta)
 	return {
@@ -469,6 +469,26 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 		"repair_active": repair_navigation_active,
 		"stop_names": _nav_landmark_active or (active_service_mode == "bus" and not _activity_destination),
 	}
+
+
+func _road_maneuver(point: Vector2, forward: Vector2, delta: float) -> Dictionary:
+	var bus_route := active_service_mode == "bus" and not _activity_destination
+	_nav_recalc_remaining -= delta
+	var recalc_due := _nav_recalc_remaining <= 0.0
+	var maneuver: Dictionary
+	if not recalc_due or (bus_route and not active_route.is_empty()):
+		maneuver = Roads.analyze_maneuver(active_route, point, forward)
+	var against_bus_route := false
+	if bus_route and recalc_due and not maneuver.is_empty():
+		against_bus_route = forward.dot(maneuver.path_heading) < BUS_ROUTE_REVERSE_ALIGNMENT
+		_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
+	if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_bus_route:
+		active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor()) if bus_route else Roads.compute_route(point, nav_target_pos, nav_bus_only)
+		if _activity_destination and active_route.valid and active_route.polyline[-1] != nav_target_pos:
+			active_route.polyline.append(nav_target_pos)
+		_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
+		maneuver = Roads.analyze_maneuver(active_route, point, forward)
+	return maneuver
 
 
 func _select_free_waypoint() -> Dictionary:

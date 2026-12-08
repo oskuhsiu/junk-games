@@ -97,6 +97,8 @@ With **Refuse Truck** selected, choose **Night Market Collection** from **Event*
 
 With **Bucket Truck** selected, choose **Evening Light Repair** from **Event**. Park in each marked bay and deploy the bucket. Use **GO** to raise it and **BRAKE** to lower it. Match the indicated height, use **Repair**, and stow the bucket before moving on.
 
+With **Forklift** selected, choose **Harbor Pallet Storage** from **Event**. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -239,6 +241,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_ambulance_du
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_sweeper_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_refuse_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_bucket_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_forklift_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
