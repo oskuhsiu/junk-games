@@ -2,11 +2,13 @@ extends Node3D
 
 signal impact(strength: float, cue: StringName)
 signal cannon_fired
+signal cannon_resolved(target: PhysicsBody3D)
 signal bomb_dropped
 signal weapon_feedback(kind: StringName, direction: Vector3, intensity: float)
 
 const Crash = preload("res://scripts/flight_crash.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
+const CANNON_SOURCE_OFFSET := Vector3.FORWARD * 0.8
 const CANNON_INTERVAL := 0.075
 const BOMB_INTERVAL := 0.95
 const BLAST_RADIUS := 16.0
@@ -32,6 +34,7 @@ var collision_mask: int
 var exclusions: Array[RID]
 var world: Node3D
 var muzzle_anchor: Node3D
+var cannon_target_filter: Callable
 var effect_intensity := 1.0:
 	set(value):
 		effect_intensity = value
@@ -93,9 +96,9 @@ func _ready() -> void:
 	_build_muzzle_nodes()
 
 
-func fire(pose: Transform3D, motion: Vector3, bomb: bool) -> void:
+func fire(pose: Transform3D, motion: Vector3, bomb: bool) -> bool:
 	if _cooldown > 0.0:
-		return
+		return false
 	var projectile := Projectile.new()
 	projectile.bomb = bomb
 	projectile.name = "Bomb" if bomb else "CannonRound"
@@ -104,7 +107,7 @@ func fire(pose: Transform3D, motion: Vector3, bomb: bool) -> void:
 	projectile.life = 12.0 if bomb else 1.4
 	projectile.velocity = motion + (Vector3.DOWN * 8.0 if bomb else -pose.basis.z * 225.0)
 	add_child(projectile, true)
-	projectile.global_position = pose * (Vector3.DOWN * 0.68 if bomb else Vector3.FORWARD * 0.8)
+	projectile.global_position = pose * (Vector3.DOWN * 0.68 if bomb else CANNON_SOURCE_OFFSET)
 	_orient(projectile)
 	_projectiles.append(projectile)
 	_cooldown = BOMB_INTERVAL if bomb else CANNON_INTERVAL
@@ -116,6 +119,7 @@ func fire(pose: Transform3D, motion: Vector3, bomb: bool) -> void:
 		_eject_shell(pose, motion)
 		cannon_fired.emit()
 		weapon_feedback.emit(&"cannon", pose.basis.z, 1.0)
+	return true
 
 
 func advance(delta: float) -> void:
@@ -149,7 +153,9 @@ func advance(delta: float) -> void:
 			if projectile.bomb:
 				_detonate(hit, projectile.velocity.normalized())
 			else:
-				_hit_with_round(hit, projectile.velocity.normalized())
+				cannon_resolved.emit(_hit_with_round(hit, projectile.velocity.normalized()))
+		elif projectile.life <= 0.0 and not projectile.bomb:
+			cannon_resolved.emit(null)
 		if projectile.life <= 0.0 or not hit.is_empty():
 			projectile.queue_free()
 			_projectiles.remove_at(index)
@@ -189,19 +195,20 @@ func _ray(from: Vector3, to: Vector3, mask: int, hit_inside := false) -> Diction
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
-func _hit_with_round(hit: Dictionary, direction: Vector3) -> void:
+func _hit_with_round(hit: Dictionary, direction: Vector3) -> PhysicsBody3D:
 	var target: PhysicsBody3D = hit.collider
 	var point: Vector3 = hit.position
 	var outward: Vector3 = hit.normal if hit.normal != Vector3.ZERO else -direction
-	if target is RigidBody3D and not target.freeze:
+	var can_damage := cannon_target_filter.is_null() or bool(cannon_target_filter.call(target))
+	if can_damage and target is RigidBody3D and not target.freeze:
 		target.apply_impulse(direction * 10.0, point - target.global_position)
-	if target.has_method(&"apply_cannon_hit"):
+	if can_damage and target.has_method(&"apply_cannon_hit"):
 		var into_wall: Vector3 = -hit.normal if hit.normal != Vector3.ZERO else direction
 		var cue: StringName = target.apply_cannon_hit(into_wall, point)
 		impact.emit(2.0, cue)
 		if _is_kill_cue(cue):
 			weapon_feedback.emit(&"kill", outward, 0.55)
-	elif target.has_method(&"apply_crash_impact"):
+	elif can_damage and target.has_method(&"apply_crash_impact"):
 		var cue: StringName = target.apply_crash_impact(10000.0, direction, point)
 		impact.emit(2.0, cue)
 		if _is_kill_cue(cue):
@@ -210,6 +217,7 @@ func _hit_with_round(hit: Dictionary, direction: Vector3) -> void:
 		if world != null and world.has_method(&"spawn_impact_feedback"):
 			world.spawn_impact_feedback(point, outward, false)
 		impact.emit(1.4, &"")
+	return target if can_damage else null
 
 
 func _detonate(hit: Dictionary, direction: Vector3) -> void:

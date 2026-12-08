@@ -32,6 +32,7 @@ const MetroCity = preload("res://scripts/metro_city.gd")
 const MetroCraneRecovery = preload("res://scripts/metro_crane_recovery.gd")
 const MetroTowDuty = preload("res://scripts/metro_tow_duty.gd")
 const MetroExcavatorDuty = preload("res://scripts/metro_excavator_duty.gd")
+const MetroTankDuty = preload("res://scripts/metro_tank_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
@@ -82,7 +83,7 @@ const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
 const METRO_DUTY := 25
-const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty}
+const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty}
 const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],
@@ -941,6 +942,8 @@ func _prepare_attempt() -> void:
 		duty = job.new()
 		track.add_child(duty)
 		duty.setup(_selected_call()[0] if event_index == EXTRA_DUTY else VEHICLE_IDS[vehicle_index], track)
+		if duty is MetroTankDuty:
+			duty.connect_audio(audio)
 		if event_index == EXTRA_DUTY and duty is WorksDuty:
 			var truck := _make_car(VEHICLE_IDS.find("box_truck"), duty)
 			truck.freeze = true

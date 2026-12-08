@@ -284,6 +284,11 @@ func _parade_tank() -> void:
 	_box(Vector3(0, 1.50, 0.917), Vector3(0.72, 0.16, 0.036), _trim)
 	_box(Vector3(0, 1.50, 0.94), Vector3(0.53, 0.079, 0.027), _glass)
 	_box(Vector3(0, 1.518, 0.956), Vector3(0.51, 0.024, 0.010), _reflection)
+	PARTS.cylinder(body, Vector3(0, 1.38, 1.64), 0.12, 1.46, IRON, 12).rotation.x = PI * 0.5
+	PARTS.cylinder(body, Vector3(0, 1.38, 2.31), 0.16, 0.15, CHARCOAL, 12).rotation.x = PI * 0.5
+	work_tip = Node3D.new()
+	work_tip.position = Vector3(0, 1.38, 2.385)
+	body.add_child(work_tip)
 	_box(Vector3(0, 0.858, 2.116), Vector3(1.15, 0.108, 0.078), _steel)
 	_box(Vector3(0, 0.94, -2.135), Vector3(0.73, 0.12, 0.047), _trim)
 	_letter("MUSEUM • 08", Vector3(0, 0.943, -2.164), PI, 0.00113, CREAM)

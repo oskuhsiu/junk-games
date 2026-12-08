@@ -85,6 +85,8 @@ With **Flatbed Tow** selected, advance **Event** from **Roadside Recovery** to *
 
 With **Excavator** selected, choose **Midtown Drain Work** from **Event**. Park between the alignment marks facing each blockage, dig and tip the scoop into its yellow hopper. Use **Stow** and **Hand Over** after both blockages are cleared.
 
+With **Parade Tank** selected, choose **North Ring Range** from **Event**. Aim at the two marked empty practice buildings and use **Fire** or press **F**. Land two hits on each building, then park in the marked bay and use **Hand Over**.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -221,6 +223,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_repair_smoke
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recovery_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
