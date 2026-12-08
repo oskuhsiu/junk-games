@@ -22,6 +22,7 @@ const WorksDuty = preload("res://scripts/works_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const PortLayout = preload("res://scripts/port_alder_layout.gd")
 const REPAIR_SECONDS := 3.0
+const REPAIR_NAVIGATION_DAMAGE := 0.30
 const MARKET_RADIO_RADIUS := 25.0
 const MARKET_CAPTION_SECONDS := 8.0
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
@@ -283,6 +284,7 @@ func _ready() -> void:
 	hud.work_requested.connect(_operate)
 	hud.metro_gps_toggled.connect(_change_metro_navigation.bind(false))
 	hud.metro_route_cycle_requested.connect(_change_metro_navigation.bind(true))
+	hud.metro_repair_navigation_requested.connect(_toggle_metro_repair_navigation)
 	hud.flight_attack_changed.connect(func(held: bool) -> void:
 		if flight != null:
 			flight.set_attack_held(held)
@@ -1369,6 +1371,8 @@ func _physics_process(delta: float) -> void:
 			if is_zero_approx(_repair_remaining):
 				_repair_remaining = 0.0
 				car.repair_damage()
+				if track is MetroCity and (track as MetroCity).repair_navigation_active:
+					(track as MetroCity).clear_activity_destination()
 				hud.set_free_drive_damage(car.damage)
 				car.freeze = false
 				hud.set_driving_enabled(true)
@@ -1601,6 +1605,8 @@ func _change_metro_navigation(cycle_destination: bool) -> void:
 	if not running or not free_drive or not track is MetroCity or hud._overlay_kind != "hidden":
 		return
 	var city := track as MetroCity
+	if city.repair_navigation_active:
+		return
 	if cycle_destination:
 		var target := city.cycle_mode_action()
 		if city.active_service_mode == "bus" and not target.is_empty():
@@ -1608,6 +1614,21 @@ func _change_metro_navigation(cycle_destination: bool) -> void:
 	else:
 		city.toggle_route_assist()
 	_update_metro_service(city, 0.0)
+	_update_metro_navigation(city, 0.0)
+
+
+func _can_request_metro_repair_navigation() -> bool:
+	return not car.is_aircraft and car.damage >= REPAIR_NAVIGATION_DAMAGE
+
+
+func _toggle_metro_repair_navigation() -> void:
+	if not running or not free_drive or not track is MetroCity or hud._overlay_kind != "hidden":
+		return
+	var city := track as MetroCity
+	if city.repair_navigation_active:
+		city.clear_activity_destination()
+	elif _can_request_metro_repair_navigation():
+		city.request_repair_navigation(car.global_position)
 	_update_metro_navigation(city, 0.0)
 
 
@@ -1651,6 +1672,7 @@ func _show_taxi_payout(service: Dictionary) -> void:
 
 func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 	var state := city.step_navigation(car.global_position, -car.global_basis.z, delta)
+	state["repair_available"] = _can_request_metro_repair_navigation()
 	hud.set_metro_navigation(state)
 	if state.just_arrived:
 		audio.play_cue("stamp")
@@ -1658,9 +1680,11 @@ func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 
 
 func _can_repair() -> bool:
-	return VEHICLE_IDS[vehicle_index] == "family_sedan" and car.damage > 0.0 and car.damage < 1.0 \
-		and car.grounded and car.linear_velocity.length() * 3.6 < 1.0 \
-		and PortLayout.REPAIR_BAY.encloses(car.road_footprint())
+	if car.is_aircraft or car.damage <= 0.0 or car.damage >= 1.0 or not car.grounded or car.linear_velocity.length() * 3.6 >= 1.0:
+		return false
+	if track is MetroCity:
+		return (track as MetroCity).encloses_repair_footprint(car.road_footprint())
+	return _port_exploration() and VEHICLE_IDS[vehicle_index] == "family_sedan" and PortLayout.REPAIR_BAY.encloses(car.road_footprint())
 
 
 func _operate() -> void:
@@ -1674,6 +1698,22 @@ func _operate() -> void:
 	if running and trial is FlagArena:
 		trial.deliver(car)
 		return
+	if running and free_drive:
+		if _repair_remaining > 0.0:
+			_repair_remaining = 0.0
+			car.freeze = false
+			hud.set_driving_enabled(true)
+			return
+		if _can_repair():
+			_repair_remaining = REPAIR_SECONDS
+			car.freeze = true
+			car.linear_velocity = Vector3.ZERO
+			car.angular_velocity = Vector3.ZERO
+			car.speed_kph = 0.0
+			car.set_controls(0.0, 0.0, 1.0)
+			car.stop_slip_feedback()
+			hud.set_driving_enabled(false)
+			return
 	if running and free_drive and track is MetroCity:
 		var city := track as MetroCity
 		if city.near_rail_entry(car.global_position):
@@ -1692,21 +1732,6 @@ func _operate() -> void:
 			toggle_pause()
 			hud.orbit_requested.emit(true)
 			hud.show_message("SUNLIT WINDOWSILL  ·  %d/%d ZONES  ·  %d/10 RELICS" % [room.visited_zones.size(), SunlitRoom.TOTAL_ZONES, room.relics_collected], 4.0)
-		return
-	if running and _port_exploration():
-		if _repair_remaining > 0.0:
-			_repair_remaining = 0.0
-			car.freeze = false
-			hud.set_driving_enabled(true)
-		elif _can_repair():
-			_repair_remaining = REPAIR_SECONDS
-			car.freeze = true
-			car.linear_velocity = Vector3.ZERO
-			car.angular_velocity = Vector3.ZERO
-			car.speed_kph = 0.0
-			car.set_controls(0.0, 0.0, 1.0)
-			car.stop_slip_feedback()
-			hud.set_driving_enabled(false)
 		return
 	if running and tailwind != null:
 		tailwind.use(car)
@@ -1854,25 +1879,28 @@ func _process(delta: float) -> void:
 		if free_drive:
 			destination = DESTINATION_SOUNDS[hud.selected_free_drive_map]
 			_update_free_drive_hud()
+			var action := ""
+			if _repair_remaining > 0.0:
+				action = "CANCEL  %.1fs" % _repair_remaining
+			elif _can_repair():
+				action = "REPAIR"
 			if track is MetroCity:
 				var city := track as MetroCity
 				city.update_city(car.global_position, delta)
 				_update_metro_service(city, delta)
 				_update_metro_navigation(city, delta)
-				if city.near_rail_entry(car.global_position):
-					hud.set_repair_action("DRIVE METRO")
-				else:
-					hud.set_repair_action("PANORAMA" if city.near_plaza_lookout(car.global_position) else "")
+				if action.is_empty() and city.near_rail_entry(car.global_position):
+					action = "DRIVE METRO"
+				elif action.is_empty() and city.near_plaza_lookout(car.global_position):
+					action = "PANORAMA"
 			elif track is SunlitRoom:
 				var room := track as SunlitRoom
 				room.update_exploration(car.global_position)
-				hud.set_repair_action("PANORAMA" if room.near_lookout(car.global_position) else "")
+				if room.near_lookout(car.global_position):
+					action = "PANORAMA"
 			elif _port_exploration():
 				_update_market_radio(delta)
-				if _repair_remaining > 0.0:
-					hud.set_repair_action("CANCEL  %.1fs" % _repair_remaining)
-				else:
-					hud.set_repair_action("REPAIR" if _can_repair() else "")
+			hud.set_repair_action(action)
 	elif _started and not finished:
 		music_context = &"paused"
 	audio.score.update_score(music_context, smoothstep(28.0, 100.0, car.speed_kph), delta)
@@ -2621,3 +2649,5 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_change_metro_navigation(false)
 		KEY_L:
 			_change_metro_navigation(true)
+		KEY_J:
+			_toggle_metro_repair_navigation()

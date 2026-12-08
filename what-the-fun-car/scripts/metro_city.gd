@@ -15,6 +15,7 @@ const BUS_DROPOFF_COLOR := Color("ff9967")
 const BUS_RUSH_COLOR := Color("ffd477")
 const TAXI_VACANT_COLOR := Color("f8c23a")
 const TAXI_CARRYING_COLOR := Color("ff7e47")
+const REPAIR_ROUTE_COLOR := Color("ffb44c")
 const BUS_STOP_ABBREVIATIONS := {
 	"midtown_plaza": "MID", "financial_core": "FIN", "civic_circle": "CIVIC",
 	"uptown_park": "UPT", "central_terminal": "CENT", "arts_museum": "ARTS",
@@ -40,18 +41,19 @@ var nav_color := FREE_ROUTE_COLOR
 var nav_bus_only := false
 var nav_arrived := false
 var nav_mode_button_label := "DEST"
+var repair_navigation_active := false
 var _nav_landmark_active := false
 var _activity_destination := false
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
-var _transit_signs: Dictionary[Label3D, String]
+var _localized_signs: Dictionary[Label3D, String]
 
 
 func _ready() -> void:
 	road_width = 22.0
-	_transit_signs = CityScenery.new().build(self)
-	CityScenery.localize_transit_signs(_transit_signs)
+	_localized_signs = CityScenery.new().build(self)
+	CityScenery.localize_signs(_localized_signs)
 	actors = CityActors.new()
 	add_child(actors)
 	elevated_rail = CityRail.new()
@@ -73,7 +75,7 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED:
-		CityScenery.localize_transit_signs(_transit_signs)
+		CityScenery.localize_signs(_localized_signs)
 
 
 func destination_lines() -> Array:
@@ -122,6 +124,34 @@ func near_plaza_lookout(car_pos: Vector3) -> bool:
 
 func near_rail_entry(car_pos: Vector3) -> bool:
 	return car_pos.y < 3.0 and CityLayout.RAIL_ENTRY.grow(1.8).has_point(Vector2(car_pos.x, car_pos.z))
+
+
+func encloses_repair_footprint(footprint: Rect2) -> bool:
+	for site: Dictionary in CityLayout.REPAIR_STATIONS:
+		var bay := CityLayout.REPAIR_BAY
+		bay.position += site.entrance
+		if bay.encloses(footprint):
+			return true
+	return false
+
+
+func nearest_repair_station(car_pos: Vector3) -> Dictionary:
+	var point := Vector2(car_pos.x, car_pos.z)
+	var nearest: Dictionary
+	var distance := INF
+	for site: Dictionary in CityLayout.REPAIR_STATIONS:
+		var route := Roads.compute_route(point, site.entrance, active_service_mode == "bus")
+		if route.valid and route.distance_m < distance:
+			distance = route.distance_m
+			nearest = site
+	return nearest
+
+
+func request_repair_navigation(car_pos: Vector3) -> void:
+	var site := nearest_repair_station(car_pos)
+	if not site.is_empty():
+		set_activity_destination(site.entrance, site.name, REPAIR_ROUTE_COLOR)
+		repair_navigation_active = true
 
 
 func update_city(player_pos: Vector3, delta: float) -> void:
@@ -343,12 +373,14 @@ func cycle_free_waypoint() -> Dictionary:
 func set_activity_destination(pos: Vector2, label: String, color: Color) -> void:
 	if for_flight:
 		return
+	repair_navigation_active = false
 	_activity_destination = true
 	_set_navigation_target(pos, label, color, active_service_mode == "bus")
 
 
 func clear_activity_destination() -> void:
 	if _activity_destination:
+		repair_navigation_active = false
 		_activity_destination = false
 		_clear_navigation_target()
 		_sync_vehicle_navigation()
@@ -380,7 +412,7 @@ func _clear_navigation_target() -> void:
 
 
 func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Dictionary:
-	var enabled := not for_flight and route_assist_enabled
+	var enabled := not for_flight and (route_assist_enabled or repair_navigation_active)
 	var has_target := not for_flight and not nav_target_name.is_empty()
 	var just_arrived := false
 	var maneuver: Dictionary
@@ -398,6 +430,8 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
 		if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_bus_route:
 			active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor()) if bus_route else Roads.compute_route(point, nav_target_pos, nav_bus_only)
+			if repair_navigation_active and active_route.valid and active_route.polyline[-1] != nav_target_pos:
+				active_route.polyline.append(nav_target_pos)
 			_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
 			maneuver = Roads.analyze_maneuver(active_route, point, forward)
 		if _nav_landmark_active and not nav_arrived and point.distance_to(nav_target_pos) <= LANDMARK_ARRIVAL_RADIUS:
@@ -416,6 +450,7 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 		"remaining_m": maneuver.remaining_m if has_target else 0.0,
 		"polyline": polyline, "color": nav_color, "poi_markers": _nav_poi_markers if route_visible else [],
 		"just_arrived": just_arrived, "mode_button_label": "" if _activity_destination else nav_mode_button_label,
+		"repair_active": repair_navigation_active,
 		"stop_names": _nav_landmark_active or (active_service_mode == "bus" and not _activity_destination),
 	}
 
@@ -440,6 +475,7 @@ func reset_road_props() -> void:
 	if guidance != null:
 		active_service_mode = "free"
 		_activity_destination = false
+		repair_navigation_active = false
 		_clear_navigation_target()
 		guidance.reset_guidance()
 		route_assist_enabled = true

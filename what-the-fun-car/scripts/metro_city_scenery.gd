@@ -26,6 +26,7 @@ const LEAF_LIGHT := Color("62945e")
 const WOOD := Color("7d5b42")
 const CURB := Color("9f9b90")
 const GLASS := Color("335a69")
+const REPAIR_PAVEMENT := Rect2(-11.0, 0.0, 22.0, Layout.REPAIR_BAY.end.y + 1.0)
 
 var _root: Node3D
 var _materials: Dictionary[String, StandardMaterial3D] = {}
@@ -36,7 +37,7 @@ var _building_frame := Transform3D.IDENTITY
 var _box_arrays: Array
 var _cyl_arrays: Array
 var _crown_arrays: Array
-var _transit_signs: Dictionary[Label3D, String]
+var _localized_signs: Dictionary[Label3D, String]
 
 
 func build(root: Node3D) -> Dictionary[Label3D, String]:
@@ -75,15 +76,16 @@ func build(root: Node3D) -> Dictionary[Label3D, String]:
 	_build_civic_circle()
 	_build_harborfront()
 	_build_arts_museum()
+	_build_repair_stations()
 	_build_street_furniture()
 	_build_alley_details()
 	_build_viaduct()
 	_build_perimeter_barriers()
 	_flush_batches()
-	return _transit_signs
+	return _localized_signs
 
 
-static func localize_transit_signs(signs: Dictionary[Label3D, String]) -> void:
+static func localize_signs(signs: Dictionary[Label3D, String]) -> void:
 	for sign: Label3D in signs:
 		sign.text = AppLocale.t(signs[sign], sign.name == &"StopName")
 		var dimensions := sign.font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size)
@@ -92,6 +94,8 @@ static func localize_transit_signs(signs: Dictionary[Label3D, String]) -> void:
 				sign.pixel_size = minf(0.011, minf(3.15 / dimensions.x, 0.43 / dimensions.y))
 			&"BusGroundMarking":
 				sign.pixel_size = minf(0.009, (Transit.BAY_SIZE.x - 0.4) / dimensions.x)
+			&"RepairStationName":
+				sign.pixel_size = minf(14.0 / dimensions.x, 1.18 / dimensions.y)
 
 
 func _empty_uv_batch() -> Dictionary:
@@ -863,6 +867,39 @@ func _build_arts_museum() -> void:
 		_place_tree(center + offset, 1.25)
 
 
+func _build_repair_stations() -> void:
+	var stations := Node3D.new()
+	stations.name = "RepairStations"
+	_root.add_child(stations)
+	var bay := Layout.REPAIR_BAY
+	var height := Layout.REPAIR_CLEARANCE
+	var deck := REPAIR_PAVEMENT
+	for site: Dictionary in Layout.REPAIR_STATIONS:
+		var station := Node3D.new()
+		station.name = site.id
+		stations.add_child(station)
+		var origin := Vector3(site.entrance.x, 0.0, site.entrance.y)
+		_batch_box("repair_concrete", Color("59656a"), origin + Vector3(0.0, 0.085, deck.get_center().y), Vector3(deck.size.x, 0.035, deck.size.y))
+		_batch_box("repair_floor", CHARCOAL, origin + Vector3(0.0, 0.11, bay.get_center().y), Vector3(bay.size.x, 0.03, bay.size.y))
+		var roof_depth := bay.size.y + 1.3
+		_solid_box(station, "Canopy", origin + Vector3(0.0, height + 0.74, bay.get_center().y), Vector3(bay.size.x + 2.0, 1.48, roof_depth), "repair_canopy", INK)
+		_solid_box(station, "BackWall", origin + Vector3(0.0, height * 0.5, bay.end.y + 0.4), Vector3(bay.size.x, height, 0.8), "repair_wall", STEEL)
+		for side: float in [-1.0, 1.0]:
+			var wall_x := (bay.size.x * 0.5 + 0.4) * side
+			var wall_name := "WestWall" if side < 0.0 else "EastWall"
+			_solid_box(station, wall_name, origin + Vector3(wall_x, height * 0.5, bay.get_center().y), Vector3(0.8, height, bay.size.y + 0.8), "repair_wall", STEEL)
+			_batch_box("repair_stripe", GOLD, origin + Vector3((bay.size.x * 0.5 - 0.18) * side, 0.134, bay.get_center().y), Vector3(0.36, 0.014, bay.size.y))
+			_batch_box("repair_stripe", GOLD, origin + Vector3(4.9 * side, 0.113, bay.position.y * 0.5), Vector3(0.24, 0.014, bay.position.y))
+			_batch_box("repair_pillar", TEAL, origin + Vector3(wall_x, height * 0.5, bay.position.y + 0.25), Vector3(0.8, height, 1.3))
+			_batch_box("repair_lights", CREAM, origin + Vector3(4.0 * side, height + 0.01, bay.get_center().y), Vector3(0.3, 0.075, 9.0), true)
+			var blade := _location_sign(station, "RepairBlade", "REPAIR", origin + Vector3((bay.size.x * 0.5 + 1.02) * side, height + 0.76, bay.position.y + 1.75), 0.020)
+			blade.rotation.y = side * PI * 0.5
+		for edge: float in [bay.position.y + 0.16, bay.end.y - 0.16]:
+			_batch_box("repair_stripe", GOLD, origin + Vector3(0.0, 0.134, edge), Vector3(bay.size.x, 0.014, 0.32))
+		var sign := _location_sign(station, "RepairStationName", site.name.to_upper(), origin + Vector3(0.0, height + 0.75, bay.position.y - 0.67), 0.024)
+		sign.rotation.y = PI
+
+
 func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector3, key: String, color: Color, orientation := Basis.IDENTITY) -> StaticBody3D:
 	_batch_box(key, color, center, size, false, orientation)
 	var body := StaticBody3D.new()
@@ -879,6 +916,14 @@ func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector
 	return body
 
 
+func _repair_pavement_reserved(point: Vector2) -> bool:
+	var clearance := REPAIR_PAVEMENT.grow(2.5)
+	for site: Dictionary in Layout.REPAIR_STATIONS:
+		if clearance.has_point(point - site.entrance):
+			return true
+	return false
+
+
 func _build_street_furniture() -> void:
 	var furniture := Node3D.new()
 	furniture.name = "StreetFurniture"
@@ -893,7 +938,7 @@ func _build_street_furniture() -> void:
 			var sample := Roads.sample_edge(edge, distance)
 			for side: float in [-1.0, 1.0]:
 				var point: Vector2 = sample.pos + sample.right * side * (float(edge.width) * 0.5 + 3.1)
-				if Layout.curb_reserved(point, 3.0) or Layout.landmark_reserved(point, 3.0):
+				if _repair_pavement_reserved(point) or Layout.curb_reserved(point, 3.0) or Layout.landmark_reserved(point, 3.0):
 					continue
 				if float(Roads.distance_to_roads(point).dist_asphalt) < 2.8:
 					continue
@@ -953,7 +998,7 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 	marking.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	marking.transform = Transform3D(Basis(Vector3(right.x, 0.0, right.y), Vector3(direction.x, 0.0, direction.y), Vector3.UP), Vector3(center.x, 0.026, center.y))
 	parent.add_child(marking)
-	_transit_signs[marking] = marking.text
+	_localized_signs[marking] = marking.text
 
 
 func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
@@ -989,7 +1034,7 @@ func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
 		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		label.transform = Transform3D(facing, Vector3.UP * float(line.y) + facing.z * 0.15)
 		sign.add_child(label)
-		_transit_signs[label] = label.text
+		_localized_signs[label] = label.text
 	var body := StaticBody3D.new()
 	body.name = "SignpostBody"
 	body.position.y = 2.05
@@ -1127,9 +1172,9 @@ func _build_viaduct() -> void:
 	for side: float in [-1.0, 1.0]:
 		_batch_box("metro_entry_gold", GOLD, Vector3(bay.x + side * (entry.size.x * 0.5 - 0.1), 0.113, bay.y), Vector3(0.18, 0.015, entry.size.y))
 		_batch_box("metro_entry_gold", GOLD, Vector3(bay.x, 0.113, bay.y + side * (entry.size.y * 0.5 - 0.1)), Vector3(entry.size.x, 0.015, 0.18))
-	_rail_sign(terminal, "TerminalName", "CENTRAL TERMINAL", Vector3(0.0, 8.4, -378.6), 0.035)
+	_location_sign(terminal, "TerminalName", "CENTRAL TERMINAL", Vector3(0.0, 8.4, -378.6), 0.035)
 	_batch_box("terminal_driver_entry", TEAL, Vector3(0.0, 4.75, -378.5), Vector3(18.0, 2.15, 0.32))
-	_rail_sign(terminal, "MetroDriverEntry", "METRO DRIVER ENTRY", Vector3(0.0, 4.75, -378.31), 0.021)
+	_location_sign(terminal, "MetroDriverEntry", "METRO DRIVER ENTRY", Vector3(0.0, 4.75, -378.31), 0.021)
 
 
 func _build_rail_platform(parent: Node3D, id: String, label: String, x: float) -> void:
@@ -1156,12 +1201,12 @@ func _build_rail_platform(parent: Node3D, id: String, label: String, x: float) -
 			_batch_box("steel", STEEL, Vector3(x + offset, floor_y + 1.85, outer_z), Vector3(0.34, 3.7, 0.34))
 		_batch_box("rail_platform_sign", INK, Vector3(x, floor_y + 2.75, outer_z), Vector3(17.0, 1.32, 0.18))
 		for face: float in [-1.0, 1.0]:
-			var sign := _rail_sign(station, "StationName", label.to_upper(), Vector3(x, floor_y + 2.75, outer_z + face * 0.11), 0.015)
+			var sign := _location_sign(station, "StationName", label.to_upper(), Vector3(x, floor_y + 2.75, outer_z + face * 0.11), 0.015)
 			if face < 0.0:
 				sign.rotation.y = PI
 
 
-func _rail_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float) -> Label3D:
+func _location_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float) -> Label3D:
 	var sign := Label3D.new()
 	sign.name = sign_name
 	sign.text = caption
@@ -1173,7 +1218,7 @@ func _rail_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3,
 	sign.outline_size = 0
 	sign.visibility_range_end = 220.0
 	parent.add_child(sign, true)
-	_transit_signs[sign] = caption
+	_localized_signs[sign] = caption
 	return sign
 
 

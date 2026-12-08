@@ -33,6 +33,12 @@ const PARK_WALK_RADII := Roads.PARK_RADII - Vector2(31, 29)
 const PLAZA := Rect2(-43.0, 5.0, 38.0, 38.0)
 const MUSEUM_PLAZA := Rect2(Roads.MUSEUM_CENTER - Vector2(39, 32), Vector2(78, 64))
 const TERMINAL_HALL := Rect2(-30, -403, 60, 27)
+const REPAIR_BAY := Rect2(-8.0, 12.0, 16.0, 22.0)
+const REPAIR_CLEARANCE := 7.0
+const REPAIR_STATIONS := [
+	{"id": "Midtown", "name": "Midtown Repair", "entrance": Vector2(0.0, 439.0)},
+	{"id": "WestEnd", "name": "West End Repair", "entrance": Vector2(-814.0, -226.0)},
+]
 
 const STORE_SIGNS := [
 	"METRO CAFE", "RAMEN BAR", "CITY BOOKS", "ARCADE 24H", "BAKERY",

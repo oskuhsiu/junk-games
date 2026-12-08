@@ -148,6 +148,11 @@ const EXACT_ZH := {
 	"CHASE CAM": "跟隨視角",
 	"WHEEL CENTRED": "方向盤已置中",
 	"ENGINE DISABLED": "引擎故障",
+	"REPAIR": "維修",
+	"REPAIR GPS": "維修導航",
+	"CANCEL GPS": "取消導航",
+	"MIDTOWN REPAIR": "市中心維修站",
+	"WEST END REPAIR": "西區維修站",
 	"REPAIRED": "修復完成",
 	"TUNE   STOCK": "調校  原廠",
 	"TUNE   GRIP": "調校  抓地",
@@ -610,6 +615,8 @@ static func t(source: String, stop_names := false) -> String:
 		return "對手  " + source.substr(9)
 	if source.begins_with("DAMAGE   "):
 		return "損傷  " + source.substr(9)
+	if source.begins_with("CANCEL  "):
+		return "取消  " + source.trim_prefix("CANCEL  ")
 	if source.begins_with("ALT   "):
 		return "高度  " + source.substr(6)
 	if source.begins_with("BEST   "):
@@ -645,7 +652,7 @@ static func t(source: String, stop_names := false) -> String:
 	if source.ends_with(" FINISHED"):
 		return t(source.substr(0, source.length() - 9)) + " 已完賽"
 	var shortcut := source.right(6)
-	if shortcut in ["  /  F", "  /  G", "  /  R", "  /  N", "  /  L"]:
+	if shortcut in ["  /  F", "  /  G", "  /  R", "  /  N", "  /  L", "  /  J"]:
 		return t(source.substr(0, source.length() - 6), stop_names) + shortcut
 	if source.begins_with("DROP · "):
 		return t("DROP · %s") % t(source.trim_prefix("DROP · "))
