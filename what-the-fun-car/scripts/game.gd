@@ -35,6 +35,7 @@ const MetroExcavatorDuty = preload("res://scripts/metro_excavator_duty.gd")
 const MetroTankDuty = preload("res://scripts/metro_tank_duty.gd")
 const MetroFireDuty = preload("res://scripts/metro_fire_duty.gd")
 const MetroAmbulanceDuty = preload("res://scripts/metro_ambulance_duty.gd")
+const MetroSweeperDuty = preload("res://scripts/metro_sweeper_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
@@ -85,7 +86,7 @@ const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
 const METRO_DUTY := 25
-const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty}
+const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty, "street_sweeper": MetroSweeperDuty}
 const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
 	"excavator": ["soil_relay_v1", "Drain & Deliver", "Dig the blockage, tip into the hopper and stow the bucket. Switch to the truck to deliver the soil."],

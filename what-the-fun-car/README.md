@@ -91,6 +91,8 @@ With **Fire Engine** selected, choose **Alley Fires** from **Event**. Stop in ei
 
 With **Ambulance** selected, choose **Old Town Transfer** from **Event**. Stop at Old Town Pickup and use **Pick Up**. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop at Metro Hospital and use **Hand Off**. The Duty Log ranks smoother rides first and uses time to break ties.
 
+With **Street Sweeper** selected, choose **Market Cleanup** from **Event**. Lower the right brush with **F** and follow both marked curb strips. Raise the brush and wait at **Pause Work** while pedestrians cross. Return along the marked streets to finish any litter left behind before handing over.
+
 | Dispatch | Assignment |
 | --- | --- |
 | Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
@@ -230,6 +232,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_du
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_fire_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_ambulance_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_sweeper_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```
