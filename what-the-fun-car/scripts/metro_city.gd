@@ -41,6 +41,7 @@ var nav_bus_only := false
 var nav_arrived := false
 var nav_mode_button_label := "DEST"
 var _nav_landmark_active := false
+var _activity_destination := false
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
@@ -68,7 +69,6 @@ func _ready() -> void:
 		guidance.build_bus_stops(Roads.bus_stop_anchors(), actors)
 		guidance.sync_bus_stops(bus_service, get_spawn_transform(), {}, 0.0)
 		guidance.build_taxi_visuals(actors)
-		_select_free_waypoint()
 
 
 func _notification(what: int) -> void:
@@ -133,18 +133,17 @@ func update_city(player_pos: Vector3, delta: float) -> void:
 func configure_vehicle(vehicle_id: String) -> void:
 	if for_flight:
 		return
-	var mode := "free"
+	active_service_mode = "free"
 	match vehicle_id:
 		"metro_bus", "city_bus":
-			mode = "bus"
+			active_service_mode = "bus"
 		"metro_taxi":
-			mode = "taxi"
-	if mode == active_service_mode:
-		return
-	if active_service_mode == "taxi":
-		guidance.sync_taxi(taxi_service, get_spawn_transform(), false, 0.0)
-	active_service_mode = mode
-	match mode:
+			active_service_mode = "taxi"
+	_sync_vehicle_navigation()
+
+
+func _sync_vehicle_navigation() -> void:
+	match active_service_mode:
 		"bus":
 			_sync_bus_navigation(bus_service.destination_counts())
 		"taxi":
@@ -180,6 +179,8 @@ func step_service(car: ArcadeCar, delta: float) -> Dictionary:
 
 
 func cycle_mode_action() -> Dictionary:
+	if _activity_destination:
+		return {}
 	if active_service_mode == "bus":
 		var route := bus_service.cycle_route()
 		_sync_bus_navigation(bus_service.destination_counts())
@@ -218,8 +219,8 @@ func _sync_bus_navigation(destinations: Array[Dictionary]) -> Dictionary:
 	var route := bus_service.active_route()
 	var target := bus_service.next_stop_anchor()
 	nav_mode_button_label = route.code
-	if not nav_bus_only or nav_target_pos != target.pos or nav_target_name != target.name or nav_color != BUS_ROUTE_COLOR:
-		set_navigation_target(target.pos, target.name, BUS_ROUTE_COLOR, true)
+	if not _activity_destination and (not nav_bus_only or nav_target_pos != target.pos or nav_target_name != target.name or nav_color != BUS_ROUTE_COLOR):
+		_set_navigation_target(target.pos, target.name, BUS_ROUTE_COLOR, true)
 	var dropoffs: Dictionary[String, int] = {}
 	for destination in destinations:
 		dropoffs[destination.stop_id] = destination.count
@@ -241,7 +242,8 @@ func _sync_bus_navigation(destinations: Array[Dictionary]) -> Dictionary:
 			kind = "bus_dropoff"
 			color = BUS_DROPOFF_COLOR
 		markers[stop_id] = {"pos": stop.anchor.pos, "color": color, "kind": kind, "dropoffs": count, "rush": stop.rush_active}
-	_nav_poi_markers.assign(markers.values())
+	if not _activity_destination:
+		_nav_poi_markers.assign(markers.values())
 	return markers
 
 
@@ -283,8 +285,10 @@ func _sync_taxi_navigation() -> Transit.TaxiService.TaxiHailer:
 		hailer = taxi_service.target_hailer(_taxi_pos)
 		target = hailer.pickup
 	nav_mode_button_label = "FARE"
+	if _activity_destination:
+		return hailer
 	if nav_bus_only or nav_target_pos != target.pos or nav_target_name != target.name or nav_color != color:
-		set_navigation_target(target.pos, target.name, color, false)
+		_set_navigation_target(target.pos, target.name, color)
 	_nav_poi_markers.clear()
 	if occupied:
 		_nav_poi_markers.append({"pos": target.pos, "color": color, "kind": "taxi_dropoff"})
@@ -336,9 +340,21 @@ func cycle_free_waypoint() -> Dictionary:
 	return _select_free_waypoint()
 
 
-func set_navigation_target(pos: Vector2, label: String, color: Color, bus_only := false) -> void:
+func set_activity_destination(pos: Vector2, label: String, color: Color) -> void:
 	if for_flight:
 		return
+	_activity_destination = true
+	_set_navigation_target(pos, label, color, active_service_mode == "bus")
+
+
+func clear_activity_destination() -> void:
+	if _activity_destination:
+		_activity_destination = false
+		_clear_navigation_target()
+		_sync_vehicle_navigation()
+
+
+func _set_navigation_target(pos: Vector2, label: String, color: Color, bus_only := false) -> void:
 	nav_target_name = label
 	nav_target_pos = pos
 	nav_color = color
@@ -350,18 +366,17 @@ func set_navigation_target(pos: Vector2, label: String, color: Color, bus_only :
 	_nav_poi_markers = [{"pos": pos, "color": color, "kind": "destination"}]
 
 
-func clear_navigation_target() -> void:
+func _clear_navigation_target() -> void:
 	nav_target_name = ""
 	nav_target_pos = Vector2.ZERO
 	nav_color = FREE_ROUTE_COLOR
 	nav_bus_only = false
 	nav_arrived = false
+	nav_mode_button_label = "DEST"
 	_nav_landmark_active = false
 	_nav_recalc_remaining = 0.0
 	active_route.clear()
 	_nav_poi_markers.clear()
-	if guidance != null:
-		guidance.reset_guidance()
 
 
 func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Dictionary:
@@ -372,7 +387,7 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 	if has_target:
 		var point := Vector2(car_pos.x, car_pos.z)
 		var forward := Vector2(car_forward.x, car_forward.z)
-		var bus_route := active_service_mode == "bus"
+		var bus_route := active_service_mode == "bus" and not _activity_destination
 		_nav_recalc_remaining -= delta
 		var recalc_due := _nav_recalc_remaining <= 0.0
 		if not recalc_due or (bus_route and not active_route.is_empty()):
@@ -392,7 +407,7 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 	var polyline: PackedVector2Array = maneuver.trimmed_polyline if route_visible else PackedVector2Array()
 	if guidance != null:
 		guidance.set_route_visual(polyline, nav_color, route_visible)
-		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and _nav_landmark_active)
+		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and (_nav_landmark_active or _activity_destination))
 		guidance.step_guidance(delta)
 	return {
 		"enabled": enabled, "has_target": has_target, "target_name": nav_target_name,
@@ -400,8 +415,8 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 		"turn_dist_m": maneuver.turn_dist_m if has_target else 0.0,
 		"remaining_m": maneuver.remaining_m if has_target else 0.0,
 		"polyline": polyline, "color": nav_color, "poi_markers": _nav_poi_markers if route_visible else [],
-		"just_arrived": just_arrived, "mode_button_label": nav_mode_button_label,
-		"stop_names": _nav_landmark_active or active_service_mode == "bus",
+		"just_arrived": just_arrived, "mode_button_label": "" if _activity_destination else nav_mode_button_label,
+		"stop_names": _nav_landmark_active or (active_service_mode == "bus" and not _activity_destination),
 	}
 
 
@@ -409,7 +424,7 @@ func _select_free_waypoint() -> Dictionary:
 	var landmarks := Roads.landmarks()
 	var target := landmarks[free_landmark_index]
 	nav_mode_button_label = "DEST"
-	set_navigation_target(target.pos, target.name, FREE_ROUTE_COLOR)
+	_set_navigation_target(target.pos, target.name, FREE_ROUTE_COLOR)
 	_nav_landmark_active = true
 	for index in landmarks.size():
 		if index != free_landmark_index:
@@ -423,18 +438,13 @@ func reset_road_props() -> void:
 		actors.reset_actors()
 		elevated_rail.reset_automatic()
 	if guidance != null:
-		clear_navigation_target()
+		active_service_mode = "free"
+		_activity_destination = false
+		_clear_navigation_target()
+		guidance.reset_guidance()
 		route_assist_enabled = true
 		free_landmark_index = 0
 		bus_service.reset(Roads.bus_stop_anchors())
 		taxi_service.reset(Roads.taxi_poi_anchors())
 		_taxi_pos = Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
-		var markers := {}
-		match active_service_mode:
-			"bus":
-				markers = _sync_bus_navigation(bus_service.destination_counts())
-			"taxi":
-				_sync_taxi_navigation()
-			_:
-				_select_free_waypoint()
-		guidance.sync_bus_stops(bus_service, get_spawn_transform(), markers, 0.0)
+		guidance.sync_bus_stops(bus_service, get_spawn_transform(), {}, 0.0)

@@ -845,8 +845,6 @@ func _prepare_attempt() -> void:
 		destination_trial.setup(track, car)
 	else:
 		car.reset_to(spawn)
-	if free_drive and track is MetroCity:
-		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index])
 	track.reset_road_props()
 	_grid_opponents()
 	if free_drive:
@@ -1605,7 +1603,7 @@ func _change_metro_navigation(cycle_destination: bool) -> void:
 	var city := track as MetroCity
 	if cycle_destination:
 		var target := city.cycle_mode_action()
-		if city.active_service_mode == "bus":
+		if city.active_service_mode == "bus" and not target.is_empty():
 			hud.show_message(String(target.name).to_upper())
 	else:
 		city.toggle_route_assist()
@@ -2068,6 +2066,8 @@ func start_run() -> void:
 		tailwind.setup(track, race_participants())
 		tailwind.slot_changed.connect(_tailwind_changed)
 		_tailwind_changed(car)
+	if not _started and free_drive and track is MetroCity:
+		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index])
 	_started = true
 	running = true
 	audio.market_radio.stream_paused = false

@@ -1549,6 +1549,11 @@ func _flash_metro_fare(earned: int) -> void:
 	_metro_fare_pop.show()
 
 func clear_metro_navigation() -> void:
+	if not _metro_navigation.is_empty():
+		_message_remaining = 0.0
+		_set_text(_message, "")
+		_message.hide()
+		_pause_message.hide()
 	_metro_navigation = {}
 	_metro_service_status = {}
 	_metro_fare_pop_remaining = 0.0
@@ -1585,7 +1590,7 @@ func _layout_metro_toast() -> void:
 func _refresh_metro_navigation() -> void:
 	var active := _metro_hud_active() and not _metro_navigation.is_empty()
 	_metro_gps_button.visible = active
-	_metro_mode_button.visible = active
+	_metro_mode_button.visible = active and not _metro_navigation.mode_button_label.is_empty()
 	var route_visible: bool = active and _metro_navigation.enabled and _metro_navigation.has_target
 	_map.nav_path = _metro_navigation.polyline if route_visible else PackedVector2Array()
 	_map.poi_markers.assign(_metro_navigation.poi_markers if route_visible else [])

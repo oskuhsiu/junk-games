@@ -50,15 +50,17 @@ func _run() -> void:
 
 func _verify_routes() -> void:
 	var landmarks := Roads.landmarks()
-	_check(landmarks == Roads.bus_stop_anchors() and landmarks.size() == LANDMARK_NAMES.size(), "Landmarks reuse all eight bus-stop anchors")
-	var districts := {}
+	var bus_stops := Roads.bus_stop_anchors()
+	_check(landmarks.size() == LANDMARK_NAMES.size(), "Route Assist has eight landmark entrances")
 	for i in landmarks.size():
 		_check(landmarks[i].name == LANDMARK_NAMES[i], "Landmark order includes " + LANDMARK_NAMES[i])
-		districts[landmarks[i].district] = true
-	_check(districts.size() == 8, "Landmarks cover all eight districts")
+		var entrance: Vector2 = landmarks[i].pos
+		_check(landmarks[i].id == bus_stops[i].id and entrance != bus_stops[i].pos and entrance != bus_stops[i].curb_pos \
+			and Roads.distance_to_roads(entrance).dist_asphalt < -3.0, "Landmark entrance is driveable and separate from the bay for " + LANDMARK_NAMES[i])
 	for bus_only: bool in [false, true]:
-		for start in landmarks:
-			for goal in landmarks:
+		var destinations := bus_stops if bus_only else landmarks
+		for start in destinations:
+			for goal in destinations:
 				var route := Roads.compute_route(start.pos, goal.pos, bus_only)
 				var path: PackedVector2Array = route.polyline
 				var context := "%s to %s, bus=%s" % [start.name, goal.name, bus_only]
@@ -67,6 +69,8 @@ func _verify_routes() -> void:
 					continue
 				_check(route.valid and path.size() >= 2 and is_finite(route.distance_m) and route.distance_m > 0.0, "Reachable route from " + context)
 				_check(_follows_roads(route, bus_only), "Contiguous directed road polyline from " + context)
+				if not bus_only:
+					_check(path[-1].is_equal_approx(goal.pos), "Road route ends at the landmark entrance from " + context)
 	var circle_start := Roads.node_by_id("circle_0")
 	var circle_goal := Roads.node_by_id("circle_5")
 	var circle := Roads.compute_route(circle_start.pos, circle_goal.pos)
@@ -669,12 +673,13 @@ func _verify_gameplay() -> bool:
 		return false
 	_check(game.vehicle_index == 0 and city.active_service_mode == "free" and not hud._metro_status_panel.visible, "Rally Pickup keeps landmark exploration and hides the transit card")
 	_verify_stop_scenery(city)
+	_verify_landmark_frontage(city)
 	var guidance := city.guidance
 	var chevrons := guidance.get_node("RouteChevrons") as MultiMeshInstance3D
 	var marker := guidance.get_node("DestinationMarker") as Node3D
 	_check(city.route_assist_enabled and hud._metro_gps_button.text == _shortcut("GPS ON", "N") and hud._metro_mode_button.text == _shortcut("DEST", "L"), "Metro City starts with Route Assist ON and both shortcuts")
 	_check(hud._metro_nav_panel.is_visible_in_tree() and hud._metro_gps_button.is_visible_in_tree() and hud._metro_mode_button.is_visible_in_tree(), "Starting GPS banner and both utility buttons are visible")
-	_check(hud._metro_target_label.text == LANDMARK_NAMES[0] and hud._metro_turn_icon.texture == hud._metro_turn_icons["straight"] and hud._metro_turn_text.text.begins_with("STRAIGHT") and hud._metro_turn_text.text.ends_with(" m"), "Banner shows the initial maneuver, metres and landmark")
+	_check(hud._metro_target_label.text == LANDMARK_NAMES[0] and hud._metro_turn_icon.texture == hud._metro_turn_icons["left"] and hud._metro_turn_text.text.begins_with("TURN LEFT") and hud._metro_turn_text.text.ends_with(" m"), "Banner shows the initial maneuver, metres and landmark")
 	_check(hud._map.nav_path.size() > 1 and hud._map.poi_markers.size() == 8 and hud._map.nav_color == city.nav_color, "Minimap shows the route and eight landmark markers")
 	_check(chevrons.is_visible_in_tree() and chevrons.multimesh.visible_instance_count > 0 and chevrons.multimesh.instance_count == 36 and guidance.find_children("*", "MultiMeshInstance3D", true, false).size() == 1, "Road uses one visible chevron batch with capacity 36")
 	_check(marker.is_visible_in_tree() and marker.get_child_count() == 2 and Vector2(marker.position.x, marker.position.z) == city.nav_target_pos, "Ring and beacon mark the selected landmark")
@@ -762,6 +767,24 @@ func _verify_stop_scenery(city: City) -> void:
 		_check(figures.size() == 6 and visible.size() == 3 and not city.guidance._bus_visuals[anchor.id].highlight.visible, "Decorative stop has three waiting passengers in a six-figure pool at " + anchor.name)
 
 
+func _verify_landmark_frontage(city: City) -> void:
+	var landmarks := Roads.landmarks()
+	var fountain := city.get_node("MetroPlazaFountain") as Node3D
+	var midtown: Vector2 = landmarks[0].pos
+	_check(is_equal_approx(midtown.x, fountain.position.x) and absf(midtown.y - City.CityLayout.PLAZA.end.y) <= 18.0, "Midtown Plaza leads to the road beside the fountain plaza")
+	var tower := city.get_node("CityBuildings/CityBuilding_000") as StaticBody3D
+	var tower_shape := (tower.get_child(0) as CollisionShape3D).shape as BoxShape3D
+	var financial: Vector2 = landmarks[1].pos
+	var west_frontage := Vector2(tower.position.x - tower_shape.size.x * 0.5, tower.position.z)
+	_check(financial.x < west_frontage.x and financial.distance_to(west_frontage) <= 18.0, "Financial Core leads to the west frontage of Metro Tower")
+	var museum: Vector2 = landmarks[5].pos
+	var plaza := City.CityLayout.MUSEUM_PLAZA
+	var hall := city.get_node("ArtsMuseumPlaza/MuseumLowerHall") as StaticBody3D
+	var hall_shape := (hall.get_child(0) as CollisionShape3D).shape as BoxShape3D
+	_check(museum.x >= plaza.position.x and museum.x < hall.position.x - hall_shape.size.x * 0.5 \
+		and absf(museum.y - plaza.position.y) <= 18.0, "Arts Museum leads to the plaza approach beside the hall")
+
+
 func _verify_motion(city: City) -> void:
 	var previous: PackedVector2Array = city.active_route.polyline
 	var across_town := Vector3(-60, 0.76, 112)
@@ -770,8 +793,8 @@ func _verify_motion(city: City) -> void:
 	game.car.reset_to(Transform3D(Basis.IDENTITY, across_town))
 	await _frames(2)
 	_check(city.active_route.polyline != previous and city.active_route.polyline[0].distance_to(Vector2(-60, 112)) < 1.0, "Leaving the route replans in the next frame")
-	var approach := Vector3(62.4, 0.76, city.nav_target_pos.y + 22.0)
-	game.car.reset_to(Transform3D(Basis.IDENTITY, approach))
+	var approach := Vector3(city.nav_target_pos.x - 22.0, 0.76, city.nav_target_pos.y + 3.0)
+	game.car.reset_to(Transform3D(Basis(Vector3.UP, -PI * 0.5), approach))
 	await _frames(6)
 	_check(not city.nav_arrived and game.hud._metro_turn_icon.texture == game.hud._metro_turn_icons["arrive"], "Approaching the landmark shows arriving before entering the arrival zone")
 	var first_origin: Vector2 = city.active_route.polyline[0]
@@ -784,7 +807,7 @@ func _verify_motion(city: City) -> void:
 	var hud := game.hud
 	var car_point := Vector2(game.car.position.x, game.car.position.z)
 	_check(city.active_route.polyline[0].distance_to(first_origin) > 0.1, "Driving forward refreshes A* on its timed cadence")
-	_check(city.nav_arrived and car_point.distance_to(city.nav_target_pos) <= 18.0 and game.car.position.z < approach.z - 2.0, "Driving into the 18 metre zone arrives at the landmark")
+	_check(city.nav_arrived and car_point.distance_to(city.nav_target_pos) <= 18.0 and game.car.position.x > approach.x + 2.0, "Driving into the 18 metre zone arrives at the landmark")
 	_check(hud._message.is_visible_in_tree() and hud._message.text == "ARRIVED  ·  MIDTOWN PLAZA" and game.audio._cues["stamp"].playing, "Arrival plays the stamp cue and shows its toast")
 	await _frames(2)
 	_check(city.nav_arrived and not hud._metro_navigation.just_arrived, "The arrival event fires once for the selected landmark")
@@ -803,18 +826,37 @@ func _verify_pause_and_restart(city: City) -> void:
 	_press_key(KEY_P)
 	await _frames(2)
 	_check(game.running and city.guidance._phase != phase and hud._metro_nav_panel.visible, "Resume restores navigation and advances the wave")
-	city.set_navigation_target(Vector2(-132, 253), "Service target", Color.SEA_GREEN, true)
-	city.nav_mode_button_label = "LINE M1"
-	await _frames(2)
-	_check(city.nav_bus_only and _follows_roads(city.active_route, true) and hud._map.nav_color == Color.SEA_GREEN and hud._metro_mode_button.text == _shortcut("LINE M1", "L"), "Service target hook carries bus permissions, color and a custom mode label")
-	city.clear_navigation_target()
-	await _frames(2)
-	_check(city.active_route.is_empty() and not hud._metro_nav_panel.visible and hud._map.nav_path.is_empty() and hud._map.poi_markers.is_empty() and hud._metro_gps_button.visible and not city.guidance.get_node("DestinationMarker").visible, "Clearing a service target removes guidance and keeps the controls")
+	await _verify_activity_destination(city, false)
 	_press_key(KEY_L)
 	_press_key(KEY_N)
+	city.set_activity_destination(Vector2(-60, 760), "Service target", Color.SEA_GREEN)
 	_press_key(KEY_R)
 	_check(city.route_assist_enabled and city.free_landmark_index == 0 and city.nav_target_name == LANDMARK_NAMES[0] and not city.nav_arrived and city.guidance._phase == 0.0, "Restart resets GPS, waypoint, arrival and animation state")
 	_check(hud._metro_mode_button.text == _shortcut("DEST", "L") and hud._map.nav_path.size() > 1 and hud._metro_nav_panel.visible and city.guidance.get_node("RouteChevrons").visible, "Restart rebuilds all guidance layers at the spawn")
+
+
+func _verify_activity_destination(city: City, bus: bool) -> void:
+	var hud := game.hud
+	var usual_target := city.nav_target_name
+	var usual_color := city.nav_color
+	var mode_label := city.nav_mode_button_label
+	var target := Vector2(-60, 760)
+	var marker := city.guidance.get_node("DestinationMarker") as Node3D
+	city.set_activity_destination(target, "Service target", Color.SEA_GREEN)
+	await _frames(2)
+	_check(city.nav_bus_only == bus and _follows_roads(city.active_route, bus) and hud._map.nav_path[-1] == target \
+		and hud._map.nav_path == city.guidance._path and hud._map.nav_color == Color.SEA_GREEN, "Activity guides the current vehicle over permitted roads to its own target")
+	_check(hud._map.poi_markers == [{"pos": target, "color": Color.SEA_GREEN, "kind": "destination"}] \
+		and Vector2(marker.position.x, marker.position.z) == target and marker.visible and hud._metro_target_label.text.begins_with("Service target"), "Activity has its own marker on the map, ground and HUD")
+	_press_key(KEY_L)
+	_check(city.nav_target_pos == target and not hud._metro_mode_button.visible, "Destination control respects the active activity")
+	_press_key(KEY_N)
+	_check(hud._map.nav_path.is_empty() and not marker.visible and city.guidance._path.is_empty(), "GPS switch hides the activity path and marker")
+	_press_key(KEY_N)
+	city.clear_activity_destination()
+	await _frames(2)
+	_check(city.nav_target_name == usual_target and city.nav_color == usual_color and hud._metro_nav_panel.visible \
+		and hud._metro_mode_button.visible and hud._metro_mode_button.text == _shortcut(mode_label, "L"), "Ending the activity restores the current vehicle's guidance")
 
 
 func _verify_bus_activation(city: City, vehicle_index: int) -> bool:
@@ -915,7 +957,14 @@ func _verify_bus_driving(city: City) -> bool:
 	_tap(hud._metro_mode_button)
 	_check(service.active_route().code == "M1" and city.nav_target_name == "Midtown Plaza" and city.nav_bus_only, "HUD route control wraps M3 to M1 and keeps bus road permissions")
 	Input.action_release("brake")
-	_press_key(KEY_R)
+	_press_key(KEY_L)
+	_press_key(KEY_P)
+	_tap(hud._resume_button)
+	_check(game.running and hud._metro_service_badge.text == "M2" and hud._message.visible and hud._message.text == "M2 DIAGONAL EXPRESS", "Pause and Resume preserve the current route and its active toast")
+	_press_key(KEY_P)
+	var restart := (hud._pages["pause"] as Control).find_children("*", "Button", false, false).filter(func(button: Button) -> bool: return button.text == "RESTART").front() as Button
+	_tap(restart)
+	_check(game.running and hud._metro_service_badge.text == "M1" and not hud._message.visible and hud._message.text.is_empty(), "Pause menu Restart clears the previous bus route toast")
 	_check(city.active_service_mode == "bus" and service.elapsed == 0.0 and service.fare_total == 0 and service.onboard.is_empty() and service.phase == Transit.BusService.Phase.DRIVING, "Restart restores empty Bus Service on M1")
 	_check(service.all_stops().all(func(stop: Transit.BusService.StopState) -> bool: return stop.waiting.size() == 3 and not stop.rush_active) \
 		and _car_point().distance_to(Vector2(62.4, 112)) < 1.0 and not walker.visible and hud._metro_service_fare.text == "$0", "Restart restores the spawn, all initial queues, the walker and $0 on the card")
@@ -1214,15 +1263,33 @@ func _verify_other_modes(city: City) -> bool:
 	hud._pause_garage.pressed.emit()
 	_check(hud._overlay_kind == "start" and _navigation_hidden() and not city.guidance.get_node("RouteChevrons").visible, "Returning to Garage clears Metro navigation")
 	hud.vehicle_previous_requested.emit()
+	_check(game.vehicle_index == 33 and _garage_metro_navigation_cleared(city), "Selecting Metro Bus in the Garage keeps service guidance inactive")
 	hud._drive_button.pressed.emit()
-	if await _verify_bus_activation(city, 33) != true or await _verify_bus_driving(city) != true:
+	if await _verify_bus_activation(city, 33) != true:
+		return false
+	await _verify_activity_destination(city, true)
+	if await _verify_bus_driving(city) != true:
 		Input.action_release("brake")
 		return false
 	_press_key(KEY_P)
 	hud._pause_garage.pressed.emit()
-	_check(hud._overlay_kind == "start" and _navigation_hidden() and hud._metro_service_status.is_empty(), "Returning from Bus Service to the Garage clears the card and all Metro controls")
+	_check(_garage_metro_navigation_cleared(city), "Returning from Bus Service clears the route, stop highlights and all Metro controls in the Garage")
+	hud.vehicle_requested.emit()
+	hud._drive_button.pressed.emit()
+	_check(game.vehicle_index == 0 and city.active_service_mode == "free" and city.nav_target_pos == Roads.landmarks()[0].pos \
+		and not city.nav_bus_only and hud._metro_service_status.is_empty() and not hud._metro_fare_pop.visible \
+		and hud._map.poi_markers.all(func(marker: Dictionary) -> bool: return marker.kind in ["destination", "landmark"]), "Switching from a bus to the pickup only restores landmark guidance")
+	_press_key(KEY_P)
+	hud._pause_garage.pressed.emit()
 	hud.vehicle_previous_requested.emit()
 	hud._drive_button.pressed.emit()
+	_check(city.active_service_mode == "bus" and city.bus_service.active_route().code == "M1" and hud._metro_service_fare.text == "$0" \
+		and city.guidance._bus_visuals.midtown_plaza.highlight.visible, "Selecting Metro Bus again starts fresh bus service")
+	_press_key(KEY_P)
+	hud._pause_garage.pressed.emit()
+	hud.vehicle_previous_requested.emit()
+	hud._drive_button.pressed.emit()
+	await _verify_activity_destination(city, false)
 	if await _verify_taxi_gameplay(city) != true:
 		return false
 	for cycle in posmod(7 - game.vehicle_index, RacingGame.VEHICLE_IDS.size()):
@@ -1232,7 +1299,19 @@ func _verify_other_modes(city: City) -> bool:
 		Input.action_release("brake")
 		return false
 	_press_key(KEY_P)
+	hud._pause_maps.pressed.emit()
+	hud._destination_buttons[DrivingHud.Destination.PORT_ALDER].pressed.emit()
+	_check(game.running and not game.track is City and _navigation_hidden() and not hud._metro_fare_pop.visible \
+		and hud._metro_service_status.is_empty(), "Changing maps from active bus service clears the stops, route and fare")
+	_press_key(KEY_P)
+	hud._pause_maps.pressed.emit()
+	hud._destination_buttons[DrivingHud.Destination.METRO_CITY].pressed.emit()
+	city = game.track as City
+	if not _check(city != null and city.active_service_mode == "bus" and hud._metro_service_fare.text == "$0", "Changing back to Metro City starts fresh City Bus service"):
+		return false
+	_press_key(KEY_P)
 	hud._pause_garage.pressed.emit()
+	_check(_garage_metro_navigation_cleared(city), "Returning City Bus to Garage removes ground and minimap guidance before flight")
 	hud._fly_button.pressed.emit()
 	hud._vehicle_flight_button.pressed.emit()
 	await _frames(2)
@@ -1255,6 +1334,14 @@ func _verify_other_modes(city: City) -> bool:
 	_press_key(KEY_L)
 	_check(game.running and not game.free_drive and not hud._map.open_area and _navigation_hidden(), "Events racing has no Metro navigation state")
 	return true
+
+
+func _garage_metro_navigation_cleared(city: City) -> bool:
+	var hud := game.hud
+	return hud._overlay_kind == "start" and _navigation_hidden() and hud._metro_service_status.is_empty() and not hud._metro_fare_pop.visible \
+		and city.active_service_mode == "free" and city.active_route.is_empty() and city.nav_target_name.is_empty() and not city.nav_bus_only \
+		and not city.guidance.get_node("RouteChevrons").visible and city.guidance._bus_visuals.values().all(func(visual: Dictionary) -> bool:
+			return not visual.highlight.visible and not visual.accent.visible)
 
 
 func _verify_city_bus_driving(city: City) -> bool:

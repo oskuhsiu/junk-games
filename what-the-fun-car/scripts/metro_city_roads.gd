@@ -92,6 +92,16 @@ const BUS_STOPS := [
 	["harbor_pier", "Harbor Pier", "harbor_pier", "harbor_gate", 40.0],
 	["old_town_market", "Old Town Market", "old_market", "old_shortcut_n", 39.0],
 ]
+const LANDMARK_ENTRANCES := [
+	["midtown_plaza", "Midtown Plaza", "core_w_s", "alley_s", 36.0],
+	["financial_core", "Financial Core", "core_w_n", "core_w_s", 35.5],
+	["civic_circle", "Civic Circle", "circle_3", "circle_4", 20.0],
+	["uptown_park", "Uptown Park", "park_e", "uptown_gate", 20.0],
+	["central_terminal", "Central Terminal", "transit_w", "transit_e", 60.0],
+	["arts_museum", "Arts Museum", "arts_museum", "ring_e_arts", 18.0],
+	["harbor_pier", "Harbor Pier", "harbor_pier", "harbor_south", 13.0],
+	["old_town_market", "Old Town Market", "old_market", "market_lane_t", 33.0],
+]
 const TAXI_POIS := [
 	["metro_plaza", "Metro Plaza", "core_w_s", "alley_s", 36.0],
 	["apex_lobby", "Apex Plaza", "core_e_n", "alley_n", 26.0],
@@ -119,6 +129,7 @@ static var _incident: Dictionary[String, Array] = {}
 static var _route_cells: Dictionary[Vector2i, Array] = {}
 static var _signals: Array[Dictionary] = []
 static var _bus_stops: Array[Dictionary] = []
+static var _landmarks: Array[Dictionary] = []
 static var _taxi_pois: Array[Dictionary] = []
 static var _coastline := PackedVector2Array()
 static var _pavement: Dictionary[String, Array] = {}
@@ -688,7 +699,16 @@ static func bus_stop_anchors() -> Array[Dictionary]:
 
 
 static func landmarks() -> Array[Dictionary]:
-	return bus_stop_anchors()
+	if _landmarks.is_empty():
+		for row: Array in LANDMARK_ENTRANCES:
+			var edge := edge_between(row[2], row[3])
+			var distance: float = row[4] if edge.from_id == row[2] else edge.length - row[4]
+			var point: Vector2 = sample_edge(edge, distance).pos
+			var entrance := {"id": row[0], "name": row[1], "pos": point, "district": district_at(point)}
+			entrance.make_read_only()
+			_landmarks.append(entrance)
+		_landmarks.make_read_only()
+	return _landmarks
 
 
 static func taxi_poi_anchors() -> Array[Dictionary]:
