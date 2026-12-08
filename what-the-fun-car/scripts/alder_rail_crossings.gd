@@ -26,7 +26,7 @@ var _primitives: Dictionary[int, Array] = {}
 var _material: StandardMaterial3D
 
 
-func build(network: RefCounted, road_mode := false) -> void:
+func build(network: RefCounted, road_mode := false, connected_roads: Array[String] = []) -> void:
 	assert(crossings.is_empty())
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
@@ -40,7 +40,7 @@ func build(network: RefCounted, road_mode := false) -> void:
 		crossing.transform = frame
 		var state := {"id": definition.id, "definition": definition, "phase": Phase.OPEN, "arm_fraction": 0.0, "world_position": frame.origin, "vehicles": [], "lamps": [], "arms": [], "root": crossing, "clock": 0.0}
 		_build_road(crossing, definition)
-		if road_mode:
+		if road_mode and definition.id not in connected_roads:
 			_build_road_collision(crossing, definition.road_length)
 		for index in 2:
 			var lamp := StandardMaterial3D.new()
@@ -91,6 +91,18 @@ func _build_road(parent: Node3D, definition) -> void:
 
 
 func _build_road_collision(parent: Node3D, length: float) -> void:
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(road_collision_faces(length))
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	var body := StaticBody3D.new()
+	body.name = "RoadDeck"
+	body.add_to_group(&"driving_terrain")
+	body.add_child(collider)
+	parent.add_child(body)
+
+
+static func road_collision_faces(length: float) -> PackedVector3Array:
 	var profile := PackedVector2Array([Vector2(-length * 0.5, ROAD_TOP)])
 	for metres in range(-10, 11):
 		var grade := smoothstep(1.5, 10.0, absf(metres))
@@ -105,15 +117,7 @@ func _build_road_collision(parent: Node3D, length: float) -> void:
 		var c := Vector3(end.x, end.y, ROAD_HALF_WIDTH)
 		var d := Vector3(start.x, start.y, ROAD_HALF_WIDTH)
 		faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
-	var collider := CollisionShape3D.new()
-	collider.shape = shape
-	var body := StaticBody3D.new()
-	body.name = "RoadDeck"
-	body.add_to_group(&"driving_terrain")
-	body.add_child(collider)
-	parent.add_child(body)
+	return faces
 
 
 func _build_gate(parent: Node3D, state: Dictionary, side: float) -> void:

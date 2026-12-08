@@ -1,6 +1,7 @@
 extends Node3D
 
 const Stock = preload("res://scripts/alder_rail_stock.gd")
+const Road = preload("res://scripts/alder_rail_road.gd")
 const Water = preload("res://scripts/course_water.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const CELL_SIZE := 128.0
@@ -23,6 +24,7 @@ const METRO_TILE := Color("c5d3ca")
 const METRO_LINE := Color("25857c")
 
 var _trench_polygons: Array[PackedVector2Array] = []
+var road: Road
 var _metro_glow_batches: Dictionary = {}
 var _stop_lines: Dictionary[String, MeshInstance3D] = {}
 var _stop_line_extents := Vector2(-1, -1)
@@ -48,7 +50,7 @@ var _smoke_pivots: Array[Node3D] = []
 var _animation_clock := 0.0
 
 
-func build(network: RefCounted, road_link: Curve3D = null) -> void:
+func build(network: RefCounted, road_mode := false) -> void:
 	_network = network
 	_rng.seed = 76493
 	_material = StandardMaterial3D.new()
@@ -56,14 +58,19 @@ func build(network: RefCounted, road_link: Curve3D = null) -> void:
 	_material.vertex_color_is_srgb = true
 	_material.roughness = 0.86
 	_build_clearance_grid()
-	if road_link != null:
-		var length := road_link.get_baked_length()
-		var steps := ceili(length / 8.0)
-		for step in range(steps):
-			var frame := road_link.sample_baked_with_rotation((step + 0.5) * length / steps)
-			_register_footprint(frame, Vector2.ZERO, Vector2(4.65, 4.2))
+	road = Road.new(network)
+	var length := road.path.get_baked_length()
+	var steps := ceili(length / 8.0)
+	for step in range(steps):
+		var frame := road.path.sample_baked_with_rotation((step + 0.5) * length / steps)
+		_register_footprint(frame, Vector2.ZERO, Vector2(4.65, 4.2))
+	_register_footprint(road.bridge, Vector2.ZERO, Vector2(70.0, 32.0))
+	_register_footprint(road.tunnel, Vector2.ZERO, Vector2(49.0, Road.TUNNEL_HALF_LENGTH + 16.0))
 	_build_trench_polygons()
-	_ground(road_link != null)
+	_ground(road_mode)
+	_road_connector(road_mode)
+	_road_bridge(road_mode)
+	_road_tunnel(road_mode)
 	_tracks(network)
 	_diamonds(network)
 	_service_stations(network)
@@ -213,6 +220,8 @@ func _landform(outline: PackedVector2Array, center: Vector3, lower: Vector2, upp
 
 func _field_ground(outline: PackedVector2Array, road_mode: bool) -> void:
 	var faces := PackedVector3Array()
+	var cuts := _trench_polygons.duplicate()
+	cuts.append(road.gully_cut)
 	for x in range(-1344, 1344, 48):
 		for z in range(-768, 768, 48):
 			var tile := PackedVector2Array([Vector2(x, z), Vector2(x + 48, z), Vector2(x + 48, z + 48), Vector2(x, z + 48)])
@@ -224,7 +233,7 @@ func _field_ground(outline: PackedVector2Array, road_mode: bool) -> void:
 				polygons.append(tile)
 			else:
 				polygons = Geometry2D.intersect_polygons(outline, tile)
-			for trench in _trench_polygons:
+			for trench in cuts:
 				var clipped: Array[PackedVector2Array] = []
 				for polygon in polygons:
 					clipped.append_array(Geometry2D.clip_polygons(polygon, trench))
@@ -290,6 +299,196 @@ func _ground_color(point: Vector2) -> Color:
 		color = Color("9cb48a")
 	var variation := sin(point.x * 0.025) * cos(point.y * 0.033) * 0.025
 	return color.lightened(variation)
+
+
+func _road_connector(road_mode: bool) -> void:
+	var asphalt := SurfaceTool.new()
+	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var paint := SurfaceTool.new()
+	paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var points := road.path.get_baked_points()
+	var previous := Transform3D(Basis.looking_at(road.path.get_point_out(0)), points[0])
+	var previous_edges := road.start_edges
+	for index in range(1, points.size()):
+		var direction := points[mini(index + 1, points.size() - 1)] - points[index - 1]
+		if index == points.size() - 1:
+			direction = -road.path.get_point_in(road.path.point_count - 1)
+		var next := Transform3D(Basis.looking_at(direction), points[index])
+		var next_edges := PackedVector3Array([next.origin - next.basis.x * Road.ROAD_HALF_WIDTH, next.origin + next.basis.x * Road.ROAD_HALF_WIDTH])
+		if index == points.size() - 1:
+			next_edges = road.end_edges
+		_road_quad(asphalt, Color("62686a"), previous_edges[0], previous_edges[1], next_edges[1], next_edges[0])
+		for edge: float in [-3.45, 3.45]:
+			_road_strip(paint, CREAM.darkened(0.08), previous, next, edge, 0.10, 0.015)
+		previous = next
+		previous_edges = next_edges
+	for metre in range(8, floori(road.path.get_baked_length()) - 5, 8):
+		var start := road.path.sample_baked_with_rotation(metre - 1.4, false, false)
+		var end := road.path.sample_baked_with_rotation(metre + 1.4, false, false)
+		_road_strip(paint, CREAM, start, end, 0.0, 0.15, 0.015)
+	var deck := _road_mesh("OrchardConnector", asphalt)
+	if road_mode:
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(deck.mesh.get_faces() + road.crossing_faces)
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		var body := StaticBody3D.new()
+		body.name = "RoadDeck"
+		body.add_to_group(&"driving_terrain")
+		body.add_child(collider)
+		deck.add_child(body)
+	_road_mesh("OrchardConnectorPaint", paint)
+
+
+func _road_strip(surface: SurfaceTool, tint: Color, start: Transform3D, finish: Transform3D, shift: float, width: float, height: float) -> void:
+	var left := Vector3(shift - width * 0.5, height, 0.0)
+	var right := Vector3(shift + width * 0.5, height, 0.0)
+	_road_quad(surface, tint, start * left, start * right, finish * right, finish * left)
+
+
+func _road_bridge(road_mode: bool) -> void:
+	var frame := road.bridge
+	var half := Road.BRIDGE_HALF_LENGTH
+	var banks := SurfaceTool.new()
+	banks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in Road.GULLY_EDGE.size():
+		var a: Vector2 = Road.GULLY_EDGE[index]
+		var b: Vector2 = Road.GULLY_EDGE[(index + 1) % Road.GULLY_EDGE.size()]
+		var a_lip := frame * Vector3(a.x, -Road.HEIGHT - 0.08, a.y)
+		var b_lip := frame * Vector3(b.x, -Road.HEIGHT - 0.08, b.y)
+		var a_bank := frame * Vector3(a.x * 0.99, -1.4, a.y * 0.89)
+		var b_bank := frame * Vector3(b.x * 0.99, -1.4, b.y * 0.89)
+		var a_bottom := frame * Vector3(a.x * 0.97, -8.2, a.y * 0.34)
+		var b_bottom := frame * Vector3(b.x * 0.97, -8.2, b.y * 0.34)
+		_road_quad(banks, Color("83916a").lightened(float(index % 3) * 0.025), a_lip, a_bank, b_bank, b_lip)
+		_road_quad(banks, Color("a49374").darkened(float(index % 4) * 0.035), a_bank, a_bottom, b_bottom, b_bank)
+		if a.x != b.x:
+			_road_quad(banks, Color("798783"), a_bottom, frame * Vector3(a.x * 0.97, -8.2, 0), frame * Vector3(b.x * 0.97, -8.2, 0), b_bottom)
+	_road_mesh("OrchardGully", banks, road_mode)
+	_part(0, Color("4f7f87"), frame * Vector3(0, -8.14, 0), Vector3(132.0, 0.05, 6.8), frame.basis)
+	_part(0, Color("b9b5a4"), frame * Vector3(0, -0.47, 0), Vector3(8.8, 0.86, half * 2.0), frame.basis)
+	for along: float in [-half + 1.0, half - 1.0, -7.8, 7.8]:
+		_part(0, Color("9b9990"), frame * Vector3(0, -4.54, along), Vector3(6.2, 7.8, 1.95), frame.basis)
+		_part(0, Color("bfc0b0"), frame * Vector3(0, -1.16, along), Vector3(8.0, 0.76, 2.4), frame.basis)
+	for side: float in [-1.0, 1.0]:
+		_part(0, Color("9e4f3c"), frame * Vector3(side * 4.12, -0.71, 0), Vector3(0.44, 1.16, half * 2.0), frame.basis)
+		var rail := frame * Vector3(side * 4.12, 0.97, 0.0)
+		_part(0, Color("b6bdb0"), rail, Vector3(0.23, 0.14, half * 2.0), frame.basis)
+		_part(0, Color("8b9b93"), rail - Vector3.UP * 0.42, Vector3(0.16, 0.13, half * 2.0), frame.basis)
+		if road_mode:
+			_collision_box(frame * Vector3(side * 4.12, 0.48, 0.0), Vector3(0.22, 1.0, half * 2.0), frame.basis, 1)
+		for along in range(-floori(half) + 1, floori(half), 3):
+			_part(0, Color("637975"), frame * Vector3(side * 4.12, 0.42, along), Vector3(0.19, 1.04, 0.20), frame.basis)
+		for along: float in [-half, half]:
+			_part(0, CREAM, frame * Vector3(side * 4.15, 0.55, along), Vector3(0.46, 1.22, 0.44), frame.basis)
+			_part(0, INK, frame * Vector3(side * 4.15, 0.85, along), Vector3(0.48, 0.24, 0.46), frame.basis)
+			if side * along > 0.0:
+				var facing := frame.basis if along > 0.0 else frame.basis.rotated(Vector3.UP, PI)
+				_sign("Orchard Gully Bridge", frame * Vector3(side * 6.0, 1.35, along + signf(along) * 3.0), Vector2(4.2, 0.9), facing)
+
+
+func _road_tunnel(road_mode: bool) -> void:
+	var frame := road.tunnel
+	var half := Road.TUNNEL_HALF_LENGTH
+	var hill := SurfaceTool.new()
+	hill.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mountain: Array[PackedVector3Array] = [
+		PackedVector3Array([Vector3(-42, -0.22, 13), Vector3(-23, 1.1, 7), Vector3(-12, 4.6, 3), Vector3(-7, 10.3, 0), Vector3(0, 12.7, 0), Vector3(8, 10.8, 0), Vector3(16, 5.1, 3), Vector3(30, 0.8, 11), Vector3(45, -0.22, 14)]),
+		PackedVector3Array([Vector3(-47, -0.22, 0), Vector3(-30, 5.9, 0), Vector3(-18, 12.0, 4), Vector3(-9, 18.9, 3), Vector3(1, 24.3, 2), Vector3(12, 20.8, 0), Vector3(20, 14.2, -4), Vector3(37, 4.6, -1), Vector3(49, -0.22, 0)]),
+		PackedVector3Array([Vector3(-44, -0.22, 0), Vector3(-34, 4.1, 1), Vector3(-22, 11.8, 0), Vector3(-12, 17.2, -3), Vector3(2, 26.0, -2), Vector3(12, 23.1, -1), Vector3(24, 12.8, 1), Vector3(34, 5.0, 3), Vector3(47, -0.22, 0)]),
+		PackedVector3Array([Vector3(-41, -0.22, -14), Vector3(-26, 1.3, -10), Vector3(-15, 4.5, -4), Vector3(-8, 10.6, 0), Vector3(0, 13.0, 0), Vector3(7, 10.9, 0), Vector3(14, 4.4, -3), Vector3(28, 1.5, -7), Vector3(42, -0.22, -13)]),
+	]
+	var slices := [half, 13.0, -15.0, -half]
+	for row in mountain.size():
+		var profile := mountain[row]
+		for index in profile.size():
+			profile[index].z += slices[row]
+		mountain[row] = profile
+	for row in range(1, mountain.size()):
+		for index in range(1, mountain[row].size()):
+			var a := frame * mountain[row - 1][index - 1]
+			var b := frame * mountain[row - 1][index]
+			var c := frame * mountain[row][index]
+			var d := frame * mountain[row][index - 1]
+			var grass := Color("7c9666").darkened(float((row + index) % 4) * 0.055)
+			_road_triangle(hill, grass, a, b, c)
+			_road_triangle(hill, grass.lightened(0.055), a, c, d)
+	var lining := SurfaceTool.new()
+	lining.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in range(1, Road.BORE.size()):
+		var a: Vector2 = Road.BORE[index - 1]
+		var b: Vector2 = Road.BORE[index]
+		var shade := Color("b5b4a5") if index in [1, Road.BORE.size() - 1] else Color("8f9995")
+		_road_quad(lining, shade, frame * Vector3(a.x, a.y, half), frame * Vector3(a.x, a.y, -half), frame * Vector3(b.x, b.y, -half), frame * Vector3(b.x, b.y, half))
+	for side: float in [-1.0, 1.0]:
+		var portal := half * side
+		var profile := mountain[0] if side > 0.0 else mountain[-1]
+		var face := PackedVector3Array(profile)
+		for index in range(Road.BORE.size() - 1, -1, -1):
+			var arch: Vector2 = Road.BORE[index]
+			face.append(Vector3(arch.x, arch.y, portal))
+		var outline := PackedVector2Array()
+		for point in face:
+			outline.append(Vector2(point.x, point.y))
+		var indices := Geometry2D.triangulate_polygon(outline)
+		for index in range(0, indices.size(), 3):
+			var a := frame * face[indices[index]]
+			var b := frame * face[indices[index + 1]]
+			var c := frame * face[indices[index + 2]]
+			_road_triangle(hill, Color("9d987e").darkened(float(index % 5) * 0.035), a, b if side > 0.0 else c, c if side > 0.0 else b)
+		for index in range(1, Road.BORE.size()):
+			var a: Vector2 = Road.BORE[index - 1]
+			var b: Vector2 = Road.BORE[index]
+			var ring := PackedVector2Array([a, b, Vector2(b.x * 1.20, (b.y + 0.24) * 1.15 - 0.24), Vector2(a.x * 1.20, (a.y + 0.24) * 1.15 - 0.24)])
+			if side < 0.0:
+				ring.reverse()
+			var lip := portal + side * 0.025
+			_road_quad(lining, Color("c9be9e").darkened(float(index % 3) * 0.05), frame * Vector3(ring[0].x, ring[0].y, lip), frame * Vector3(ring[1].x, ring[1].y, lip), frame * Vector3(ring[2].x, ring[2].y, lip), frame * Vector3(ring[3].x, ring[3].y, lip))
+		var facing := frame.basis if side > 0.0 else frame.basis.rotated(Vector3.UP, PI)
+		_sign("Apple Mill Tunnel", frame * Vector3(0, 10.55, portal + side * 1.10), Vector2(6.2, 1.0), facing)
+		for edge: float in [-1.0, 1.0]:
+			_part(0, OCHRE, frame * Vector3(edge * 4.90, 1.35, portal + side * 0.03), Vector3(0.38, 2.5, 0.13), facing)
+			for stripe in 4:
+				_part(0, INK, frame * Vector3(edge * 4.90, 0.45 + stripe * 0.49, portal + side * 0.11), Vector3(0.38, 0.25, 0.04), facing)
+	_road_mesh("AppleMillHill", hill, road_mode)
+	_road_mesh("AppleMillTunnel", lining, road_mode)
+	for edge: float in [-1.0, 1.0]:
+		_part(0, TEAL, frame * Vector3(edge * 5.16, 0.71, 0), Vector3(0.09, 0.38, half * 2.0), frame.basis)
+	for along in range(-30, 31, 10):
+		var fixture := frame * Vector3(0, 8.42, along)
+		_part(0, INK, fixture + Vector3.UP * 0.15, Vector3(3.25, 0.26, 0.48), frame.basis)
+		_metro_light_strip(fixture, Vector3(3.05, 0.09, 0.37), frame.basis, Color("ffebbf"))
+		var light := OmniLight3D.new()
+		light.position = fixture + Vector3.DOWN * 0.3
+		light.light_color = Color("ffe6bc")
+		light.light_energy = 1.7
+		light.omni_range = 17.0
+		light.omni_attenuation = 1.38
+		add_child(light)
+
+
+func _road_quad(surface: SurfaceTool, tint: Color, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	_road_triangle(surface, tint, a, b, c)
+	_road_triangle(surface, tint, a, c, d)
+
+
+func _road_triangle(surface: SurfaceTool, tint: Color, a: Vector3, b: Vector3, c: Vector3) -> void:
+	surface.set_color(tint)
+	surface.set_normal((b - a).cross(c - a).normalized())
+	surface.add_vertex(a)
+	surface.add_vertex(c)
+	surface.add_vertex(b)
+
+
+func _road_mesh(node_name: String, surface: SurfaceTool, road_mode := false) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.name = node_name
+	instance.mesh = surface.commit()
+	instance.material_override = _material
+	add_child(instance)
+	if road_mode:
+		instance.create_trimesh_collision()
+	return instance
 
 
 func set_active(active: bool) -> void:
@@ -1007,7 +1206,7 @@ func _metro_corridor() -> void:
 			var position := frame * Vector3(7.4, 2.7, 0)
 			var dimensions := Vector3(6.8, 6.1, 1.8)
 			_part(0, METRO_WALL, position, dimensions, frame.basis)
-			_metro_camera_box(position, dimensions, frame.basis)
+			_collision_box(position, dimensions, frame.basis)
 	boundaries.sort()
 	for index in boundaries.size() - 1:
 		var start := boundaries[index]
@@ -1038,13 +1237,13 @@ func _metro_corridor_segment(frame: Transform3D, length: float, underground: boo
 			coping.y = 0.68
 			_part(0, Color("b9c6b3"), coping, Vector3(0.82, 0.14, length), level_basis)
 		_part(0, METRO_WALL if underground else Color("8f9b90"), position, dimensions, wall_basis)
-		_metro_camera_box(position, dimensions, wall_basis)
+		_collision_box(position, dimensions, wall_basis)
 		_part(0, METRO_LINE, frame * Vector3(x - signf(x) * 0.33, 1.35, 0), Vector3(0.06, 0.19, length), frame.basis)
 	if underground:
 		var dimensions := Vector3(right + 5.0, 0.7, length)
 		var roof := frame * Vector3((right - 4.3) * 0.5, 5.9, 0)
 		_part(0, Color("2b3d42"), roof, dimensions, frame.basis)
-		_metro_camera_box(roof, dimensions, frame.basis)
+		_collision_box(roof, dimensions, frame.basis)
 		var cover := frame * Vector3((right - 4.3) * 0.5, 0, 0)
 		cover.y = -0.65
 		_part(0, Color("91a692"), cover, Vector3(right + 5.0, 0.6, length), level_basis)
@@ -1065,12 +1264,12 @@ func _metro_portal(metres: float, exit_portal: bool) -> void:
 	var header := frame * Vector3(0, 6.1, 0)
 	var header_size := Vector3(11.2, 1.1, 2.0)
 	_part(0, Color("c4bda5"), header, header_size, frame.basis)
-	_metro_camera_box(header, header_size, frame.basis)
+	_collision_box(header, header_size, frame.basis)
 	for side: float in [-1.0, 1.0]:
 		var position := frame * Vector3(side * 4.8, 2.25, 0)
 		var dimensions := Vector3(1.0, 6.4, 2.0)
 		_part(0, Color("b2b6a4"), position, dimensions, frame.basis)
-		_metro_camera_box(position, dimensions, frame.basis)
+		_collision_box(position, dimensions, frame.basis)
 		for stripe in 5:
 			_part(0, METRO_LINE if stripe % 2 == 0 else CREAM, frame * Vector3(side * 4.8, 0.4 + stripe * 0.48, 1.03 if not exit_portal else -1.03), Vector3(0.9, 0.32, 0.035), frame.basis)
 	_metro_light_strip(frame * Vector3(0, 5.59, 0), Vector3(8.0, 0.10, 0.25), frame.basis, Color("ffdda2"))
@@ -1115,9 +1314,9 @@ func _metro_station(station) -> void:
 			_part(0, STEEL, frame * Vector3(x, 5.05, 0), Vector3(0.04, 0.9, 0.04), frame.basis)
 
 
-func _metro_camera_box(center: Vector3, dimensions: Vector3, orientation: Basis) -> void:
+func _collision_box(center: Vector3, dimensions: Vector3, orientation: Basis, layer := CAMERA_MASK) -> void:
 	var body := StaticBody3D.new()
-	body.collision_layer = CAMERA_MASK
+	body.collision_layer = layer
 	body.collision_mask = 0
 	body.transform = Transform3D(orientation, center)
 	var collision := CollisionShape3D.new()
@@ -1139,7 +1338,7 @@ func _rail_overpasses() -> void:
 			var deck := frame * Vector3(0, -0.50, 0)
 			var dimensions := Vector3(5.5, 0.4, 4.8)
 			_part(0, Color("9daba2"), deck, dimensions, frame.basis)
-			_metro_camera_box(deck, dimensions, frame.basis)
+			_collision_box(deck, dimensions, frame.basis)
 			for side: float in [-1.0, 1.0]:
 				_part(0, STEEL, frame * Vector3(side * 2.6, 0.7, 0), Vector3(0.13, 0.10, 4.8), frame.basis)
 				_part(0, Color("667c78"), frame * Vector3(side * 2.6, 0.30, 0), Vector3(0.13, 0.75, 0.15), frame.basis)
@@ -1157,7 +1356,7 @@ func _rail_overpasses() -> void:
 				var level_basis := Basis.looking_at((-frame.basis.z).slide(Vector3.UP).normalized(), Vector3.UP)
 				var support_size := Vector3(5.2, height, 4.8)
 				_part(0, Color("7b8b82"), support, support_size, level_basis)
-				_metro_camera_box(support, support_size, level_basis)
+				_collision_box(support, support_size, level_basis)
 
 
 func _metro_light_strip(center: Vector3, dimensions: Vector3, orientation: Basis, tint: Color) -> void:
