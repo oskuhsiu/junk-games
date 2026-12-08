@@ -129,6 +129,9 @@ var supports: Array[Node3D] = []
 var extra_wheels: Array[Node3D] = []
 var _amber := PARTS.material(AMBER)
 var _wheel_trip := 0.0
+var _crane_extension: MeshInstance3D
+var _crane_cable: MeshInstance3D
+var _crane_hook: MeshInstance3D
 
 
 func _build_vehicle(index: int, radius: float) -> void:
@@ -951,13 +954,34 @@ func _crane() -> void:
 	linkage = _joint(joint, "Jib", Vector3(0, 0.70, 0))
 	_piece(linkage, Vector3(0, 0, 1.15), Vector3(0.40, 0.36, 2.36), _amber)
 	tool = _joint(linkage, "Extension", Vector3(0, 0, 1.42))
-	_piece(tool, Vector3(0, 0, 0.56), Vector3(0.25, 0.23, 1.16), _steel)
+	_crane_extension = _piece(tool, Vector3(0, 0, 0.56), Vector3(0.25, 0.23, 1.16), _steel)
 	work_tip = _joint(tool, "Hook", Vector3(0, 0, 1.10))
-	_piece(work_tip, Vector3(0, -0.38, 0), Vector3(0.032, 0.79, 0.032), _trim)
-	_piece(work_tip, Vector3(0, -0.83, 0), Vector3(0.17, 0.11, 0.10), _amber)
+	_crane_cable = _piece(work_tip, Vector3(0, -0.38, 0), Vector3(0.032, 0.79, 0.032), _trim)
+	_crane_hook = _piece(work_tip, Vector3(0, -0.83, 0), Vector3(0.17, 0.11, 0.10), _amber)
 	var hook_end := _joint(work_tip, "HookPoint", Vector3(0, -0.87, 0))
 	work_tip = hook_end
 	set_work_pose(0)
+
+
+func reach_with_crane(target: Vector3, outriggers: float) -> void:
+	set_work_pose(outriggers)
+	var tip := target
+	tip.y = maxf(3.5, target.y + 0.72)
+	var reach := tip - joint.position - linkage.position
+	joint.rotation.y = atan2(reach.x, reach.z)
+	linkage.rotation.x = -atan2(reach.y, Vector2(reach.x, reach.z).length())
+	tool.position.z = minf(2.00, reach.length() * 0.65)
+	var extension := reach.length() - tool.position.z
+	_crane_extension.position.z = extension * 0.5
+	_crane_extension.scale.z = extension / 1.16
+	var pulley := work_tip.get_parent_node_3d()
+	pulley.position.z = extension
+	pulley.rotation.x = -linkage.rotation.x
+	var drop := tip.y - target.y
+	_crane_cable.position.y = -drop * 0.5
+	_crane_cable.scale.y = drop / 0.79
+	_crane_hook.position.y = -drop
+	work_tip.position.y = -drop
 
 
 func _mixer() -> void:

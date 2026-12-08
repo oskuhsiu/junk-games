@@ -53,6 +53,7 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
   - **Route Assist** shows road arrows, a minimap path and turn prompts. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle.
   - At 30% damage or more, choose **Repair GPS** or press **J** for directions to a reachable shop. You can also drive directly to Midtown Repair or West End Repair with lighter damage. Stop with the whole vehicle in the marked bay and choose **Repair** or press **F**. Press it again to cancel a repair in progress.
+  - At 70% damage or more, choose **Call Crane** or press **K** to have your vehicle carried to a repair bay. The crane can pick up a vehicle with a disabled engine. Choose **Repair** after unloading to continue the same drive.
   - Park in the **Metro Driver Entry** bay at Central Terminal and choose **Drive Metro** or press **F**. Serve five elevated stations from West End to East Shore. Use **Switch Ends** at a terminus to drive back. **Pause → Return to Road** brings you back to the parked car while the train resumes automatic service.
 - **Alder Vale Railway** starts on Orchard Lane. Follow the road over Orchard Gully Bridge and through Apple Mill Tunnel to the Sunbrook Road crossing. At either crossing, wait behind the stop line while the lights flash or the gates are down. Use **Pause → Restart** to return to Orchard Lane with the same vehicle.
 
@@ -213,6 +214,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/alder_rail_bridge_
 godot --headless --path . --script res://tests/rail_service_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_rail_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_repair_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recovery_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
 ```

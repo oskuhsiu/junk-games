@@ -50,6 +50,7 @@ signal siren_mute_requested
 signal metro_gps_toggled
 signal metro_route_cycle_requested
 signal metro_repair_navigation_requested
+signal metro_crane_requested
 
 const RailStock := preload("res://scripts/alder_rail_stock.gd")
 const RailNetwork := preload("res://scripts/alder_rail_network.gd")
@@ -331,6 +332,9 @@ var _metro_target_label: Label
 var _metro_gps_button: Button
 var _metro_mode_button: Button
 var _metro_repair_button: Button
+var _metro_crane_button: Button
+var _metro_crane_available := false
+var _metro_crane_stage := ""
 var _metro_navigation: Dictionary
 var _metro_status_panel: Panel
 var _metro_service_badge: Label
@@ -637,12 +641,17 @@ func _build_metro_navigation() -> void:
 	_metro_gps_button = _button(_telemetry, "", Rect2(0, 24, 148, 36), GOLD, INK, 18, metro_gps_toggled.emit)
 	_metro_mode_button = _button(_telemetry, "", Rect2(0, 66, 148, 36), TEAL, INK, 18, metro_route_cycle_requested.emit)
 	_metro_repair_button = _button(_telemetry, "", Rect2(0, 108, 148, 36), GOLD, INK, 18, metro_repair_navigation_requested.emit)
+	_metro_crane_button = _button(_telemetry, "", Rect2(0, 150, 148, 36), CORAL, CREAM, 18, metro_crane_requested.emit)
 	_metro_gps_button.name = "MetroGPS"
 	_metro_mode_button.name = "MetroDestination"
 	_metro_repair_button.name = "MetroRepairGPS"
+	_metro_crane_button.name = "MetroCrane"
 	_metro_gps_button.focus_mode = Control.FOCUS_NONE
 	_metro_mode_button.focus_mode = Control.FOCUS_NONE
 	_metro_repair_button.focus_mode = Control.FOCUS_NONE
+	_metro_crane_button.focus_mode = Control.FOCUS_NONE
+	_metro_crane_button.add_theme_stylebox_override("disabled", _style(Color(INK, 0.94)))
+	_metro_crane_button.add_theme_color_override("font_disabled_color", GOLD)
 
 
 func _build_metro_service_status() -> void:
@@ -1448,6 +1457,7 @@ func _layout_metro_navigation() -> void:
 	_metro_gps_button.position.x = button_x
 	_metro_mode_button.position.x = button_x
 	_metro_repair_button.position.x = button_x
+	_metro_crane_button.position.x = button_x
 	var center := size.x * 0.5
 	var left_clearance := center - _duty_panel.get_rect().end.x - 8.0
 	var right_clearance := button_x - center - 8.0
@@ -1538,6 +1548,13 @@ func set_metro_navigation(state: Dictionary) -> void:
 	_metro_navigation = state
 	_refresh_metro_navigation()
 
+func set_metro_crane(available: bool, stage: String) -> void:
+	if _metro_crane_available == available and _metro_crane_stage == stage:
+		return
+	_metro_crane_available = available
+	_metro_crane_stage = stage
+	_refresh_metro_navigation()
+
 func set_metro_service_status(status: Dictionary) -> void:
 	if status == _metro_service_status:
 		return
@@ -1561,6 +1578,8 @@ func clear_metro_navigation() -> void:
 		_message.hide()
 		_pause_message.hide()
 	_metro_navigation = {}
+	_metro_crane_available = false
+	_metro_crane_stage = ""
 	_metro_service_status = {}
 	_metro_fare_pop_remaining = 0.0
 	_metro_fare_pop.hide()
@@ -1594,12 +1613,18 @@ func _layout_metro_toast() -> void:
 	_message.offset_bottom = top + 41.0
 
 func _refresh_metro_navigation() -> void:
-	var active := _metro_hud_active() and not _metro_navigation.is_empty()
+	var recovering := not _metro_crane_stage.is_empty()
+	var active := _metro_hud_active() and not _metro_navigation.is_empty() and not recovering
 	var repair_active: bool = active and _metro_navigation.repair_active
 	_metro_gps_button.visible = active and not repair_active
 	_metro_mode_button.visible = active and not _metro_navigation.mode_button_label.is_empty()
 	_metro_repair_button.visible = active and (_metro_navigation.repair_available or repair_active)
 	_metro_repair_button.position.y = 24.0 if repair_active else 108.0
+	_metro_crane_button.visible = _metro_hud_active() and (_metro_crane_available or recovering)
+	_metro_crane_button.disabled = recovering
+	_metro_crane_button.position.y = 24.0 if recovering else (66.0 if repair_active else 150.0)
+	var handheld := OS.has_feature("mobile")
+	_set_text(_metro_crane_button, _metro_crane_stage if recovering else "CALL CRANE" + ("" if handheld else "  /  K"))
 	var route_visible: bool = active and _metro_navigation.enabled and _metro_navigation.has_target
 	_map.nav_path = _metro_navigation.polyline if route_visible else PackedVector2Array()
 	_map.poi_markers.assign(_metro_navigation.poi_markers if route_visible else [])
@@ -1608,7 +1633,6 @@ func _refresh_metro_navigation() -> void:
 	_layout_metro_toast()
 	if _metro_navigation.is_empty():
 		return
-	var handheld := OS.has_feature("mobile")
 	var gps := "GPS ON" if _metro_navigation.enabled else "GPS OFF"
 	_set_text(_metro_gps_button, gps + ("" if handheld else "  /  N"))
 	_set_text(_metro_mode_button, _metro_navigation.mode_button_label + ("" if handheld else "  /  L"))

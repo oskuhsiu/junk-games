@@ -135,22 +135,33 @@ func encloses_repair_footprint(footprint: Rect2) -> bool:
 	return false
 
 
-func nearest_repair_station(car_pos: Vector3) -> Dictionary:
+func _nearest_repair_route(car_pos: Vector3, bus_only: bool) -> Dictionary:
 	var point := Vector2(car_pos.x, car_pos.z)
 	var nearest: Dictionary
 	var distance := INF
 	for site: Dictionary in CityLayout.REPAIR_STATIONS:
-		var route := Roads.compute_route(point, site.entrance, active_service_mode == "bus")
+		var route := Roads.compute_route(point, site.entrance, bus_only)
 		if route.valid and route.distance_m < distance:
 			distance = route.distance_m
-			nearest = site
+			nearest = {"site": site, "path": route.polyline, "distance": distance}
+	return nearest
+
+
+func crane_recovery_route(car_pos: Vector3) -> Dictionary:
+	var nearest := _nearest_repair_route(car_pos, false)
+	if not nearest.is_empty() and nearest.distance < 15.0:
+		var path: PackedVector2Array = nearest.path
+		var end := path[-1]
+		var direction: Vector2 = Roads.distance_to_roads(end).tangent
+		var side := -1.0 if (path[0] - end).dot(direction) <= 0.0 else 1.0
+		nearest.path = PackedVector2Array([end + direction * side * 15.0, end])
 	return nearest
 
 
 func request_repair_navigation(car_pos: Vector3) -> void:
-	var site := nearest_repair_station(car_pos)
-	if not site.is_empty():
-		set_activity_destination(site.entrance, site.name, REPAIR_ROUTE_COLOR)
+	var nearest := _nearest_repair_route(car_pos, active_service_mode == "bus")
+	if not nearest.is_empty():
+		set_activity_destination(nearest.site.entrance, nearest.site.name, REPAIR_ROUTE_COLOR)
 		repair_navigation_active = true
 
 

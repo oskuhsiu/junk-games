@@ -150,6 +150,13 @@ const EXACT_ZH := {
 	"ENGINE DISABLED": "引擎故障",
 	"REPAIR": "維修",
 	"REPAIR GPS": "維修導航",
+	"CALL CRANE": "呼叫吊車",
+	"CRANE ARRIVING": "吊車接近中",
+	"LIFTING VEHICLE": "吊起車輛",
+	"TOWING TO REPAIR": "吊運送修",
+	"ENTERING REPAIR BAY": "駛入維修格",
+	"UNLOADING VEHICLE": "到站卸車",
+	"REPAIR BAY": "維修格",
 	"CANCEL GPS": "取消導航",
 	"MIDTOWN REPAIR": "市中心維修站",
 	"WEST END REPAIR": "西區維修站",
@@ -652,7 +659,7 @@ static func t(source: String, stop_names := false) -> String:
 	if source.ends_with(" FINISHED"):
 		return t(source.substr(0, source.length() - 9)) + " 已完賽"
 	var shortcut := source.right(6)
-	if shortcut in ["  /  F", "  /  G", "  /  R", "  /  N", "  /  L", "  /  J"]:
+	if shortcut in ["  /  F", "  /  G", "  /  R", "  /  N", "  /  L", "  /  J", "  /  K"]:
 		return t(source.substr(0, source.length() - 6), stop_names) + shortcut
 	if source.begins_with("DROP · "):
 		return t("DROP · %s") % t(source.trim_prefix("DROP · "))
