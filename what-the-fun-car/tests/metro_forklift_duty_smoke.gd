@@ -58,9 +58,19 @@ func _run() -> void:
 	_press(KEY_N)
 	_press(KEY_F)
 	_check(duty._phase == ForkliftDuty.Phase.PICKUP and duty.quality == 0.0, "Work away from the pallet cannot pick it up")
+	if not _check(await _drive(_park_at(floor_a) - Vector2(0.75, 0.0)), "Drive to a stop just short of the pallet"):
+		await _finish()
+		return
+	_press(KEY_F)
+	await _frames(5)
+	_check(duty._phase == ForkliftDuty.Phase.PICKUP and hud._duty_detail.text == "Move forward a little",
+		"Stopped short, Work keeps the pallet in place and the approach hint remains visible")
 	if not _check(await _drive(_park_at(floor_a), [], false, true), "Drive to pallet A and stop with the actual forks aligned"):
 		await _finish()
 		return
+	_check(hud._duty_detail.text == "Ready to pick up pallet" and duty._fork_stop.visible
+		and _point(duty._fork_stop.global_position).distance_to(_park_at(floor_a)) < 0.1,
+		"The painted marks indicate where aligned forks are ready to pick up the pallet")
 	_press(KEY_F)
 	await _frames(2)
 	_check(duty._phase == ForkliftDuty.Phase.CARRY and _navigation("Rack A Low") and _carrying(pallet_a),
@@ -81,6 +91,7 @@ func _run() -> void:
 		and _carrying(pallet_a), "Turn through the marked loading lane carrying the original pallet to Rack B"):
 		await _finish()
 		return
+	_check(hud._duty_detail.text == "Ready to raise forks", "Aligned forks show a rack is available before Work")
 	_tap(hud._work_button)
 	await _frames(2)
 	var lift_park := car.global_position
@@ -187,6 +198,7 @@ func _run() -> void:
 		and await _drive(_point(duty._handover.global_position)), "Drive into the handover bay from the rack"):
 		await _finish()
 		return
+	_check(hud._duty_detail.text == "Ready to hand over" and not duty._fork_stop.visible, "The handover bay confirms readiness and clears the fork marks")
 	_tap(hud._work_button)
 	_check(game.finished and hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "Stored  ·  2/2"
 		and hud._result_splits[1].text == "Wrong drops  ·  3" and game._record.get_value(RECORD, "quality", -1) == 3,
@@ -287,7 +299,8 @@ func _drive(target: Vector2, waypoints: Array[Vector2] = [], reversing := false,
 		collided = collided or car.obstacle_contact
 		if test_moving and remaining < 0.28 and speed > 0.45:
 			_press(KEY_F)
-			_check(duty._phase == ForkliftDuty.Phase.PICKUP, "Work while moving through the pickup marks cannot take the pallet")
+			_check(duty._phase == ForkliftDuty.Phase.PICKUP and game.hud._duty_detail.text == "Stop before using the forks",
+				"Moving through the pickup marks shows a stop instruction and Work cannot take the pallet")
 			test_moving = false
 		if stopping and car.speed_kph < 0.12:
 			break

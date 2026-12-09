@@ -90,7 +90,7 @@ func _box_truck() -> void:
 	_shell(_cream, [
 		Vector4(-2.55, 0.99, 0.90, 2.51), Vector4(-2.48, 1.08, 0.89, 2.55),
 		Vector4(0.56, 1.08, 0.89, 2.55), Vector4(0.64, 1.00, 0.92, 2.49),
-	], 0.10)
+	], 0.10, true)
 	_shell(accent, [
 		Vector4(0.68, 0.83, 0.90, 1.35), Vector4(0.78, 0.98, 0.82, 1.38),
 		Vector4(2.32, 1.00, 0.60, 1.36), Vector4(2.53, 0.89, 0.60, 1.26),
@@ -403,7 +403,7 @@ func _pivot(index: int, location: Vector3) -> Node3D:
 	return wheel
 
 
-func _shell(finish: Material, profiles: Array[Vector4], chamfer: float) -> void:
+func _shell(finish: Material, profiles: Array[Vector4], chamfer: float, open_rear := false) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rings: Array[PackedVector3Array] = []
@@ -426,11 +426,17 @@ func _shell(finish: Material, profiles: Array[Vector4], chamfer: float) -> void:
 		for edge: int in normals.size():
 			var next := (edge + 1) % normals.size()
 			PARTS.add_quad(surface, rings[index - 1][edge], rings[index - 1][next], rings[index][next], rings[index][edge], normals[edge])
+			if open_rear:
+				PARTS.add_quad(surface, rings[index - 1][edge], rings[index - 1][next], rings[index][next], rings[index][edge], -normals[edge])
 	for index: int in [0, rings.size() - 1]:
+		if open_rear and index == 0:
+			continue
 		var ring := rings[index]
 		var outward := Vector3.FORWARD if index == 0 else Vector3.BACK
 		for edge: int in 3:
 			PARTS.add_quad(surface, ring[edge], ring[edge + 1], ring[6 - edge], ring[7 - edge], outward)
+			if open_rear:
+				PARTS.add_quad(surface, ring[edge], ring[edge + 1], ring[6 - edge], ring[7 - edge], -outward)
 	PARTS.part(body, Vector3.ZERO, surface.commit(), finish)
 
 

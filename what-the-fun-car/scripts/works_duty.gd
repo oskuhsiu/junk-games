@@ -12,6 +12,12 @@ const CALLS := {
 }
 const PHOTO_STAGE := [2, 4]
 const PARK_SPEED := 2.0
+const SHIFT_FIELDS := [32.0, 64.0, 88.0, 124.0]
+const SHIFT_FURROWS := [[0, 1], [1, 2], [0, 2], [0, 1, 2]]
+const SHIFT_FURROW_LENGTHS := [6, 5, 6, 5]
+const SHIFT_RELAYS := [[24.0, 70.0], [45.0, 89.0], [63.0, 116.0], [91.0, 154.0]]
+const SHIFT_RELAY_HEADINGS := [[0.19, -0.36], [-0.28, 0.25], [0.35, 0.18], [-0.37, 0.31]]
+const SHIFT_LINK_SECONDS := [2.4, 3.7, 3.0, 4.3]
 
 enum RelayStep { DIG, STOW, STOWING, HANDOFF, LOAD, DELIVER }
 var relay := false
@@ -32,7 +38,10 @@ var _withdraw_from := Vector3.ZERO
 var _drill_down := false
 var _seeds: Dictionary[Vector2i, bool] = {}
 var _outside_seeds: Dictionary[Vector2i, bool] = {}
+var _furrows := PackedInt32Array([0, 1, 2])
+var _furrow_length := 6
 var _link_seconds := 0.0
+var _segment_seconds := 3.0
 var _sound_due := 0.0
 var _snap_seconds := 0.0
 var _last_vehicle_pos := Vector3.ZERO
@@ -63,15 +72,28 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				_props.rack(rack, i)
 		"farm_tractor":
 			metric_unit = "off-row cells"
-			var plot := make_bay(32.0, "SEED FIELD", 0.0, Vector2(14, 3))
+			var distance := 32.0
+			if shift_seed >= 0:
+				var route := shift_seed % SHIFT_FIELDS.size()
+				distance = SHIFT_FIELDS[route]
+				_furrows = PackedInt32Array(SHIFT_FURROWS[route])
+				_furrow_length = SHIFT_FURROW_LENGTHS[route]
+			var plot := make_bay(distance, "SEED FIELD", 0.0, Vector2(14, 3))
 			bays.append(plot)
-			_props.field(plot)
+			_props.field(plot, _furrows, _furrow_length)
 		"broadcast_truck":
 			metric_unit = "signal loss"
 			metric_seconds = true
+			var distances := [27.0, 70.0]
+			var headings := [0.23, -0.36]
+			if shift_seed >= 0:
+				var route := shift_seed % SHIFT_RELAYS.size()
+				distances = SHIFT_RELAYS[route]
+				headings = SHIFT_RELAY_HEADINGS[route]
+				_segment_seconds = SHIFT_LINK_SECONDS[route]
 			for i in 2:
-				var bay := make_bay(27 + i * 43, "RELAY %02d" % (i + 1), 0.0, Vector2(7, 8))
-				bay.rotate_y([0.23, -0.36][i])
+				var bay := make_bay(distances[i], "RELAY %02d" % (i + 1), 0.0, Vector2(7, 8))
+				bay.rotate_y(headings[i])
 				bays.append(bay)
 				_props.relay(bay, i)
 		"parade_tank":
@@ -132,7 +154,7 @@ func _show_work() -> void:
 			if not completed:
 				set_target(bays[stage * 2], "Line up the forks with pallet %s" % ["A", "B"][stage], "PICK UP")
 		"farm_tractor":
-			work_text = "%d / 18 furrow cells" % work_done
+			work_text = "%d / %d furrow cells" % [work_done, _furrows.size() * _furrow_length]
 			if not completed:
 				_seed_target()
 		"broadcast_truck":
@@ -232,14 +254,14 @@ func operate(car: ArcadeCar) -> void:
 			drive_factor = 0.65 if _drill_down else 1.0
 			if not _drill_down:
 				stop_tool()
-				completed = work_done == 18
+				completed = work_done == _furrows.size() * _furrow_length
 			_show_work()
 		"broadcast_truck":
 			if park_lock:
 				park_lock = false
 				car.set_work_pose(0.0)
 				stop_tool()
-				if _link_seconds >= 3.0:
+				if _link_seconds >= _segment_seconds:
 					stage += 1
 					work_done += 1
 					completed = stage == 2
@@ -448,12 +470,12 @@ func _advance_forks(delta: float, car: ArcadeCar) -> void:
 
 func _seed_target() -> void:
 	action_label = "LIFT DRILL" if _drill_down else "LOWER DRILL"
-	if work_done == 18:
+	if work_done == _furrows.size() * _furrow_length:
 		objective = "Lift the drill to finish the field"
 		return
-	for row in 3:
-		for i in 6:
-			var col := 5 - i if row == 1 else i
+	for row in _furrows:
+		for i in _furrow_length:
+			var col := _furrow_length - 1 - i if row == 1 else i
 			if not _seeds.has(Vector2i(row, col)):
 				objective = "Sow furrow %d · lift before turning" % (row + 1)
 				target_position = bays[0].to_global(Vector3((row - 1) * 4, 0, -2 * col))
@@ -465,7 +487,7 @@ func _advance_drill(delta: float, car: ArcadeCar) -> void:
 	var tip := plot.to_local(car.work_tip_world())
 	var row := roundi(tip.x / 4.0) + 1
 	var col := roundi(-tip.z / 2.0)
-	var in_row := row >= 0 and row < 3 and col >= 0 and col < 6 and absf(tip.x - (row - 1) * 4.0) <= 1.22
+	var in_row := row in _furrows and col >= 0 and col < _furrow_length and absf(tip.x - (row - 1) * 4.0) <= 1.22
 	detail = "Drill on furrow %d" % (row + 1) if in_row else "Headland · lift drill"
 	if not _drill_down or car.speed_kph < 0.5:
 		return
@@ -479,7 +501,7 @@ func _advance_drill(delta: float, car: ArcadeCar) -> void:
 			_seeds[cell] = true
 			_props.seed_mark(plot, Vector3((row - 1) * 4, 0, -2 * col), false)
 			work_done += 1
-			stage = floori(work_done / 6.0)
+			stage = work_done / _furrow_length
 			_show_work()
 	else:
 		var cell := Vector2i(roundi(tip.x * 0.5), roundi(tip.z * 0.5))
@@ -498,18 +520,18 @@ func _advance_link(delta: float, car: ArcadeCar) -> void:
 	var strength := clampf((alignment - 0.25) / 0.75, 0.0, 1.0)
 	var clear := alignment >= 0.953
 	_sound_due -= delta
-	if _sound_due <= 0.0 and _link_seconds < 3.0:
+	if _sound_due <= 0.0 and _link_seconds < _segment_seconds:
 		var band := roundi(strength * 6.0)
 		play_tool("link_tone_%d" % band, 290 + band * 95, 290 + band * 95, 0.085, 0.025)
 		_sound_due = 0.18 + 0.66 * (1.0 - strength)
 	if not park_lock:
 		detail = "%d%% signal · %s" % [roundi(strength * 100.0), "ready to raise" if clear else "adjust heading"]
 		return
-	if _link_seconds >= 3.0:
+	if _link_seconds >= _segment_seconds:
 		detail = "Segment recorded · stow the dish"
 	elif clear:
-		_link_seconds = minf(3.0, _link_seconds + delta)
-		detail = "Stable uplink · %d%% recorded" % roundi(_link_seconds / 3.0 * 100)
+		_link_seconds = minf(_segment_seconds, _link_seconds + delta)
+		detail = "Stable uplink · %d%% recorded" % roundi(_link_seconds / _segment_seconds * 100)
 	else:
 		quality += delta
 		detail = "Signal lost · stow and turn toward the pad heading"

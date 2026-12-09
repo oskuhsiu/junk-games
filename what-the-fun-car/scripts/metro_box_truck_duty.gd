@@ -5,43 +5,63 @@ const Roads = preload("res://scripts/metro_city_roads.gd")
 const Yard = preload("res://scripts/haul_yard.gd")
 const CALL := ["metro_exhibition_deliveries_v1", "Exhibition Deliveries", "Load once at Harborfront. Deliver fragile artifacts, display stands and packing material in order. Avoid impacts."]
 const SITES := [
-	{"edge": "mid_e__harbor_gate", "distance": 86.0, "district": "Harborfront", "cargo": "Exhibition cargo"},
-	{"edge": "arts_hub__liberty_e", "distance": 48.0, "district": "Arts District", "cargo": "Fragile artifacts"},
-	{"edge": "core_w_n__alley_n", "distance": 30.0, "district": "Financial Core", "cargo": "Display stands"},
-	{"edge": "transit_w__fin_w_n", "distance": 24.0, "district": "Transit Quarter", "cargo": "Packing material"},
+	{"edge": "mid_e__harbor_gate", "distance": 44.0, "side": 1.0, "district": "Harborfront", "name": "Harbor Freight Yard", "cargo": "Exhibition cargo"},
+	{"edge": "arts_hub__liberty_e", "distance": 52.0, "side": -1.0, "district": "Arts District", "name": "Gallery Receiving", "cargo": "Fragile artifacts"},
+	{"edge": "fin_w_n__core_w_n", "distance": 42.0, "side": -1.0, "district": "Financial Core", "name": "Exhibition Service Dock", "cargo": "Display stands"},
+	{"edge": "transit_w__fin_w_n", "distance": 36.0, "side": -1.0, "district": "Transit Quarter", "name": "Terminal Freight Yard", "cargo": "Packing material"},
 ]
 const BAY_SIZE := Vector2(4.6, 9.0)
-const PARK_TOLERANCE := Vector2(0.62, 1.35)
-const PARK_SPEED := 1.0 / 3.6
-const PARK_ALIGNMENT := cos(deg_to_rad(10.0))
+const APRON := Rect2(-7.0, -8.05, 14.0, 19.0)
+const APRON_HEIGHT := 0.11
+const WORK_REACH := 4.3
+const PARK_SPEED := 1.8 / 3.6
+const APPROACH_DISTANCE := 18.0
 const FEEDBACK_SECONDS := 2.2
+const LOADING_SECONDS := 2.1
+const DELIVERY_SECONDS := 1.35
+const CARGO_SLOTS := [Vector3(-0.53, 0.25, 1.04), Vector3(0.53, 0.25, 1.04), Vector3(0.0, 0.25, 2.05)]
 
 var _bays: Array[Node3D] = []
+var _sites: Array[Dictionary] = []
 var _cargo: Array[Node3D] = []
 var _signs: Array[Label3D] = []
 var _feedback_remaining := 0.0
+var _transfer_elapsed := 0.0
+var _cargo_space := Node3D.new()
 
 
 static func spawn_transform() -> Transform3D:
-	return _bay_pose(SITES[0]).translated_local(Vector3(0.0, 0.74, 14.0))
+	return _bay_pose(SITES[0]).translated_local(Vector3(0.0, 0.64, 6.5))
 
 
 static func _bay_pose(site: Dictionary) -> Transform3D:
 	var edge := Roads.edge_by_id(site.edge)
 	var sample := Roads.sample_edge(edge, site.distance)
-	var forward: Vector2 = -sample.dir
-	var center: Vector2 = sample.pos + Roads.right_of(forward) * (edge.width * 0.5 - 2.5)
-	return Transform3D(Basis.looking_at(Vector3(forward.x, 0.0, forward.y)), Vector3(center.x, 0.02, center.y))
+	var forward: Vector2 = sample.right * site.side
+	var center: Vector2 = sample.pos + forward * (edge.width * 0.5 + 10.0)
+	return Transform3D(Basis.looking_at(Vector3(forward.x, 0.0, forward.y)), Vector3(center.x, APRON_HEIGHT, center.y))
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	for index in SITES.size():
-		var bay := make_bay_at(_bay_pose(SITES[index]), "", BAY_SIZE)
+	add_child(_cargo_space)
+	_sites.assign(SITES)
+	if shift_seed >= 0:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = shift_seed
+		var available := _sites.duplicate()
+		var pickup: Dictionary = available.pop_at(shift_seed % available.size()).duplicate()
+		pickup.cargo = SITES[0].cargo
+		_sites.assign([pickup])
+		for stop in rng.randi_range(1, available.size()):
+			_sites.append(available.pop_at(rng.randi_range(0, available.size() - 1)))
+	for index in _sites.size():
+		var bay := make_bay_at(_bay_pose(_sites[index]), "", BAY_SIZE)
 		_bays.append(bay)
+		BAY_PARTS.block(bay, Vector3(0.0, -0.025, APRON.get_center().y), Vector3(APRON.size.x, 0.05, APRON.size.y), Color("4e585d"))
 		Yard.dock(bay, index - 1)
 		var sign := Label3D.new()
-		sign.text = AppLocale.t(SITES[index].cargo)
+		sign.text = AppLocale.t(_sites[index].cargo)
 		sign.font = AppLocale.body_font()
 		sign.font_size = 48
 		sign.pixel_size = 0.009
@@ -51,7 +71,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		sign.position = Vector3(3.7, 3.3, 0.95)
 		bay.add_child(sign)
 		_signs.append(sign)
-	for index in range(SITES.size() - 1):
+	for index in range(_sites.size() - 1):
 		_cargo.append(Yard.parcel(_bays[0], Vector3(3.6, 0.8, (index - 1) * 1.55), index))
 	_show_stop()
 
@@ -59,7 +79,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED:
 		for index in _signs.size():
-			_signs[index].text = AppLocale.t(SITES[index].cargo)
+			_signs[index].text = AppLocale.t(_sites[index].cargo)
 
 
 func describe_work() -> String:
@@ -70,46 +90,99 @@ func describe_quality(value: float) -> String:
 	return "No cargo damage" if value == 0.0 else "Cargo damage  ·  %d" % roundi(value)
 
 
-func advance(delta: float, _car: ArcadeCar, _brake_input: float) -> void:
-	if not completed and _feedback_remaining > 0.0:
-		_feedback_remaining = maxf(0.0, _feedback_remaining - delta)
-		if _feedback_remaining == 0.0:
-			detail = SITES[stage].district
+func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
+	_cargo_space.global_transform = car.global_transform
+	if park_lock:
+		_advance_transfer(delta, car)
+		return
+	_feedback_remaining = maxf(0.0, _feedback_remaining - delta)
+	if completed or _feedback_remaining > 0.0:
+		return
+	var bay := _bays[stage]
+	if car.global_position.distance_squared_to(bay.global_position) > APPROACH_DISTANCE * APPROACH_DISTANCE:
+		detail = _sites[stage].district
+		return
+	detail = _parking_instruction(bay, car)
+	if detail.is_empty():
+		detail = "Ready to load" if stage == 0 else "Ready to unload"
 
 
 func operate(car: ArcadeCar) -> void:
-	if completed:
+	if completed or park_lock:
 		return
 	var bay := _bays[stage]
-	var offset := bay.to_local(car.global_position)
-	var parked := car.grounded and car.linear_velocity.length_squared() <= PARK_SPEED * PARK_SPEED
-	var centered := absf(offset.x) <= PARK_TOLERANCE.x and absf(offset.z) <= PARK_TOLERANCE.y and absf(offset.y) <= 1.2
-	var aligned := absf(car.global_basis.z.dot(bay.global_basis.z)) >= PARK_ALIGNMENT
-	if not (parked and centered and aligned):
+	var instruction := _parking_instruction(bay, car)
+	if not instruction.is_empty():
 		for index in range(stage + 1, _bays.size()):
-			var other_offset := _bays[index].to_local(car.global_position)
-			if absf(other_offset.x) <= BAY_SIZE.x * 0.5 and absf(other_offset.z) <= BAY_SIZE.y * 0.5 and absf(other_offset.y) <= 1.2:
+			if _parking_instruction(_bays[index], car).is_empty():
 				_feedback("Go there first")
 				return
-		_feedback("Stop and align in the bay")
+		detail = instruction
 		return
+	park_lock = true
+	_transfer_elapsed = 0.0
+	_feedback_remaining = 0.0
+	detail = "Loading cargo" if stage == 0 else "Unloading cargo"
+	action_label = ""
+	play_tool("cargo_latch", 730, 180, 0.17, 0.55)
+
+
+func _advance_transfer(delta: float, car: ArcadeCar) -> void:
+	var loading := stage == 0
+	var duration := LOADING_SECONDS if loading else DELIVERY_SECONDS
+	_transfer_elapsed = minf(duration, _transfer_elapsed + delta)
+	var t := _transfer_elapsed / duration
+	var door := minf(t, 1.0 - t) * 6.0
+	car.set_work_pose(door)
+	var bay := _bays[stage]
+	for index in range(0 if loading else work_done, _cargo.size() if loading else work_done + 1):
+		var delay := index * 0.09 if loading else 0.0
+		var progress := smoothstep(0.16 + delay, 0.64 + delay, t)
+		var move := progress if loading else 1.0 - progress
+		var dock := bay.to_global(Vector3(3.6, 0.8, (index - 1) * 1.55 if loading else 0.0))
+		_cargo[index].global_position = _parcel_position(car, dock, CARGO_SLOTS[index], move)
+	if t < 1.0:
+		return
+	park_lock = false
 	if stage == 0:
-		for parcel: Node3D in _cargo:
-			parcel.hide()
-		play_tool("cargo_latch", 730, 180, 0.17, 0.55)
+		for index in _cargo.size():
+			var parcel := _cargo[index]
+			parcel.reparent(_cargo_space, false)
+			parcel.position = CARGO_SLOTS[index]
 	else:
 		var parcel := _cargo[work_done]
 		parcel.reparent(bay, false)
 		parcel.position = Vector3(3.6, 0.8, 0.0)
-		parcel.show()
 		work_done += 1
-		play_tool("dock_plate", 130, 48, 0.30, 0.65)
+	play_tool("dock_plate", 130, 48, 0.30, 0.65)
 	stage += 1
 	completed = work_done == _cargo.size()
 	if completed:
 		action_label = ""
 	else:
 		_show_stop()
+
+
+func _parcel_position(car: ArcadeCar, dock: Vector3, slot: Vector3, progress: float) -> Vector3:
+	var start := car.to_local(dock)
+	var side := 1.8 if start.x >= 0.0 else -1.8
+	var points: Array[Vector3] = [
+		start, Vector3(side, start.y, start.z), Vector3(side, 0.28, 3.35),
+		Vector3(0.0, 0.28, 3.35), slot,
+	]
+	var segment := mini(floori(progress * 4.0), 3)
+	return car.to_global(points[segment].lerp(points[segment + 1], progress * 4.0 - segment))
+
+
+func _parking_instruction(bay: Node3D, car: ArcadeCar) -> String:
+	var pose := bay.global_transform.affine_inverse() * car.global_transform
+	var offset := Vector2(pose.origin.x, pose.origin.z)
+	var footprint := ArcadeCar.footprint_bounds(car.hull_footprint(), pose)
+	if offset.length_squared() > WORK_REACH * WORK_REACH or not APRON.encloses(footprint) or footprint.intersects(Yard.DOCK_FOOTPRINT):
+		return "Pull up beside the freight dock"
+	if not car.grounded or car.linear_velocity.length_squared() > PARK_SPEED * PARK_SPEED:
+		return "Stop to transfer cargo"
+	return ""
 
 
 func register_impact(_impact: float) -> void:
@@ -119,13 +192,17 @@ func register_impact(_impact: float) -> void:
 
 
 func _feedback(message: String) -> void:
-	detail = "%s · %s" % [SITES[stage].district, message]
+	detail = "%s · %s" % [_sites[stage].district, message]
 	_feedback_remaining = FEEDBACK_SECONDS
 
 
 func _show_stop() -> void:
-	var site: Dictionary = SITES[stage]
-	set_target(_bays[stage], site.cargo, "LOAD CARGO" if stage == 0 else "DELIVER CARGO")
-	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), site.district, LINE_COLOR if stage == 0 else Yard.COLORS[stage - 1])
+	var site := _sites[stage]
+	var bay := _bays[stage]
+	set_target(bay, site.cargo, "LOAD CARGO" if stage == 0 else "DELIVER CARGO")
+	var point := Vector2(target_position.x, target_position.z)
+	var basis := bay.global_basis
+	var apron_area := Transform2D(Vector2(basis.x.x, basis.x.z), Vector2(basis.z.x, basis.z.z), point) * APRON
+	(_track as City).set_activity_destination(point, site.name, LINE_COLOR if stage == 0 else Yard.COLORS[stage - 1], [], apron_area, APRON_HEIGHT)
 	detail = site.district
 	_feedback_remaining = 0.0

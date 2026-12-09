@@ -2016,7 +2016,7 @@ func set_wreck_reset_visible(available: bool) -> void:
 func _sync_wreck_reset() -> void:
 	_wreck_reset_button.visible = _wreck_reset_available and _overlay_kind == "hidden"
 
-func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false, metro := false) -> void:
+func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false, metro := false, shift := false) -> void:
 	_duty = true
 	_metro_duty = metro
 	_map.duty_marker = true
@@ -2027,7 +2027,11 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 	if _course.has_focus():
 		_vehicle.grab_focus()
 	_set_text(_start_brand, "ROAD TRIAL" if trial else ("METRO DISPATCH" if metro else "COAST DISPATCH"))
-	if trial:
+	if shift:
+		_set_text(_start_line_one, "DISPATCH")
+		_set_text(_start_line_two, "SHIFT")
+		_set_text(_drive_button, "START SHIFT  ››")
+	elif trial:
 		_set_text(_start_line_one, "ROAD")
 		_set_text(_start_line_two, "TRIAL")
 		_set_text(_drive_button, "TEST DRIVE  ››")
@@ -2051,12 +2055,12 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 	_duty_panel.show()
 	_layout_pedals()
 
-func set_duty_progress(objective: String, detail: String, work_label: String, quality_label: String, action_label: String, target: Vector3) -> void:
+func set_duty_progress(objective: String, detail: String, work_label: String, quality_label: String, action_label: String, target: Vector3, has_target := true) -> void:
 	_set_text(_duty_objective, objective)
 	_set_text(_duty_detail, detail)
 	_set_text(_duty_progress, "   /   ".join(PackedStringArray([work_label, quality_label])) if not work_label.is_empty() and not quality_label.is_empty() else work_label + quality_label)
 	_set_text(_work_button, action_label + ("  /  F" if not OS.has_feature("mobile") else "") if not action_label.is_empty() else "")
-	_map.has_stamp = not _metro_duty and not objective.is_empty()
+	_map.has_stamp = has_target and not _metro_duty and not objective.is_empty()
 	_map.stamp_position = Vector2(target.x, target.z)
 	_map.queue_redraw()
 	_sync_responder_buttons()

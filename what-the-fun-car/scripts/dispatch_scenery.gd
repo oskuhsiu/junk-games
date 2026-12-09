@@ -53,6 +53,7 @@ func setup(vehicle_id: String, track: RacingTrack, stations: PackedFloat32Array)
 					_build_pickup(station)
 				elif index == stations.size() - 1:
 					_build_clinic(station, "BAYSIDE CLINIC")
+					_build_stretcher(_handoff)
 			_:
 				_build_flags(station)
 	match vehicle_id:
@@ -320,7 +321,6 @@ func _build_clinic(station: Node3D, caption: String) -> void:
 	side_sign.rotation.y = -PI * 0.5
 	_cross(side_sign, Vector3.ZERO)
 	_handoff = _node(clinic, Vector3(0.7, 0, 3.35))
-	_build_stretcher(_handoff)
 	_handoff.hide()
 
 

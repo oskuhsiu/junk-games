@@ -1,6 +1,10 @@
 extends RefCounted
 
 const Parts = preload("res://assets/cars/rally_bodywork.gd")
+const DOCK_CENTER := Vector3(3.6, 0.40, 0.0)
+const DOCK_SIZE := Vector3(2.3, 0.80, 5.4)
+const DOCK_HALF_SIZE := Vector2(DOCK_SIZE.x, DOCK_SIZE.z) * 0.5
+const DOCK_FOOTPRINT := Rect2(Vector2(DOCK_CENTER.x, DOCK_CENTER.z) - DOCK_HALF_SIZE, DOCK_HALF_SIZE * 2.0)
 const INK := Color("243b44")
 const IVORY := Color("ffebca")
 const RED := Color("db6748")
@@ -56,7 +60,7 @@ static func platform(bay: Node3D) -> void:
 
 
 static func dock(bay: Node3D, index: int) -> void:
-	Parts.block(bay, Vector3(3.6, 0.40, 0), Vector3(2.3, 0.80, 5.4), STEEL)
+	Parts.block(bay, DOCK_CENTER, DOCK_SIZE, STEEL)
 	Parts.block(bay, Vector3(4.65, 1.52, -1.2), Vector3(0.17, 2.2, 0.17), INK)
 	if index >= 0:
 		mark(bay, index, Vector3(4.64, 2.65, -1.2), 1.8)

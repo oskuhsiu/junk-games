@@ -43,25 +43,27 @@ func pallet(bay: Node3D, index: int) -> Node3D:
 	return load_node
 
 
-func rack(bay: Node3D, index: int) -> Label3D:
+func rack(bay: Node3D, index: int, selected_level := -1) -> Label3D:
+	if selected_level < 0:
+		selected_level = index
 	for x: float in [-1.4, 1.4]:
 		for z: float in [-3.1, -1.2]:
 			_part(bay, "box", Vector3(x, 1.9, z), Vector3(0.13, 3.8, 0.15), STEEL)
 	for level in 2:
-		_part(bay, "box", RACK_DECKS[level] - Vector3.UP * 0.075, Vector3(2.9, 0.15, 2.0), [CORAL, TEAL][index] if index == level else STEEL)
+		_part(bay, "box", RACK_DECKS[level] - Vector3.UP * 0.075, Vector3(2.9, 0.15, 2.0), [CORAL, TEAL][index] if selected_level == level else STEEL)
 	_part(bay, "box", Vector3(0, 3.55, -2.85), Vector3(3.2, 0.67, 0.16), INK)
 	return _label(bay, ["A  /  LOW", "B  /  HIGH"][index], Vector3(0, 3.55, -2.74), 0.0065)
 
 
-func field(plot: Node3D) -> void:
+func field(plot: Node3D, furrows: PackedInt32Array, length: int) -> void:
 	_part(plot, "box", Vector3(0, 0.058, -5), Vector3(14.5, 0.075, 24.0), SOIL)
-	for row in 3:
-		for col in 6:
+	for row in furrows:
+		for col in length:
 			var x := (row - 1) * 4.0
 			var z := -col * 2.0
 			_part(plot, "box", Vector3(x, 0.13, z), Vector3(2.35, 0.11, 1.98), WOOD)
 		var number := str(row + 1)
-		for end: float in [-12.0, 2.0]:
+		for end: float in [-2.0 * length, 2.0]:
 			_part(plot, "box", Vector3((row - 1) * 4.0 + 1.33, 0.52, end), Vector3(0.11, 1.0, 0.12), IVORY)
 			_label(plot, number, Vector3((row - 1) * 4.0 + 1.33, 1.15, end), 0.009).billboard = BaseMaterial3D.BILLBOARD_ENABLED
 

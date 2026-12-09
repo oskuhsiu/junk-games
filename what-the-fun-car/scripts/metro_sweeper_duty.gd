@@ -6,6 +6,7 @@ const Worksite = preload("res://scripts/civic_worksite.gd")
 const CALL := ["market_cleanup_v1", "Market Cleanup", "Clear both market curbs with the right brush. Raise it and wait when pedestrians cross."]
 const CURBS := [["old_market", "market_lane_t", 29.0], ["market_lane_t", "old_south_w", 35.0]]
 const CURB_NAMES := ["Market Curb 1", "Market Curb 2"]
+const CURB_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
 const CURB_OFFSET := 6.15
 const PATCHES_PER_CURB := 8
 const BRUSH_RADIUS := 0.36
@@ -22,6 +23,7 @@ const PAUSE_COLOR := Color("ff9c74")
 const CLEAR_COLOR := Color("adffe2")
 
 var _litter: Array[Node3D] = []
+var _litter_curbs := PackedInt32Array()
 var _walkers: Array[Dictionary] = []
 var _crossing: Node3D
 var _crossing_sign: Label3D
@@ -51,7 +53,8 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	metric_seconds = true
 	var site := Worksite.new()
-	for index in CURBS.size():
+	var assignments: Array = [0, 1] if shift_seed < 0 else CURB_ASSIGNMENTS[shift_seed % CURB_ASSIGNMENTS.size()]
+	for index: int in assignments:
 		var bay := make_bay_at(_street_pose(index, 0, CURB_OFFSET, 0.015), AppLocale.t(CURB_NAMES[index]), Vector2(1.02, 12.2))
 		for step in PATCHES_PER_CURB:
 			var z := 5.25 - step * 1.5
@@ -61,6 +64,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			cup.rotation.y = step * 0.8
 			BAY_PARTS.cylinder(patch, Vector3(0, 0.055, 0), LITTER_RADIUS * 0.88, 0.015, color.lightened(0.32), 10)
 			_litter.append(patch)
+			_litter_curbs.append(index)
 	_setup_crossing(track as City)
 	_show_next_patch()
 	detail = "Line up the right brush"
@@ -189,7 +193,7 @@ func _show_next_patch() -> void:
 	for index in _litter.size():
 		if not _litter[index].visible:
 			continue
-		stage = index / PATCHES_PER_CURB
+		stage = _litter_curbs[index]
 		var caption: String = CURB_NAMES[stage]
 		set_target(_litter[index], caption, "RAISE BRUSH" if _brush_down else "LOWER BRUSH")
 		(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR)

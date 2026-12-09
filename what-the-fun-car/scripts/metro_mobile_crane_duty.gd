@@ -26,6 +26,7 @@ const BASE_NAME := "Equipment base"
 const RECYCLING_NAME := "Recycling pad"
 const UNIT_NAMES := ["Old unit", "Replacement unit"]
 const UNIT_COLORS := [Color("d08b62"), Color("68cdc4")]
+const UNIT_ASSIGNMENTS := [[0], [1], [0, 1], [0, 1]]
 const LANE_COLOR := Color("aacbd2")
 
 enum Phase { PARK, DEPLOY, LIFT, STOW }
@@ -41,6 +42,9 @@ var _recycling: Node3D
 var _units: Array[Node3D] = []
 var _resting: Array[Vector3] = []
 var _signs: Dictionary[Label3D, String] = {}
+var _unit_kinds: Array = [0, 1]
+var _base_point := BASE
+var _recycling_point := RECYCLING
 
 
 static func spawn_transform() -> Transform3D:
@@ -49,6 +53,12 @@ static func spawn_transform() -> Transform3D:
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
+	if shift_seed >= 0:
+		var assignment := shift_seed % UNIT_ASSIGNMENTS.size()
+		_unit_kinds = UNIT_ASSIGNMENTS[assignment]
+		if assignment == 3:
+			_base_point = RECYCLING
+			_recycling_point = BASE
 	var apron := APRON.get_center()
 	BAY_PARTS.block(self, Vector3(apron.x, 0.052, apron.y), Vector3(APRON.size.x, 0.096, APRON.size.y), Color("545b5b"))
 	var lane := PASSENGER_LANE.get_center()
@@ -65,14 +75,14 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	for side: float in [-1.0, 1.0]:
 		BAY_PARTS.block(_parking, Vector3(side * PARK_SIZE.y * 0.5, 0.052, 0.0), Vector3(0.55, 0.035, PARK_STOP_SIZE.x), LINE_COLOR)
 	BAY_PARTS.block(_parking, Vector3(0.0, 0.052, -3.25), Vector3(PARK_SIZE.y, 0.035, 0.14), LINE_COLOR)
-	_base = make_bay_at(Transform3D(Basis.IDENTITY, _world_point(BASE)), "", SLOT_SIZE)
-	_recycling = make_bay_at(Transform3D(Basis.IDENTITY, _world_point(RECYCLING)), "", SLOT_SIZE)
+	_base = make_bay_at(Transform3D(Basis.IDENTITY, _world_point(_base_point)), "", SLOT_SIZE)
+	_recycling = make_bay_at(Transform3D(Basis.IDENTITY, _world_point(_recycling_point)), "", SLOT_SIZE)
 	BAY_PARTS.block(_base, Vector3(0.0, 0.12, 0.0), Vector3(1.46, 0.24, 1.38), Color("a2a6a0"))
 	BAY_PARTS.block(_recycling, Vector3(0.0, 0.040, 0.0), Vector3(1.59, 0.08, 1.55), Color("825b4b"))
 	_sign(_base, Vector3(0.0, 0.78, -1.20), BASE_NAME, LINE_COLOR)
 	_sign(_recycling, Vector3(0.0, 0.78, -1.20), RECYCLING_NAME, LINE_COLOR)
-	_resting = [_world_point(BASE, APRON_HEIGHT + 0.24), _world_point(STAGING)]
-	for index in _resting.size():
+	_resting = [_world_point(_base_point, APRON_HEIGHT + 0.24), _world_point(STAGING)]
+	for index: int in _unit_kinds:
 		var unit := Node3D.new()
 		unit.name = ["OldUnit", "ReplacementUnit"][index]
 		add_child(unit)
@@ -110,7 +120,7 @@ func _notification(what: int) -> void:
 
 
 func describe_work() -> String:
-	return "Units placed  ·  %d/2" % work_done
+	return "Units placed  ·  %d/%d" % [work_done, _units.size()]
 
 
 func describe_quality(value: float) -> String:
@@ -195,7 +205,7 @@ func _hook(tip: Vector3) -> void:
 	_units[index].global_position = tip - Vector3.UP * LIFT_EYE
 	_fault = ""
 	detail = "Gas / Brake to swing"
-	if index == 0:
+	if _unit_kinds[index] == 0:
 		_set_city_target(_recycling, RECYCLING_NAME, "Lower the old unit on the recycling pad", "DROP")
 	else:
 		_set_city_target(_base, BASE_NAME, "Lower the replacement on the base", "DROP")
@@ -205,11 +215,12 @@ func _hook(tip: Vector3) -> void:
 func _drop_fault(index: int, tip: Vector3) -> String:
 	var point := _planar(tip)
 	var footprint := Rect2(point - UNIT_SIZE * 0.5, UNIT_SIZE)
-	var slot := RECYCLING if index == 0 else BASE
+	var old_unit: bool = _unit_kinds[index] == 0
+	var slot := _recycling_point if old_unit else _base_point
 	var outline := Rect2(slot - SLOT_SIZE * 0.5, SLOT_SIZE)
 	if PASSENGER_LANE.intersects(footprint):
 		return "Passenger drop-off lane is open"
-	if index == 1 and work_done == 0 and outline.intersects(footprint):
+	if not old_unit and _unit_kinds.size() == 2 and work_done == 0 and outline.intersects(footprint):
 		return "Old unit still on the base"
 	return "" if outline.encloses(footprint) else "Outside the drop outline"
 
@@ -219,8 +230,9 @@ func _drop(tip: Vector3) -> void:
 	_carried = -1
 	_fault = _drop_fault(index, tip)
 	if _fault.is_empty():
-		var slot := RECYCLING if index == 0 else BASE
-		_units[index].global_position = _world_point(slot, APRON_HEIGHT + (0.08 if index == 0 else 0.24))
+		var old_unit: bool = _unit_kinds[index] == 0
+		var slot := _recycling_point if old_unit else _base_point
+		_units[index].global_position = _world_point(slot, APRON_HEIGHT + (0.08 if old_unit else 0.24))
 		work_done += 1
 		stage += 1
 		play_tool("unit_landing", 146, 46, 0.32, 0.40)
@@ -231,22 +243,23 @@ func _drop(tip: Vector3) -> void:
 			_show_pickup(work_done)
 		return
 	quality += 1.0
-	_units[index].global_position = _resting[index]
+	_units[index].global_position = _resting[_unit_kinds[index]]
 	_show_pickup(work_done)
 	detail = _fault
 	play_tool("missed_lift", 212, 86, 0.24, 0.25)
 
 
 func _show_pickup(index: int) -> void:
-	var instruction := "Hook the old unit" if index == 0 else "Hook the replacement unit"
+	var kind: int = _unit_kinds[index]
+	var instruction := "Hook the old unit" if kind == 0 else "Hook the replacement unit"
 	var action := "LIFT UNIT" if _fault.is_empty() else "REHOOK"
-	_set_city_target(_units[index], UNIT_NAMES[index], instruction, action)
+	_set_city_target(_units[index], UNIT_NAMES[kind], instruction, action)
 
 
 func _set_city_target(marker: Node3D, label: String, instruction: String, action: String) -> void:
 	set_target(marker, instruction, action)
 	var other: Array[Dictionary] = []
-	for point: Vector2 in [BASE, RECYCLING]:
+	for point: Vector2 in [_base_point, _recycling_point]:
 		if point != _planar(target_position):
 			other.append({"pos": point, "color": LINE_COLOR, "kind": "site"})
 	(_track as City).set_activity_destination(_planar(target_position), label, LINE_COLOR, other, APRON, APRON_HEIGHT)

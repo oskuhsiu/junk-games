@@ -10,8 +10,11 @@ const STOPS := [
 	["old_offset_e", "old_south_e", 27.0, "Transfer Station"],
 ]
 const TRANSFER := 3
+const COLLECTION_ROUTES := [[0, 1, 2, TRANSFER], [1, 2, 0, TRANSFER], [2, 0, 1, TRANSFER], [0, 2, 1, TRANSFER]]
 const LANE_OFFSET := 4.0
 const TRANSFER_COLOR := Color("66e1d3")
+
+var _collection_route: Array = COLLECTION_ROUTES[0]
 
 
 static func spawn_transform() -> Transform3D:
@@ -29,7 +32,9 @@ static func _stop_pose(index: int, along := 0.0, height := 0.01) -> Transform3D:
 
 func _refuse_bays() -> Array[Node3D]:
 	var bays: Array[Node3D] = []
-	for index in STOPS.size():
+	if shift_seed >= 0:
+		_collection_route = COLLECTION_ROUTES[shift_seed % COLLECTION_ROUTES.size()]
+	for index: int in _collection_route:
 		var size := Vector2(2.9, 7.2) if index == TRANSFER else Vector2(2.7, 6.9)
 		bays.append(make_bay_at(_stop_pose(index), AppLocale.t(STOPS[index][3]), size))
 	return bays
@@ -67,7 +72,7 @@ func _show_order() -> void:
 		city.clear_activity_destination()
 		return
 	var active := TRANSFER if _load == 2 or _collected == TRANSFER else _collected
-	var caption: String = STOPS[active][3]
+	var caption: String = STOPS[_collection_route[active]][3]
 	var action := "UNLOAD" if active == TRANSFER else "LIFT BIN"
 	set_target(_bays[active], caption, action)
 	var remaining: Array[Dictionary] = []

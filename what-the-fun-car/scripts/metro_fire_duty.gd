@@ -14,11 +14,14 @@ const PARK_SPEED := 1.0 / 3.6
 const TANK_CAPACITY := 100.0
 const WATER_PER_FIRE := 36.0
 const PUMP_RATE := 16.0
+const FIRE_ASSIGNMENTS := [[WATER_PER_FIRE, 0.0], [0.0, WATER_PER_FIRE], [44.0, 28.0], [58.0, 42.0]]
 
 var _bays: Array[Node3D] = []
 var _refill_bay: Node3D
 var _destination: Node3D
 var _remaining := [WATER_PER_FIRE, WATER_PER_FIRE]
+var _required := [WATER_PER_FIRE, WATER_PER_FIRE]
+var _fire_total := 2
 var _water := TANK_CAPACITY
 var _refills := 0
 var _active_fire := 0
@@ -41,15 +44,25 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_world = SCENERY.new()
 	add_child(_world)
 	_world.setup_fire_sites(poses)
+	if shift_seed >= 0:
+		_required = FIRE_ASSIGNMENTS[shift_seed % FIRE_ASSIGNMENTS.size()]
+		_remaining = _required.duplicate()
+		_fire_total = 0
+		for index in _remaining.size():
+			if _remaining[index] > 0.0:
+				_fire_total += 1
+			else:
+				_world.set_fire(index, 0.0)
 	_show_work(START)
 
 
 func describe_work() -> String:
 	if completed:
-		return "Fires out  ·  %d/2   /   Refills  ·  %d" % [work_done, _refills]
+		return "Fires out  ·  %d/%d   /   Refills  ·  %d" % [work_done, _fire_total, _refills]
 	var states := PackedStringArray()
-	for remaining: float in _remaining:
-		states.append("Out" if remaining == 0.0 else "%d%%" % floori((1.0 - remaining / WATER_PER_FIRE) * 100.0))
+	for index in _remaining.size():
+		var remaining: float = _remaining[index]
+		states.append("Out" if remaining == 0.0 else "%d%%" % floori((1.0 - remaining / _required[index]) * 100.0))
 	return "A  ·  %s   /   B  ·  %s" % [states[0], states[1]]
 
 
@@ -68,7 +81,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		if aligned:
 			used = minf(used, _remaining[_active_fire])
 			_remaining[_active_fire] -= used
-			_world.set_fire(_active_fire, _remaining[_active_fire] / WATER_PER_FIRE)
+			_world.set_fire(_active_fire, _remaining[_active_fire] / _required[_active_fire])
 			if _remaining[_active_fire] == 0.0:
 				work_done += 1
 				stage = work_done
@@ -89,7 +102,7 @@ func operate(car: ArcadeCar) -> void:
 	var position := car.global_position
 	if pump_on:
 		_stop_pump()
-	elif work_done == _bays.size():
+	elif work_done == _fire_total:
 		if _parked_at(_bays[_last_cleared], car):
 			completed = true
 			objective = "Shift complete"
@@ -109,10 +122,10 @@ func operate(car: ArcadeCar) -> void:
 
 
 func _show_work(position: Vector3) -> void:
-	if work_done == _bays.size():
+	if work_done == _fire_total:
 		_guide_to(_bays[_last_cleared], BAY_NAMES[_last_cleared])
 		objective = "Hand over at the marked bay"
-		detail = "Both fires out"
+		detail = "Both fires out" if _fire_total == 2 else "Fires out"
 		action_label = "HAND OVER"
 		return
 	objective = _water_status()
@@ -124,7 +137,7 @@ func _show_work(position: Vector3) -> void:
 	else:
 		var fire := _nearest_fire(position)
 		_guide_to(_bays[fire], BAY_NAMES[fire])
-		detail = "Stop in either bay and face its fire" if work_done == 0 else "Stop in the marked bay and face the fire"
+		detail = "Stop in either bay and face its fire" if work_done == 0 and _fire_total == 2 else "Stop in the marked bay and face the fire"
 		action_label = "PUMP ON"
 
 

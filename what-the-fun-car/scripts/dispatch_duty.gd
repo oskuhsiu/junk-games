@@ -3,6 +3,12 @@ extends Node3D
 
 const SCENERY = preload("res://scripts/dispatch_scenery.gd")
 const PARADE_OFFSETS := [48.0, 100.0, 154.0]
+const PARADE_ROUTES := [
+	[38.0, 81.0, 135.0],
+	[76.0, 128.0, 183.0],
+	[130.0, 180.0, 228.0],
+	[160.0, 211.0, 275.0],
+]
 const FIRE_OFFSETS := [55.0, 103.0]
 const MEDIC_OFFSETS := [45.0, 85.0, 127.0, 178.0]
 const CONVOY_SPEED := 8.0
@@ -18,6 +24,7 @@ const MEDICAL_GUIDE_RADIUS := 7.0
 const SCENE_RADIUS := 12.0
 
 var stage := 0
+var shift_seed := -1
 var completed := false
 var work_done := 0
 var quality := 0.0
@@ -84,7 +91,9 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_track = track
 	match vehicle_id:
 		"patrol_car":
-			_stations = PackedFloat32Array(PARADE_OFFSETS)
+			_stations = PackedFloat32Array(PARADE_OFFSETS if shift_seed < 0 else PARADE_ROUTES[shift_seed % PARADE_ROUTES.size()])
+			if shift_seed >= 0:
+				_convoy_distance = _stations[0] - 32.0
 		"fire_engine":
 			_stations = PackedFloat32Array(FIRE_OFFSETS)
 		"ambulance":
@@ -98,7 +107,8 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	if vehicle_id == "patrol_car":
 		_world.set_convoy(_convoy_distance)
 	_show_stage()
-	detail = "%d m to marker" % roundi(_stations[stage])
+	if shift_seed < 0:
+		detail = "%d m to marker" % roundi(_stations[stage])
 
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
@@ -145,8 +155,9 @@ func register_impact(impact: float) -> void:
 
 func _advance_parade(delta: float, car: ArcadeCar, distance: float) -> void:
 	var progress := _track.progress_at(car.global_position)
-	if progress > _track.track_length * 0.5:
-		progress -= _track.track_length
+	var route_center := 0.0 if shift_seed < 0 else (_stations[0] + _stations[-1]) * 0.5
+	var half_track := _track.track_length * 0.5
+	progress = route_center + wrapf(progress - route_center, -half_track, half_track)
 	var float_line := _stations[stage] - CONVOY_HEADWAY
 	var limit := minf(float_line, progress - CONVOY_HEADWAY)
 	_convoy_distance = move_toward(_convoy_distance, maxf(_convoy_distance, limit), delta * CONVOY_SPEED)

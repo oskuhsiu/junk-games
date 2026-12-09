@@ -81,7 +81,9 @@ For a tight turn, slow to about 10 km/h and apply full steering. The pickup foll
 
 Select any of the 20 working vehicles in the Garage. **Take Call** starts an emergency assignment. **Take Job** starts work such as a bus route, a dock delivery, a crane lift or a broadcast link. Follow the diamond on the map and use the work button above GO for the action shown. The Duty Log records work completed, elapsed time and the job's quality measure. Lower penalties win, with elapsed time breaking ties. **Retry** starts the same assignment and **Change Event** returns to the Garage. [Vehicle and assignment guide](docs/FLEET.md)
 
-With **Flatbed Tow** selected, advance **Event** from **Roadside Recovery** to **Metro Roadside Tow** and choose **Take Job**. Back up to the disabled coupe, stop and use **Winch**. Follow Route Assist to Midtown Repair and drive fully into the marked unload bay before choosing **Unload**.
+Choose **Dispatch Shift** under **Event** for any working vehicle and press **Start Shift**. Work orders vary the stops, cargo or equipment called for by the selected vehicle. Finish an order and keep driving while dispatch prepares the next one. Each shift keeps the same vehicle and map. Choose **Pause → Change Event** to leave the shift.
+
+With **Flatbed Tow** selected, advance **Event** from **Roadside Recovery** to **Metro Roadside Tow** and choose **Take Job**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist through Midtown Repair's entrance to the unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
 
 With **Excavator** selected, choose **Midtown Drain Work** from **Event**. Park between the alignment marks facing each blockage, dig and tip the scoop into its yellow hopper. Use **Stow** and **Hand Over** after both blockages are cleared.
 
@@ -89,7 +91,7 @@ With **Parade Tank** selected, choose **North Ring Range** from **Event**. Aim a
 
 With **Fire Engine** selected, choose **Alley Fires** from **Event**. Stop in either marked Market Passage bay, aim the engine toward its fire and toggle the pump with **F**. Water drains while the pump runs. Refill if needed at Passage Refill, then hand over after both fires are out.
 
-With **Ambulance** selected, choose **Old Town Transfer** from **Event**. Stop at Old Town Pickup and use **Pick Up**. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop at Metro Hospital and use **Hand Off**. The Duty Log ranks smoother rides first and uses time to break ties.
+With **Ambulance** selected, choose **Old Town Transfer** from **Event**. Pull up in the marked area beside the patient tent and use **Pick Up**. Drive after the stretcher is aboard. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop in the marked area at Metro Hospital and use **Hand Off** to roll the stretcher to the clinic. The Duty Log ranks smoother rides first and uses time to break ties.
 
 With **Street Sweeper** selected, choose **Market Cleanup** from **Event**. Lower the right brush with **F** and follow both marked curb strips. Raise the brush and wait at **Pause Work** while pedestrians cross. Return along the marked streets to finish any litter left behind before handing over.
 
@@ -101,7 +103,7 @@ With **Forklift** selected, choose **Harbor Pallet Storage** from **Event**. Ali
 
 With **Mobile Crane** selected, choose **Terminal Equipment Swap** from **Event**. Line up with the bay’s center marks and stop at its line before deploying the supports. Use **GO** and **BRAKE** to slew, then use **Work** to lift or release the equipment when aligned. Move the old unit to recycling before seating its replacement, keep the passenger lane clear, and stow the supports to finish.
 
-With **Box Truck** selected, choose **Exhibition Deliveries** from **Event**. Stop at Harborfront and load once. Deliver the artifacts to the Arts District, the display stands to Financial Core, and the packing material to Transit Quarter in that order. The Duty Log records cargo damage from impacts during the delivery.
+With **Box Truck** selected, choose **Exhibition Deliveries** from **Event**. Pull up beside the cargo platform in Harbor Freight Yard and stop. Choose **Load Cargo** to bring all three crates aboard. At each of the three off-street receiving bays, stop beside the platform and use **Deliver Cargo** to unload its crate. Deliver the artifacts to the Arts District, the display stands to Financial Core and the packing material to Transit Quarter in that order. The Duty Log records cargo damage from impacts during the delivery.
 
 | Dispatch | Assignment |
 | --- | --- |
@@ -215,6 +217,7 @@ godot --headless --path . --script res://tests/motion_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_shift_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/haul_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/civic_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/works_smoke.gd

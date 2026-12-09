@@ -67,8 +67,9 @@ func _run() -> void:
 	await _frames(50)
 	_check(coupe.global_transform != roadside and duty.stage == 0 and coupe.is_visible_in_tree(), "Same coupe visibly moves up the ramp before the route changes")
 	await _frames(65)
+	var unload := Tow.UNLOAD_BAY.get_center()
 	_check(duty.stage == 1 and duty._load == 1 and duty.work_done == 0 and not game.car.freeze and game.car.center_of_mass.z > 0.35
-		and _navigation_matches(Tow.STATION.name, Tow.STATION.entrance) and hud._work_button.text.begins_with("UNLOAD"), "Winch completion loads the truck and changes road guidance to the repair entrance")
+		and _navigation_matches(Tow.STATION.name, unload) and hud._work_button.text.begins_with("UNLOAD"), "Winch completion loads the truck and points guidance to the actual unload bay")
 	_press(KEY_F)
 	_check(duty._phase.is_empty() and duty._load == 1 and not game.finished, "Unloading on the road keeps the original coupe aboard")
 	var before_delivery := game.distance_driven
@@ -84,8 +85,8 @@ func _run() -> void:
 		return
 	_press(KEY_F)
 	_check(duty._phase.is_empty() and duty._load == 1 and not game.finished, "A shallow stop inside the station is too close to the edge to unload the coupe")
-	parked = await _drive(PackedVector2Array([_point(), Vector2(0.0, 464.0)]))
-	_check(parked and Tow.UNLOAD_BAY.encloses(game.car.road_footprint()), "Driver can pull farther into the marked unload bay and try again")
+	parked = await _drive(PackedVector2Array([_point(), unload]))
+	_check(parked and _point().distance_to(unload) < 1.0 and Tow.UNLOAD_BAY.encloses(game.car.road_footprint()), "Driver can pull farther into the bay to the guided stop")
 	_press(KEY_F)
 	_check(duty._phase == "unload tow" and not game.finished and duty.work_done == 0, "Valid work key begins unloading before handoff")
 	await _frames(115)

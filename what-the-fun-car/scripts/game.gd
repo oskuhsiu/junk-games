@@ -91,6 +91,8 @@ const RAIL_CROSSING := 14
 const FOG_TRIAL := 15
 const EXTRA_DUTY := 24
 const METRO_DUTY := 25
+const DUTY_SHIFT := 26
+const SHIFT_CALL := ["dispatch_shift", "Dispatch Shift", "Stay on duty as new work orders come in."]
 const METRO_JOBS := {"flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty, "parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty, "street_sweeper": MetroSweeperDuty, "refuse_truck": MetroRefuseDuty, "bucket_truck": MetroBucketDuty, "forklift": MetroForkliftDuty, "mobile_crane": MetroMobileCraneDuty, "box_truck": MetroBoxTruckDuty}
 const EXTRA_CALLS := {
 	"baggage_tug": ["apron_reverse_v1", "Apron Reverse", "Couple the empty cart. Pull straight over the line, then reverse into the bay and unhitch below 1 km/h."],
@@ -212,6 +214,9 @@ var _active_paint_pack: LocalPaintPack
 var _paint_pack_files: Dictionary[String, String]
 var _race_course := 0
 var _race_event := 0
+var _shift_random := RandomNumberGenerator.new()
+var _shift_wait := 0.0
+var _shift_jobs_completed := 0
 var _cup_first_seconds := 0.0
 var _hot_seat_player_b := false
 var _hot_seat_first_seconds := 0.0
@@ -238,6 +243,7 @@ static func _static_init() -> void:
 
 func _ready() -> void:
 	_register_actions()
+	_shift_random.randomize()
 	Input.joy_connection_changed.connect(controls.gamepad_connection_changed)
 	_build_environment()
 	camera = Camera3D.new()
@@ -542,12 +548,12 @@ func _cycle_course(direction: int = 1) -> void:
 func _cycle_vehicle(direction: int = 1) -> void:
 	if _started or (not free_drive and event_index == CUP and course_index == 1):
 		return
+	var was_metro_duty := _is_metro_duty()
 	vehicle_index = posmod(vehicle_index + direction, VEHICLE_IDS.size())
 	if free_drive or event_index in [CUP, HOT_SEAT]:
 		_build_car()
 		_enter_grid()
 		return
-	var was_metro_duty := _is_metro_duty()
 	event_index = DISPATCH if CALLS.has(VEHICLE_IDS[vehicle_index]) else _race_event
 	var next_course := 0 if event_index == DISPATCH else _race_course
 	if course_index != next_course or was_metro_duty:
@@ -586,6 +592,8 @@ func _cycle_event(direction: int = 1) -> void:
 		available.append(SEEDED_POSTCARD)
 	if RoadTrial.ROUTES.has(id):
 		available.append(ROAD_TRIAL)
+	if CALLS.has(id):
+		available.append(DUTY_SHIFT)
 	var previous_course := course_index
 	var was_metro_duty := _is_metro_duty()
 	event_index = available[posmod(available.find(event_index) + direction, available.size())]
@@ -595,7 +603,7 @@ func _cycle_event(direction: int = 1) -> void:
 		_restore_cup()
 	elif event_index in [ROAD_TRIAL, SIGNAL_PRACTICE]:
 		course_index = int(RoadTrial.ROUTES[id][1])
-	elif event_index in [DISPATCH, EXTRA_DUTY, METRO_DUTY, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR, SEEDED_POSTCARD]:
+	elif event_index in [DISPATCH, EXTRA_DUTY, METRO_DUTY, DUTY_SHIFT, DRIFT_CHALLENGE, RAIL_CROSSING, FOG_TRIAL, LOCAL_RACE, DRIVING_LESSON, POSTCARD_EDITOR, SEEDED_POSTCARD]:
 		course_index = 0
 	else:
 		if event_index == REVERSE_TRIAL:
@@ -609,7 +617,11 @@ func _cycle_event(direction: int = 1) -> void:
 
 
 func _is_metro_duty() -> bool:
-	return not free_drive and event_index == METRO_DUTY
+	return not free_drive and (event_index == METRO_DUTY or (event_index == DUTY_SHIFT and METRO_JOBS.has(VEHICLE_IDS[vehicle_index])))
+
+
+func _is_duty_shift() -> bool:
+	return not free_drive and event_index == DUTY_SHIFT
 
 
 func _restore_cup() -> bool:
@@ -820,6 +832,8 @@ func _update_ghost_selection() -> void:
 
 func _prepare_attempt() -> void:
 	_clear_metro_crane()
+	_shift_wait = 0.0
+	_shift_jobs_completed = 0
 	if car.vehicle_index != vehicle_index:
 		_build_car()
 	grip_tune = grip_tune and _can_tune_pickup()
@@ -947,16 +961,8 @@ func _prepare_attempt() -> void:
 		gates = Gates.new()
 		track.add_child(gates)
 		gates.setup(track)
-	if not free_drive and event_index in [DISPATCH, EXTRA_DUTY, METRO_DUTY]:
-		var id: String = VEHICLE_IDS[vehicle_index]
-		var job: GDScript = METRO_JOBS[id] if _is_metro_duty() else _fleet_jobs.get(id, Duty)
-		duty = job.new()
-		track.add_child(duty)
-		duty.setup(_selected_call()[0] if event_index == EXTRA_DUTY else VEHICLE_IDS[vehicle_index], track)
-		if duty is MetroTankDuty:
-			duty.connect_audio(audio)
-		elif duty is MetroBoxTruckDuty:
-			car.free_drive_impacts = false
+	if not free_drive and event_index in [DISPATCH, EXTRA_DUTY, METRO_DUTY, DUTY_SHIFT]:
+		_build_duty()
 		if event_index == EXTRA_DUTY and duty is WorksDuty:
 			var truck := _make_car(VEHICLE_IDS.find("box_truck"), duty)
 			truck.freeze = true
@@ -984,6 +990,23 @@ func _prepare_attempt() -> void:
 	elif not free_drive and lesson == null:
 		_update_race_hud()
 	_sync_responder()
+
+
+func _build_duty(previous_seed := -1) -> void:
+	var id: String = VEHICLE_IDS[vehicle_index]
+	var job: GDScript = METRO_JOBS[id] if _is_metro_duty() else _fleet_jobs.get(id, Duty)
+	duty = job.new()
+	if _is_duty_shift():
+		var seed_value := _shift_random.randi()
+		if previous_seed >= 0 and (seed_value & 3) == (previous_seed & 3):
+			seed_value ^= _shift_random.randi_range(1, 3)
+		duty.shift_seed = seed_value
+	track.add_child(duty)
+	duty.setup(_selected_call()[0] if event_index == EXTRA_DUTY else id, track)
+	if duty is MetroTankDuty:
+		duty.connect_audio(audio)
+	elif duty is MetroBoxTruckDuty:
+		car.free_drive_impacts = false
 
 
 func _enter_grid() -> void:
@@ -1050,7 +1073,7 @@ func _enter_grid() -> void:
 		hud.set_selection(course, VEHICLE_NAMES[vehicle_index], event_title, track.track_length * laps_required, best_lap)
 		if duty != null:
 			var call := _selected_call()
-			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary(), false, _is_metro_duty())
+			hud.set_duty_selection(VEHICLE_IDS[vehicle_index], call[1], call[2], _duty_best_summary(), false, _is_metro_duty(), _is_duty_shift())
 			_update_duty_hud()
 		else:
 			_update_race_hud()
@@ -1125,7 +1148,7 @@ func leave_free_drive() -> void:
 		_cup_first_seconds = 0.0
 		_restore_cup()
 	var selected_id: String = VEHICLE_IDS[vehicle_index]
-	var missing_call := (event_index == DISPATCH and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id)) or (_is_metro_duty() and not METRO_JOBS.has(selected_id))
+	var missing_call := (event_index in [DISPATCH, DUTY_SHIFT] and not CALLS.has(selected_id)) or (event_index == EXTRA_DUTY and not EXTRA_CALLS.has(selected_id)) or (event_index == METRO_DUTY and not METRO_JOBS.has(selected_id))
 	if missing_call or _is_postcard() or event_index in [ROAD_TRIAL, SIGNAL_PRACTICE, DRIFT_CHALLENGE, LOCAL_RACE, DRIVING_LESSON] or (event_index in [RAIL_CROSSING, FOG_TRIAL] and vehicle_index != 0):
 		event_index = _race_event
 		course_index = _race_course
@@ -1314,6 +1337,8 @@ func _return_to_garage() -> void:
 
 func _selected_call() -> Array:
 	var id: String = VEHICLE_IDS[vehicle_index]
+	if _is_duty_shift():
+		return SHIFT_CALL
 	if _is_metro_duty():
 		return METRO_JOBS[id].CALL
 	return EXTRA_CALLS[id] if event_index == EXTRA_DUTY else CALLS[id]
@@ -1414,12 +1439,17 @@ func _physics_process(delta: float) -> void:
 		if destination_trial.countdown == 0.0:
 			car.freeze = false
 		return
-	if duty != null:
+	if _shift_wait > 0.0:
+		_shift_wait = maxf(0.0, _shift_wait - delta)
+		if _shift_wait == 0.0:
+			_assign_next_shift_order()
+	var working := duty != null and _shift_wait == 0.0
+	if working:
 		duty.throttle_input = maxf(controls.throttle, 0.0)
-	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (duty != null and duty.locked) or (lesson != null and lesson.holds_car):
+	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (working and duty.locked) or (lesson != null and lesson.holds_car):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
-		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if duty != null else 1.0), controls.brake, controls.drive_tier)
+		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if working else 1.0), controls.brake, controls.drive_tier)
 	if track is PortAlder:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
@@ -1439,7 +1469,7 @@ func _physics_process(delta: float) -> void:
 				car.freeze = false
 				hud.set_driving_enabled(true)
 				hud.show_message("REPAIRED")
-	if (not free_drive or destination_trial != null) and lesson == null:
+	if (not free_drive or destination_trial != null) and lesson == null and _shift_wait == 0.0:
 		lap_time += delta
 	if tailwind != null:
 		tailwind.advance(track, delta)
@@ -1461,11 +1491,12 @@ func _physics_process(delta: float) -> void:
 		elif stage != destination_trial.stage:
 			audio.play_cue("stamp")
 	elif duty != null:
-		var previous_siren := duty.wants_siren
-		var previous_stage := duty.stage
-		var was_locked := duty.locked
-		duty.advance(delta, car, controls.brake)
-		_after_duty_action(previous_siren, previous_stage, was_locked)
+		if working:
+			var previous_siren := duty.wants_siren
+			var previous_stage := duty.stage
+			var was_locked := duty.locked
+			duty.advance(delta, car, controls.brake)
+			_after_duty_action(previous_siren, previous_stage, was_locked)
 	elif trial != null:
 		var previous_stage := trial.stage
 		trial.advance(car, controls)
@@ -1836,7 +1867,7 @@ func _operate() -> void:
 	if running and tailwind != null:
 		tailwind.use(car)
 		return
-	if not running or duty == null:
+	if not running or duty == null or _shift_wait > 0.0:
 		return
 	var previous_siren := duty.wants_siren
 	var previous_stage := duty.stage
@@ -1889,7 +1920,7 @@ func _sync_responder() -> void:
 	var driving := running and city_rail == null and _metro_crane == null
 	var active := driving and siren_on
 	car.set_beacons(active)
-	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, driving and duty != null and duty.pump_on)
+	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, driving and duty != null and _shift_wait == 0.0 and duty.pump_on)
 	hud.set_responder_controls(_metro_crane == null and RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]), siren_on, siren_volume, siren_muted)
 
 
@@ -1912,6 +1943,8 @@ func _save_siren_mix() -> void:
 
 
 func _duty_best_summary() -> String:
+	if _is_duty_shift():
+		return ""
 	var section := _record_section()
 	if not _record.has_section_key(section, "quality"):
 		return "BEST   —"
@@ -2192,7 +2225,7 @@ func start_run() -> void:
 	if _is_postcard() and gates == null:
 		postcard.open(track, event_index == SEEDED_POSTCARD)
 		return
-	car.freeze = _metro_crane != null or _repair_remaining > 0.0 or (duty != null and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
+	car.freeze = _metro_crane != null or _repair_remaining > 0.0 or (duty != null and _shift_wait == 0.0 and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	if track is PortAlder:
 		track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
@@ -2202,7 +2235,7 @@ func start_run() -> void:
 		_acceleration = 0.0
 	elif duty != null:
 		siren_on = duty.wants_siren
-	if duty != null:
+	if duty != null and _shift_wait == 0.0:
 		duty.process_mode = Node.PROCESS_MODE_INHERIT
 		if duty is FleetDuty:
 			duty.pause_tool(false)
@@ -2471,7 +2504,7 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 	_apply_impact_kick(direction, clampf(impact * 0.020, 0.03, 0.24))
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
 	if absf(direction.y) < 0.6:
-		if duty != null:
+		if duty != null and _shift_wait == 0.0:
 			duty.register_impact(impact)
 		elif lesson != null:
 			lesson.failure = "COLLISION"
@@ -2583,6 +2616,22 @@ func _release_hot_seat_input() -> void:
 
 
 func _complete_duty() -> void:
+	if _is_duty_shift():
+		_shift_jobs_completed += 1
+		_shift_wait = _shift_random.randf_range(3.0, 6.0)
+		duty.process_mode = Node.PROCESS_MODE_DISABLED
+		if duty is FleetDuty:
+			duty.stop_tool()
+		car.set_work_pose(0.0)
+		car.freeze = false
+		siren_on = false
+		if track is MetroCity:
+			(track as MetroCity).clear_activity_destination()
+		hud.set_duty_progress("Waiting for dispatch", "%s  ·  %d" % [AppLocale.t("Completed jobs"), _shift_jobs_completed],
+			duty.work_label, duty.quality_label, "", Vector3.ZERO, false)
+		_sync_responder()
+		audio.play_cue("finish")
+		return
 	var relay := duty is WorksDuty and event_index == EXTRA_DUTY
 	if relay:
 		splits.append(lap_time - splits[0])
@@ -2604,6 +2653,20 @@ func _complete_duty() -> void:
 	if relay:
 		hud.set_relay_splits(splits, duty.quality_label)
 	_show_result(new_record)
+
+
+func _assign_next_shift_order() -> void:
+	var previous_seed := duty.shift_seed
+	track.remove_child(duty)
+	duty.queue_free()
+	_build_duty(previous_seed)
+	lap_time = 0.0
+	siren_on = duty.wants_siren
+	car.freeze = duty.locked
+	_update_duty_hud()
+	_sync_responder()
+	hud.show_message("NEW WORK ORDER")
+	audio.play_cue("split")
 
 
 func _show_result(new_record: bool) -> void:

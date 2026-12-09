@@ -75,14 +75,14 @@ func paint_roller_cell(index: int, missed: bool) -> void:
 		cells[index].get_child(mark).visible = missed
 
 
-func build_snow_lane(bay: Node3D) -> void:
+func build_snow_lane(bay: Node3D, drifts: Vector2) -> void:
 	bays.append(bay)
 	for side: float in [-1, 1]:
 		Parts.block(bay, Vector3(side * 3.8, 0.10, 0), Vector3(1.3, 0.10, 24), BLUE)
 		for at in 5:
 			Parts.cylinder(bay, Vector3(side * 4.55, 0.48, at * 5 - 10), 0.075, 0.96, IVORY, 8)
 			Parts.cylinder(bay, Vector3(side * 4.55, 0.74, at * 5 - 10), 0.083, 0.24, RUST, 8)
-	for z: float in [4.0, -5.0]:
+	for z: float in [drifts.x, drifts.y]:
 		var ridge := group(bay, Vector3(0, 0, z))
 		snow.append(ridge)
 		for lump in 5:
@@ -184,7 +184,7 @@ func over_cargo_pad(index: int, tip: Vector3) -> bool:
 	return absf(offset.x) <= half_size.x and absf(offset.z) <= half_size.y
 
 
-func build_form(bay: Node3D, index: int) -> void:
+func build_form(bay: Node3D, index: int, limits: Vector2) -> void:
 	bays.append(bay)
 	var form := group(bay, Vector3(0, 0, 2.60))
 	forms.append(form)
@@ -196,7 +196,7 @@ func build_form(bay: Node3D, index: int) -> void:
 	fill_surfaces.append(surface)
 	for tick in 5:
 		Parts.block(form, Vector3(length * 0.5, tick * 0.115 + 0.12, 0.85), Vector3(0.22, 0.035, 0.10), IVORY)
-	sign_text(form, Vector3(0, 1.23, 0.95), "60–75%" if index == 0 else "75–90%", GOLD)
+	sign_text(form, Vector3(0, 1.23, 0.95), "%d–%d%%" % [roundi(limits.x * 100.0), roundi(limits.y * 100.0)], GOLD)
 	if index == 0:
 		concrete_stream = Parts.cylinder(bay, Vector3.ZERO, 0.11, 1.0, Color("a9b5ac"), 8)
 		concrete_stream.hide()

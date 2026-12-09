@@ -10,6 +10,10 @@ const CALLS := {
 	"baggage_tug": ["last_flight_v1", "Last Flight Baggage", "Hitch both carts, take the bend and bring the whole train inside Gate 4. Keep both couplings secure."],
 	"refuse_truck": ["alley_collection_v1", "Alley Collection", "Lift three bins and empty them at the transfer hopper. Capacity is two. Full-load pickup attempts count."],
 }
+const BUS_SHIFT_STOPS := [[24, 61, 104], [48, 96, 151], [69, 116, 166], [21, 78, 138]]
+const MAIL_SHIFT_STOPS := [[24, 72], [48, 95, 136], [73, 120], [31, 88, 153]]
+const MAIL_SHIFT_MARKS := [[0, 2], [1, 0, 2], [2, 1], [2, 0, 1]]
+const BAGGAGE_SHIFT_STOPS := [[135, 228], [147, 237], [153, 252], [166, 267]]
 
 var reversing_trial := false
 var failure := ""
@@ -35,6 +39,8 @@ var _hint_time := 0.0
 var _tow_car: ArcadeCar
 var _unloaded_com := Vector3.ZERO
 var _unloaded_mode := RigidBody3D.CENTER_OF_MASS_MODE_AUTO
+var _post_marks := [0, 1, 2]
+var _baggage_gate := "Gate 4"
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
@@ -45,8 +51,10 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	match vehicle_id:
 		"city_bus":
 			metric_unit = "door faults"
+			var stops: Array = [24, 60, 103] if shift_seed < 0 else BUS_SHIFT_STOPS[shift_seed % BUS_SHIFT_STOPS.size()]
 			for i in 3:
-				var bay := make_bay([24, 60, 103][i], ["FERRY", "MARKET", "PIER"][i], 2.1, Vector2(3.8, 9))
+				var curb := 2.1 if shift_seed < 0 else 3.9
+				var bay := make_bay(stops[i], ["FERRY", "MARKET", "PIER"][i], curb, Vector2(3.8, 9))
 				_bays.append(bay)
 				Yard.platform(bay)
 				_items.append(Yard.passenger(bay, Vector3(2.72, 0.23, -2.1), Yard.COLORS[i]))
@@ -71,11 +79,18 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			_items.append(coupe)
 		"mail_van":
 			metric_unit = "missed slots"
-			for i in 3:
-				var bay := make_bay([24, 56, 92][i], Yard.MARKS[i], 2.25, Vector2(3.8, 5))
+			var stops: Array = [24, 56, 92]
+			if shift_seed >= 0:
+				var route := shift_seed % MAIL_SHIFT_STOPS.size()
+				stops = MAIL_SHIFT_STOPS[route]
+				_post_marks = MAIL_SHIFT_MARKS[route]
+			for i in stops.size():
+				var mark: int = _post_marks[i]
+				var curb := 2.25 if shift_seed < 0 else 4.8
+				var bay := make_bay(stops[i], Yard.MARKS[mark], curb, Vector2(3.8, 5))
 				_bays.append(bay)
-				_items.append(Yard.mailbox(bay, i))
-				_cards.append(Yard.postcard(self, i))
+				_items.append(Yard.mailbox(bay, mark))
+				_cards.append(Yard.postcard(self, mark))
 		"baggage_tug":
 			metric_unit = "uncouplings"
 			_echo_player = AudioStreamPlayer.new()
@@ -94,9 +109,16 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				_items.append(wagon)
 				_show_order()
 				return
-			_bays.append(make_bay(143, "BAGGAGE", 0.6, Vector2(4.5, 16)))
-			_bays.append(make_bay(228, "GATE 4", 0.6, Vector2(6.2, 16)))
-			for i in 2:
+			var stops: Array = [143, 228]
+			var carts := 2
+			if shift_seed >= 0:
+				var route := shift_seed % BAGGAGE_SHIFT_STOPS.size()
+				stops = BAGGAGE_SHIFT_STOPS[route]
+				_baggage_gate = "Gate %d" % (4 + route)
+				carts = 1 + route % 2
+			_bays.append(make_bay(stops[0], "BAGGAGE", 0.6, Vector2(4.5, 16)))
+			_bays.append(make_bay(stops[1], _baggage_gate.to_upper(), 0.6, Vector2(6.2, 16)))
+			for i in carts:
 				_items.append(Yard.cart(_bays[0], Vector3(0, 0.02, 3.05 + 2.95 * i), i))
 			for x: float in [-3.08, 3.08]:
 				Parts.block(_bays[1], Vector3(x, 1.84, 0), Vector3(0.13, 3.68, 0.13), Yard.TEAL)
@@ -163,7 +185,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		if reversing_trial:
 			_advance_reverse(delta, car, previous)
 			return
-		if _coupled < 2:
+		if _coupled < _items.size():
 			target_position = _items[_coupled].to_global(Vector3(0, 0, -3.05 if _coupled == 0 else -6.0))
 	if _phase != "":
 		_elapsed = minf(_elapsed + delta, _duration)
@@ -201,7 +223,8 @@ func _idle_detail(distance: int) -> String:
 		"refuse_truck":
 			return marker + " · %d/2 aboard" % _load
 		"baggage_tug":
-			return marker + " · %d/2 coupled" % _coupled
+			var carts := 2 if reversing_trial else _items.size()
+			return marker + " · %d/%d coupled" % [_coupled, carts]
 	return marker
 
 
@@ -245,12 +268,12 @@ func operate(car: ArcadeCar) -> void:
 			var along := car.to_local(_items[stage].global_position)
 			if along.x < 0.6 or slot.distance_to(_items[stage].to_global(Vector3(-0.45, 1.48, 0))) > 2.5:
 				quality += 1
-				_feedback("Bring the side hatch alongside " + Yard.MARKS[stage])
+				_feedback("Bring the side hatch alongside " + Yard.MARKS[_post_marks[stage]])
 				return
 			if car.speed_kph > 3.0:
 				_feedback("Slow down at the postbox")
 				return
-			_begin("post", 0.65, "Posting " + Yard.MARKS[stage])
+			_begin("post", 0.65, "Posting " + Yard.MARKS[_post_marks[stage]])
 			_cards[stage].show()
 			play_tool("postal_bell", 870, 1220, 0.19, 0.025)
 		"baggage_tug":
@@ -428,7 +451,8 @@ func _finish_operation(car: ArcadeCar) -> void:
 			stage += 1
 		"release train":
 			_coupled = 0
-			work_done = 2
+			work_done = _items.size()
+			car.set_work_pose(0.0)
 			stage += 1
 		"tip load":
 			work_done += _load
@@ -455,9 +479,9 @@ func _show_order() -> void:
 			if stage < 2:
 				_show_tow_order()
 		"mail_van":
-			work_text = "%d/3 postcards" % work_done
-			if stage < 3:
-				set_target(_bays[stage], "Post the " + Yard.MARKS[stage] + " card", "POST CARD")
+			work_text = "%d/%d postcards" % [work_done, _items.size()]
+			if stage < _items.size():
+				set_target(_bays[stage], "Post the " + Yard.MARKS[_post_marks[stage]] + " card", "POST CARD")
 		"baggage_tug":
 			if reversing_trial:
 				work_text = "%d/1 cart parked" % work_done
@@ -469,19 +493,20 @@ func _show_order() -> void:
 					2:
 						set_target(_bays[1], "Reverse the cart fully into the bay and stop", "UNCOUPLE")
 				return
-			work_text = "%d/2 carts at gate" % work_done
-			if work_done < 2:
-				if _coupled < 2:
+			work_text = "%d/%d carts at gate" % [work_done, _items.size()]
+			if work_done < _items.size():
+				if _coupled < _items.size():
 					set_target(_items[_coupled], "Back the hitch up to cart %d" % (_coupled + 1), "COUPLE")
 				else:
-					set_target(_bays[1], "Pull both carts inside Gate 4", "UNCOUPLE")
+					var instruction := "Pull both carts inside Gate 4" if shift_seed < 0 else AppLocale.t("Pull the cart train inside %s") % AppLocale.t(_baggage_gate)
+					set_target(_bays[1], instruction, "UNCOUPLE")
 		"refuse_truck":
 			work_text = "%d/3 bins transferred" % work_done
 			if _load == 2 or _collected == 3:
 				set_target(_bays[3], "Unload at the transfer hopper", "OPERATE")
 			else:
 				set_target(_bays[_collected], "Collect bin %d" % (_collected + 1), "OPERATE")
-	completed = work_done == {"city_bus": 3, "box_truck": 2, "flatbed_tow": 1, "mail_van": 3, "baggage_tug": 2, "refuse_truck": 3}[_vehicle_id]
+	completed = work_done == {"city_bus": 3, "box_truck": 2, "flatbed_tow": 1, "mail_van": _items.size(), "baggage_tug": _items.size(), "refuse_truck": 3}[_vehicle_id]
 	if completed:
 		action_label = ""
 		objective = "Shift complete"
@@ -501,7 +526,7 @@ func _follow_carts(car: ArcadeCar) -> void:
 			wagon.global_basis = Basis.looking_at(-drawbar, Vector3.UP)
 			wagon.global_position = hitch + drawbar * 1.70
 		hitch = wagon.to_global(Vector3(0, 0, 1.25))
-	if _coupled == 2 and _phase == "":
+	if not reversing_trial and _coupled == _items.size() and _phase == "":
 		var near_gate := car.global_position.distance_to(_bays[1].global_position) < 13.5
 		action_label = "HAND OVER" if near_gate else "UNCOUPLE"
 
@@ -521,7 +546,7 @@ func _operate_cart(car: ArcadeCar) -> void:
 		else:
 			_feedback("Pull straight over the line first" if stage == 1 else "Reverse all four corners inside the bay")
 		return
-	if _coupled < 2:
+	if _coupled < _items.size():
 		var wagon := _items[_coupled]
 		var leader: Node3D = car if _coupled == 0 else _items[0]
 		var hitch := car.work_tip_world() if _coupled == 0 else leader.to_global(Vector3(0, 0, 1.25))
@@ -539,14 +564,16 @@ func _operate_cart(car: ArcadeCar) -> void:
 		stage += 1
 		_show_order()
 	elif car.global_position.distance_to(_bays[1].global_position) < 13.5:
-		for body: Node3D in [car, _items[0], _items[1]]:
+		var train: Array[Node3D] = [car]
+		train.append_array(_items)
+		for body in train:
 			for x: float in [-0.8, 0.8]:
 				for z: float in [-1.25, 1.25]:
 					var corner := _bays[1].to_local(body.to_global(Vector3(x, 0, z)))
 					if absf(corner.x) > 3.1 or absf(corner.z) > 8.0:
 						_feedback("Pull the last cart completely inside the gate")
 						return
-		_begin("release train", 0.55, "Gate crew accepting both carts")
+		_begin("release train", 0.55, "Gate crew accepting both carts" if shift_seed < 0 else "Gate crew accepting baggage")
 		_coupling_sound(false)
 	else:
 		_uncouple()

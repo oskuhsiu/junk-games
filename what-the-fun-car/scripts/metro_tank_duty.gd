@@ -11,12 +11,14 @@ const TARGETS := [
 	{"center": Vector2(160.4, -410.10), "caption": "Vacant Building B"},
 ]
 const HITS_PER_TARGET := 2
+const TARGET_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
 
 var _targets: Array[Building] = []
 var _signs: Array[Label3D] = []
 var _hits := PackedInt32Array()
 var _handover_bay: Node3D
 var _weapons: Weapons
+var _target_order: Array = [0, 1]
 
 
 static func spawn_transform() -> Transform3D:
@@ -26,18 +28,25 @@ static func spawn_transform() -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	var buildings := track.get_node("CityBuildings").get_children()
+	var available: Array[Building] = []
 	for target: Dictionary in TARGETS:
 		var center: Vector2 = target.center
 		for building: Building in buildings:
 			if Vector2(building.position.x, building.position.z).distance_squared_to(center) < 0.01:
-				_targets.append(building)
+				available.append(building)
+				if shift_seed >= 0:
+					building.reset()
 				break
-	assert(_targets.size() == TARGETS.size())
+	assert(available.size() == TARGETS.size())
+	if shift_seed >= 0:
+		_target_order = TARGET_ASSIGNMENTS[shift_seed % TARGET_ASSIGNMENTS.size()]
+	for index: int in _target_order:
+		_targets.append(available[index])
 	_hits.resize(_targets.size())
 	for index in _targets.size():
 		var building := _targets[index]
 		var sign := Label3D.new()
-		sign.text = AppLocale.t(TARGETS[index].caption)
+		sign.text = AppLocale.t(TARGETS[_target_order[index]].caption)
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sign.pixel_size = 0.031
 		sign.modulate = LINE_COLOR
@@ -96,7 +105,7 @@ func operate(car: ArcadeCar) -> void:
 
 func _can_damage(target: PhysicsBody3D) -> bool:
 	var index := _targets.find(target)
-	return index >= 0 and _hits[index] < HITS_PER_TARGET
+	return index >= 0 and (shift_seed < 0 or index == work_done) and _hits[index] < HITS_PER_TARGET
 
 
 func _on_cannon_resolved(target: PhysicsBody3D) -> void:
@@ -122,9 +131,9 @@ func _show_work() -> void:
 		if _hits[index] < HITS_PER_TARGET:
 			set_target(_signs[index], "Aim at a vacant building", "FIRE")
 			detail = "Two hits per building"
-			city.set_activity_destination(Vector2(target_position.x, target_position.z), TARGETS[index].caption, LINE_COLOR)
+			city.set_activity_destination(Vector2(target_position.x, target_position.z), TARGETS[_target_order[index]].caption, LINE_COLOR)
 			return
 	_handover_bay.show()
 	set_target(_handover_bay, "Hand over at the marked bay", "HAND OVER")
-	detail = "Both targets damaged"
+	detail = "Both targets damaged" if _targets.size() == 2 else "Hand over at the marked bay"
 	city.set_activity_destination(Vector2(HANDOVER.x, HANDOVER.z), "Range Handover", LINE_COLOR)

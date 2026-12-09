@@ -14,6 +14,17 @@ const ROLLER_LIMIT := 12.0
 const CRANE_PIVOT_Z := 0.3
 const CRANE_REACH := 2.7
 const FORM_LIMITS := [Vector2(0.60, 0.75), Vector2(0.75, 0.90)]
+const PLOW_SHIFT_SITES := [43.0, 72.0, 111.0, 143.0]
+const PLOW_SHIFT_DRIFTS := [Vector2(5, -5), Vector2(6, -4), Vector2(3, -7), Vector2(7, -6)]
+const ROLLER_SHIFT_SITES := [47.0, 75.0, 107.0, 141.0]
+const ROLLER_SHIFT_STRIPS := [[-2.8, 0.0], [-2.8, 0.0, 2.8], [0.0, 2.8], [-2.8, 2.8]]
+const MIXER_SHIFT_SITES := [[40.0, 74.0], [63.0, 101.0], [87.0, 124.0], [105.0, 151.0]]
+const MIXER_SHIFT_LIMITS := [
+	[Vector2(0.48, 0.65), Vector2(0.70, 0.87)],
+	[Vector2(0.72, 0.87), Vector2(0.47, 0.63)],
+	[Vector2(0.55, 0.76), Vector2(0.81, 0.96)],
+	[Vector2(0.63, 0.80), Vector2(0.55, 0.75)],
+]
 
 var site := Worksite.new()
 var _tool_down := false
@@ -32,6 +43,7 @@ var _delivered := [false, false]
 var _fill := 0.0
 var _pouring := false
 var _spilling := false
+var _form_limits := FORM_LIMITS
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
@@ -43,14 +55,20 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				for i in 2:
 					site.build_strip(make_bay(39.0 + i * 30, "CURB %d" % (i + 1), 4.8, Vector2(1.55, 12.6)), true)
 			else:
-				for i in 3:
-					site.build_strip(make_bay(52, "STRIP %d" % (i + 1), (i - 1) * 2.8, Vector2(2.0, 12.6)), false)
+				var route := shift_seed % ROLLER_SHIFT_SITES.size()
+				var site_distance: float = 52.0 if shift_seed < 0 else ROLLER_SHIFT_SITES[route]
+				var strips: Array = [-2.8, 0.0, 2.8] if shift_seed < 0 else ROLLER_SHIFT_STRIPS[route]
+				for i in strips.size():
+					site.build_strip(make_bay(site_distance, "STRIP %d" % (i + 1), strips[i], Vector2(2.0, 12.6)), false)
 			_cell_state.resize(site.cells.size())
 			metric_seconds = sweep
 			metric_unit = "off-route brushing" if sweep else "speed-marked cells"
 			_surface_progress()
 		"snowplow":
-			site.build_snow_lane(make_bay(54, "SHUTTLE LANE", 0, Vector2(5.8, 26)))
+			var route := shift_seed % PLOW_SHIFT_SITES.size()
+			var site_distance: float = 54.0 if shift_seed < 0 else PLOW_SHIFT_SITES[route]
+			var drifts: Vector2 = Vector2(4.0, -5.0) if shift_seed < 0 else PLOW_SHIFT_DRIFTS[route]
+			site.build_snow_lane(make_bay(site_distance, "SHUTTLE LANE", 0, Vector2(5.8, 26)), drifts)
 			metric_unit = "blocked shuttle tests"
 			work_text = "0 / 2 drifts banked"
 			set_target(site.bays[0], "Push both drifts to a blue shoulder", "LOWER PLOW")
@@ -66,8 +84,13 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			work_text = "0 / 2 crates landed"
 			set_target(site.bays[0], "Park facing forward in the hoist bay", "SET LEGS")
 		"concrete_mixer":
+			var site_distances := [40.0, 74.0]
+			if shift_seed >= 0:
+				var route := shift_seed % MIXER_SHIFT_SITES.size()
+				site_distances = MIXER_SHIFT_SITES[route]
+				_form_limits = MIXER_SHIFT_LIMITS[route]
 			for i in 2:
-				site.build_form(make_bay(40 + 34 * i, "FORM %d" % (i + 1), 2.2), i)
+				site.build_form(make_bay(site_distances[i], "FORM %d" % (i + 1), 2.2), i, _form_limits[i])
 			metric_unit = "spills / overfills"
 			work_text = "0 / 2 molds poured"
 			set_target(site.bays[0], "Back the chute over form 1", "POUR")
@@ -434,7 +457,7 @@ func _advance_mixer(delta: float, car: ArcadeCar) -> void:
 		return
 	_spilling = false
 	_fill += delta * 0.19
-	var limits: Vector2 = FORM_LIMITS[stage]
+	var limits: Vector2 = _form_limits[stage]
 	site.fill_surfaces[stage].position.y = 0.07 + 0.54 * _fill
 	detail = "Fill %d%% · stop at %d–%d%%" % [roundi(_fill * 100), roundi(limits.x * 100), roundi(limits.y * 100)]
 	if _fill > limits.y:
@@ -469,7 +492,7 @@ func _operate_mixer(car: ArcadeCar) -> void:
 		play_tool("concrete_flow", 96, 70, 0.46, 0.92, true)
 		return
 	_stop_pour(car)
-	if _fill < FORM_LIMITS[stage].x:
+	if _fill < _form_limits[stage].x:
 		detail = "Part-filled · continue to the marked range"
 		return
 	work_done += 1

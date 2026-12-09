@@ -4,6 +4,7 @@ const City = preload("res://scripts/metro_city.gd")
 const CALL := ["metro_excavation_v1", "Midtown Drain Work", "Clear two blockages on Midtown Boulevard, stow the bucket and hand over."]
 const WORK_BAYS := [Vector3(65.5, 0.0, 337.0), Vector3(65.5, 0.0, 305.0)]
 const BAY_NAMES := ["Midtown Drain A", "Midtown Drain B"]
+const WORK_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
 const PARK_CENTER_Z := 0.25
 const PARK_HALF_SIZE := Vector2(0.48, 0.78)
 const PARK_ALIGNMENT := cos(deg_to_rad(8.0))
@@ -12,6 +13,7 @@ enum Closure { CLEARING, STOW, STOWING, HANDOVER }
 
 var _closure := Closure.CLEARING
 var _stow_fraction := 0.0
+var _work_sites: Array = [0, 1]
 
 
 static func spawn_transform() -> Transform3D:
@@ -19,10 +21,12 @@ static func spawn_transform() -> Transform3D:
 
 
 func _setup_excavator() -> void:
-	for index in WORK_BAYS.size():
+	if shift_seed >= 0:
+		_work_sites = WORK_ASSIGNMENTS[shift_seed % WORK_ASSIGNMENTS.size()]
+	for index: int in _work_sites:
 		var bay := make_bay_at(Transform3D(Basis.IDENTITY, WORK_BAYS[index]), AppLocale.t(BAY_NAMES[index]), Vector2(5.2, 7.8))
 		_add_drain(bay)
-		_bins[index].get_parent_node_3d().position += Vector3(0.35, 0.0, -0.35)
+		_bins[-1].get_parent_node_3d().position += Vector3(0.35, 0.0, -0.35)
 		for side: float in [-1.0, 1.0]:
 			BAY_PARTS.block(bay, Vector3(side * 1.30, 0.052, PARK_CENTER_Z), Vector3(0.13, 0.03, 3.3), LINE_COLOR)
 			BAY_PARTS.block(bay, Vector3(side * 1.04, 0.052, PARK_CENTER_Z), Vector3(0.50, 0.03, 0.13), LINE_COLOR)
@@ -33,13 +37,13 @@ func describe_quality(value: float) -> String:
 
 
 func _show_work() -> void:
-	work_text = "Cleared  ·  %d/%d" % [work_done, WORK_BAYS.size()]
+	work_text = "Cleared  ·  %d/%d" % [work_done, _work_sites.size()]
 	var bay := bays[mini(stage, bays.size() - 1)]
 	match _closure:
 		Closure.CLEARING:
-			_set_city_target(bay, BAY_NAMES[stage], "Face the blockage in the marked bay", "DIG")
+			_set_city_target(bay, BAY_NAMES[_work_sites[stage]], "Face the blockage in the marked bay", "DIG")
 		Closure.STOW:
-			_set_city_target(bay, BAY_NAMES[-1], "Stow the empty bucket", "STOW")
+			_set_city_target(bay, BAY_NAMES[_work_sites[-1]], "Stow the empty bucket", "STOW")
 			detail = "All blockages cleared"
 		Closure.STOWING:
 			set_target(bay, "Wait for the bucket to retract")

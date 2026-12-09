@@ -69,6 +69,7 @@ func _run() -> void:
 	if not _check(await _drive_to(0, [], true), "Drive from spawn into the Old Town bay and stop"):
 		await _finish()
 		return
+	_check(hud._duty_detail.text == "Ready to deploy", "The Old Town bay confirms readiness before Work")
 	var parked := game.car.global_position
 	_press(KEY_F)
 	await _frames(2)
@@ -112,6 +113,7 @@ func _run() -> void:
 	if not _check(await _drive_to(1, route) and game.distance_driven > 540.0, "Drive between the two districts and park in the crosswalk bay"):
 		await _finish()
 		return
+	_check(hud._duty_detail.text == "Ready to deploy", "The second bay confirms readiness before Work")
 	_tap(hud._work_button)
 	await _frames(2)
 	var gas := hud._accelerator
@@ -187,7 +189,8 @@ func _drive_to(index: int, waypoints: Array, check_moving := false) -> bool:
 		collided = collided or car.obstacle_contact
 		if check_moving and remaining < 0.95 and car.speed_kph > 1.5:
 			_press(KEY_F)
-			_check(not duty.locked and duty.quality == 0.0, "A moving truck in the bay cannot deploy the lift")
+			_check(not duty.locked and duty.quality == 0.0 and game.hud._duty_detail.text == "Stop before deploying the bucket",
+				"A moving truck in the bay gets a stop instruction and cannot deploy the lift")
 			check_moving = false
 		if stopping and car.grounded and car.speed_kph < 0.25:
 			Driver.release()
