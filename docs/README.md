@@ -10,6 +10,7 @@
 - [What the Fun Car 規格與派工計畫](../what-the-fun-car/docs/PLAN.md)：正式 SPEC、完整延伸路線、aye 任務編號、依賴與 agent 接手入口。
 - [WTFC 火車模式玩法調查](wtfc-train-game-research.md) 比較推桿、停靠、車門、載客和結算。
 - [sakurai-skill 在 WTFC 火車模式的用法](wtfc-train-sakurai-notes.md) 整理操作回饋、停站節奏和試玩檢查。
+- [WTFC Cardboard VR 與雙機搖桿發展計畫](wtfc-vr-plan.md) 整理兒童 VR 高空飛行、另一台 iPhone／Android 無線搖桿與家長遙控台、Switch Joy-Con 及後續鐵路／開車擴展計畫。
 - [Gross Outpost《噁作劇前哨站》](../gross-outpost/README.md) 是獨立的 iPad 體感定點防守遊戲，收錄開源研究、戰鬥動效預演、敵人與 Boss 設計，以及天賦樹草案。
 
 - [Plane Jump](../plane-jump/README.md) 是第三款獨立遊戲。橫持 iPad 在機翼、浮筒與定時板間跑酷，沿 48 個郵站前進，掉落後從記錄點續跑。[關卡與開源研究](../plane-jump/docs/scouting-report.md)
