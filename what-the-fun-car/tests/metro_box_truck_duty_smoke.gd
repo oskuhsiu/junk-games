@@ -54,8 +54,8 @@ func _run() -> void:
 	await _park_at(0, 0.0, 0.0, 3.6)
 	_press(KEY_F)
 	_check(not duty.park_lock and hud._duty_detail.text == "Pull up beside the freight dock", "The truck must be beside the dock to load")
-	await _park_at(0, 0.30, 3.0)
-	_check(hud._duty_detail.text == "Ready to load", "A truck stopped three metres short can load from beside the dock")
+	await _park_at(0, 0.0, 5.0)
+	_check(hud._duty_detail.text == "Ready to load", "A truck stopped just behind the marked bay can load from the apron")
 	var original_cargo := duty._cargo.duplicate()
 	var starting_pose: Transform3D = original_cargo[0].global_transform
 	_tap(hud._work_button)
@@ -76,7 +76,7 @@ func _run() -> void:
 		"Early Financial Core delivery preserves all cargo and points back to the Arts District")
 	_check(await _strike_barrier(), "A %.1f m/s physical collision reports one cargo fault and the truck can drive away" % _impact_speed)
 	for index in range(1, BoxTruck.SITES.size()):
-		await _park_at(index)
+		await _park_at(index, 0.0, 4.4)
 		_press(KEY_F)
 		await _frames(33)
 		_check(duty.work_done == index - 1 and original_cargo[index - 1].visible and game.car.freeze
@@ -113,8 +113,11 @@ func _run() -> void:
 	_tap(hud._free_drive_button)
 	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
 	await _frames(15)
-	_check(game.running and game.free_drive and game.track is City and game.car.free_drive_impacts and game.duty == null,
-		"Ordinary Box Truck Free Drive keeps City vehicle damage")
+	duty = game.duty as BoxTruck
+	city = game.track as City
+	_check(game.running and game.free_drive and city != null and duty != null and duty.shift_seed >= 0
+		and duty.stage == 0 and city.nav_target_pos == _flat(duty.target_position) and hud._duty_panel.visible,
+		"Box Truck Free Drive opens with a seeded freight order and guidance to its loading bay")
 	await _finish()
 
 

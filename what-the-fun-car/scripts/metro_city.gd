@@ -48,6 +48,7 @@ var _nav_landmark_active := false
 var _activity_destination := false
 var _activity_area := Rect2()
 var _activity_surface_height := 0.0
+var _activity_before_repair: Dictionary
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
@@ -166,9 +167,23 @@ func crane_recovery_route(car_pos: Vector3) -> Dictionary:
 
 func request_repair_navigation(car_pos: Vector3) -> void:
 	var nearest := _nearest_repair_route(car_pos, active_service_mode == "bus")
-	if not nearest.is_empty():
-		set_activity_destination(nearest.site.entrance, nearest.site.name, REPAIR_ROUTE_COLOR)
-		repair_navigation_active = true
+	if nearest.is_empty():
+		return
+	var previous: Dictionary
+	if _activity_destination:
+		previous = {"pos": nav_target_pos, "name": nav_target_name, "color": nav_color,
+			"markers": _nav_poi_markers.slice(1), "area": _activity_area, "height": _activity_surface_height}
+	set_activity_destination(nearest.site.entrance, nearest.site.name, REPAIR_ROUTE_COLOR)
+	_activity_before_repair = previous
+	repair_navigation_active = true
+
+
+func dismiss_repair_navigation(resume_service: bool) -> void:
+	if _activity_before_repair.is_empty():
+		clear_activity_destination(resume_service)
+		return
+	var previous := _activity_before_repair
+	set_activity_destination(previous.pos, previous.name, previous.color, previous.markers, previous.area, previous.height)
 
 
 func update_city(player_pos: Vector3, delta: float) -> void:
@@ -220,7 +235,7 @@ func step_service(car: ArcadeCar, delta: float) -> Dictionary:
 		car.set_taxi_occupied(taxi_service.is_occupied())
 		var target := _sync_taxi_navigation()
 		guidance.sync_taxi(taxi_service, pose, true, delta)
-		event["hud_status"] = _taxi_hud_status(target)
+		event["hud_status"] = _taxi_hud_status(target, event.get("prompt", ""))
 		return event
 	return {"hud_status": {}}
 
@@ -348,7 +363,7 @@ func _sync_taxi_navigation() -> Transit.TaxiService.TaxiHailer:
 	return hailer
 
 
-func _taxi_hud_status(target: Transit.TaxiService.TaxiHailer) -> Dictionary:
+func _taxi_hud_status(target: Transit.TaxiService.TaxiHailer, prompt: String) -> Dictionary:
 	var badge := "TAXI"
 	var color := TAXI_VACANT_COLOR
 	var occupancy := "VACANT"
@@ -366,6 +381,8 @@ func _taxi_hud_status(target: Transit.TaxiService.TaxiHailer) -> Dictionary:
 			detail = "PICKING UP"
 		Transit.TaxiService.Phase.ALIGHTING:
 			detail = "DROPPING OFF"
+	if not prompt.is_empty():
+		detail = prompt
 	return {
 		"badge": badge, "color": color, "occupancy": occupancy, "detail": detail, "stop_names": false,
 		"fare_total": taxi_service.fare_total, "streak": taxi_service.trip_streak,
@@ -391,6 +408,7 @@ func set_activity_destination(pos: Vector2, label: String, color: Color, other_m
 	if for_flight:
 		return
 	repair_navigation_active = false
+	_activity_before_repair = {}
 	_activity_destination = true
 	_activity_area = local_area
 	_activity_surface_height = surface_height
@@ -398,12 +416,14 @@ func set_activity_destination(pos: Vector2, label: String, color: Color, other_m
 	_nav_poi_markers.append_array(other_markers)
 
 
-func clear_activity_destination() -> void:
+func clear_activity_destination(resume_service := true) -> void:
 	if _activity_destination:
 		repair_navigation_active = false
+		_activity_before_repair = {}
 		_activity_destination = false
 		_clear_navigation_target()
-		_sync_vehicle_navigation()
+		if resume_service:
+			_sync_vehicle_navigation()
 
 
 func _set_navigation_target(pos: Vector2, label: String, color: Color, bus_only := false) -> void:

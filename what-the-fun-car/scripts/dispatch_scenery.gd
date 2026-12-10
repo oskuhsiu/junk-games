@@ -113,24 +113,27 @@ func stop_stream() -> void:
 		droplet.hide()
 
 
-func spray_from(car: ArcadeCar, fire_index: int) -> bool:
+func spray_from(car: ArcadeCar, fire_index: int, assist_angle := 0.0, max_distance := 8.3) -> bool:
 	var forward := -car.global_basis.z
 	var origin := car.global_position + forward * 2.35 + Vector3.UP * 1.15
 	var target := _fire_positions[fire_index] - origin
 	var flat_forward := Vector2(forward.x, forward.z).normalized()
 	var flat_target := Vector2(target.x, target.z)
+	if assist_angle > 0.0 and not flat_target.is_zero_approx() and absf(flat_forward.angle_to(flat_target)) <= assist_angle:
+		flat_forward = flat_target.normalized()
 	var aim := Vector3(flat_forward.x, target.y / maxf(flat_target.length(), 0.1), flat_forward.y).normalized()
 	var across := aim.cross(Vector3.UP)
 	var droplet_basis := Basis.looking_at(aim, Vector3.UP)
 	var hit_distance := target.dot(aim)
-	var spray_distance := clampf(hit_distance, 0.5, 8.3) if hit_distance > 0.0 and target.slide(aim).length() < FIRE_AIM_TOLERANCE else 8.3
+	var spray_distance := clampf(hit_distance, 0.5, max_distance) if hit_distance > 0.0 and target.slide(aim).length() < FIRE_AIM_TOLERANCE else max_distance
 	for index in _water.size():
 		var droplet := _water[index]
 		var offset := (float(index) + fposmod(_elapsed * 18.0, 1.0)) / _water.size() * spray_distance
 		var drift := sin(index * 2.4 + _elapsed * 18.0) * offset * 0.021
 		droplet.show()
 		droplet.global_transform = Transform3D(droplet_basis.scaled_local(Vector3(0.17 + offset * 0.018, 0.16, spray_distance * 0.13)), origin + aim * offset + across * drift)
-	return flat_forward.dot(flat_target) > 0.0 and absf(flat_forward.cross(flat_target)) <= FIRE_AIM_TOLERANCE
+	return (assist_angle == 0.0 or hit_distance <= max_distance) and flat_forward.dot(flat_target) > 0.0 \
+		and absf(flat_forward.cross(flat_target)) <= FIRE_AIM_TOLERANCE
 
 
 func set_medical_loaded(loaded: bool) -> void:

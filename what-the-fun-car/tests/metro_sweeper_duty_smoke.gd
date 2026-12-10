@@ -44,6 +44,10 @@ func _run() -> void:
 		and hud._duty_progress.get_line_count() == 1 and hud._work_button.text.begins_with("LOWER BRUSH")
 		and (game.track as City).nav_target_name == Sweeper.CURB_NAMES[0], "Taking the job presents the first curb, current progress, route marker and work control")
 	_check(duty._litter.size() == 16 and _trail_on_road(0) and _trail_on_road(1), "Both visible litter trails use separate original Lantern Street edges")
+	var direction := duty._litter[0].get_parent().get_node_or_null("WorkDirection") as Node3D
+	_check(direction != null and direction.is_visible_in_tree() and direction.position.x < 0.0
+		and direction.global_basis.z.dot(Sweeper._street_pose(0, 0, 0, 0).basis.z) > 0.99,
+		"The sweeping arrows mark the side of the trail and point along the street")
 	var lifted_y := game.car.work_tip_world().y
 	_check(await _drive_along(0, 8, 4) and duty.work_done == 0 and is_zero_approx(duty.quality), "Driving along the trail with the brush raised leaves it intact")
 	await _place(0, -9, Sweeper.CURB_OFFSET)
@@ -59,14 +63,15 @@ func _run() -> void:
 	_tap(hud._work_button)
 	_check(await _drive_along(0, -8, 4) and duty.work_done == 0, "A lowered brush in the legal opposing lane fails to reach the marked curb")
 	_key(KEY_F)
-	await _place(0, -9, BRUSH_LANE)
+	await _place(0, -9, BRUSH_LANE - 0.84)
 	_tap(hud._work_button)
 	if not _check(await _drive_along(0, 8, 4) and duty.work_done == 8 and _visible_trail(0) == 0 and _visible_trail(1) == 8
 		and hud._duty_objective.text == Sweeper.CURB_NAMES[1] and (game.track as City).nav_target_name == Sweeper.CURB_NAMES[1],
-		"An aligned pass clears only the first trail and moves the live target (%d cleaned)" % duty.work_done):
+		"A pass slightly wide of the first trail still clears it and advances the live target (%d cleaned)" % duty.work_done):
 		await _finish()
 		return
 	_key(KEY_F)
+	await _place(0, 8, BRUSH_LANE)
 	if not await _check_crossing():
 		await _finish()
 		return
@@ -96,6 +101,8 @@ func _check_crossing() -> bool:
 		and duty._crossing_sign.visible and duty._crossing_sign.text == "PAUSE WORK" and duty._walkers[0].node.position.x < Sweeper.CROSSING_SIDEWALK,
 		"Approaching curb two shows a pause notice and pedestrians actually moving across the lane"):
 		return false
+	var crossing_direction := duty._litter[Sweeper.PATCHES_PER_CURB].get_parent().get_node_or_null("WorkDirection") as Node3D
+	_check(crossing_direction != null and not crossing_direction.is_visible_in_tree(), "Sweeping arrows wait for the pedestrians")
 	_key(KEY_F)
 	var entered := await _drive_along(1, 0, 7)
 	await _frames(45)
@@ -106,6 +113,7 @@ func _check_crossing() -> bool:
 	_check(await _wait_until_clear() and is_equal_approx(duty.quality, empty_time) and duty._pause_entries == 1
 		and is_equal_approx(duty._walkers[2].node.position.x, -Sweeper.CROSSING_SIDEWALK) and _visible_trail(1) == 8
 		and hud._duty_detail.text.begins_with("Crossing clear"), "Raising the brush holds metrics steady until the last pedestrian leaves")
+	_check(crossing_direction != null and crossing_direction.is_visible_in_tree(), "Sweeping arrows return when the crossing is clear")
 	return _check(await _return_to_curb(), "Driving around the market block returns to the remaining litter on the legal lane")
 
 

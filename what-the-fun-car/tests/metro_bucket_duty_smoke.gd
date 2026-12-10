@@ -58,7 +58,8 @@ func _run() -> void:
 				if approach.edge_id == "transit_outer_w__transit_park":
 					crosswalk = approach.cross_pos
 	_check(_point(city.bucket_lamps[1].global_position).distance_to(crosswalk) < 24.0, "The second fixture serves the Transit Quarter crossing")
-	_check(_navigation(0) and hud._work_button.text.begins_with("DEPLOY") and hud._duty_detail.text.ends_with("%.1f m" % heights[0]),
+	_check(_navigation(0) and duty.site.bays[0].get_node("WorkDirection/Arrow").is_visible_in_tree()
+		and hud._work_button.text.begins_with("DEPLOY") and hud._duty_detail.text.ends_with("%.1f m" % heights[0]),
 		"Route Assist and the HUD identify the first parking bay and lamp height")
 	_press(KEY_N)
 	_check(hud._map.nav_path.is_empty() and not city.guidance._destination.visible and hud._work_button.visible,
@@ -69,7 +70,9 @@ func _run() -> void:
 	if not _check(await _drive_to(0, [], true), "Drive from spawn into the Old Town bay and stop"):
 		await _finish()
 		return
-	_check(hud._duty_detail.text == "Ready to deploy", "The Old Town bay confirms readiness before Work")
+	game.car.reset_to(duty.site.bays[0].global_transform.translated_local(Vector3(1.15, 0.76, 2.25)))
+	await _frames(25)
+	_check(game.car.grounded and hud._duty_detail.text == "Ready to deploy", "A stopped truck near the widened bay corner is ready to deploy")
 	var parked := game.car.global_position
 	_press(KEY_F)
 	await _frames(2)

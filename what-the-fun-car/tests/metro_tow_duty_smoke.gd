@@ -52,6 +52,11 @@ func _run() -> void:
 	_press(KEY_F)
 	_check(duty._phase.is_empty() and duty.stage == 0 and coupe.global_transform == roadside and duty.quality == 1.0
 		and _point().distance_to(pickup) < 0.1, "Winch rejects the stopped truck facing the wrong way in the pickup bay")
+	game.car.reset_to(duty._pickup_pose.translated_local(Vector3(0, 0.76, -5.0)))
+	await _frames(25)
+	_tap(hud._work_button)
+	_check(game.car.grounded and duty._phase.is_empty() and duty.stage == 0,
+		"Winch rejects a correctly facing truck parked beyond cable reach")
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Tow
@@ -60,8 +65,10 @@ func _run() -> void:
 	if not _check(parked and _point().distance_to(pickup) < 1.0 and game.distance_driven > 25.0, "Truck reverses from its starting position to the marked pickup (%s)" % _point()):
 		await _finish()
 		return
+	game.car.reset_to(duty._pickup_pose.translated_local(Vector3(0, 0.76, -3.5)))
+	await _frames(25)
 	_tap(hud._work_button)
-	if not _check(duty._phase == "winch" and duty.locked and game.car.freeze, "Work button starts the physical winch and locks the truck in place"):
+	if not _check(duty._phase == "winch" and duty.locked and game.car.freeze, "Work starts the physical winch with the truck aligned 3.5 m short of center"):
 		await _finish()
 		return
 	await _frames(50)
@@ -70,6 +77,9 @@ func _run() -> void:
 	var unload := Tow.UNLOAD_BAY.get_center()
 	_check(duty.stage == 1 and duty._load == 1 and duty.work_done == 0 and not game.car.freeze and game.car.center_of_mass.z > 0.35
 		and _navigation_matches(Tow.STATION.name, unload) and hud._work_button.text.begins_with("UNLOAD"), "Winch completion loads the truck and points guidance to the actual unload bay")
+	var arrow := duty._bays[1].get_node("WorkDirection/Arrow") as MeshInstance3D
+	_check(arrow.is_visible_in_tree() and -arrow.global_basis.z.normalized().dot(Vector3.BACK) > 0.99,
+		"The active unload arrows point from the road into the station")
 	_press(KEY_F)
 	_check(duty._phase.is_empty() and duty._load == 1 and not game.finished, "Unloading on the road keeps the original coupe aboard")
 	var before_delivery := game.distance_driven
@@ -83,12 +93,18 @@ func _run() -> void:
 		"Truck drives over two roads and through the real station entrance carrying the same coupe (%s)" % _point()):
 		await _finish()
 		return
+	var positioned := game.car.global_transform
+	_check(duty._tow_alignment_failure(game.car).is_empty() and hud._duty_detail.text == "Ready to unload the coupe",
+		"An aligned stop near the entrance shows that it can unload onto the paved approach")
+	game.car.reset_to(Transform3D(Basis.IDENTITY, Vector3(unload.x, 0.76, Tow.UNLOAD_BAY.end.y - 2.0)))
+	await _frames(25)
 	_press(KEY_F)
-	_check(duty._phase.is_empty() and duty._load == 1 and not game.finished, "A shallow stop inside the station is too close to the edge to unload the coupe")
-	parked = await _drive(PackedVector2Array([_point(), unload]))
-	_check(parked and _point().distance_to(unload) < 1.0 and Tow.UNLOAD_BAY.encloses(game.car.road_footprint()), "Driver can pull farther into the bay to the guided stop")
+	_check(duty._phase.is_empty() and duty._load == 1 and not game.finished, "The back wall blocks unloading when there is no room behind the truck")
+	positioned.basis = positioned.basis.rotated(Vector3.UP, PI)
+	game.car.reset_to(positioned)
+	await _frames(25)
 	_press(KEY_F)
-	_check(duty._phase == "unload tow" and not game.finished and duty.work_done == 0, "Valid work key begins unloading before handoff")
+	_check(duty._phase == "unload tow" and not game.finished and duty.work_done == 0, "An aligned truck facing the street can also start unloading")
 	await _frames(115)
 	var drop := Vector2(coupe.global_position.x, coupe.global_position.z)
 	_check(game.finished and duty.completed and duty._load == 0 and duty.work_done == 1 and duty._items[0] == coupe
@@ -110,8 +126,11 @@ func _run() -> void:
 	_tap(hud._free_drive_button)
 	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
 	await _frames(15)
-	_check(game.running and game.free_drive and game.track is City and game.duty == null and hud._metro_nav_panel.visible
-		and not hud._duty_panel.visible and hud._metro_mode_button.visible, "Metro Free Drive still opens with ordinary landmarks and controls")
+	duty = game.duty as Tow
+	city = game.track as City
+	_check(game.running and game.free_drive and city != null and duty != null and duty.shift_seed >= 0
+		and duty.stage == 0 and _navigation_matches("Disabled coupe", Vector2(duty.target_position.x, duty.target_position.z)),
+		"Flatbed Free Drive opens with a seeded call and guides to the disabled coupe")
 	await _finish()
 
 

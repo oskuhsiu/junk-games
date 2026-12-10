@@ -6,8 +6,8 @@ const WORK_BAYS := [Vector3(65.5, 0.0, 337.0), Vector3(65.5, 0.0, 305.0)]
 const BAY_NAMES := ["Midtown Drain A", "Midtown Drain B"]
 const WORK_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
 const PARK_CENTER_Z := 0.25
-const PARK_HALF_SIZE := Vector2(0.48, 0.78)
-const PARK_ALIGNMENT := cos(deg_to_rad(8.0))
+const PARK_HALF_SIZE := Vector2(0.72, 1.02)
+const PARK_ALIGNMENT := cos(deg_to_rad(10.0))
 
 enum Closure { CLEARING, STOW, STOWING, HANDOVER }
 
@@ -25,6 +25,7 @@ func _setup_excavator() -> void:
 		_work_sites = WORK_ASSIGNMENTS[shift_seed % WORK_ASSIGNMENTS.size()]
 	for index: int in _work_sites:
 		var bay := make_bay_at(Transform3D(Basis.IDENTITY, WORK_BAYS[index]), AppLocale.t(BAY_NAMES[index]), Vector2(5.2, 7.8))
+		City.Guidance.add_work_direction(bay, [2.5], LINE_COLOR)
 		_add_drain(bay)
 		_bins[-1].get_parent_node_3d().position += Vector3(0.35, 0.0, -0.35)
 		for side: float in [-1.0, 1.0]:
@@ -41,7 +42,7 @@ func _show_work() -> void:
 	var bay := bays[mini(stage, bays.size() - 1)]
 	match _closure:
 		Closure.CLEARING:
-			_set_city_target(bay, BAY_NAMES[_work_sites[stage]], "Face the blockage in the marked bay", "DIG")
+			_set_city_target(bay, BAY_NAMES[_work_sites[stage]], "Park facing the arrow", "DIG")
 		Closure.STOW:
 			_set_city_target(bay, BAY_NAMES[_work_sites[-1]], "Stow the empty bucket", "STOW")
 			detail = "All blockages cleared"
@@ -66,7 +67,7 @@ func _digger_ready(car: ArcadeCar) -> bool:
 
 
 func _parked_in(bay: Node3D, car: ArcadeCar) -> bool:
-	return car.grounded and car.linear_velocity.length() * 3.6 < 1.0 and _near(bay, car, 1.7)
+	return car.grounded and car.linear_velocity.length() * 3.6 < 1.0 and _near(bay, car, 2.3)
 
 
 func _over_bin(car: ArcadeCar) -> bool:
@@ -89,7 +90,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			if _load.visible:
 				super.advance(delta, car, brake_input)
 			else:
-				detail = "Bucket at the blockage" if _digger_ready(car) else "Center on the marks and stop"
+				detail = "Ready to dig" if _digger_ready(car) else "Stop in the marked bay"
 		Closure.STOWING:
 			_stow_fraction = move_toward(_stow_fraction, 0.0, delta / 0.7)
 			car.set_work_pose(_loaded_deployment() * _stow_fraction, _swing * _stow_fraction, _stow_fraction)

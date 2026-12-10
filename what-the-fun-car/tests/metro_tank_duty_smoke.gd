@@ -97,10 +97,14 @@ func _run() -> void:
 	_check(not game.finished and duty.detail == "Stop in the marked bay", "Handover at the second façade points the player back to the marked bay")
 	parked = await _drive(PackedVector2Array([_point(game.car.global_position), _point(TankDuty.HANDOVER)]), true)
 	_check(parked and _point(game.car.global_position).distance_to(_point(TankDuty.HANDOVER)) < 1.0, "The tank backs away from the target and parks in the handover bay")
+	game.car.reset_to(duty._handover_bay.global_transform.translated_local(Vector3(2.15, 0.76, 1.9)))
+	await _frames(25)
+	_check(game.car.grounded and _point(game.car.global_position).distance_to(_point(TankDuty.HANDOVER)) > 2.7,
+		"The tank is parked near a corner of the painted bay")
 	_tap(hud._work_button)
 	_check(game.finished and duty.completed and hud._result_title.text == "DUTY LOG" and hud._result_heading.text == TankDuty.CALL[1].to_upper()
 		and hud._result_splits[0].text == "Targets damaged  ·  2 / 2" and hud._result_splits[1].text == "Misses  ·  1"
-		and game._record.has_section("dispatch/metro_city/parade_tank/north_ring_range_v1"), "Touch handover records completed damage and misses in the Duty Log")
+		and game._record.has_section("dispatch/metro_city/parade_tank/north_ring_range_v1"), "Touch handover at the painted corner records completed damage and misses in the Duty Log")
 	var old_duty := duty
 	_tap(hud._retry_button)
 	await _frames(25)

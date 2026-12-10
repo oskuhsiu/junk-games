@@ -323,6 +323,7 @@ var _message: Label
 var _pause_message: Label
 var _market_caption: Panel
 var _grid_controls: Label
+var _garage_version: Label
 var _message_remaining := 0.0
 var _map: CourseMap
 var _metro_nav_panel: Panel
@@ -430,6 +431,8 @@ var _resume_button: Button
 var _retry_button: Button
 var _course: Button
 var _vehicle: Button
+var _vehicle_caption: Label
+var _vehicle_duty_label: Label
 var _event: Button
 var _three_laps := false
 var _coastal_weather: Button
@@ -806,6 +809,15 @@ func _build_overlay() -> void:
 	_grid_controls.offset_bottom = -20
 	_grid_controls.add_theme_color_override("font_shadow_color", INK)
 	_grid_controls.add_theme_constant_override("shadow_offset_y", 2)
+	_garage_version = _label(_overlay, "v%s" % ProjectSettings.get_setting("application/config/version"), Rect2(), 22, CREAM, true)
+	_garage_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_garage_version.add_theme_color_override("font_shadow_color", INK)
+	_garage_version.add_theme_constant_override("shadow_offset_y", 2)
+	_garage_version.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_garage_version.offset_left = -304
+	_garage_version.offset_right = -196
+	_garage_version.offset_top = 28
+	_garage_version.offset_bottom = 76
 	_garage_finish = HBoxContainer.new()
 	_garage_finish.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(_garage_finish)
@@ -864,6 +876,8 @@ func _build_overlay() -> void:
 	_vehicle = _selector(start, "Car", "Rally Pickup", 447, vehicle_requested, vehicle_previous_requested)
 	_vehicle.add_theme_color_override("font_disabled_color", INK)
 	_vehicle.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
+	_vehicle_duty_label = _label(start, "", Rect2(37, 472, 97, 20), 15, Color("226358"), true)
+	_vehicle_duty_label.hide()
 	_event = _selector(start, "Event", "Time Trial", 502, event_requested, event_previous_requested)
 	_event.add_theme_color_override("font_disabled_color", INK)
 	_event.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
@@ -1252,6 +1266,7 @@ func refresh_language() -> void:
 	for node in _l10n_nodes:
 		if is_instance_valid(node) and node.has_meta("_l10n_en"):
 			node.text = AppLocale.t(String(node.get_meta("_l10n_en")), node.get_meta("_l10n_stop_names"))
+	_vehicle.accessibility_description = _vehicle_duty_label.text
 	_layout_start_title()
 	for index in _destination_buttons.size():
 		_destination_buttons[index].accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
@@ -1313,6 +1328,8 @@ func _selector(parent: Control, caption: String, value: String, y: float, trigge
 	var caption_label := _label(parent, caption.to_upper(), Rect2(37, y, 97, 45), 23, INK, true)
 	if caption == "Course":
 		_course_caption = caption_label
+	elif caption == "Car":
+		_vehicle_caption = caption_label
 	var picker := _button(parent, value, Rect2(138, y, 300, 43), TEAL, INK, 28, trigger.emit)
 	picker.accessibility_name = caption + " " + value
 	_label(picker, "‹", Rect2(10, -2, 26, 43), 29, INK, true)
@@ -1656,6 +1673,14 @@ func set_postcard_selection(seeded: bool) -> void:
 	_set_text(_pause_garage, "RETURN TO EDITOR")
 	_set_text(_result_return, "RETURN TO EDITOR")
 
+func set_vehicle_duty(area: String) -> void:
+	_set_text(_vehicle_duty_label, area)
+	_vehicle_duty_label.visible = not area.is_empty()
+	_vehicle_caption.add_theme_font_size_override("font_size", 18 if _vehicle_duty_label.visible else 23)
+	_vehicle_caption.position.y = _vehicle.position.y - 4.0 if _vehicle_duty_label.visible else _vehicle.position.y
+	_vehicle_caption.size.y = 23.0 if _vehicle_duty_label.visible else 45.0
+	_vehicle.accessibility_description = _vehicle_duty_label.text
+
 func set_selection(course: String, vehicle: String, event_name: String, distance_m: float, best: float) -> void:
 	_drift_challenge = false
 	_lesson_panel.hide()
@@ -1917,13 +1942,9 @@ func _add_destination_challenge(page: Control, destination: Destination, title: 
 
 
 func set_destination_trial(title: String) -> void:
-	_duty = true
-	_map.duty_marker = true
-	_timing.hide()
-	_duty_panel.show()
+	set_duty_hud()
 	_result_heading.text = title.to_upper()
 	_result_return.text = "EXPLORE MAP"
-	_layout_pedals()
 
 
 func set_destination_progress(objective: String, detail: String, gates: String, best: float, target: Vector3, forward: Vector3) -> void:
@@ -1991,13 +2012,14 @@ func set_map_heading(forward: Vector3) -> void:
 func set_market_caption(active: bool) -> void:
 	_market_caption.visible = active
 
-func set_repair_action(action: String) -> void:
-	var caption := AppLocale.t(action)
+
+func set_work_action(action: String) -> void:
+	var caption := action
 	if not action.is_empty() and not OS.has_feature("mobile"):
 		caption += "  /  F"
-	if _work_button.text == caption:
+	if _work_button.get_meta("_l10n_en") == caption:
 		return
-	_work_button.text = caption
+	_set_text(_work_button, caption)
 	_sync_responder_buttons()
 
 func set_free_drive_damage(damage: float) -> void:
@@ -2016,10 +2038,16 @@ func set_wreck_reset_visible(available: bool) -> void:
 func _sync_wreck_reset() -> void:
 	_wreck_reset_button.visible = _wreck_reset_available and _overlay_kind == "hidden"
 
-func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false, metro := false, shift := false) -> void:
+func set_duty_hud(metro := false) -> void:
 	_duty = true
 	_metro_duty = metro
 	_map.duty_marker = true
+	_timing.hide()
+	_duty_panel.show()
+	_layout_pedals()
+
+func set_duty_selection(vehicle_id: String, title: String, brief: String, best_summary: String, trial := false, metro := false, shift := false) -> void:
+	set_duty_hud(metro)
 	_course.disabled = true
 	_set_text(_course_caption, "ROUTE")
 	for arrow: Node in _course.get_children():
@@ -2051,15 +2079,12 @@ func set_duty_selection(vehicle_id: String, title: String, brief: String, best_s
 		art.service = vehicle_id
 		art.city = metro
 		art.queue_redraw()
-	_timing.hide()
-	_duty_panel.show()
-	_layout_pedals()
 
 func set_duty_progress(objective: String, detail: String, work_label: String, quality_label: String, action_label: String, target: Vector3, has_target := true) -> void:
 	_set_text(_duty_objective, objective)
 	_set_text(_duty_detail, detail)
 	_set_text(_duty_progress, "   /   ".join(PackedStringArray([work_label, quality_label])) if not work_label.is_empty() and not quality_label.is_empty() else work_label + quality_label)
-	_set_text(_work_button, action_label + ("  /  F" if not OS.has_feature("mobile") else "") if not action_label.is_empty() else "")
+	set_work_action(action_label)
 	_map.has_stamp = has_target and not _metro_duty and not objective.is_empty()
 	_map.stamp_position = Vector2(target.x, target.z)
 	_map.queue_redraw()
@@ -2255,6 +2280,7 @@ func show_overlay(kind: String) -> void:
 	_replay_finger = -1
 	_flight_deck.visible = kind == "flight"
 	_grid_controls.visible = kind == "start"
+	_garage_version.visible = kind == "start"
 	orbit.visible = kind in ["inspect", "photo"]
 	_orbit_hud_toggle.visible = kind == "photo"
 	_orbit_hud_toggle.text = "SHOW HUD"

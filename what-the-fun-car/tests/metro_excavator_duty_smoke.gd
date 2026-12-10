@@ -48,6 +48,7 @@ func _run() -> void:
 	var spawn := game.car.global_position
 	var stowed_arm := _arm_pose()
 	_check(game.running and not game.free_drive and duty.work_done == 0 and _navigation_matches(Excavation.BAY_NAMES[0], duty.bays[0].global_position)
+		and duty.bays[0].get_node("WorkDirection/Arrow").is_visible_in_tree()
 		and Roads.district_at(_point(duty.bays[0].global_position)) == "Midtown Strip" and hud._work_button.text.begins_with("DIG")
 		and hud._duty_progress.text.begins_with("Cleared  ·  0/2"), "City duty guides the player to the first Midtown blockage with live progress")
 	_press(KEY_N)
@@ -62,12 +63,22 @@ func _run() -> void:
 	await _frames(25)
 	_press(KEY_F)
 	_check(game.car.grounded and _blockage_intact(0), "A parked excavator pointing away cannot scoop")
-	for offset: Vector3 in [Vector3(0.0, 0.76, -0.90), Vector3(0.65, 0.76, 0.55), Vector3(0.85, 0.76, 0.55), Vector3(0.85, 0.76, -0.55)]:
+	for offset: Vector3 in [Vector3(0.0, 0.76, -0.90), Vector3(0.78, 0.76, 0.55), Vector3(0.85, 0.76, 0.55), Vector3(0.85, 0.76, -0.55)]:
 		game.car.reset_to(duty.bays[0].global_transform.translated_local(offset))
 		await _frames(25)
 		_press(KEY_F)
-		_check(game.car.grounded and _blockage_intact(0) and not game.car.freeze and hud._duty_detail.text == "Center on the marks and stop",
+		_check(game.car.grounded and _blockage_intact(0) and not game.car.freeze and hud._duty_detail.text == "Stop in the marked bay",
 			"Dig rejects the unreachable stopped pose at %s and leaves the vehicle free to align" % offset)
+	game.car.reset_to(duty.bays[0].global_transform.translated_local(Vector3(0.64, 0.76, 0.55)).rotated_local(Vector3.UP, deg_to_rad(9.5)))
+	await _frames(25)
+	_check(hud._duty_detail.text == "Ready to dig", "The approach arrow leads to an off-center, angled pose with a ready cue")
+	_tap(hud._work_button)
+	for frame in 240:
+		if duty._over_bin(game.car):
+			break
+		await process_frame
+	_press(KEY_F)
+	_check(duty.work_done == 1 and duty._bins[0].visible, "An off-center scoop reaches the hopper and clears the blockage")
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Excavation

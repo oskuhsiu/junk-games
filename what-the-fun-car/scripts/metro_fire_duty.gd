@@ -9,14 +9,16 @@ const REFILL := Vector3(-234.0, 0.09, 240.0)
 const BAY_NAMES := ["Fire Bay A", "Fire Bay B"]
 const REFILL_NAME := "Passage Refill"
 const BAY_SIZE := Vector2(5.4, 9.4)
-const PARK_HALF_SIZE := Vector2(1.35, 2.0)
-const PARK_SPEED := 1.0 / 3.6
+const PARK_SPEED := 1.8 / 3.6
+const HOSE_ASSIST_ANGLE := PI / 6.0
+const HOSE_REACH := 11.0
 const TANK_CAPACITY := 100.0
 const WATER_PER_FIRE := 36.0
 const PUMP_RATE := 16.0
 const FIRE_ASSIGNMENTS := [[WATER_PER_FIRE, 0.0], [0.0, WATER_PER_FIRE], [44.0, 28.0], [58.0, 42.0]]
 
 var _bays: Array[Node3D] = []
+var _fire_directions: Array[Node3D] = []
 var _refill_bay: Node3D
 var _destination: Node3D
 var _remaining := [WATER_PER_FIRE, WATER_PER_FIRE]
@@ -39,7 +41,9 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		Transform3D(Basis(Vector3.UP, -deg_to_rad(14.0)), BAY_B),
 	]
 	for index in poses.size():
-		_bays.append(make_bay_at(poses[index], AppLocale.t(BAY_NAMES[index]), BAY_SIZE))
+		var bay := make_bay_at(poses[index], AppLocale.t(BAY_NAMES[index]), BAY_SIZE)
+		_bays.append(bay)
+		_fire_directions.append(City.Guidance.add_work_direction(bay, [2.6, 0.0, -2.6], Color("8ff5ff")))
 	_refill_bay = make_bay_at(Transform3D(Basis.IDENTITY, REFILL), AppLocale.t(REFILL_NAME), BAY_SIZE)
 	_world = SCENERY.new()
 	add_child(_world)
@@ -53,6 +57,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 				_fire_total += 1
 			else:
 				_world.set_fire(index, 0.0)
+				_fire_directions[index].hide()
 	_show_work(START)
 
 
@@ -76,13 +81,14 @@ func quality_scale() -> float:
 
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	if pump_on:
-		var aligned := _world.spray_from(car, _active_fire)
+		var aligned := _world.spray_from(car, _active_fire, HOSE_ASSIST_ANGLE, HOSE_REACH)
 		var used := minf(_water, PUMP_RATE * delta)
 		if aligned:
 			used = minf(used, _remaining[_active_fire])
 			_remaining[_active_fire] -= used
 			_world.set_fire(_active_fire, _remaining[_active_fire] / _required[_active_fire])
 			if _remaining[_active_fire] == 0.0:
+				_fire_directions[_active_fire].hide()
 				work_done += 1
 				stage = work_done
 				_last_cleared = _active_fire
@@ -155,7 +161,8 @@ func _nearest_fire(position: Vector3) -> int:
 
 func _parked_at(bay: Node3D, car: ArcadeCar) -> bool:
 	var center := bay.to_local(car.global_position)
-	return car.grounded and car.linear_velocity.length() < PARK_SPEED and absf(center.x) <= PARK_HALF_SIZE.x and absf(center.z) <= PARK_HALF_SIZE.y
+	var half_size := BAY_SIZE * 0.5
+	return car.grounded and car.linear_velocity.length() < PARK_SPEED and absf(center.x) <= half_size.x and absf(center.z) <= half_size.y
 
 
 func _guide_to(bay: Node3D, caption: String) -> void:

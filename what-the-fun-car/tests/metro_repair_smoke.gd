@@ -109,9 +109,8 @@ func _verify_driving_and_repair(city: City, site: Dictionary, vehicle: String) -
 	await _position_on_road(site.entrance)
 	_damage_at_station(city, site, 0.30 if use_gps else 0.20)
 	await process_frame
-	if vehicle == "mobile_crane" and use_gps:
-		_press(KEY_L)
 	var original_target := city.nav_target_pos
+	var original_duty := game.duty
 	if use_gps:
 		_press(KEY_J)
 		await process_frame
@@ -169,9 +168,10 @@ func _verify_driving_and_repair(city: City, site: Dictionary, vehicle: String) -
 			and city.nav_bus_only and game.hud._metro_mode_button.is_visible_in_tree(), label + " completion restores the bus route")
 	elif use_gps:
 		_check(not city.repair_navigation_active and city.nav_target_pos == original_target
-			and game.hud._metro_mode_button.is_visible_in_tree(), label + " completion restores the selected landmark")
+			and game.duty == original_duty and game.hud._work_button.text.begins_with(game.duty.action_label),
+			label + " completion restores the work order and its action")
 	_press(KEY_F)
-	_check(game._repair_remaining == 0.0 and not game.hud._work_button.is_visible_in_tree(), label + " F rejects the undamaged vehicle")
+	_check(game._repair_remaining == 0.0, label + " F does not repair an undamaged vehicle")
 	var left := await _drive(curve, 2.0, true)
 	_check(left and car.road_footprint().end.y < site.entrance.y and game.distance_driven > odometer + 30.0
 		and car.damage == 0.0, label + " reverses onto the roadway without collision (%s)" % _point())
@@ -192,7 +192,8 @@ func _verify_restart(city: City) -> void:
 	await _frames(15)
 	_check(game.running and game._repair_remaining == 0.0 and not city.repair_navigation_active
 		and game.car.damage == 0.0 and not game.hud._metro_repair_button.is_visible_in_tree()
-		and city.nav_target_pos == Roads.landmarks()[0].pos, "Restart clears repair progress and returns to landmark guidance")
+		and game.duty != null and city.nav_target_pos == Vector2(game.duty.target_position.x, game.duty.target_position.z),
+		"Restart clears repair progress and starts a new work order")
 
 
 func _navigation_matches(city: City, site: Dictionary) -> bool:

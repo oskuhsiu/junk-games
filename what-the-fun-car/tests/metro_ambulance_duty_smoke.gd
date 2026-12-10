@@ -81,6 +81,11 @@ func _run() -> void:
 	await _frames(5)
 	_check(duty.stage == Ambulance.Phase.PICKUP and not game.finished and duty.quality == 0.0
 		and not duty._world._handoff.visible, "Work at an early hospital arrival and an unloaded impact leave the call unchanged")
+	game.car.reset_to(duty._pickup_bay.global_transform.translated_local(Vector3(0.0, 0.76, 6.1)))
+	await _frames(25)
+	_check(hud._duty_detail.text == "Ready to pick up", "The ambulance can take the patient near the back edge of the bay")
+	_tap(hud._work_button)
+	_check(duty.locked and duty.stage == Ambulance.Phase.PICKUP, "The edge position starts the stretcher transfer")
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Ambulance
@@ -137,7 +142,8 @@ func _run() -> void:
 	_tap(hud._free_drive_button)
 	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
 	await _frames(15)
-	_check(game.running and game.free_drive and game.track is City and game.duty == null and not hud._duty_panel.visible, "Ambulance still opens Metro Free Drive with regular navigation")
+	_check(game.running and game.free_drive and game.track is City and game.duty is Ambulance and game.duty.shift_seed >= 0
+		and hud._duty_panel.visible and hud._work_button.visible, "Metro Free Drive starts a generated transfer in the ambulance")
 	await _finish()
 
 

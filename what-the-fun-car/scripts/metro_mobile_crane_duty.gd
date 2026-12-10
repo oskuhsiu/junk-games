@@ -7,12 +7,12 @@ const PASSENGER_LANE := Rect2(-52.5, APRON.end.y, 17.6, 4.8)
 const APRON_HEIGHT := 0.10
 const FACING := Basis(Vector3.UP, -PI * 0.5)
 const PARK_CENTER := Vector2(-39.0, -368.35)
-const PARK_SIZE := Vector2(7.6, 3.1)
+const PARK_SIZE := Vector2(7.8, 3.6)
 const PARK_OUTLINE := Rect2(PARK_CENTER - PARK_SIZE * 0.5, PARK_SIZE)
-const PARK_STOP_SIZE := Vector2(0.50, 0.36)
+const PARK_STOP_SIZE := Vector2(1.20, 0.56)
 const PARK_STOP := Rect2(PARK_CENTER - PARK_STOP_SIZE * 0.5, PARK_STOP_SIZE)
 const PARK_SPEED := 0.278
-const PARK_ALIGNMENT := cos(deg_to_rad(10.0))
+const PARK_ALIGNMENT := cos(deg_to_rad(14.0))
 const SLOT_SIZE := Vector2(1.78, 1.74)
 const UNIT_SIZE := Vector2(0.86, 0.66)
 const LIFT_EYE := 1.11
@@ -68,10 +68,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	lane_sign.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
 	lane_sign.outline_size = 0
 	_parking = make_bay_at(Transform3D(FACING, _world_point(PARK_CENTER)), "", Vector2(PARK_SIZE.y, PARK_SIZE.x))
-	for offset: float in [-2.1, 2.1]:
-		for side: float in [-1.0, 1.0]:
-			var stroke := BAY_PARTS.block(_parking, Vector3(side * 0.28, 0.048, offset), Vector3(0.10, 0.028, 0.78), LINE_COLOR)
-			stroke.rotation.y = side * 0.78
+	City.Guidance.add_work_direction(_parking, [2.5, -1.6], LINE_COLOR)
 	for side: float in [-1.0, 1.0]:
 		BAY_PARTS.block(_parking, Vector3(side * PARK_SIZE.y * 0.5, 0.052, 0.0), Vector3(0.55, 0.035, PARK_STOP_SIZE.x), LINE_COLOR)
 	BAY_PARTS.block(_parking, Vector3(0.0, 0.052, -3.25), Vector3(PARK_SIZE.y, 0.035, 0.14), LINE_COLOR)
@@ -129,6 +126,12 @@ func describe_quality(value: float) -> String:
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	match _phase:
+		Phase.PARK:
+			if PARK_OUTLINE.grow(2.0).has_point(_planar(car.global_position)):
+				var issue := _parking_issue(car)
+				detail = "Ready to set the legs" if issue.is_empty() else issue
+			else:
+				detail = ""
 		Phase.DEPLOY, Phase.STOW:
 			var deploying := _phase == Phase.DEPLOY
 			_legs = move_toward(_legs, 1.0 if deploying else 0.0, delta / LEG_TRAVEL_SECONDS)
@@ -159,23 +162,28 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 				detail = "Gas / Brake to swing"
 
 
+func _parking_issue(car: ArcadeCar) -> String:
+	if not car.grounded or car.linear_velocity.length_squared() > PARK_SPEED * PARK_SPEED:
+		return "Stop before setting the legs"
+	if not PARK_OUTLINE.encloses(car.road_footprint()) or car.global_basis.z.dot(FACING.z) < PARK_ALIGNMENT:
+		return "Center the crane on the arrow"
+	if not PARK_STOP.has_point(_planar(car.global_position)):
+		return "Move closer to the center mark"
+	return ""
+
+
 func operate(car: ArcadeCar) -> void:
 	match _phase:
 		Phase.PARK:
-			if not car.grounded or car.linear_velocity.length_squared() > PARK_SPEED * PARK_SPEED:
-				detail = "Stop before setting the legs"
-			elif not PARK_OUTLINE.encloses(car.road_footprint()) or car.global_basis.z.dot(FACING.z) < PARK_ALIGNMENT:
-				detail = "Center the crane on the arrow"
-			elif not PARK_STOP.has_point(_planar(car.global_position)):
-				detail = "Move closer to the center mark"
-			else:
-				park_lock = true
-				_phase = Phase.DEPLOY
-				_angle = 1.15
-				objective = "Setting the legs"
-				detail = ""
-				action_label = ""
-				play_tool("set_legs", 114, 166, LEG_TRAVEL_SECONDS, 0.19)
+			detail = _parking_issue(car)
+			if not detail.is_empty():
+				return
+			park_lock = true
+			_phase = Phase.DEPLOY
+			_angle = 1.15
+			objective = "Setting the legs"
+			action_label = ""
+			play_tool("set_legs", 114, 166, LEG_TRAVEL_SECONDS, 0.19)
 		Phase.LIFT:
 			if work_done == _units.size():
 				_phase = Phase.STOW
@@ -206,9 +214,9 @@ func _hook(tip: Vector3) -> void:
 	_fault = ""
 	detail = "Gas / Brake to swing"
 	if _unit_kinds[index] == 0:
-		_set_city_target(_recycling, RECYCLING_NAME, "Lower the old unit on the recycling pad", "DROP")
+		_set_city_target(_recycling, RECYCLING_NAME, "Lower the old unit on the recycling pad", "LOWER UNIT")
 	else:
-		_set_city_target(_base, BASE_NAME, "Lower the replacement on the base", "DROP")
+		_set_city_target(_base, BASE_NAME, "Lower the replacement on the base", "LOWER UNIT")
 	play_tool("hook_latch", 760, 142, 0.19, 0.47)
 
 

@@ -271,7 +271,7 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 			city.bus_service.next_stop_index = 1
 			game._update_metro_service(city, 0.0)
 			game._update_metro_navigation(city, 0.0)
-		elif city.active_service_mode == "free":
+		elif city.active_service_mode == "free" and not hud._metro_duty:
 			hud._metro_mode_button.pressed.emit()
 		for viewport_size in [Vector2i(1280, 800), Vector2i(1024, 768)]:
 			root.size = viewport_size
@@ -300,7 +300,7 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 				_check(hud.size == Vector2(viewport_size) and hud._metro_nav_panel.is_visible_in_tree() and hud._metro_status_panel.is_visible_in_tree() == (city.active_service_mode != "free"), "Metro HUD uses the requested size and mode panels", {"case": context})
 				if vehicle == "rally_pickup_v1":
 					_check_stop_signs(city, zh)
-				hud.set_repair_action("PANORAMA")
+				hud.set_work_action("PANORAMA")
 				hud.set_free_drive_damage(0.25)
 				_check(hud._horn_button.visible and hud._work_button.visible and hud._siren_button.visible == (vehicle == "patrol_car"), "Metro layout includes each vehicle's utility controls", {"case": context})
 				for flipped in [false, true]:
@@ -330,10 +330,14 @@ func _check_metro_live_text(hud: DrivingHud, city: City, zh: bool, context: Stri
 	var target := city.nav_target_name
 	if zh:
 		var name: String = METRO_NAMES_ZH[target]
-		target = METRO_STOPS_ZH.get(target, name) if city.active_service_mode != "taxi" else name
+		target = METRO_STOPS_ZH.get(target, name) if hud._metro_navigation.stop_names else name
 	var turn: String = DrivingHud.METRO_TURNS[hud._metro_navigation.next_turn][0]
 	_check(hud._lap.text == ("中城商業區" if zh else "MIDTOWN STRIP"), "District refreshes on Apply", {"case": context, "text": hud._lap.text})
-	_check(hud._metro_gps_button.text == _shortcut(gps, "N") and hud._metro_mode_button.text == _shortcut(METRO_UI_ZH.get(mode, mode) if zh else mode, "L"), "GPS and mode captions refresh on Apply", {"case": context})
+	var mode_matches: bool = hud._metro_navigation.mode_button_label.is_empty() if hud._metro_duty else hud._metro_mode_button.text == _shortcut(METRO_UI_ZH.get(mode, mode) if zh else mode, "L")
+	_check(hud._metro_gps_button.text == _shortcut(gps, "N") and mode_matches, "GPS and mode captions refresh on Apply", {"case": context})
+	if hud._metro_duty:
+		var objective := "前往現場" if zh else "Respond to the call"
+		_check(hud._duty_objective.text == objective, "The current patrol objective refreshes on Apply", {"case": context})
 	_check(hud._metro_target_label.text.get_slice("  ·  ", 0) == target and hud._metro_turn_text.text.begins_with((METRO_UI_ZH[turn] if zh else turn) + "  "), "GPS target and turn refresh on Apply", {"case": context})
 	if city.active_service_mode == "bus":
 		var detail := "金融中心 · 金融 ×2 · 圓環 ×2 · 公園 ×2 · 轉運 ×1 · 碼頭 ×1 · 中城 ×2 · 藝文 ×1 · 舊城 ×1" if zh else "FINANCIAL CORE · FIN ×2 · CIVIC ×2 · UPT ×2 · CENT ×1 · PIER ×1 · MID ×2 · ARTS ×1 · OLD ×1"

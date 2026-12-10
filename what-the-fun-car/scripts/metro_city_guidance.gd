@@ -48,7 +48,7 @@ func _ready() -> void:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
-	multimesh.mesh = _chevron_mesh()
+	multimesh.mesh = road_chevron_mesh()
 	multimesh.instance_count = CHEVRON_CAPACITY
 	_chevrons = MultiMeshInstance3D.new()
 	_chevrons.name = "RouteChevrons"
@@ -400,7 +400,26 @@ func _bus_highlight(parent: Node3D, node_name: String, anchor: Dictionary, mesh:
 	return frame
 
 
-func _chevron_mesh() -> Mesh:
+static func add_work_direction(bay: Node3D, depths: Array[float], color: Color) -> Node3D:
+	var direction := Node3D.new()
+	direction.name = "WorkDirection"
+	bay.add_child(direction)
+	var mesh := road_chevron_mesh()
+	var paint := mesh.surface_get_material(0).duplicate() as StandardMaterial3D
+	paint.albedo_color = color
+	for depth in depths:
+		var arrow := MeshInstance3D.new()
+		arrow.name = "Arrow"
+		arrow.mesh = mesh
+		arrow.material_override = paint
+		arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		arrow.position = Vector3(0.0, 0.045, depth)
+		arrow.scale = Vector3(1.4, 1.0, 1.4)
+		direction.add_child(arrow, true)
+	return direction
+
+
+static func road_chevron_mesh() -> Mesh:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED

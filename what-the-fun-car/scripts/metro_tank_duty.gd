@@ -6,6 +6,7 @@ const Weapons = preload("res://scripts/flight_weapons.gd")
 const CALL := ["north_ring_range_v1", "North Ring Range", "Damage two vacant buildings. Hand over."]
 const RANGE_START := Vector3(122.4, 0.76, -444.0)
 const HANDOVER := Vector3(160.4, 0.0, -437.5)
+const HANDOVER_SIZE := Vector2(5.6, 5.6)
 const TARGETS := [
 	{"center": Vector2(122.4, -411.6), "caption": "Vacant Building A"},
 	{"center": Vector2(160.4, -410.10), "caption": "Vacant Building B"},
@@ -54,7 +55,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		add_child(sign)
 		sign.global_position = building.to_global(Vector3(0.0, 4.2, -building.size.z * 0.5 - 1.0))
 		_signs.append(sign)
-	_handover_bay = make_bay_at(Transform3D(Basis(Vector3.UP, PI), HANDOVER), "", Vector2(5.6, 5.2))
+	_handover_bay = make_bay_at(Transform3D(Basis(Vector3.UP, PI), HANDOVER), "", HANDOVER_SIZE)
 	_handover_bay.hide()
 	_weapons = Weapons.new()
 	_weapons.world = track
@@ -82,8 +83,9 @@ func advance(delta: float, _car: ArcadeCar, _brake_input: float) -> void:
 
 func operate(car: ArcadeCar) -> void:
 	if work_done == _targets.size():
-		var offset := car.global_position - HANDOVER
-		if car.grounded and car.speed_kph < 1.0 and Vector2(offset.x, offset.z).length() < 2.7:
+		var offset := _handover_bay.to_local(car.global_position)
+		var marked_bay := Rect2(-HANDOVER_SIZE * 0.5, HANDOVER_SIZE)
+		if car.grounded and car.speed_kph < 1.0 and marked_bay.has_point(Vector2(offset.x, offset.z)):
 			completed = true
 			objective = "Shift complete"
 			action_label = ""

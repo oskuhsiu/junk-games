@@ -82,7 +82,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			site.build_cargo(make_bay(43, "HOIST BAY", 0, Vector2(2.9, 6.2)), CRANE_PIVOT_Z, CRANE_REACH)
 			metric_unit = "misplaced crates"
 			work_text = "0 / 2 crates landed"
-			set_target(site.bays[0], "Park facing forward in the hoist bay", "SET LEGS")
+			set_target(site.bays[0], "Park facing forward in the hoist bay", "DEPLOY LEGS")
 		"concrete_mixer":
 			var site_distances := [40.0, 74.0]
 			if shift_seed >= 0:
@@ -133,8 +133,9 @@ func operate(car: ArcadeCar) -> void:
 			_in_contact = false
 			drive_factor = 1
 			play_tool("blade_lower" if _tool_down else "blade_lift", 360 if _tool_down else 150, 105 if _tool_down else 540, 0.45)
-			action_label = "LIFT / TEST" if _tool_down else "TESTING"
+			action_label = "LIFT / TEST" if _tool_down else ""
 			if not _tool_down:
+				detail = "Testing the lane"
 				site.shuttle.position.z = 14
 				_shuttle_running = true
 		"bucket_truck":
@@ -235,6 +236,7 @@ func _advance_plow(delta: float, car: ArcadeCar) -> void:
 			_shuttle_running = false
 			completed = work_done == 2
 			stage = 2 if completed else 0
+			action_label = "" if completed else "LOWER PLOW"
 			work_text = "2 drifts banked · shuttle through" if completed else work_text
 			stop_tool()
 		return
@@ -325,7 +327,7 @@ func _operate_bucket(car: ArcadeCar) -> void:
 			detail = "Stop inside the lamp bay first"
 			return
 		park_lock = true
-		action_label = "REPAIR"
+		action_label = "REPAIR LAMP"
 		objective = "Raise the bucket to the marked height"
 		play_tool("basket_deploy", 102, 280, 0.36)
 		return
@@ -351,7 +353,7 @@ func _operate_bucket(car: ArcadeCar) -> void:
 	work_text = "%d / 2 lamps lit" % work_done
 	_repair_done = true
 	_in_contact = false
-	action_label = "STOW"
+	action_label = "STOW BUCKET"
 	objective = "Stow the bucket before driving"
 	detail = "Lamp restored"
 	play_tool("lamp_chime", 680, 1190, 0.48, 0.025)
@@ -364,7 +366,7 @@ func _advance_crane(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if work_done == 2:
 		return
 	_stow_legs = brake_input > 0.5 and _carried < 0
-	action_label = "STOW LEGS" if _stow_legs else ("DROP" if _carried >= 0 else "HOOK")
+	action_label = "STOW SUPPORTS" if _stow_legs else ("DROP" if _carried >= 0 else "HOOK")
 	if not _tool_player.playing:
 		play_tool("crane_hydraulics", 114, 166, 0.50, 0.19, true)
 	_angle = wrapf(_angle + delta * 0.64, -PI, PI)
@@ -396,7 +398,7 @@ func _operate_crane(car: ArcadeCar) -> void:
 		stop_tool()
 		completed = work_done == 2
 		if not completed:
-			set_target(site.bays[0], "Park facing forward in the hoist bay", "SET LEGS")
+			set_target(site.bays[0], "Park facing forward in the hoist bay", "DEPLOY LEGS")
 		return
 	var tip := car.work_tip_world()
 	if _carried < 0:
@@ -427,7 +429,7 @@ func _operate_crane(car: ArcadeCar) -> void:
 		detail = "Missed outline · hook the crate again"
 	_carried = -1
 	play_tool("crate_landing", 146, 46, 0.32, 0.40)
-	action_label = "STOW LEGS" if work_done == 2 else "HOOK"
+	action_label = "STOW SUPPORTS" if work_done == 2 else "HOOK"
 	objective = "Stow the outriggers" if work_done == 2 else "Catch a crate under the moving hook"
 
 

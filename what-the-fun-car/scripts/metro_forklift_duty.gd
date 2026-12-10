@@ -22,8 +22,9 @@ const WORK_HINT_DISTANCE := 4.0
 const FORK_CENTER_DEPTH := 0.42
 const FORK_HALF_SPAN := 0.425
 const PALLET_BASE_OFFSET := Equipment.PALLET_DECK_BOTTOM - 0.02
-const HEIGHT_TOLERANCE := 0.12
-const FORK_ALIGNMENT := cos(deg_to_rad(10.0))
+const INSERTION_TOLERANCE := 0.48
+const HEIGHT_TOLERANCE := 0.16
+const FORK_ALIGNMENT := cos(deg_to_rad(14.0))
 const ERROR_COLOR := Color("ff7766")
 
 enum Phase { PICKUP, CARRY, LIFT, RECOVER, WITHDRAW, HANDOVER }
@@ -89,6 +90,8 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	add_child(_fork_stop)
 	for side: float in [-1.0, 1.0]:
 		BAY_PARTS.block(_fork_stop, Vector3(side * 0.86, 0.035, 0), Vector3(0.12, 0.025, 0.92), LINE_COLOR)
+	var direction := City.Guidance.add_work_direction(_fork_stop, [0.0], LINE_COLOR)
+	direction.scale = Vector3(0.50, 1.0, 0.28)
 	_fork_stop.hide()
 	for sign: Label3D in _signs:
 		sign.font = AppLocale.body_font()
@@ -141,7 +144,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			var other := _rack_socket(1 - _pallet_index, 0)
 			if car.global_position.distance_squared_to(other.origin) < car.global_position.distance_squared_to(socket.origin):
 				socket = other
-			_fork_hint(car, socket, "Ready to raise forks", _assignment_detail())
+			_fork_hint(car, socket, "Ready to adjust forks", _assignment_detail())
 		Phase.LIFT, Phase.RECOVER:
 			var lift_input := throttle_input - brake_input
 			_fork_height = clampf(_fork_height + lift_input * delta * LIFT_RATE, 0.0, 1.0)
@@ -216,7 +219,7 @@ func _carry_to_rack(car: ArcadeCar) -> void:
 	_pose_pallet(car)
 	drive_factor = 0.72
 	detail = _assignment_detail()
-	_set_city_target(_racks[_pallet_index], RACK_LABELS[_pallet_index][_rack_levels[_pallet_index]], "Carry to the marked rack", "LIFT FORKS")
+	_set_city_target(_racks[_pallet_index], RACK_LABELS[_pallet_index][_rack_levels[_pallet_index]], "Carry to the marked rack", "CONTROL FORKS")
 
 
 func _pose_pallet(car: ArcadeCar) -> void:
@@ -267,9 +270,9 @@ func _fork_alignment_issue(car: ArcadeCar, socket: Transform3D) -> String:
 	var offset := socket.affine_inverse() * fork_center
 	if absf(offset.x) >= 0.30 or car.global_basis.z.dot(socket.basis.z) <= FORK_ALIGNMENT:
 		return "Center the forks on the opening"
-	if offset.z >= 0.32:
+	if offset.z >= INSERTION_TOLERANCE:
 		return "Move forward a little"
-	if offset.z <= -0.32:
+	if offset.z <= -INSERTION_TOLERANCE:
 		return "Reverse a little"
 	return ""
 

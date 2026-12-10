@@ -566,7 +566,8 @@ func _verify_taxi_transfers() -> bool:
 	var hailer := service.hailers[0]
 	var pickup: Vector2 = hailer.pickup.pos
 	var edge := pickup + Vector2.RIGHT * 5.5
-	service.step(0.0, edge, 8.01, true)
+	var fast_pickup := service.step(0.0, edge, 8.01, true)
+	_check(fast_pickup.get("prompt", "") == "BRAKE TO PICK UP", "A taxi inside the pickup ring receives a brake prompt above the boarding speed")
 	service.step(0.0, edge, 8.0, false)
 	service.step(0.0, edge + Vector2.RIGHT * 0.01, 8.0, true)
 	_check(service.phase == TaxiService.Phase.SEARCHING, "Taxi pickup requires ground contact, at most 8 km/h and the pickup radius")
@@ -591,7 +592,8 @@ func _verify_taxi_transfers() -> bool:
 		return false
 	var dropoff: Vector2 = hailer.destination.pos
 	var dropoff_edge := dropoff + Vector2.RIGHT * 6.5
-	service.step(0.0, dropoff_edge, 8.01, true)
+	var fast_dropoff := service.step(0.0, dropoff_edge, 8.01, true)
+	_check(fast_dropoff.get("prompt", "") == "BRAKE TO DROP OFF", "A taxi inside the drop-off ring receives a brake prompt above the transfer speed")
 	service.step(0.0, dropoff_edge, 8.0, false)
 	service.step(0.0, dropoff_edge + Vector2.RIGHT * 0.01, 8.0, true)
 	_check(service.phase == TaxiService.Phase.CARRYING, "Dropoff also requires ground contact, at most 8 km/h and the dropoff radius")
@@ -607,6 +609,13 @@ func _verify_taxi_transfers() -> bool:
 	_check(payout.get("earned_delta", 0) == hailer.base_fare + 1 and not payout.overtime and service.delivered_total == 1 \
 		and service.trip_streak == 1 and not service.is_occupied(), "Stopping again completes the full dropoff at the frozen on-time fare")
 	_check(service.step(0.4, dropoff, 0.0, true).is_empty() and service.fare_total == payout.earned_delta and service.delivered_total == 1, "Remaining at the dropoff cannot pay twice")
+	service.reset(Roads.taxi_poi_anchors())
+	hailer = service.hailers[0]
+	var curbside := pickup + pickup.direction_to(curb) * 7.0
+	service.step(0.0, curbside, 0.0, true)
+	var curbside_pickup := service.step(0.4, curbside, 0.0, true)
+	_check(curbside_pickup.get("picked_up", false) and service.active_fare == hailer,
+		"A taxi accepted for boarding on the curb side of the ring finishes the transfer at the same spot")
 	return true
 
 

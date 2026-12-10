@@ -8,9 +8,11 @@ const CURBS := [["old_market", "market_lane_t", 29.0], ["market_lane_t", "old_so
 const CURB_NAMES := ["Market Curb 1", "Market Curb 2"]
 const CURB_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
 const CURB_OFFSET := 6.15
+const BRUSH_LANE_OFFSET := 0.87
 const PATCHES_PER_CURB := 8
 const BRUSH_RADIUS := 0.36
 const LITTER_RADIUS := 0.22
+const ROAD_SIDE_COLLECTION_MARGIN := 0.40
 const PAUSE_HALF_LENGTH := 6.6
 const CROSSING_APPROACH := 24.0
 const CROSSING_SIDEWALK := 8.6
@@ -24,6 +26,7 @@ const CLEAR_COLOR := Color("adffe2")
 
 var _litter: Array[Node3D] = []
 var _litter_curbs := PackedInt32Array()
+var _work_directions: Dictionary[int, Node3D] = {}
 var _walkers: Array[Dictionary] = []
 var _crossing: Node3D
 var _crossing_sign: Label3D
@@ -37,7 +40,7 @@ var _cycle := 0.0
 
 
 static func spawn_transform() -> Transform3D:
-	return _street_pose(0, -13.0, CURB_OFFSET - 0.87, 0.76)
+	return _street_pose(0, -13.0, CURB_OFFSET - BRUSH_LANE_OFFSET, 0.76)
 
 
 static func _street_pose(curb: int, along: float, lateral: float, height: float) -> Transform3D:
@@ -56,6 +59,10 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	var assignments: Array = [0, 1] if shift_seed < 0 else CURB_ASSIGNMENTS[shift_seed % CURB_ASSIGNMENTS.size()]
 	for index: int in assignments:
 		var bay := make_bay_at(_street_pose(index, 0, CURB_OFFSET, 0.015), AppLocale.t(CURB_NAMES[index]), Vector2(1.02, 12.2))
+		var direction := City.Guidance.add_work_direction(bay, [7.4, 3.8, -3.8], LINE_COLOR)
+		direction.position.x = -BRUSH_LANE_OFFSET
+		direction.scale.x = 0.55
+		_work_directions[index] = direction
 		for step in PATCHES_PER_CURB:
 			var z := 5.25 - step * 1.5
 			var patch := site.group(bay, Vector3(sin(step * 2.4) * 0.09, 0.071, z))
@@ -103,6 +110,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		_crossing_sign.text = AppLocale.t("PAUSE WORK")
 		_crossing_sign.modulate = PAUSE_COLOR
 		_crossing_sign.show()
+		_update_work_directions()
 	if _paused:
 		_crossing_elapsed = minf(_crossing_elapsed + delta, crossing_end)
 		_pose_walkers()
@@ -110,6 +118,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			_paused = false
 			_crossing_sign.text = AppLocale.t("Crossing clear").to_upper()
 			_crossing_sign.modulate = CLEAR_COLOR
+			_update_work_directions()
 	var tip := car.work_tip_world()
 	var brush_area := Rect2(Vector2(tip.x, tip.z) - Vector2.ONE * BRUSH_RADIUS, Vector2.ONE * BRUSH_RADIUS * 2.0)
 	var in_pause_area := _paused and car.grounded and (_pause_area.intersects(car.road_footprint()) or _pause_area.intersects(brush_area))
@@ -135,8 +144,16 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	var cleaned := false
 	if car.grounded:
 		for patch in _litter:
-			var offset := tip - patch.global_position
-			if not patch.visible or absf(offset.y) > 0.14 or Vector2(offset.x, offset.z).length() > BRUSH_RADIUS + LITTER_RADIUS:
+			if not patch.visible:
+				continue
+			var patch_position := patch.global_position
+			if _paused and _pause_area.has_point(Vector2(patch_position.x, patch_position.z)):
+				continue
+			var offset := tip - patch_position
+			var reach := BRUSH_RADIUS + LITTER_RADIUS
+			if offset.dot(car.global_basis.x) < 0.0:
+				reach += ROAD_SIDE_COLLECTION_MARGIN
+			if absf(offset.y) > 0.14 or Vector2(offset.x, offset.z).length_squared() > reach * reach:
 				continue
 			patch.hide()
 			work_done += 1
@@ -194,12 +211,19 @@ func _show_next_patch() -> void:
 		if not _litter[index].visible:
 			continue
 		stage = _litter_curbs[index]
+		_update_work_directions()
 		var caption: String = CURB_NAMES[stage]
 		set_target(_litter[index], caption, "RAISE BRUSH" if _brush_down else "LOWER BRUSH")
 		(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR)
 		return
 	stage = CURBS.size()
+	_update_work_directions()
 	completed = true
 	_brush_down = false
 	action_label = ""
 	stop_tool()
+
+
+func _update_work_directions() -> void:
+	for curb: int in _work_directions:
+		_work_directions[curb].visible = curb == stage and (curb != 1 or not _paused)

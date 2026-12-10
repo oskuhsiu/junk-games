@@ -210,6 +210,8 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		if fraction >= 1.0:
 			_finish_operation(car)
 		return
+	if _vehicle_id == "refuse_truck":
+		action_label = "UNLOAD WASTE" if _load == 2 or _collected == 3 or _can_unload_waste(car) else "LIFT BIN"
 	_hint_time = maxf(0.0, _hint_time - delta)
 	if _hint_time == 0:
 		detail = _idle_detail(roundi(car.global_position.distance_to(target_position)))
@@ -279,7 +281,7 @@ func operate(car: ArcadeCar) -> void:
 		"baggage_tug":
 			_operate_cart(car)
 		"refuse_truck":
-			if _load > 0 and _aligned(car, _bays[3], 2.1, 3):
+			if _can_unload_waste(car):
 				_begin("tip load", 1.18, "Emptying at transfer")
 				play_tool("tip_load", 170, 56, 0.88, 0.62)
 			elif _collected < 3 and _aligned(car, _bays[_collected], 1.6, 2.6):
@@ -291,6 +293,10 @@ func operate(car: ArcadeCar) -> void:
 				play_tool("bin_lift", 138, 390, 0.58, 0.22)
 			else:
 				_feedback("Stop at the marked bin or transfer hopper")
+
+
+func _can_unload_waste(car: ArcadeCar) -> bool:
+	return _load > 0 and _aligned(car, _bays[3], 2.1, 3)
 
 
 func register_impact(impact: float) -> void:
@@ -471,9 +477,9 @@ func _show_order() -> void:
 		"box_truck":
 			work_text = "%d/2 consignments" % work_done
 			if stage == 0:
-				set_target(_bays[0], "Collect Sun and Wave at the loading dock", "LOAD")
+				set_target(_bays[0], "Collect Sun and Wave at the loading dock", "LOAD CARGO")
 			elif stage < 3:
-				set_target(_bays[stage], "Deliver " + Yard.MARKS[stage - 1] + " to its dock", "UNLOAD")
+				set_target(_bays[stage], "Deliver " + Yard.MARKS[stage - 1] + " to its dock", "DELIVER CARGO")
 		"flatbed_tow":
 			work_text = "%d/1 vehicle" % work_done
 			if stage < 2:
@@ -503,9 +509,9 @@ func _show_order() -> void:
 		"refuse_truck":
 			work_text = "%d/3 bins transferred" % work_done
 			if _load == 2 or _collected == 3:
-				set_target(_bays[3], "Unload at the transfer hopper", "OPERATE")
+				set_target(_bays[3], "Unload at the transfer hopper", "UNLOAD WASTE")
 			else:
-				set_target(_bays[_collected], "Collect bin %d" % (_collected + 1), "OPERATE")
+				set_target(_bays[_collected], "Collect bin %d" % (_collected + 1), "LIFT BIN")
 	completed = work_done == {"city_bus": 3, "box_truck": 2, "flatbed_tow": 1, "mail_van": _items.size(), "baggage_tug": _items.size(), "refuse_truck": 3}[_vehicle_id]
 	if completed:
 		action_label = ""

@@ -59,16 +59,31 @@ func _check_shift() -> void:
 		var route := Roads.distance_to_roads(_bay_point(index))
 		_check(route.edge.id == Roads.edge_between(stop[0], stop[1]).id and city.district_at(_bay_point(index)) == "Old Town Alleys",
 			"Stop %d uses its original Old Town road (%s)" % [index + 1, city.district_at(_bay_point(index))])
+	var directions := duty.find_children("WorkDirection", "Node3D", true, false)
+	_check(directions.size() == Refuse.STOPS.size() and directions.all(func(marking: Node3D) -> bool:
+		return marking.is_visible_in_tree() and marking.get_child_count() == 2), "Every lift and transfer bay has two visible approach arrows")
 	_press_work()
 	_check(not duty.locked and duty._collected == 0 and duty.quality == 0, "Work away from a stop leaves the equipment and counters idle")
 	if not _check(await _drive_to(0, [], false, true), "Drive from the normal spawn and park at the first bin"):
 		return
+	var bay := duty._bays[0].global_transform
+	game.car.reset_to(bay.translated_local(Vector3(-1.7, 0.76, 2.3)))
+	await _frames(25)
+	_tap(hud._work_button)
+	_check(game.car.grounded and not duty.locked and duty._collected == 0, "Work rejects a stopped truck beyond the side of the bay")
+	game.car.reset_to(bay.translated_local(Vector3(0, 0.76, 0)).rotated_local(Vector3.UP, PI))
+	await _frames(25)
+	_tap(hud._work_button)
+	_check(game.car.grounded and not duty.locked and duty._collected == 0, "Work rejects the opposite direction inside the bay")
+	game.car.reset_to(bay.translated_local(Vector3(-0.35, 0.76, 3.10)).rotated_local(Vector3.UP, deg_to_rad(31.0)))
+	await _frames(25)
 	var bin_position := duty._items[0].global_position
 	var retracted_tip := game.car.work_tip_world()
 	_press_work()
 	await _frames(45)
 	_check(duty.locked and duty.detail == "Lift and compact" and duty._items[0].global_position.y > bin_position.y + 1.05
-		and game.car.work_tip_world().distance_to(retracted_tip) > 0.35 and duty._tool_samples.has("bin_compact"), "F visibly lifts the bin and operates the compactor")
+		and game.car.work_tip_world().distance_to(retracted_tip) > 0.35 and duty._tool_samples.has("bin_compact"),
+		"F visibly lifts the bin and operates the compactor from the edge of the marked bay")
 	await _frames(65)
 	_check(duty._collected == 1 and not duty._items[0].visible and _has_progress(1, 0) and _navigation(1, [1, 2, 3]),
 		"The lifted bin counts once and Route Assist moves to bin two")

@@ -152,7 +152,7 @@ func _show_work() -> void:
 		"forklift":
 			work_text = "%d / 2 pallets" % work_done
 			if not completed:
-				set_target(bays[stage * 2], "Line up the forks with pallet %s" % ["A", "B"][stage], "PICK UP")
+				set_target(bays[stage * 2], "Line up the forks with pallet %s" % ["A", "B"][stage], "FORK PALLET")
 		"farm_tractor":
 			work_text = "%d / %d furrow cells" % [work_done, _furrows.size() * _furrow_length]
 			if not completed:
@@ -313,14 +313,14 @@ func _operate_relay(car: ArcadeCar) -> void:
 		RelayStep.STOW:
 			relay_step = RelayStep.STOWING
 			_phase_time = 1.0
-			action_label = "HAND OVER"
+			action_label = ""
 			detail = "Bucket retracting"
 		RelayStep.HANDOFF:
 			if car.speed_kph < 1.0 and _near(bays[0], car, 4.5):
 				relay_step = RelayStep.LOAD
 				stage = 1
 				work_text = "Box Truck · collect the soil"
-				set_target(bays[1], "Load the soil from the hopper", "LOAD")
+				set_target(bays[1], "Load the soil from the hopper", "LOAD SOIL")
 				handoff_requested.emit()
 				return
 			quality += 1
@@ -343,7 +343,7 @@ func _operate_relay(car: ArcadeCar) -> void:
 				relay_step = RelayStep.DELIVER
 				work_text = "Box Truck · soil aboard"
 				drive_factor = 0.74
-				set_target(bays[2], "Deliver the soil inside the outlined bay", "UNLOAD")
+				set_target(bays[2], "Deliver the soil inside the outlined bay", "UNLOAD SOIL")
 			else:
 				_load.reparent(bay)
 				_load.position = Vector3(1.8, 0.3, 2.0)
@@ -382,7 +382,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 		_fork_height = 0.12
 		car.set_work_pose(_fork_height)
 		drive_factor = 0.72
-		set_target(bays[stage * 2 + 1], "Carry %s to its %s shelf" % [["A","B"][stage], ["low","high"][stage]], "LIFT")
+		set_target(bays[stage * 2 + 1], "Carry %s to its %s shelf" % [["A","B"][stage], ["low","high"][stage]], "LIFT FORKS")
 		play_tool("fork_pickup", 198, 362, 0.23, 0.10)
 		return
 	var rack := _at_rack(car)
@@ -390,7 +390,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 		if rack == _bad_rack:
 			_bad_rack = -1
 			_fork_height = 0.12
-			set_target(bays[stage * 2 + 1], "Reposition the pallet on the marked shelf", "LIFT")
+			set_target(bays[stage * 2 + 1], "Reposition the pallet on the marked shelf", "LIFT FORKS")
 			play_tool("fork_pickup", 198, 362, 0.23, 0.10)
 		return
 	if rack < 0:
@@ -401,7 +401,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 		park_lock = true
 		_phase_time = 0.0
 		objective = "Set the pallet down when the forks reach the marked shelf"
-		action_label = "PLACE"
+		action_label = "SET DOWN"
 		play_tool("fork_lift_motor", 232, 302, 0.25, 0.09, true)
 		return
 	var correct_level := absf(_fork_height - [0.24,0.87][stage]) <= 0.14
@@ -415,7 +415,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 		var shelf := bays[rack * 2 + 1]
 		var level := 0 if _fork_height < 0.55 else 1
 		_load.global_transform = shelf.global_transform.translated_local(WORKS_SCENERY.RACK_DECKS[level])
-		set_target(shelf, "Retrieve the misplaced pallet", "PICK BACK UP")
+		set_target(shelf, "Retrieve the misplaced pallet", "RE-FORK")
 		return
 	_lifting = false
 	_placed = true

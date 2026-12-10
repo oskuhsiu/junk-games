@@ -57,6 +57,9 @@ func _run() -> void:
 		and hud._duty_progress.get_line_count() == 1, "Duty HUD shows both fires, the tank, refill and a one-line status")
 	for position: Vector3 in [Fires.START, Fires.BAY_A, Fires.BAY_B, Fires.REFILL]:
 		_check(Roads.district_at(_flatten(position)) == "Old Town Alleys", "Start, both bays and refill are in the original Old Town")
+	var direction := duty._bays[0].get_node_or_null("WorkDirection") as Node3D
+	_check(direction != null and direction.is_visible_in_tree() and (-direction.global_basis.z).dot(
+		direction.global_position.direction_to(duty._world._fire_positions[0])) > 0.95, "A ground arrow points toward the fire")
 	_press(KEY_N)
 	_check(hud._map.nav_path.is_empty() and not city.guidance._destination.visible and hud._work_button.visible, "GPS toggle keeps the pump action available")
 	_press(KEY_N)
@@ -67,11 +70,17 @@ func _run() -> void:
 	if not _check(parked and duty._parked_at(duty._bays[0], game.car) and game.distance_driven > 24.0, "Truck drives into Fire Bay A (%s)" % _point()):
 		await _finish()
 		return
+	await _place(duty._bays[0], 5.1)
 	_tap(hud._work_button)
-	_check(duty.pump_on and game.car.freeze and game.audio._pump.playing, "Touch work runs the pump and its existing sound")
+	_check(not duty.pump_on, "The pump rejects a stopped truck outside the painted bay")
+	await _place(duty._bays[0], 4.15, 0.28)
+	_tap(hud._work_button)
+	_check(duty.pump_on and game.car.freeze and game.audio._pump.playing, "Touch work starts the pump near the back of the marked bay with the cab at an angle")
 	await _frames(55)
 	_check(duty._remaining[0] < Fires.WATER_PER_FIRE and is_equal_approx(duty._water + Fires.WATER_PER_FIRE - duty._remaining[0], Fires.TANK_CAPACITY)
-		and duty._world._water[0].visible and duty._world._flames[0].visible and duty.quality == 0.0, "Aligned spray consumes water, reduces only its fire and has visible effects")
+		and duty._world._water[0].visible and duty._world._flames[0].visible and duty.quality == 0.0
+		and duty._world._water.back().global_position.distance_to(duty._world._fire_positions[0]) < 1.0,
+		"The angled spray visibly reaches and reduces the assigned fire")
 	_press(KEY_F)
 	var paused_water := duty._water
 	await _frames(20)
@@ -79,6 +88,7 @@ func _run() -> void:
 	_press(KEY_F)
 	await _frames(145)
 	_check(_out(0) and not _out(1) and duty.work_done == 1 and not duty.pump_on and _navigation_matches(Fires.BAY_NAMES[1], Fires.BAY_B), "Extinguishing A marks it out and guides to B")
+	_check(direction != null and not direction.is_visible_in_tree(), "The direction arrow clears with the fire")
 	_press(KEY_F)
 	_check(not duty.pump_on and duty._remaining[1] == Fires.WATER_PER_FIRE, "The same bay cannot extinguish the other fire")
 	parked = await _drive_to_b()
@@ -89,8 +99,9 @@ func _run() -> void:
 	await _frames(150)
 	_check(_out(0) and _out(1) and duty._refills == 0 and is_equal_approx(duty._water, 28.0)
 		and hud._work_button.text.begins_with("HAND OVER") and not game.finished, "Efficient route puts out both fires with water to spare")
+	await _place(duty._bays[1], 3.8)
 	_tap(hud._work_button)
-	_check(_result_matches(0, "Wasted  ·  0.0%"), "Handing over logs elapsed time, zero wasted water and zero refills")
+	_check(_result_matches(0, "Wasted  ·  0.0%"), "Handover inside the painted bay logs elapsed time, zero wasted water and zero refills")
 	_tap(hud._retry_button)
 	await _frames(25)
 	duty = game.duty as Fires
@@ -119,9 +130,11 @@ func _run() -> void:
 	if not _check(parked and duty._parked_at(duty._refill_bay, game.car), "Truck backs into the reachable refill bay (%s)" % _point()):
 		await _finish()
 		return
+	await _place(duty._refill_bay, 3.8)
 	_tap(hud._work_button)
 	_check(duty._refills == 1 and duty._water == Fires.TANK_CAPACITY and _out(1) and not _out(0)
-		and hud._duty_objective.text.contains("100%"), "Refilling leaves the extinguished fire cleared")
+		and hud._duty_objective.text.contains("100%"), "Refilling near the back of the marked bay leaves the extinguished fire cleared")
+	await _place(duty._refill_bay, 0.0)
 	parked = await _drive(BACK_TO_NORTH_MOUTH + APPROACH_A)
 	if not _check(parked and duty._parked_at(duty._bays[0], game.car), "Truck returns from refill to Fire Bay A (%s)" % _point()):
 		await _finish()
@@ -146,8 +159,16 @@ func _run() -> void:
 	_tap(hud._free_drive_button)
 	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
 	await _frames(18)
-	_check(game.running and game.free_drive and game.track is City and game.duty == null, "Fire Engine still enters ordinary Metro City Free Drive")
+	_check(game.running and game.free_drive and game.track is City and game.duty is Fires and game.duty.shift_seed >= 0
+		and hud._duty_panel.visible and hud._work_button.visible, "Metro Free Drive starts a generated fire call in the fire engine")
 	await _finish()
+
+
+func _place(bay: Node3D, distance: float, yaw := 0.0) -> void:
+	var pose := bay.global_transform.translated_local(Vector3(0.0, 0.76, distance))
+	pose.basis = pose.basis.rotated(Vector3.UP, yaw)
+	game.car.reset_to(pose)
+	await _frames(25)
 
 
 func _out(index: int) -> bool:

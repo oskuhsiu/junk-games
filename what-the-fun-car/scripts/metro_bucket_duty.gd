@@ -4,7 +4,8 @@ const City = preload("res://scripts/metro_city.gd")
 const CALL := ["metro_lamp_repair_v1", "Evening Light Repair", "Repair the Old Town and Transit Quarter lamps. Match each height and stow before driving."]
 const LAMP_NAMES := ["Old Town Corner", "Transit Crosswalk"]
 const LAMP_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
-const BAY_SIZE := Vector2(3.5, 8.0)
+const BAY_SIZE := Vector2(4.8, 10.4)
+const PARK_SPEED := 1.0 / 3.6
 const PARKING_HINT_RADIUS := 8.0
 const BAY_POSES := [
 	Transform3D(Basis.IDENTITY, Vector3(-433.2, 0.0, 128.4)),
@@ -23,7 +24,9 @@ func _setup_bucket_site() -> void:
 	if shift_seed >= 0:
 		_lamp_order = LAMP_ASSIGNMENTS[shift_seed % LAMP_ASSIGNMENTS.size()]
 	for index: int in _lamp_order:
-		site.bays.append(make_bay_at(BAY_POSES[index], AppLocale.t(LAMP_NAMES[index]), BAY_SIZE))
+		var bay := make_bay_at(BAY_POSES[index], AppLocale.t(LAMP_NAMES[index]), BAY_SIZE)
+		City.Guidance.add_work_direction(bay, [3.5], LINE_COLOR)
+		site.bays.append(bay)
 		site.add_faulty_lamp(city.bucket_lamps[index], self)
 	for index in BAY_POSES.size():
 		if index not in _lamp_order:
@@ -48,7 +51,7 @@ func _bucket_parking_issue(car: ArcadeCar) -> String:
 	var bay := Rect2(Vector2(center.x, center.z) - size * 0.5, size)
 	if not bay.encloses(car.road_footprint()):
 		return "Fit the truck inside the bay"
-	return "" if car.grounded and car.linear_velocity.length_squared() < 0.04 else "Stop before deploying the bucket"
+	return "" if car.grounded and car.linear_velocity.length_squared() < PARK_SPEED * PARK_SPEED else "Stop before deploying the bucket"
 
 
 func _bucket_target_height() -> float:
@@ -94,5 +97,3 @@ func _operate_bucket(car: ArcadeCar) -> void:
 	if quality > previous_quality:
 		objective = "Wrong height. Adjust and retry"
 		detail = previous_detail
-	elif _repair_done:
-		action_label = "STOW BUCKET"

@@ -54,6 +54,7 @@ func _run() -> void:
 		and duty._signs.values().has("PASSENGER DROP-OFF") and _navigation(Crane.PARK_NAME),
 		"The site uses the existing Transit Quarter terminal and the real road beside its independent rail bay")
 	_check(duty._base.visible and duty._recycling.visible and Crane.APRON.has_point(_point(old_origin)) and Crane.APRON.has_point(_point(replacement_origin))
+		and duty._parking.get_node("WorkDirection/Arrow").is_visible_in_tree()
 		and hud._duty_objective.text == "Park facing the arrow" and hud._work_button.text.begins_with("DEPLOY LEGS"),
 		"Parking direction, both equipment positions and the opening step are visible")
 	_press(KEY_F)
@@ -71,6 +72,12 @@ func _run() -> void:
 	_press(KEY_F)
 	_check(not duty.locked and not car.freeze and duty.quality == 0.0 and duty.detail == "Move closer to the center mark",
 		"Parking beyond the hook's reach asks for repositioning before the crane locks")
+	var offset_stop := Crane.PARK_CENTER + Vector2(0.48, 0.0)
+	car.reset_to(Transform3D(Crane.FACING.rotated(Vector3.UP, deg_to_rad(10.2)), Vector3(offset_stop.x, 0.76, offset_stop.y)))
+	await _frames(25)
+	_check(hud._duty_detail.text == "Ready to set the legs", "The wider outline and direction arrows show readiness at an off-center, angled pose")
+	_tap(hud._work_button)
+	_check(duty.locked and car.freeze and duty._phase == Crane.Phase.DEPLOY, "The crane can deploy when parked off the center mark within the work window")
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Crane

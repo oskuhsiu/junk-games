@@ -393,13 +393,15 @@ class TaxiService extends RefCounted:
 			hailer.excited_timer = maxf(0.0, hailer.excited_timer - delta)
 		match phase:
 			Phase.SEARCHING:
-				if grounded and speed_kph <= STOP_SPEED_KPH:
-					pending_hailer = _nearest_hailer(taxi_pos, PICKUP_RADIUS, true)
-					if pending_hailer != null:
-						phase = Phase.BOARDING
-						_transfer_elapsed = 0.0
+				var candidate := _nearest_hailer(taxi_pos, PICKUP_RADIUS, true)
+				if candidate != null:
+					if not grounded or speed_kph > STOP_SPEED_KPH:
+						return {"prompt": "BRAKE TO PICK UP"}
+					pending_hailer = candidate
+					phase = Phase.BOARDING
+					_transfer_elapsed = 0.0
 			Phase.BOARDING:
-				if not grounded or speed_kph > LEAVE_SPEED_KPH or taxi_pos.distance_to(pending_hailer.pickup.pos) > PICKUP_RADIUS + 1.0:
+				if not grounded or speed_kph > LEAVE_SPEED_KPH or _pickup_distance_squared(taxi_pos, pending_hailer) > (PICKUP_RADIUS + 1.0) ** 2:
 					phase = Phase.SEARCHING
 					pending_hailer = null
 					_transfer_elapsed = 0.0
@@ -417,7 +419,9 @@ class TaxiService extends RefCounted:
 						return {"picked_up": true, "destination_name": active_fare.destination.name, "tier": active_fare.tier}
 			Phase.CARRYING:
 				trip_remaining = maxf(0.0, trip_remaining - delta)
-				if grounded and speed_kph <= STOP_SPEED_KPH and taxi_pos.distance_to(active_fare.destination.pos) <= DROPOFF_RADIUS:
+				if taxi_pos.distance_to(active_fare.destination.pos) <= DROPOFF_RADIUS:
+					if not grounded or speed_kph > STOP_SPEED_KPH:
+						return {"prompt": "BRAKE TO DROP OFF"}
 					phase = Phase.ALIGHTING
 					_transfer_elapsed = 0.0
 			Phase.ALIGHTING:
@@ -472,13 +476,14 @@ class TaxiService extends RefCounted:
 		var nearest_distance := INF
 		var radius_squared := radius * radius
 		for hailer in hailers:
-			var distance := taxi_pos.distance_squared_to(hailer.pickup.pos)
-			if include_curb:
-				distance = minf(distance, taxi_pos.distance_squared_to(hailer.pickup.curb_pos))
+			var distance := _pickup_distance_squared(taxi_pos, hailer) if include_curb else taxi_pos.distance_squared_to(hailer.pickup.pos)
 			if distance <= radius_squared and distance < nearest_distance:
 				nearest = hailer
 				nearest_distance = distance
 		return nearest
+
+	func _pickup_distance_squared(taxi_pos: Vector2, hailer: TaxiHailer) -> float:
+		return minf(taxi_pos.distance_squared_to(hailer.pickup.pos), taxi_pos.distance_squared_to(hailer.pickup.curb_pos))
 
 	func _complete_delivery() -> Dictionary:
 		var overtime := trip_remaining <= 0.0

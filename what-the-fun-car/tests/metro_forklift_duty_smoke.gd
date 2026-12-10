@@ -69,12 +69,16 @@ func _run() -> void:
 		await _finish()
 		return
 	_check(hud._duty_detail.text == "Ready to pick up pallet" and duty._fork_stop.visible
-		and _point(duty._fork_stop.global_position).distance_to(_park_at(floor_a)) < 0.1,
-		"The painted marks indicate where aligned forks are ready to pick up the pallet")
-	_press(KEY_F)
+		and duty._fork_stop.has_node("WorkDirection/Arrow") and _point(duty._fork_stop.global_position).distance_to(_park_at(floor_a)) < 0.1,
+		"The painted marks and arrow indicate where aligned forks are ready to pick up the pallet")
+	var shallow_insertion := floor_a.translated_local(Vector3(0, 0, 1.65)).rotated_local(Vector3.UP, deg_to_rad(12.5))
+	shallow_insertion.origin.y = 0.76
+	car.reset_to(shallow_insertion)
+	await _frames(25)
+	_tap(hud._work_button)
 	await _frames(2)
 	_check(duty._phase == ForkliftDuty.Phase.CARRY and _navigation("Rack A Low") and _carrying(pallet_a),
-		"Keyboard Work picks up the original pallet and guides to Rack A Low")
+		"Touch Work picks up the original pallet with shallow, slightly angled forks and guides to Rack A Low")
 	var route_chevrons := city.guidance._chevrons
 	_check(hud._map.nav_path.size() == 2 and ForkliftDuty.APRON.has_point(hud._map.nav_path[0])
 		and route_chevrons.visible and route_chevrons.multimesh.visible_instance_count > 0
@@ -91,7 +95,7 @@ func _run() -> void:
 		and _carrying(pallet_a), "Turn through the marked loading lane carrying the original pallet to Rack B"):
 		await _finish()
 		return
-	_check(hud._duty_detail.text == "Ready to raise forks", "Aligned forks show a rack is available before Work")
+	_check(hud._duty_detail.text == "Ready to adjust forks", "Aligned forks show a rack is available before Work")
 	_tap(hud._work_button)
 	await _frames(2)
 	var lift_park := car.global_position
