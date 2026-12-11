@@ -63,10 +63,11 @@ func poll() -> void:
 	var update: Dictionary = _native.pollUpdate()
 	if not update.is_empty():
 		_apply_transport_update(update)
-	if connected:
+	while connected:
 		var packet: PackedByteArray = _native.takeCommand(_connection_id)
-		if not packet.is_empty():
-			receive_command(packet)
+		if packet.is_empty():
+			break
+		receive_command(packet)
 
 
 func _apply_transport_update(update: Dictionary) -> void:
@@ -163,11 +164,11 @@ func receive_command(packet: PackedByteArray) -> void:
 
 func publish_state(state: Protocol.HostState, force := false) -> void:
 	state.sequence = _state_sequence
-	var packet := Protocol.encode_state(state)
-	if not force and packet == _published_state:
+	if not force and Protocol.encode_state(state) == _published_state:
 		return
 	_state_sequence = (_state_sequence + 1) & 0xff
-	packet[1] = _state_sequence
+	state.sequence = _state_sequence
+	var packet := Protocol.encode_state(state)
 	_published_state = packet
 	if _native != null:
 		_native.publishState(packet)

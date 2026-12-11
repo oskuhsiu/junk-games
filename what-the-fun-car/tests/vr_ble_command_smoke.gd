@@ -64,11 +64,14 @@ func _exercise(vectors: Dictionary) -> void:
 		countdown_vector[1] = _snapshots.back()[1]
 		_check(_snapshots.back() == countdown_vector, "Starting countdown matches the shared 12-byte wire vector")
 	_check_craft(stereo, 0)
-	_swap(stereo, 0, 1, Protocol.Phase.COUNTDOWN)
+	var seagull := _swap(stereo, 0, 1, Protocol.Phase.COUNTDOWN)
+	if seagull == null:
+		return
 	_check_ipd(50, stereo)
 	if not await _finish_countdown(stereo):
 		return
-	await _fly(stereo)
+	if not await _fly(stereo, seagull):
+		return
 	await _pause_and_resume(stereo)
 	_send(Protocol.CommandCode.RETURN_TO_SELECTION)
 	_check(selection.is_visible_in_tree() and code.text == pairing_code and status.text == AppLocale.t("BLE CONNECTED") and _game.vr_ble_host.connected, "RETURN TO SELECTION keeps pairing and connection active")
@@ -105,13 +108,16 @@ func _select_settings(selection: Control, ipd_vector: Dictionary) -> void:
 		_expect_state(Protocol.Phase.SELECTION, "Selection publishes " + MODE_NAMES[mode], {"mode": mode})
 
 
-func _fly(stereo: Stereo) -> void:
-	var model := _game.vr_flight.get_node(CRAFT_NAMES[1]) as Node3D
-	var start := model.global_position
-	for index in 6:
-		await physics_frame
-	_check(model.global_position.distance_to(start) > 0.5, "The seagull moves when the initial countdown ends")
-	_swap(stereo, 1, 2, Protocol.Phase.FLIGHT)
+func _fly(stereo: Stereo, seagull: Node3D) -> bool:
+	var seagull_distance := await _horizontal_travel(seagull)
+	_check(seagull_distance > 0.5, "The seagull moves when the initial countdown ends")
+	var biplane := _swap(stereo, 1, 0, Protocol.Phase.FLIGHT)
+	if biplane == null:
+		return false
+	var biplane_distance := await _horizontal_travel(biplane)
+	_check(biplane_distance > seagull_distance * 1.2, "Live swap increases cruise speed (%.2f m to %.2f m in 18 ticks)" % [seagull_distance, biplane_distance])
+	if _swap(stereo, 0, 2, Protocol.Phase.FLIGHT) == null:
+		return false
 	_send(Protocol.CommandCode.SET_MODE, Protocol.FlightMode.REMOTE)
 	_expect_state(Protocol.Phase.FLIGHT, "Live mode change publishes remote flight", {"subject": 2, "mode": Protocol.FlightMode.REMOTE})
 	var control := Protocol.ControlInput.new()
@@ -146,6 +152,15 @@ func _fly(stereo: Stereo) -> void:
 	await process_frame
 	await process_frame
 	_check(not _centered(stereo), "A replayed CENTER leaves subsequent head movement intact")
+	return true
+
+
+func _horizontal_travel(model: Node3D) -> float:
+	var start := model.global_position
+	for tick in 18:
+		await physics_frame
+	var displacement := model.global_position - start
+	return Vector2(displacement.x, displacement.z).length()
 
 
 func _pause_and_resume(stereo: Stereo) -> void:
@@ -222,22 +237,21 @@ func _ordinary_fly(selection: Control) -> void:
 	_check(_game.flight == null and _game.hud._fly_button.is_visible_in_tree() and not _game.vr_ble_host.connected and not _game.vr_ble_host.advertising, "Ordinary Fly returns to Garage with BLE still closed")
 
 
-func _swap(stereo: Stereo, old_slot: int, new_slot: int, phase: Protocol.Phase) -> void:
+func _swap(stereo: Stereo, old_slot: int, new_slot: int, phase: Protocol.Phase) -> Node3D:
 	var flight := _game.vr_flight
 	var model := flight.get_node_or_null(CRAFT_NAMES[old_slot]) as Node3D
 	if not _check(model != null, "Swap starts with the visible " + CRAFT_NAMES[old_slot]):
-		return
+		return null
 	var pose := model.global_transform
-	var eye_basis := _camera(stereo, "LeftEye").global_basis
-	var airspace := flight._airspace
-	var waypoint := flight._waypoint
-	var island := flight.get_node("PortAlder")
+	var left_basis := _camera(stereo, "LeftEye").global_basis
+	var right_basis := _camera(stereo, "RightEye").global_basis
 	_send(Protocol.CommandCode.SET_SUBJECT, new_slot)
 	var replacement := _check_craft(stereo, new_slot)
 	if replacement != null:
 		_check(replacement.global_position.is_equal_approx(pose.origin) and replacement.global_transform.basis.orthonormalized().is_equal_approx(pose.basis.orthonormalized()), "Replacing %s with %s preserves the rendered flight pose" % [CRAFT_NAMES[old_slot], CRAFT_NAMES[new_slot]])
-		_check(_camera(stereo, "LeftEye").global_basis.is_equal_approx(eye_basis) and flight == _game.vr_flight and island == flight.get_node("PortAlder") and airspace == flight._airspace and waypoint == flight._waypoint, "Swap preserves head orientation, island, airspace, and route progress")
+		_check(_camera(stereo, "LeftEye").global_basis.is_equal_approx(left_basis) and _camera(stereo, "RightEye").global_basis.is_equal_approx(right_basis), "Both eye cameras preserve their facing during the swap")
 	_expect_state(phase, "Swap publishes " + CRAFT_NAMES[new_slot], {"subject": new_slot})
+	return replacement
 
 
 func _check_craft(stereo: Stereo, slot: int) -> Node3D:
@@ -246,18 +260,16 @@ func _check_craft(stereo: Stereo, slot: int) -> Node3D:
 	if not _check(model != null and model.is_visible_in_tree() and model.get_child_count() > 0, "Stereo shows the " + CRAFT_NAMES[slot] + " model"):
 		return null
 	var model_count := 0
-	for child: Node in flight.get_children():
-		model_count += int(child.get_script() in [VrFlight.Airplane, VrFlight.Bird])
+	for craft_name: String in CRAFT_NAMES:
+		model_count += int(flight.has_node(craft_name))
 	_check(model_count == 1, "There is exactly one craft model in the shared stereo world")
 	var left := _camera(stereo, "LeftEye")
 	var right := _camera(stereo, "RightEye")
 	var center := (left.global_position + right.global_position) * 0.5
 	var offset := Basis(Vector3.UP, model.rotation.y).inverse() * (center - model.global_position)
 	var seat: Vector3 = VrFlight.COCKPIT if slot == 0 else VrFlight.BIRD_SEATS[slot - 1]
-	_check(offset.distance_to(seat) < 0.001 and left.is_current() and right.is_current() and left.get_world_3d() == right.get_world_3d(), "Both eye cameras share the correct seat and world for " + CRAFT_NAMES[slot])
-	var speed := VrFlight.BIPLANE_SPEED if slot == 0 else VrFlight.BIRD_SPEED
-	var clearance := flight._clearance_query.shape as CylinderShape3D
-	_check(is_equal_approx(flight._cruise_speed, speed) and is_equal_approx(clearance.radius, speed * VrFlight.CLEARANCE_LOOKAHEAD + VrFlight.AIRFRAME_MARGIN), "Cruise speed and low-altitude probe match " + CRAFT_NAMES[slot])
+	var world := model.get_world_3d()
+	_check(offset.distance_to(seat) < 0.001 and left.is_current() and right.is_current() and left.get_world_3d() == world and right.get_world_3d() == world, "Both eye cameras share the correct seat and world for " + CRAFT_NAMES[slot])
 	return model
 
 

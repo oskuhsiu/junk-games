@@ -46,6 +46,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         const val PERMISSION_REQUEST = 7703
         const val CONTROL_BYTES = 16
         const val CODE_PREFIX = "WTFC-"
+        const val NOTIFICATION_RETRY_MS = 100L
         val CLIENT_CONFIG_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         val EMPTY_COMMAND = ByteArray(0)
     }
@@ -55,6 +56,8 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         var notificationsEnabled = false
         var notificationInFlight = false
         var notificationPending = false
+        var notificationRetryAvailable = false
+        var notificationRetry: Runnable? = null
     }
 
     private data class Snapshot(
@@ -156,8 +159,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
             hostState = state
             val link = snapshot.get().link ?: return@post
             if (!link.notificationsEnabled) return@post
-            link.notificationPending = true
-            link.session.notifyState(link)
+            link.session.queueStateNotification(link)
         }
     }
 
@@ -291,7 +293,10 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         val link = snapshot.get().link
         session = null
         publishStatus(status)
-        link?.commands?.clear()
+        if (link != null) {
+            link.commands.clear()
+            link.session.cancelNotificationRetry(link)
+        }
         if (previous == null) return
 
         previous.stopAdvertising()
@@ -318,7 +323,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
 
     private inner class Session(private val advertiser: BluetoothLeAdvertiser, private val serviceData: ByteArray) :
         BluetoothGattServerCallback() {
-        var server: BluetoothGattServer? = null
+        @Volatile var server: BluetoothGattServer? = null
         val stateCharacteristic = BluetoothGattCharacteristic(
             WireProtocol.hostStateUuid,
             BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_NOTIFY,
@@ -512,17 +517,27 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
 
             acknowledgeWrite(device, requestId) { link ->
                 link.notificationsEnabled = enabled
-                link.notificationPending = enabled
-                notifyState(link)
+                if (enabled) {
+                    queueStateNotification(link)
+                } else {
+                    link.notificationPending = false
+                    cancelNotificationRetry(link)
+                }
             }
         }
 
+        fun queueStateNotification(link: Link) {
+            link.notificationPending = true
+            link.notificationRetryAvailable = true
+            cancelNotificationRetry(link)
+            notifyState(link)
+        }
+
         @Suppress("DEPRECATION")
-        fun notifyState(link: Link) {
-            if (!link.notificationPending || link.notificationInFlight) return
+        private fun notifyState(link: Link) {
+            if (!link.notificationPending || link.notificationInFlight || link.notificationRetry != null) return
             val state = hostState ?: return
             val server = checkNotNull(server)
-            link.notificationPending = false
             callBluetooth {
                 link.notificationInFlight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     val status = server.notifyCharacteristicChanged(link.device, stateCharacteristic, false, state)
@@ -532,6 +547,11 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
                     server.notifyCharacteristicChanged(link.device, stateCharacteristic, false)
                 }
             }
+            if (link.notificationInFlight) {
+                link.notificationPending = false
+            } else {
+                scheduleNotificationRetry(link)
+            }
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
@@ -539,8 +559,31 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
                 val link = acceptedLink(device) ?: return@post
                 if (!link.notificationInFlight) return@post
                 link.notificationInFlight = false
-                notifyState(link)
+                if (!link.notificationsEnabled) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS && !link.notificationPending) {
+                    link.notificationPending = true
+                    scheduleNotificationRetry(link)
+                } else {
+                    notifyState(link)
+                }
             }
+        }
+
+        private fun scheduleNotificationRetry(link: Link) {
+            if (!link.notificationRetryAvailable) return
+            link.notificationRetryAvailable = false
+            val retry = Runnable {
+                link.notificationRetry = null
+                if (acceptedLink(link.device) === link && link.notificationsEnabled) notifyState(link)
+            }
+            link.notificationRetry = retry
+            main.postDelayed(retry, NOTIFICATION_RETRY_MS)
+        }
+
+        fun cancelNotificationRetry(link: Link) {
+            val retry = link.notificationRetry ?: return
+            main.removeCallbacks(retry)
+            link.notificationRetry = null
         }
 
         override fun onExecuteWrite(device: BluetoothDevice, requestId: Int, execute: Boolean) {
@@ -567,12 +610,15 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         }
 
         private fun acknowledgeWrite(device: BluetoothDevice, requestId: Int, accept: (Link) -> Unit) {
-            main.post {
-                val link = acceptedLink(device)
-                if (link == null) {
-                    respond(device, requestId, BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION)
-                } else if (respond(device, requestId, BluetoothGatt.GATT_SUCCESS)) {
-                    accept(link)
+            val link = acceptedLink(device)
+            if (link == null) {
+                respond(device, requestId, BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION)
+                return
+            }
+            synchronized(link) {
+                if (acceptedLink(device) !== link || !respond(device, requestId, BluetoothGatt.GATT_SUCCESS)) return
+                main.post {
+                    if (acceptedLink(device) === link) accept(link)
                 }
             }
         }

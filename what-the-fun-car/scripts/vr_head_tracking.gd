@@ -12,6 +12,7 @@ var has_motion := false
 var _orientation := Quaternion.IDENTITY
 var _motion_pose := Vector3.ZERO
 var _gravity_aligned := false
+var _gyroscope_observed := false
 var _center := Vector2.ZERO
 
 
@@ -29,9 +30,11 @@ func update_motion(gyroscope: Vector3, gravity: Vector3, delta: float, ipad_basi
 		gravity = MotionControls.ipad_screen_vector(gravity)
 	var speed := gyroscope.length()
 	if not is_zero_approx(speed):
+		_gyroscope_observed = true
 		_orientation = (_orientation * Quaternion(gyroscope / speed, speed * delta)).normalized()
-	has_motion = gravity.length_squared() > 1.0
-	if has_motion:
+	var gravity_available := gravity.length_squared() > 1.0
+	has_motion = _gyroscope_observed and gravity_available
+	if gravity_available:
 		var measured_down := _orientation * gravity.normalized()
 		var correction := Quaternion(measured_down, Vector3.DOWN)
 		var weight := 1.0 - exp(-GRAVITY_CORRECTION_RATE * delta) if _gravity_aligned else 1.0

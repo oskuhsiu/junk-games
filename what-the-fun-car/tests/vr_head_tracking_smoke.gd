@@ -13,6 +13,7 @@ func _initialize() -> void:
 	_android_landscape(270, Vector3.RIGHT, [Vector3.UP, Vector3.LEFT, Vector3.BACK])
 	_ipad_landscape()
 	_desktop()
+	_motion_availability()
 	print("VR sensor frames: %d checks, %d failures" % [_checks, _failures])
 	quit(int(_failures > 0))
 
@@ -71,6 +72,19 @@ func _desktop() -> void:
 		"Desktop drag looks up and right without roll")
 	tracking.recenter()
 	_check(tracking.angles.is_zero_approx(), "Desktop recenter clears the simulated look")
+
+
+func _motion_availability() -> void:
+	var tracking := Tracking.new()
+	var gravity := Vector3.DOWN * 9.81
+	tracking.update_motion(Vector3.ZERO, gravity, DT)
+	_check(not tracking.has_motion, "Gravity alone does not report working head motion")
+	tracking.update_motion(Vector3.UP * SPEED, gravity, DT)
+	_check(tracking.has_motion, "Observed gyroscope and available gravity report head motion")
+	tracking.update_motion(Vector3.ZERO, gravity, DT)
+	_check(tracking.has_motion, "Working head motion remains reported while the gyroscope is stationary")
+	tracking.update_motion(Vector3.UP * SPEED, Vector3.ZERO, DT)
+	_check(not tracking.has_motion, "Missing gravity clears the head motion report")
 
 
 func _check(condition: bool, label: String) -> void:
