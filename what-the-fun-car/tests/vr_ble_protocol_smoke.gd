@@ -84,12 +84,12 @@ func _read_vector(row: Variant, size: int, keys: Array, path: String) -> PackedB
 			wire = hex.hex_decode()
 		for key: String in keys:
 			var value: Variant = row.get(key)
-			if not (value is int or value is float):
+			if not (value is int or (value is float and is_finite(value) and value == floorf(value))):
 				wire.clear()
 				break
 	if wire.size() == size:
 		return wire
-	push_error("Expected a %d-byte vector with numeric fields in %s" % [size, path])
+	push_error("Expected a %d-byte vector with integer fields in %s" % [size, path])
 	quit(1)
 	return PackedByteArray()
 
