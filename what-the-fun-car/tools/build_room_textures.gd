@@ -1,11 +1,22 @@
-extends RefCounted
+extends SceneTree
 
-static var _cache: Dictionary[String, ImageTexture] = {}
+const OUTPUT := "res://assets/room"
 
 
-static func striped_rug() -> ImageTexture:
-	if _cache.has("rug"):
-		return _cache["rug"]
+func _initialize() -> void:
+	var result := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUTPUT))
+	assert(result == OK)
+	for generate: Callable in [striped_rug, patchwork_quilt, maple_ruler, corrugated_arch, book_pages, wall_plaster]:
+		var image: Image = generate.call()
+		var error := image.save_png(OUTPUT.path_join(generate.get_method() + ".png"))
+		if error != OK:
+			push_error(error_string(error))
+			quit(1)
+			return
+	quit()
+
+
+static func striped_rug() -> Image:
 	var width := 512
 	var height := 512
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
@@ -59,15 +70,10 @@ static func striped_rug() -> ImageTexture:
 				clampf(color.b * shade, 0.0, 1.0),
 				1.0
 			))
-	image.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(image)
-	_cache["rug"] = tex
-	return tex
+	return image
 
 
-static func patchwork_quilt() -> ImageTexture:
-	if _cache.has("quilt"):
-		return _cache["quilt"]
+static func patchwork_quilt() -> Image:
 	var size := 512
 	var cells := 8
 	var cell_px := size / cells
@@ -95,15 +101,10 @@ static func patchwork_quilt() -> ImageTexture:
 			elif stitch:
 				c = c.lightened(0.18)
 			image.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0))
-	image.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(image)
-	_cache["quilt"] = tex
-	return tex
+	return image
 
 
-static func maple_ruler() -> ImageTexture:
-	if _cache.has("ruler"):
-		return _cache["ruler"]
+static func maple_ruler() -> Image:
 	var width := 512
 	var height := 1024
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
@@ -134,15 +135,10 @@ static func maple_ruler() -> ImageTexture:
 			for dx in range(10, 10 + tick_len):
 				image.set_pixel(dx, py, ink)
 				image.set_pixel(width - 1 - dx, py, ink)
-	image.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(image)
-	_cache["ruler"] = tex
-	return tex
+	return image
 
 
-static func corrugated_arch() -> ImageTexture:
-	if _cache.has("arch"):
-		return _cache["arch"]
+static func corrugated_arch() -> Image:
 	var width := 256
 	var height := 256
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
@@ -154,15 +150,10 @@ static func corrugated_arch() -> ImageTexture:
 			var fiber := fposmod(sin(float(x) * 19.3 + float(y) * 91.7) * 29173.1, 1.0)
 			var c := kraft_dark.lerp(kraft_light, flute * 0.72 + 0.20) * (0.95 + fiber * 0.08)
 			image.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0))
-	image.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(image)
-	_cache["arch"] = tex
-	return tex
+	return image
 
 
-static func book_pages() -> ImageTexture:
-	if _cache.has("pages"):
-		return _cache["pages"]
+static func book_pages() -> Image:
 	var width := 64
 	var height := 256
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
@@ -175,15 +166,10 @@ static func book_pages() -> ImageTexture:
 			var edge := 1.0 - 0.08 * sin(float(x) / float(width) * PI)
 			var c := base * edge
 			image.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0))
-	image.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(image)
-	_cache["pages"] = tex
-	return tex
+	return image
 
 
-static func wall_plaster() -> ImageTexture:
-	if _cache.has("wall"):
-		return _cache["wall"]
+static func wall_plaster() -> Image:
 	var size := 256
 	var image := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
 	var warm_cream := Color("e5d3b3")
@@ -194,7 +180,4 @@ static func wall_plaster() -> ImageTexture:
 			var speckle := fposmod(sin(float(x) * 41.2 + float(y) * 73.9) * 17291.3, 1.0)
 			var c := stripe.lerp(warm_cream, band * 0.65 + 0.35) * (0.98 + speckle * 0.03)
 			image.set_pixel(x, y, Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0))
-	image.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(image)
-	_cache["wall"] = tex
-	return tex
+	return image

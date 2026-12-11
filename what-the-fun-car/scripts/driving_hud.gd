@@ -121,6 +121,7 @@ class CourseMap extends Control:
 	var streets: Array = []
 	var shore := PackedVector2Array()
 	var street_lines: Array[PackedVector2Array] = []
+	var straight_streets := PackedVector2Array()
 	var island := PackedVector2Array()
 	var ground_tint := Color("577e72")
 	var heading := Vector2.UP
@@ -165,6 +166,7 @@ class CourseMap extends Control:
 			route_line.append(_map_point(point))
 		island.clear()
 		street_lines.clear()
+		straight_streets.clear()
 		for point: Vector2 in shore:
 			island.append(_map_point(point))
 		for street: Array in streets:
@@ -172,6 +174,8 @@ class CourseMap extends Control:
 			for point: Vector2 in street:
 				line.append(_map_point(point))
 			street_lines.append(line)
+			if line.size() == 2:
+				straight_streets.append_array(line)
 		queue_redraw()
 
 	func _map_point(point: Vector2) -> Vector2:
@@ -211,8 +215,11 @@ class CourseMap extends Control:
 			if island.size() > 2:
 				draw_polyline(island, Color(TEAL, 0.35), 3.0, true)
 			draw_colored_polygon(island, ground_tint)
+			if not straight_streets.is_empty():
+				draw_multiline(straight_streets, CREAM, 1.7, true)
 			for line: PackedVector2Array in street_lines:
-				draw_polyline(line, CREAM, 1.7, true)
+				if line.size() > 2:
+					draw_polyline(line, CREAM, 1.7, true)
 			_draw_navigation()
 		else:
 			if route_line.size() < 2:

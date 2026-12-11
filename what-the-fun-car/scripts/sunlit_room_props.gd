@@ -1,6 +1,5 @@
 extends RefCounted
 
-const Textures = preload("res://scripts/sunlit_room_textures.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
 const DestructibleProp = preload("res://scripts/destructible_prop.gd")
 const TITLE_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
@@ -34,6 +33,7 @@ const DARK_CABLE := Color("2d2624")
 
 var _root: PortAlder
 var _materials: Dictionary[String, StandardMaterial3D] = {}
+var _opaque_groups: Dictionary[Array, Array] = {}
 
 
 func build(root: PortAlder) -> void:
@@ -46,6 +46,27 @@ func build(root: PortAlder) -> void:
 	_build_book_mountain()
 	_build_under_desk_valley()
 	_build_south_wall_corner()
+	_batch_opaque_meshes()
+
+
+func _batch_opaque_meshes() -> void:
+	for key in _opaque_groups:
+		var parts := _opaque_groups[key]
+		if parts.size() < 2:
+			continue
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for part: MeshInstance3D in parts:
+			surface.append_from(part.mesh, 0, part.transform)
+			part.hide()
+		var parent: Node3D = key[0]
+		var batch := MeshInstance3D.new()
+		batch.name = "OpaqueDetails"
+		batch.mesh = surface.commit()
+		batch.material_override = key[1]
+		batch.cast_shadow = key[2]
+		parent.add_child(batch, true)
+	_opaque_groups.clear()
 
 
 func _destructible(parent: Node3D, node_name: String, pos: Vector3, footprint: Vector2, strength: float, paint: Color, hit_cue := &"crate_hit", break_cue := &"crate_break") -> DestructibleProp:
@@ -95,6 +116,11 @@ func _add_mesh(parent: Node3D, node_name: String, mesh: Mesh, material: Material
 	if not cast_shadow:
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(inst)
+	if material is BaseMaterial3D and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and pose.basis.get_scale().is_equal_approx(Vector3.ONE):
+		var key := [parent, material, inst.cast_shadow]
+		if not _opaque_groups.has(key):
+			_opaque_groups[key] = []
+		_opaque_groups[key].append(inst)
 	return inst
 
 
@@ -169,8 +195,8 @@ func _build_room_shell() -> void:
 	var shell := Node3D.new()
 	shell.name = "RoomShell"
 	_root.add_child(shell)
-	var wall_mat := _textured_mat("wall_plaster", Textures.wall_plaster(), Vector3(12, 4, 1), 0.94)
-	var wall_short_mat := _textured_mat("wall_plaster_short", Textures.wall_plaster(), Vector3(10, 4, 1), 0.94)
+	var wall_mat := _textured_mat("wall_plaster", load("res://assets/room/wall_plaster.png"), Vector3(12, 4, 1), 0.94)
+	var wall_short_mat := _textured_mat("wall_plaster_short", load("res://assets/room/wall_plaster.png"), Vector3(10, 4, 1), 0.94)
 	var baseboard := _mat("baseboard", OAK_DARK, 0.82)
 	var trim := _mat("trim", OAK_TRIM, 0.78)
 	var casing := _mat("window_casing", CREAM, 0.84)
@@ -417,8 +443,8 @@ func _build_patchwork_quilt() -> void:
 	var quilt := Node3D.new()
 	quilt.name = "PatchworkQuilt"
 	_root.add_child(quilt)
-	var quilt_mat := _textured_mat("quilt_wall", Textures.patchwork_quilt(), Vector3(4.5, 2.2, 1.0), 0.93)
-	var roll_mat := _textured_mat("quilt_roll", Textures.patchwork_quilt(), Vector3(5.0, 1.2, 1.0), 0.92)
+	var quilt_mat := _textured_mat("quilt_wall", load("res://assets/room/patchwork_quilt.png"), Vector3(4.5, 2.2, 1.0), 0.93)
+	var roll_mat := _textured_mat("quilt_roll", load("res://assets/room/patchwork_quilt.png"), Vector3(5.0, 1.2, 1.0), 0.92)
 	_add_box(quilt, "QuiltWallDrape", Vector3(1.8, 68.0, 154.0), Vector3(-HALF_X + 1.4, 42.0, 0.0), quilt_mat, Vector3.ZERO, false, false, false)
 	_add_cylinder(quilt, "QuiltBolster", 4.6, 4.6, 154.0, Vector3(-HALF_X + 5.6, 4.6, 0.0), roll_mat, Vector3(PI * 0.5, 0.0, 0.0), 24, true, true)
 	var spiral_mat := _mat("quilt_end", Color("ebd9b7"), 0.92)
@@ -430,7 +456,7 @@ func _build_carpet_meadow() -> void:
 	var meadow := Node3D.new()
 	meadow.name = "CarpetMeadow"
 	_root.add_child(meadow)
-	var rug_mat := _textured_mat("striped_rug", Textures.striped_rug(), Vector3(1.0, 1.0, 1.0), 0.96)
+	var rug_mat := _textured_mat("striped_rug", load("res://assets/room/striped_rug.png"), Vector3(1.0, 1.0, 1.0), 0.96)
 	_add_box(meadow, "StripedRug", Vector3(92.0, 0.07, 98.0), Vector3(-74.0, 0.035, 5.0), rug_mat, Vector3.ZERO, false, false, false)
 
 	_build_arch_tunnel(meadow, Vector3(-66.0, 0.0, 8.0), 17.6, 8.8, 22.0)
@@ -462,7 +488,7 @@ func _build_carpet_meadow() -> void:
 
 func _build_arch_tunnel(parent: Node3D, center: Vector3, span: float, height: float, length: float) -> void:
 	var tunnel := _destructible(parent, "CardboardArchTunnel", center, Vector2(span, length), 18000.0, Color("b98654"), &"wall_hit", &"wall_collapse").intact_visual
-	var outer_mat := _textured_mat("arch_outer", Textures.corrugated_arch(), Vector3(1.0, 1.8, 1.0), 0.90)
+	var outer_mat := _textured_mat("arch_outer", load("res://assets/room/corrugated_arch.png"), Vector3(1.0, 1.8, 1.0), 0.90)
 	var segments := 16
 	var thickness := 0.85
 	var rx := span * 0.5
@@ -674,7 +700,7 @@ func _build_giant_book(parent: Node3D, node_name: String, base_pos: Vector3, siz
 	holder.rotation.y = yaw
 	var cover := _mat("book_" + cover_color.to_html(), cover_color, 0.80)
 	var gold_inlay := _mat("book_gold", GOLD, 0.45, 0.35)
-	var pages := _textured_mat("book_pages", Textures.book_pages(), Vector3(1.0, 2.0, 1.0), 0.92)
+	var pages := _textured_mat("book_pages", load("res://assets/room/book_pages.png"), Vector3(1.0, 2.0, 1.0), 0.92)
 	var board_t := 0.38
 	var spine_w := 1.4
 
@@ -716,7 +742,7 @@ func _build_ruler_ramp(parent: Node3D, node_name: String, bottom_edge: Vector3, 
 	var pose := Transform3D(ramp_basis, mid)
 	var shifted_pose := pose * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.45))
 
-	var ruler_mat := _textured_mat("maple_ruler", Textures.maple_ruler(), Vector3(1.0, 1.0, 1.0), 0.88)
+	var ruler_mat := _textured_mat("maple_ruler", load("res://assets/room/maple_ruler.png"), Vector3(1.0, 1.0, 1.0), 0.88)
 	var body_mat := _mat("ruler_body", Color("d5a764"), 0.88)
 	var rail_mat := _mat("ruler_rail", Color("b86f3c"), 0.72)
 	var post_mat := _mat("ruler_post", OAK_DARK, 0.78)

@@ -23,6 +23,12 @@ const IMPACT_BURST_LIMIT := 8
 const FLASH_LIMIT := 8
 const BREAK_THRESHOLDS := {"cone": 4400.0, "sign": 6600.0, "tire": 8800.0, "crate": 13200.0, "drum": 16500.0}
 const PROP_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
+const ORCHARD_WEST := -275.0
+const ORCHARD_EAST := -65.0
+const ORCHARD_HALF_DEPTH := 108.0
+const ORCHARD_RELIEF_AREA := Rect2(ORCHARD_WEST, -ORCHARD_HALF_DEPTH, ORCHARD_EAST - ORCHARD_WEST, 2.0 * ORCHARD_HALF_DEPTH)
+const JUNCTION_CELL_SIZE := 64.0
+const EDGE_PAINT_CLEARANCE := 5.0
 const CROSSINGS := [
 	Rect2(-8, -15.8, 16, 3.6), Rect2(-8, 12.2, 16, 3.6),
 	Rect2(-15.8, -8.5, 3.6, 17), Rect2(12.2, -8.5, 3.6, 17),
@@ -407,10 +413,11 @@ var repair_bay_open := false
 var for_flight := false
 var for_vehicle_flight := false
 var _orchard_lots: Array[Dictionary] = []
-var _terrain := Terrain.new(_elevation)
+var _terrain := Terrain.new(_elevation, [ORCHARD_RELIEF_AREA, Gully.CUT_AREA, Ridge.RELIEF_AREA])
 var _route_districts: Array[Dictionary] = []
 var _streets: Array[Dictionary] = []
-var _prop_meshes: Dictionary[String, ArrayMesh] = {}
+var _junction_cells: Dictionary[Vector2i, Array] = {}
+static var _prop_meshes: Dictionary[String, ArrayMesh] = {}
 var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
 var _crash_chip_meshes: Dictionary[Color, ArrayMesh] = {}
 var _crash_bursts: Array[CrashChips] = []
@@ -437,7 +444,7 @@ func _ready() -> void:
 		var rotation := Vector2.from_angle(lot.yaw).abs()
 		var footprint := Vector2(size.x * rotation.x + size.z * rotation.y, size.z * rotation.x + size.x * rotation.y)
 		var pad := Rect2(center - footprint * 0.5, footprint).grow(Terrain.STEP)
-		if pad.grow(9.0).intersects(Rect2(-275, -108, 210, 216)):
+		if pad.grow(9.0).intersects(ORCHARD_RELIEF_AREA):
 			_orchard_lots.append({"pad": pad, "height": _orchard_height(center)})
 	_build_island()
 	_build_streets()
@@ -514,9 +521,9 @@ func district_at(point: Vector2) -> String:
 
 
 func _orchard_height(point: Vector2) -> float:
-	var rise := smoothstep(65.0, 178.0, -point.x) * (1.0 - smoothstep(197.0, 275.0, -point.x))
+	var rise := smoothstep(-ORCHARD_EAST, 178.0, -point.x) * (1.0 - smoothstep(197.0, -ORCHARD_WEST, -point.x))
 	var driveway := (1.0 - smoothstep(-236.0, -211.0, point.x)) * smoothstep(11.0, 21.0, point.y) * (1.0 - smoothstep(46.0, 66.0, point.y))
-	return 15.0 * rise * (1.0 - smoothstep(32.0, 108.0, absf(point.y))) * (1.0 - driveway)
+	return 15.0 * rise * (1.0 - smoothstep(32.0, ORCHARD_HALF_DEPTH, absf(point.y))) * (1.0 - driveway)
 
 
 func _elevation(point: Vector2) -> float:
@@ -618,7 +625,19 @@ func _build_streets() -> void:
 		var points := PackedVector2Array(Layout.STREETS[street_index])
 		var width: float = Layout.street_width(street_index)
 		for index in range(points.size() - 1):
-			_streets.append({"a": points[index], "b": points[index + 1], "width": width, "street": street_index})
+			var a := points[index]
+			var b := points[index + 1]
+			var segment := {"a": a, "b": b, "width": width, "street": street_index}
+			_streets.append(segment)
+			var bounds := Rect2(a, Vector2.ZERO).expand(b).grow(width * 0.5 + EDGE_PAINT_CLEARANCE)
+			var first := Vector2i((bounds.position / JUNCTION_CELL_SIZE).floor())
+			var last := Vector2i((bounds.end / JUNCTION_CELL_SIZE).floor())
+			for z in range(first.y, last.y + 1):
+				for x in range(first.x, last.x + 1):
+					var cell := Vector2i(x, z)
+					if not _junction_cells.has(cell):
+						_junction_cells[cell] = []
+					_junction_cells[cell].append(segment)
 		_stroke(points, width + 2.6, -0.015, shoulders, shoulder_normals)
 		_stroke(points, width, 0.006, pavement, pavement_normals)
 	for district: String in ["Cannery Wash", "Cape Lookout"]:
@@ -659,7 +678,7 @@ func _build_streets() -> void:
 				_line_mark(centre, forward, 3.2, 0.15, centre_vertices, centre_normals)
 			for direction: float in [-1.0, 1.0]:
 				var edge := centre + side * direction * (float(segment.width) * 0.5 - 0.42)
-				if _clear_of_junction(edge, segment.street, 5.0):
+				if _clear_of_junction(edge, segment.street, EDGE_PAINT_CLEARANCE):
 					_line_mark(edge, forward, 7.6, 0.11, edge_vertices, edge_normals)
 			distance += 10.0
 	_mesh("PortAlderCentreDashes", centre_vertices, centre_normals, _ground_material("alder_gold_paint", GOLD, 1))
@@ -682,10 +701,12 @@ func _stroke(points: PackedVector2Array, width: float, height: float, vertices: 
 
 
 func _clear_of_junction(point: Vector2, street: int, clearance: float) -> bool:
+	assert(clearance <= EDGE_PAINT_CLEARANCE)
 	for crossing: Rect2 in CROSSINGS:
 		if crossing.grow(4.0).has_point(point):
 			return false
-	for segment: Dictionary in _streets:
+	var cell := Vector2i((point / JUNCTION_CELL_SIZE).floor())
+	for segment: Dictionary in _junction_cells.get(cell, []):
 		if segment.street == street:
 			continue
 		var nearest := Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b)
@@ -885,7 +906,10 @@ func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
 	material.friction = 0.65
 	material.bounce = 0.08
 	for kind: String in ["cone", "crate", "drum", "sign", "tire"]:
-		_prop_meshes[kind] = _cargo_mesh(kind)
+		if not _prop_meshes.has(kind):
+			var geometry := ImporterMesh.from_mesh(_cargo_mesh(kind))
+			geometry.generate_lods(25.0, 25.0, [])
+			_prop_meshes[kind] = geometry.get_mesh()
 		var shape: Shape3D
 		var center := Vector3.ZERO
 		var orientation := Basis.IDENTITY
@@ -977,6 +1001,7 @@ func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
 		batch.name = "RoadProps_" + key
 		batch.position = Vector3((chunk.cell.x + 0.5) * PROP_CHUNK_SIZE, 0, (chunk.cell.y + 0.5) * PROP_CHUNK_SIZE)
 		batch.multimesh = instances
+		batch.lod_bias = 4.0
 		batch.visibility_range_end = PROP_DRAW_DISTANCE
 		add_child(batch)
 		var bounds := AABB()
@@ -1008,6 +1033,7 @@ func reset_road_props() -> void:
 		var bounds := _prop_batch_starts[batch]
 		batch.multimesh.custom_aabb = bounds
 		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
+		batch.lod_bias = 4.0
 		batch.visibility_range_end = PROP_DRAW_DISTANCE + radius
 	road_objects_reset.emit()
 
@@ -1203,6 +1229,7 @@ func _cargo_mesh(kind: String) -> ArrayMesh:
 				sleeve.bottom_radius = radii[index]
 				sleeve.top_radius = radii[index + 1]
 				sleeve.radial_segments = 10
+				sleeve.rings = 0
 				_prop_geometry(builder, sleeve, Transform3D(Basis.IDENTITY, Vector3(0, (edges[index + 1] + edges[index]) * 0.5, 0)), PAINT if index == 1 else Color("ff7838"))
 		"crate":
 			_prop_part(builder, "box", Vector3(1.18, 0.11, 1.18), Vector3(0, -0.51, 0), wood)
@@ -1269,6 +1296,7 @@ func _prop_part(builder: SurfaceTool, kind: String, size_value: Vector3, point: 
 			var cylinder := CylinderMesh.new()
 			cylinder.height = 1.0
 			cylinder.radial_segments = 12
+			cylinder.rings = 0
 			primitive = cylinder
 		"sphere":
 			var sphere := SphereMesh.new()

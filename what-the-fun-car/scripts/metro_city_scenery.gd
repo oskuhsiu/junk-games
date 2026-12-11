@@ -27,16 +27,18 @@ const LEAF := Color("46794f")
 const LEAF_LIGHT := Color("62945e")
 const WOOD := Color("7d5b42")
 const CURB := Color("9f9b90")
+const CURB_STONE := Color("c4bba9")
 const GLASS := Color("335a69")
 const REPAIR_PAVEMENT := Rect2(-11.0, 0.0, 22.0, Layout.REPAIR_BAY.end.y + 1.0)
 const BUCKET_LAMP_EDGES := ["ring_w_old__ring_w_civic", "transit_outer_w__transit_park"]
 const BUCKET_LAMP_SAMPLES := [0, 2]
 const BUCKET_LAMP_REACH := 4.6
+const SCENERY_CELL_SIZE := 256.0
 
 var bucket_lamps: Array[MeshInstance3D] = []
 var _root: Node3D
 var _materials: Dictionary[String, StandardMaterial3D] = {}
-var _color_batches: Dictionary[String, Dictionary] = {}
+var _color_batches: Dictionary[Vector2i, Dictionary] = {}
 var _facade_batches: Array[Dictionary] = []
 var _drawing_building: BreakableBuilding
 var _building_frame := Transform3D.IDENTITY
@@ -383,6 +385,12 @@ func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMater
 			var hull_size := size + Vector3.UP * 0.5
 			_add_building_hull(body, hull_size, hull_size.y * 0.5)
 			buildings_root.add_child(body)
+			var volume := BoxOccluder3D.new()
+			volume.size = size * 0.98
+			var occluder := OccluderInstance3D.new()
+			occluder.occluder = volume
+			occluder.position = Vector3.UP * size.y * 0.5
+			body.add_child(occluder)
 
 			_batch_box("podium_%d" % style, base_tint, Vector3(center.x, podium_h * 0.5, center.y), Vector3(size.x + 0.14, podium_h, size.z + 0.14))
 			_batch_box("cornice", Color("c4bba8"), Vector3(center.x, podium_h, center.y), Vector3(size.x + 0.42, 0.34, size.z + 0.42))
@@ -602,9 +610,9 @@ func _build_skybridge(material: StandardMaterial3D) -> DestructibleProp:
 func _build_metro_plaza() -> void:
 	var c := Layout.PLAZA_LOOKOUT
 	_batch_box("plaza_tile", Color("b8b0a0"), Vector3(c.x, 0.11, c.z), Vector3(36.0, 0.06, 36.0))
-	_batch_cyl("curb", Color("c4bba9"), Vector3(c.x, 0.45, c.z), Vector3(9.4, 0.72, 9.4))
+	_batch_cyl("curb", CURB_STONE, Vector3(c.x, 0.45, c.z), Vector3(9.4, 0.72, 9.4))
 	_batch_cyl("fountain_water", Color("3f9da8"), Vector3(c.x, 0.74, c.z), Vector3(8.0, 0.24, 8.0))
-	_batch_cyl("curb", Color("d2c9b8"), Vector3(c.x, 1.65, c.z), Vector3(2.8, 2.2, 2.8))
+	_batch_cyl("curb", CURB_STONE, Vector3(c.x, 1.65, c.z), Vector3(2.8, 2.2, 2.8))
 	_batch_cyl("fountain_jet", Color("a8eef2"), Vector3(c.x, 3.2, c.z), Vector3(0.65, 2.6, 0.65), true)
 
 	var body := StaticBody3D.new()
@@ -706,7 +714,7 @@ func _build_civic_circle() -> void:
 	_add_ground_polygon(island, outline, 0.13, 5.0)
 	_commit_batch(monument, "CivicIslandPlaza", island, _mat("civic_stone", Color("b6af9e")), false)
 	for i in range(outline.size()):
-		_batch_line("curb", CURB, outline[i], outline[(i + 1) % outline.size()], 0.16, 0.42, 0.22)
+		_batch_line("curb", CURB_STONE, outline[i], outline[(i + 1) % outline.size()], 0.16, 0.42, 0.22)
 	var origin := Vector3(center.x, 0.0, center.y)
 	_batch_cyl("civic_stone", Color("d5ccba"), origin + Vector3.UP * 0.5, Vector3(20.0, 0.85, 20.0))
 	_batch_cyl("fountain_water", Color("3f9da8"), origin + Vector3.UP * 0.97, Vector3(17.8, 0.13, 17.8))
@@ -1269,7 +1277,7 @@ func _build_perimeter_barriers() -> void:
 
 
 func _add_road_barrier(parent: Node3D, pos: Vector3, size: Vector3) -> void:
-	_batch_box("curb", CURB, pos, size)
+	_batch_box("curb", CURB_STONE, pos, size)
 	var stripes := maxi(4, int(maxf(size.x, size.z) / 2.2))
 	var along_x := size.x > size.z
 	for i in range(stripes):
@@ -1299,16 +1307,28 @@ func _batch_cyl(key: String, color: Color, center: Vector3, size: Vector3, emiss
 
 func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, emissive: bool) -> void:
 	xform = _building_frame * xform
-	var batch_key := key + ("_em" if emissive else "")
-	if not _color_batches.has(batch_key):
-		_color_batches[batch_key] = {
+	var cast_shadow := not (key.ends_with("_paint") or key == "curb" or emissive or key == "plaza_tile" or key == "park_grass")
+	var batch_key := "opaque" if cast_shadow else "paint"
+	if emissive:
+		batch_key = key + "_em"
+	elif key == "steel":
+		batch_key = key
+	var center := _drawing_building.position if _drawing_building != null else xform.origin
+	var cell := Vector2i(floori(center.x / SCENERY_CELL_SIZE), floori(center.z / SCENERY_CELL_SIZE))
+	if not _color_batches.has(cell):
+		_color_batches[cell] = {}
+	var batches: Dictionary = _color_batches[cell]
+	if not batches.has(batch_key):
+		batches[batch_key] = {
 			"v": PackedVector3Array(),
 			"n": PackedVector3Array(),
 			"idx": PackedInt32Array(),
-			"color": color,
+			"colors": PackedColorArray(),
+			"color": color if emissive else Color.WHITE,
 			"emissive": emissive,
+			"cast_shadow": cast_shadow,
 		}
-	var b: Dictionary = _color_batches[batch_key]
+	var b: Dictionary = batches[batch_key]
 	var verts: PackedVector3Array = b.v
 	var norms: PackedVector3Array = b.n
 	var indices: PackedInt32Array = b.idx
@@ -1321,6 +1341,8 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 	for i in range(sv.size()):
 		verts.append(xform * sv[i])
 		norms.append((n_basis * sn[i]).normalized())
+		if not emissive:
+			b.colors.append(color)
 	for idx in si:
 		indices.append(offset + idx)
 	b.v = verts
@@ -1349,12 +1371,15 @@ func _flush_batches() -> void:
 	var static_root := Node3D.new()
 	static_root.name = "CityBatchedGeometry"
 	_root.add_child(static_root)
-	for key: String in _color_batches:
-		var b: Dictionary = _color_batches[key]
-		var em_energy := 0.55 if key.begins_with("neon_") else (1.10 if b.emissive else 0.0)
-		var mat := _mat("batch_" + key, b.color, 0.84, 0.08 if key == "steel" else 0.0, b.color if b.emissive else Color.BLACK, em_energy)
-		var cast_shadow: bool = not (key.ends_with("_paint") or key == "curb" or b.emissive or key == "plaza_tile" or key == "park_grass")
-		_commit_batch(static_root, "Batch_" + key, b, mat, cast_shadow)
+	for cell in _color_batches:
+		var batches := _color_batches[cell]
+		for key: String in batches:
+			var b: Dictionary = batches[key]
+			var em_energy := 0.55 if key.begins_with("neon_") else (1.10 if b.emissive else 0.0)
+			var mat := _mat("batch_" + key, b.color, 0.84, 0.08 if key == "steel" else 0.0, b.color if b.emissive else Color.BLACK, em_energy)
+			mat.vertex_color_use_as_albedo = not b.emissive
+			mat.vertex_color_is_srgb = true
+			_commit_batch(static_root, "Batch_%s_%d_%d" % [key, cell.x, cell.y], b, mat, b.cast_shadow)
 	_color_batches.clear()
 
 
@@ -1365,6 +1390,8 @@ func _commit_batch(parent: Node3D, node_name: String, batch: Dictionary, materia
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = batch.v
 	arrays[Mesh.ARRAY_NORMAL] = batch.n
+	if batch.has("colors") and not batch.colors.is_empty():
+		arrays[Mesh.ARRAY_COLOR] = batch.colors
 	arrays[Mesh.ARRAY_TEX_UV] = batch.get("uv")
 	arrays[Mesh.ARRAY_INDEX] = batch.idx
 	var mesh := ArrayMesh.new()

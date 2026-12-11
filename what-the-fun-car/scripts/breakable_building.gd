@@ -111,7 +111,9 @@ func _show_damage(stage: int, contact: Vector3, normal: Vector3) -> void:
 			if stage == 2:
 				_add_cut_mesh(span, Plane(outward, cut), bay_planes)
 		for child in get_children():
-			if child is Label3D:
+			if child is OccluderInstance3D:
+				child.hide()
+			elif child is Label3D:
 				child.visible = stage == 2 and outward.dot(child.position) < cut - 0.6
 			elif child is CollisionShape3D:
 				if stage == 2:
@@ -163,7 +165,7 @@ func reset() -> void:
 		for span: BatchSpan in spans.values():
 			span.show_intact(true)
 		for child in get_children():
-			if child is Label3D:
+			if child is Label3D or child is OccluderInstance3D:
 				child.show()
 			elif child is CollisionShape3D:
 				child.set_deferred("disabled", false)
@@ -252,7 +254,8 @@ func _add_cut_mesh(span: BatchSpan, plane: Plane, bay_planes: Array[Plane]) -> v
 					var weights := Geometry3D.get_triangle_barycentric_coords(vertex, face[0], face[1], face[2])
 					art.set_normal((local.basis * (normals[a] * weights.x + normals[b] * weights.y + normals[c] * weights.z)).normalized())
 					if colors != null:
-						art.set_color(colors[a] * weights.x + colors[b] * weights.y + colors[c] * weights.z)
+						var base: Color = colors[c]
+						art.set_color(base + (colors[a] - base) * weights.x + (colors[b] - base) * weights.y)
 					if uvs != null:
 						art.set_uv(uvs[a] * weights.x + uvs[b] * weights.y + uvs[c] * weights.z)
 					art.add_vertex(vertex)

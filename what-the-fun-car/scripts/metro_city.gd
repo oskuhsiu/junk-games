@@ -52,7 +52,23 @@ var _activity_before_repair: Dictionary
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
+var _viewport_had_occlusion := false
 var _localized_signs: Dictionary[Label3D, String]
+
+
+func _enter_tree() -> void:
+	_viewport_had_occlusion = get_viewport().use_occlusion_culling
+	visibility_changed.connect(_sync_occlusion_culling)
+	_sync_occlusion_culling()
+
+
+func _sync_occlusion_culling() -> void:
+	get_viewport().use_occlusion_culling = is_visible_in_tree() or _viewport_had_occlusion
+
+
+func _exit_tree() -> void:
+	visibility_changed.disconnect(_sync_occlusion_culling)
+	get_viewport().use_occlusion_culling = _viewport_had_occlusion
 
 
 func _ready() -> void:

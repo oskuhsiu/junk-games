@@ -9,6 +9,7 @@ const TEAL := Color("315c58")
 const WOOD := Color("746352")
 const ROCK := Color("80776e")
 const RIDGE_HEIGHT := 19.2
+const RELIEF_AREA := Rect2(-163, 320, 197, 130)
 const FORK := Vector2(-60, 333)
 const LOOKOUT := Vector2(-46, 391)
 const ACCESS := [Vector2(-54, 311.75), Vector2(-54, 320), Vector2(-57, 326), FORK]
@@ -59,7 +60,7 @@ const OUTCROPS := [
 
 
 static func height_offset(point: Vector2) -> float:
-	if not Rect2(-163, 320, 197, 130).has_point(point):
+	if not RELIEF_AREA.has_point(point):
 		return 0.0
 	var coast := 450.0 - absf(point.x + 62.0) * (0.775 if point.x < -62.0 else 33.0 / 78.0)
 	var landform := smoothstep(-163.0, -134.0, point.x) * (1.0 - smoothstep(-8.0, 34.0, point.x))

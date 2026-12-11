@@ -45,7 +45,9 @@ var metro_camera: MetroCamera
 var metro_atmosphere: MetroAtmosphere
 var _cab_layer: CanvasLayer
 var _train_spec: Dictionary
-var _people: Dictionary[int, Node3D] = {}
+var _people: Dictionary[int, MeshInstance3D] = {}
+var _passenger_mesh: ArrayMesh
+var _passenger_coats: Array[StandardMaterial3D] = []
 var _pinch_contacts: Dictionary[int, Vector2] = {}
 var _braking := false
 var _departed_station_id := ""
@@ -554,23 +556,27 @@ func _alight_point(station: Network.Station) -> Vector3:
 
 
 func _show_person(id: int, at: Vector3, facing: Vector3) -> void:
-	if not _people.has(id):
-		var person := Node3D.new()
-		person.name = "Passenger%d" % id
-		add_child(person)
-		var material := StandardMaterial3D.new()
-		material.albedo_color = Color("c74224") if id % 2 == 0 else Color("235c68")
+	if _passenger_mesh == null:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for part in [Vector4(0.0, 0.87, 0.0, 0.52), Vector4(0.0, 1.47, 0.0, 0.24), Vector4(-0.13, 0.30, 0.0, 0.16), Vector4(0.13, 0.30, 0.0, 0.16)]:
-			var mesh := MeshInstance3D.new()
 			var shape := CapsuleMesh.new()
 			shape.radius = part.w * 0.5
 			shape.height = 0.65 if part.y < 1.0 else 0.32
-			mesh.mesh = shape
-			mesh.material_override = material
-			mesh.position = Vector3(part.x, part.y, part.z)
-			person.add_child(mesh)
+			surface.append_from(shape, 0, Transform3D(Basis.IDENTITY, Vector3(part.x, part.y, part.z)))
+		_passenger_mesh = surface.commit()
+		for color: Color in [Color("c74224"), Color("235c68")]:
+			var material := StandardMaterial3D.new()
+			material.albedo_color = color
+			_passenger_coats.append(material)
+	if not _people.has(id):
+		var person := MeshInstance3D.new()
+		person.name = "Passenger%d" % id
+		person.mesh = _passenger_mesh
+		person.material_override = _passenger_coats[id % 2]
+		add_child(person)
 		_people[id] = person
-	var person: Node3D = _people[id]
+	var person := _people[id]
 	person.visible = true
 	person.global_position = at
 	var target := Vector3(facing.x, at.y, facing.z)

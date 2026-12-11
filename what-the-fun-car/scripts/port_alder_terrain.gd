@@ -8,18 +8,22 @@ const BACKING_DEPTH := 0.08
 var _solid_owner: int
 var _cutout: Rect2
 var _sample: Callable
+var _relief_areas: Array[Rect2]
 var _heights: Dictionary[Vector2i, float] = {}
 var _relief: Dictionary[Vector2i, bool] = {}
 
 
-func _init(sample: Callable) -> void:
+func _init(sample: Callable, relief_areas: Array[Rect2]) -> void:
 	_sample = sample
+	_relief_areas = relief_areas
 
 
 func _height(vertex: Vector2i) -> float:
-	if not _heights.has(vertex):
-		_heights[vertex] = _sample.call(Vector2(vertex))
-	return _heights[vertex]
+	var height: Variant = _heights.get(vertex)
+	if height == null:
+		height = _sample.call(Vector2(vertex))
+		_heights[vertex] = height
+	return height
 
 
 func height_at(point: Vector2) -> float:
@@ -35,17 +39,21 @@ func height_at(point: Vector2) -> float:
 
 
 func _has_relief(chunk: Vector2i) -> bool:
-	if not _relief.has(chunk):
-		var raised := false
+	if _relief.has(chunk):
+		return _relief[chunk]
+	var first := chunk * CHUNK
+	var bounds := Rect2(Vector2(first), Vector2.ONE * CHUNK)
+	var samples_needed := bounds.intersects(_cutout, true)
+	for area in _relief_areas:
+		samples_needed = samples_needed or bounds.intersects(area, true)
+	if samples_needed:
 		for z in range(0, CHUNK + 1, STEP):
 			for x in range(0, CHUNK + 1, STEP):
-				if _height(chunk * CHUNK + Vector2i(x, z)) != 0.0:
-					raised = true
-					break
-			if raised:
-				break
-		_relief[chunk] = raised
-	return _relief[chunk]
+				if _height(first + Vector2i(x, z)) != 0.0:
+					_relief[chunk] = true
+					return true
+	_relief[chunk] = false
+	return false
 
 
 func add_flat_ground(shore: PackedVector2Array, depression: Rect2, body: StaticBody3D, top: float) -> void:
@@ -100,11 +108,12 @@ func add_driving_surface(shore: PackedVector2Array, body: StaticBody3D, top: flo
 
 
 func project(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Array, normals: PackedVector3Array, body: StaticBody3D = null) -> void:
+	var elevations: Dictionary[Vector2, float] = {}
 	var bounds := _bounds(polygon)
 	var first := Vector2i((bounds.position / CHUNK).floor())
 	var end := Vector2i((bounds.end / CHUNK).ceil())
 	if end - first == Vector2i.ONE and not _has_relief(first):
-		_emit(polygon, offset, vertices, normals, body)
+		_emit(polygon, offset, vertices, normals, body, elevations)
 		return
 	for z in range(first.y, end.y):
 		var x := first.x
@@ -117,12 +126,12 @@ func project(polygon: PackedVector2Array, offset: float, vertices: PackedVector3
 			var rect := Rect2(start * CHUNK, z * CHUNK, (x - start) * CHUNK, CHUNK)
 			for clipped in _clip_rect(polygon, rect):
 				if relief:
-					_project_cells(clipped, offset, vertices, normals, body)
+					_project_cells(clipped, offset, vertices, normals, body, elevations)
 				else:
-					_emit(clipped, offset, vertices, normals, body)
+					_emit(clipped, offset, vertices, normals, body, elevations)
 
 
-func _project_cells(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Array, normals: PackedVector3Array, body: StaticBody3D) -> void:
+func _project_cells(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Array, normals: PackedVector3Array, body: StaticBody3D, elevations: Dictionary[Vector2, float]) -> void:
 	var bounds := _bounds(polygon)
 	var first := Vector2i((bounds.position / STEP).floor()) * STEP
 	for z in range(first.y, ceili(bounds.end.y), STEP):
@@ -131,13 +140,13 @@ func _project_cells(polygon: PackedVector2Array, offset: float, vertices: Packed
 			var twist := _height(base) + _height(base + Vector2i(STEP, STEP)) - _height(base + Vector2i(STEP, 0)) - _height(base + Vector2i(0, STEP))
 			for clipped in _clip_rect(polygon, Rect2(x, z, STEP, STEP)):
 				if absf(twist) < 0.00001:
-					_emit(clipped, offset, vertices, normals, body)
+					_emit(clipped, offset, vertices, normals, body, elevations)
 				else:
 					var a := Vector2(base)
 					var c := a + Vector2(STEP, STEP)
 					for corner in [a + Vector2(STEP, 0), a + Vector2(0, STEP)]:
 						for half in Geometry2D.intersect_polygons(clipped, PackedVector2Array([a, corner, c])):
-							_emit(half, offset, vertices, normals, body)
+							_emit(half, offset, vertices, normals, body, elevations)
 
 
 func _bounds(polygon: PackedVector2Array) -> Rect2:
@@ -152,14 +161,14 @@ func _clip_rect(polygon: PackedVector2Array, rect: Rect2) -> Array[PackedVector2
 	return Geometry2D.intersect_polygons(polygon, corners)
 
 
-func _emit(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Array, normals: PackedVector3Array, body: StaticBody3D) -> void:
+func _emit(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Array, normals: PackedVector3Array, body: StaticBody3D, elevations: Dictionary[Vector2, float]) -> void:
 	var indices := Geometry2D.triangulate_polygon(polygon)
 	if indices.is_empty():
 		return
 	var top := PackedVector3Array()
 	var needs_solid := _cutout.has_point((polygon[0] + polygon[1] + polygon[2]) / 3.0)
 	for point in polygon:
-		var elevation := height_at(point)
+		var elevation := _projected_height(point, elevations)
 		needs_solid = needs_solid or not is_zero_approx(elevation)
 		top.append(Vector3(point.x, elevation + offset, point.y))
 	for index in range(0, indices.size(), 3):
@@ -167,16 +176,28 @@ func _emit(polygon: PackedVector2Array, offset: float, vertices: PackedVector3Ar
 		var b := top[indices[index + 1]]
 		var c := top[indices[index + 2]]
 		var normal := (c - a).cross(b - a).normalized()
-		vertices.append_array(PackedVector3Array([a, b, c]))
-		normals.append_array(PackedVector3Array([normal, normal, normal]))
+		vertices.append(a)
+		vertices.append(b)
+		vertices.append(c)
+		normals.append(normal)
+		normals.append(normal)
+		normals.append(normal)
 	if body == null or not needs_solid:
 		return
 	for convex in Geometry2D.decompose_polygon_in_convex(polygon):
 		var hull_points := PackedVector3Array()
 		for point in convex:
-			hull_points.append(Vector3(point.x, height_at(point) + offset - BACKING_DEPTH, point.y))
+			hull_points.append(Vector3(point.x, _projected_height(point, elevations) + offset - BACKING_DEPTH, point.y))
 			hull_points.append(Vector3(point.x, FLOOR_Y, point.y))
 		var solid := ConvexPolygonShape3D.new()
 		solid.margin = 0.0
 		solid.points = hull_points
 		body.shape_owner_add_shape(_solid_owner, solid)
+
+
+func _projected_height(point: Vector2, elevations: Dictionary[Vector2, float]) -> float:
+	var elevation: Variant = elevations.get(point)
+	if elevation == null:
+		elevation = height_at(point)
+		elevations[point] = elevation
+	return elevation

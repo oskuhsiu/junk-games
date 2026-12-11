@@ -127,6 +127,8 @@ static var _nodes_by_id: Dictionary[String, Dictionary] = {}
 static var _edges_by_id: Dictionary[String, Dictionary] = {}
 static var _incident: Dictionary[String, Array] = {}
 static var _route_cells: Dictionary[Vector2i, Array] = {}
+static var _max_half_width := 0.0
+static var _max_walk_reach := 0.0
 static var _signals: Array[Dictionary] = []
 static var _bus_stops: Array[Dictionary] = []
 static var _landmarks: Array[Dictionary] = []
@@ -384,9 +386,13 @@ static func analyze_maneuver(route: Dictionary, player_pos: Vector2, player_forw
 
 
 static func _nearest_route_edge(point: Vector2, bus_only: bool) -> Dictionary:
-	var cell := Vector2i((point / ROUTE_CELL_SIZE).floor())
-	var near := _project_to_edges(point, bus_only, _route_cells.get(cell, []), ROUTE_NEARBY_RADIUS * ROUTE_NEARBY_RADIUS)
+	var near := _project_to_edges(point, bus_only, _nearby_edges(point), ROUTE_NEARBY_RADIUS * ROUTE_NEARBY_RADIUS)
 	return _project_to_edges(point, bus_only, _edges, INF) if near.is_empty() else near
+
+
+static func _nearby_edges(point: Vector2) -> Array:
+	var cell := Vector2i((point / ROUTE_CELL_SIZE).floor())
+	return _route_cells.get(cell, [])
 
 
 static func _project_to_edges(point: Vector2, bus_only: bool, candidates: Array, best: float) -> Dictionary:
@@ -518,12 +524,17 @@ static func right_of(dir: Vector2) -> Vector2:
 
 static func distance_to_roads(point: Vector2) -> Dictionary:
 	_build_graph()
+	var nearby_limit := ROUTE_NEARBY_RADIUS - _max_half_width - 0.001
+	var nearby := _distance_to_road_edges(point, _nearby_edges(point), nearby_limit)
+	return _distance_to_road_edges(point, _edges, INF) if nearby.is_empty() else nearby
+
+
+static func _distance_to_road_edges(point: Vector2, candidates: Array, dist_asphalt: float) -> Dictionary:
 	var nearest: Dictionary
-	var dist_asphalt := INF
 	var dist_center := INF
 	var closest := Vector2.ZERO
 	var tangent := Vector2.ZERO
-	for edge in _edges:
+	for edge: Dictionary in candidates:
 		var half: float = edge.width * 0.5
 		var reach := dist_asphalt + half
 		if reach <= 0.0:
@@ -542,6 +553,8 @@ static func distance_to_roads(point: Vector2) -> Dictionary:
 				nearest = edge
 				closest = projection
 				tangent = points[i - 1].direction_to(points[i])
+	if nearest.is_empty():
+		return {}
 	return {
 		"edge": nearest, "dist_center": dist_center, "dist_asphalt": dist_asphalt,
 		"dist_walk": dist_asphalt - float(nearest.walk_width), "closest_point": closest, "tangent": tangent,
@@ -555,7 +568,9 @@ static func footprint_clear_of_roads(center: Vector2, half_size: Vector2, yaw: f
 		-half_size, Vector2(half_size.x, -half_size.y), half_size, Vector2(-half_size.x, half_size.y),
 	])
 	var radius := half_size.length()
-	for edge in _edges:
+	var reaches_index_edge := radius + _max_walk_reach + margin >= ROUTE_NEARBY_RADIUS - 0.001
+	var candidates: Array = _edges if reaches_index_edge else _nearby_edges(center)
+	for edge: Dictionary in candidates:
 		var clearance: float = edge.width * 0.5 + edge.walk_width + margin
 		var bounds: Rect2 = edge.bounds
 		if not bounds.grow(radius + clearance).has_point(center):
@@ -878,6 +893,9 @@ static func _add_edge(from_id: String, to_id: String, road_class: String, road_n
 		length += points[i - 1].distance_to(points[i])
 		distances.append(length)
 	var profile: Vector3 = ROAD_PROFILES[road_class]
+	var half_width := profile.x * 0.5
+	_max_half_width = maxf(_max_half_width, half_width)
+	_max_walk_reach = maxf(_max_walk_reach, half_width + profile.y)
 	var edge := {
 		"id": id, "from_id": from_id, "to_id": to_id, "points": points, "distances": distances, "bounds": _point_bounds(points),
 		"width": profile.x, "walk_width": profile.y, "road_class": road_class, "name": road_name,
