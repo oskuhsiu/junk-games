@@ -1332,6 +1332,7 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 	var verts: PackedVector3Array = b.v
 	var norms: PackedVector3Array = b.n
 	var indices: PackedInt32Array = b.idx
+	var colors: PackedColorArray = b.colors
 	var offset := verts.size()
 	var first_index := indices.size()
 	var sv: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
@@ -1341,8 +1342,10 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 	for i in range(sv.size()):
 		verts.append(xform * sv[i])
 		norms.append((n_basis * sn[i]).normalized())
-		if not emissive:
-			b.colors.append(color)
+	if not emissive:
+		for _i in range(sv.size()):
+			colors.append(color)
+		b.colors = colors
 	for idx in si:
 		indices.append(offset + idx)
 	b.v = verts

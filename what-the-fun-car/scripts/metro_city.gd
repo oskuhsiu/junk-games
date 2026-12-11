@@ -25,6 +25,7 @@ const ROUTE_RECALC_INTERVAL := 0.25
 const OFF_ROUTE_DISTANCE := 14.0
 const BUS_ROUTE_REVERSE_ALIGNMENT := -0.65
 const LANDMARK_ARRIVAL_RADIUS := 18.0
+const OCCLUSION_STATE := &"_wtfc_metro_occlusion_state"
 
 var actors: CityActors
 var elevated_rail: CityRail
@@ -52,23 +53,41 @@ var _activity_before_repair: Dictionary
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
-var _viewport_had_occlusion := false
+var _contributes_occlusion := false
 var _localized_signs: Dictionary[Label3D, String]
 
 
 func _enter_tree() -> void:
-	_viewport_had_occlusion = get_viewport().use_occlusion_culling
 	visibility_changed.connect(_sync_occlusion_culling)
 	_sync_occlusion_culling()
 
 
 func _sync_occlusion_culling() -> void:
-	get_viewport().use_occlusion_culling = is_visible_in_tree() or _viewport_had_occlusion
+	_set_occlusion_active(is_visible_in_tree())
 
 
 func _exit_tree() -> void:
 	visibility_changed.disconnect(_sync_occlusion_culling)
-	get_viewport().use_occlusion_culling = _viewport_had_occlusion
+	_set_occlusion_active(false)
+
+
+func _set_occlusion_active(active: bool) -> void:
+	if active == _contributes_occlusion:
+		return
+	var viewport := get_viewport()
+	_contributes_occlusion = active
+	if active:
+		if not viewport.has_meta(OCCLUSION_STATE):
+			viewport.set_meta(OCCLUSION_STATE, {"count": 0, "original": viewport.use_occlusion_culling})
+			viewport.use_occlusion_culling = true
+		var state: Dictionary = viewport.get_meta(OCCLUSION_STATE)
+		state.count += 1
+	else:
+		var state: Dictionary = viewport.get_meta(OCCLUSION_STATE)
+		state.count -= 1
+		if state.count == 0:
+			viewport.use_occlusion_culling = state.original
+			viewport.remove_meta(OCCLUSION_STATE)
 
 
 func _ready() -> void:

@@ -18,6 +18,7 @@ const FLIGHT_BIRD_AIRSPEED := 18.0
 const ISLAND_SURFACE_Y := -0.04
 const PROP_CHUNK_SIZE := 96.0
 const PROP_DRAW_DISTANCE := 180.0
+const PROP_LOD_BIAS := 4.0
 const CRASH_BURST_LIMIT := 6
 const IMPACT_BURST_LIMIT := 8
 const FLASH_LIMIT := 8
@@ -409,6 +410,8 @@ class RoadProp extends RigidBody3D:
 		render_batch.restore(self)
 
 
+static var _prop_meshes: Dictionary[String, ArrayMesh] = {}
+
 var repair_bay_open := false
 var for_flight := false
 var for_vehicle_flight := false
@@ -417,7 +420,6 @@ var _terrain := Terrain.new(_elevation, [ORCHARD_RELIEF_AREA, Gully.CUT_AREA, Ri
 var _route_districts: Array[Dictionary] = []
 var _streets: Array[Dictionary] = []
 var _junction_cells: Dictionary[Vector2i, Array] = {}
-static var _prop_meshes: Dictionary[String, ArrayMesh] = {}
 var _prop_batch_starts: Dictionary[MultiMeshInstance3D, AABB] = {}
 var _crash_chip_meshes: Dictionary[Color, ArrayMesh] = {}
 var _crash_bursts: Array[CrashChips] = []
@@ -1001,7 +1003,7 @@ func _build_road_objects(objects: Array[Dictionary] = Layout.props()) -> void:
 		batch.name = "RoadProps_" + key
 		batch.position = Vector3((chunk.cell.x + 0.5) * PROP_CHUNK_SIZE, 0, (chunk.cell.y + 0.5) * PROP_CHUNK_SIZE)
 		batch.multimesh = instances
-		batch.lod_bias = 4.0
+		batch.lod_bias = PROP_LOD_BIAS
 		batch.visibility_range_end = PROP_DRAW_DISTANCE
 		add_child(batch)
 		var bounds := AABB()
@@ -1033,7 +1035,6 @@ func reset_road_props() -> void:
 		var bounds := _prop_batch_starts[batch]
 		batch.multimesh.custom_aabb = bounds
 		var radius := Vector2(maxf(absf(bounds.position.x), absf(bounds.end.x)), maxf(absf(bounds.position.z), absf(bounds.end.z))).length()
-		batch.lod_bias = 4.0
 		batch.visibility_range_end = PROP_DRAW_DISTANCE + radius
 	road_objects_reset.emit()
 

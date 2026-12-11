@@ -15,6 +15,16 @@ const CLEAR_SECONDS := 1.0
 const HALF_CYCLE := 11.0
 const STATIC_ACTOR_BATCH_SIZE := 192.0
 const PEDESTRIAN_BATCH_SIZE := 96.0
+const PED_MAX_SWING := 0.55
+const PEDESTRIAN_PARTS := [
+	{"mesh": "leg", "joint": "left_leg", "pivot": Vector3(-0.12, 0.58, 0.0), "offset": Vector3(0.0, -0.29, 0.0), "color_row": 0, "swing_scale": 1.0},
+	{"mesh": "leg", "joint": "right_leg", "pivot": Vector3(0.12, 0.58, 0.0), "offset": Vector3(0.0, -0.29, 0.0), "color_row": 0, "swing_scale": 1.0},
+	{"mesh": "torso", "joint": "", "pivot": Vector3.ZERO, "offset": Vector3(0.0, 0.87, 0.0), "color_row": 1, "swing_scale": 0.0},
+	{"mesh": "arm", "joint": "left_arm", "pivot": Vector3(-0.30, 1.12, 0.0), "offset": Vector3(0.0, -0.22, 0.0), "color_row": 1, "swing_scale": 0.65},
+	{"mesh": "arm", "joint": "right_arm", "pivot": Vector3(0.30, 1.12, 0.0), "offset": Vector3(0.0, -0.22, 0.0), "color_row": 1, "swing_scale": 0.65},
+	{"mesh": "head", "joint": "", "pivot": Vector3.ZERO, "offset": Vector3(0.0, 1.35, 0.0), "color_row": 2, "swing_scale": 0.0},
+	{"mesh": "hat", "joint": "", "pivot": Vector3.ZERO, "offset": Vector3(0.0, 1.50, 0.0), "color_row": 3, "swing_scale": 0.0},
+]
 
 const INK := Color("1c2930")
 const CHARCOAL := Color("273138")
@@ -419,6 +429,7 @@ class VehicleDamage extends Node3D:
 
 
 class StaticActorSlot extends RefCounted:
+	var actor: BatchedStaticActor
 	var batch: StaticActorBatch
 	var part: MeshInstance3D
 	var pose: Transform3D
@@ -461,6 +472,10 @@ class BatchedStaticActor extends StaticBody3D:
 
 class ParkedCar extends BatchedStaticActor:
 	var damage: VehicleDamage
+
+	func reset() -> void:
+		damage.reset()
+		set_batched(true)
 
 	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 		set_batched(false)
@@ -511,6 +526,7 @@ var _taillight_mat: StandardMaterial3D
 var _glass_mat: StandardMaterial3D
 var _trim_mat: StandardMaterial3D
 var _taxi_beacon_mat: StandardMaterial3D
+var _van_roof_mat: StandardMaterial3D
 var _detail_box_mesh := BoxMesh.new()
 var _box_meshes: Dictionary[Vector3, BoxMesh] = {}
 var _vehicle_box_pairs: Dictionary[Array, ArrayMesh] = {}
@@ -542,8 +558,7 @@ func reset_actors() -> void:
 	for post: BreakableSignalPost in signal_root.get_children():
 		post.reset()
 	for body in parked_bodies:
-		body.damage.reset()
-		body.set_batched(true)
+		body.reset()
 	for car in traffic_cars:
 		var body: TrafficCar = car.body
 		body.damage.reset()
@@ -627,6 +642,7 @@ func _init_shared_resources() -> void:
 	_taillight_mat = _simple_mat(Color("8a2420"), 0.4)
 	_brake_mat = _simple_mat(Color("ff3b2f"), 0.25, 0.0, Color("ff3b2f"), 1.65)
 	_taxi_beacon_mat = _simple_mat(Color("ffedb7"), 0.3, 0.0, TAXI_YELLOW, 0.9)
+	_van_roof_mat = _simple_mat(CREAM, 0.65)
 
 	for col in CAR_COLORS:
 		_car_materials.append(_simple_mat(col, 0.42, 0.08))
@@ -863,37 +879,39 @@ func _batch_static_actors(batches: Node3D, bodies: Array) -> void:
 	for body: BatchedStaticActor in bodies:
 		var cell := Vector2i((Vector2(body.position.x, body.position.z) / STATIC_ACTOR_BATCH_SIZE).floor())
 		for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-			if not part.is_visible_in_tree():
+			var ancestor: Node3D = part
+			while ancestor != body and ancestor.visible:
+				ancestor = ancestor.get_parent_node_3d()
+			if not ancestor.visible:
 				continue
 			var key := [cell, part.mesh, part.material_override, part.cast_shadow]
 			if not groups.has(key):
 				groups[key] = []
 			var slot := StaticActorSlot.new()
+			slot.actor = body
 			slot.part = part
 			slot.pose = from_world * part.global_transform
-			groups[key].append([body, slot])
-	for key in groups:
-		var slots := groups[key]
+			groups[key].append(slot)
+	for slots: Array in groups.values():
 		if slots.size() < 2:
 			continue
+		var first: StaticActorSlot = slots[0]
+		var part := first.part
 		var batch := StaticActorBatch.new()
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
-		instances.mesh = key[1]
+		instances.mesh = part.mesh
 		instances.instance_count = slots.size()
 		instances.visible_instance_count = 0
 		batch.multimesh = instances
-		batch.material_override = key[2]
-		batch.cast_shadow = key[3]
+		batch.material_override = part.material_override
+		batch.cast_shadow = part.cast_shadow
 		batches.add_child(batch)
 		var mesh_bounds := instances.mesh.get_aabb()
-		var first: StaticActorSlot = slots[0][1]
 		var bounds := first.pose * mesh_bounds
-		for item: Array in slots:
-			var body: BatchedStaticActor = item[0]
-			var slot: StaticActorSlot = item[1]
+		for slot: StaticActorSlot in slots:
 			slot.batch = batch
-			body.visual_slots.append(slot)
+			slot.actor.visual_slots.append(slot)
 			bounds = bounds.merge(slot.pose * mesh_bounds)
 		instances.custom_aabb = bounds
 	for body: BatchedStaticActor in bodies:
@@ -1008,18 +1026,17 @@ func _populate_vehicle(body: PhysicsBody3D, kind: int, paint: StandardMaterial3D
 			hull = Vector3(2.46, 2.65, 8.65)
 
 	var body_center := Vector3(0.0, 0.28 + body_size.y * 0.5, 0.0)
-	if kind == 4 or kind == 5:
-		damage.paint_meshes.append(_v_box(parent, body_size, body_center, paint))
-	else:
-		damage.paint_meshes.append(_vehicle_box_pair(parent, paint, body_size, body_center, cabin_size, cabin_off))
 	if kind == 4:
-		_v_box(parent, Vector3(1.98, 0.72, 3.15), Vector3(0.0, 1.56, 0.74), _simple_mat(CREAM, 0.65))
+		damage.paint_meshes.append(_v_box(parent, body_size, body_center, paint))
+		_v_box(parent, Vector3(1.98, 0.72, 3.15), Vector3(0.0, 1.56, 0.74), _van_roof_mat)
 		_v_box(parent, Vector3(1.80, 0.56, 0.14), Vector3(0.0, 1.44, -2.35), _glass_mat)
 	elif kind == 5:
+		damage.paint_meshes.append(_v_box(parent, body_size, body_center, paint))
 		var route_mat := _simple_mat(Color("ffc773"), 0.4, 0.0, Color("f5a548"), 0.9)
 		damage.lights.append(_v_box(parent, Vector3(1.44, 0.132, 0.036), Vector3(0.0, 2.434, -4.375), route_mat))
 		_traffic_label(parent, "M1  METRO PLAZA", Vector3(0.0, 2.434, -4.397), 0.0043, PI)
 	else:
+		damage.paint_meshes.append(_vehicle_box_pair(parent, paint, body_size, body_center, cabin_size, cabin_off))
 		var glass_center := cabin_off + Vector3(0.0, -0.02, 0.0)
 		var side_glass := Vector3(cabin_size.x + 0.06, cabin_size.y * 0.70, cabin_size.z - 0.22)
 		var end_glass := Vector3(cabin_size.x - 0.18, cabin_size.y * 0.70, cabin_size.z + 0.06)
@@ -1223,12 +1240,15 @@ func _vehicle_box_pair(parent: Node3D, finish: Material, first_size: Vector3, fi
 	if mesh == null:
 		var surface := SurfaceTool.new()
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var box := BoxMesh.new()
-		box.size = first_size
-		surface.append_from(box, 0, Transform3D(Basis.IDENTITY, first_pos))
-		box.size = second_size
-		surface.append_from(box, 0, Transform3D(Basis.IDENTITY, second_pos))
-		mesh = surface.commit()
+		surface.append_from(_detail_box_mesh, 0, Transform3D(Basis.from_scale(first_size), first_pos))
+		surface.append_from(_detail_box_mesh, 0, Transform3D(Basis.from_scale(second_size), second_pos))
+		var arrays := surface.commit_to_arrays()
+		var box_arrays := _detail_box_mesh.surface_get_arrays(0)
+		for attribute: int in [Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT]:
+			var box_attribute: Variant = box_arrays[attribute]
+			arrays[attribute] = box_attribute + box_attribute
+		mesh = ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		_vehicle_box_pairs[boxes] = mesh
 	return Parts.part(parent, Vector3.ZERO, mesh, finish)
 
@@ -1451,19 +1471,11 @@ func _batch_pedestrians() -> void:
 	var palette := Image.create_empty(count, 4, false, Image.FORMAT_RGBA8)
 	var material := ShaderMaterial.new()
 	material.shader = PEDESTRIAN_SHADER
-	var template := Node3D.new()
-	var figure := make_pedestrian_figure(template, "PedestrianTemplate", null, null, null, StandardMaterial3D.new())
-	var figure_root: Node3D = figure.node
-	var parts := [
-		figure.left_leg.get_child(0), figure.right_leg.get_child(0), figure.coat_parts[0],
-		figure.left_arm.get_child(0), figure.right_arm.get_child(0), figure.head, figure_root.get_child(6),
-	]
 	var meshes := [
-		_pedestrian_mesh(figure_root, parts.slice(0, 6), material),
-		_pedestrian_mesh(figure_root, parts, material),
+		_bake_pedestrian_mesh(false, material),
+		_bake_pedestrian_mesh(true, material),
 	]
-	template.free()
-	var groups: Dictionary[Vector3i, Array] = {}
+	var groups: Dictionary[Array, Array] = {}
 	for i in count:
 		var ped := pedestrians[i]
 		var root: Node3D = ped.node
@@ -1472,17 +1484,18 @@ func _batch_pedestrians() -> void:
 		palette.set_pixel(i, 1, COAT_COLORS[i % COAT_COLORS.size()])
 		palette.set_pixel(i, 2, SKIN_COLORS[i % SKIN_COLORS.size()])
 		palette.set_pixel(i, 3, Color("262220") if i % 3 != 0 else Color("6c462e"))
-		var cell := Vector3i(floori(root.position.x / PEDESTRIAN_BATCH_SIZE), floori(root.position.z / PEDESTRIAN_BATCH_SIZE), int(hair))
-		if not groups.has(cell):
-			groups[cell] = []
-		groups[cell].append(i)
+		var cell := Vector2i(floori(root.position.x / PEDESTRIAN_BATCH_SIZE), floori(root.position.z / PEDESTRIAN_BATCH_SIZE))
+		var key := [cell, hair]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(i)
 	material.set_shader_parameter(&"palette", ImageTexture.create_from_image(palette))
-	for cell in groups:
-		var group: Array = groups[cell]
+	for key in groups:
+		var group: Array = groups[key]
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
 		instances.use_custom_data = true
-		instances.mesh = meshes[cell.z]
+		instances.mesh = meshes[int(key[1])]
 		instances.instance_count = group.size()
 		var batch := MultiMeshInstance3D.new()
 		batch.name = "PedestrianBatch"
@@ -1492,30 +1505,34 @@ func _batch_pedestrians() -> void:
 			var i: int = group[slot]
 			var ped := pedestrians[i]
 			var root: Node3D = ped.node
-			instances.set_instance_transform(slot, root.transform)
 			ped.render_group = instances
 			ped.render_slot = slot
 			ped.palette_index = i
-			_update_pedestrian_pose(ped, root, ped.swing)
+			ped.render_transform = root.transform
+			ped.render_step = -1
+			var swing := sin(ped.stride) * PED_MAX_SWING if ped.moving else 0.0
+			_update_pedestrian_pose(ped, instances, root, swing)
 
 
-func _pedestrian_mesh(root: Node3D, parts: Array, material: Material) -> ArrayMesh:
+func _bake_pedestrian_mesh(hair: bool, material: Material) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var attributes := PackedFloat32Array()
 	var indices := PackedInt32Array()
 	var animation_bounds := AABB()
-	for i in parts.size():
-		var part: MeshInstance3D = parts[i]
-		var parent := part.get_parent_node_3d()
-		var pivot := Vector3.ZERO if parent == root else parent.position
-		var arrays := part.mesh.surface_get_arrays(0)
+	for i in PEDESTRIAN_PARTS.size() - int(not hair):
+		var part: Dictionary = PEDESTRIAN_PARTS[i]
+		var pivot: Vector3 = part.pivot
+		var local_offset: Vector3 = part.offset
+		var mesh: Mesh = _ped_part_meshes[part.mesh]
+		var arrays := mesh.surface_get_arrays(0)
 		var offset := vertices.size()
-		var angle := 0.55 if i < 2 else (0.55 * 0.65 if i == 3 or i == 4 else 0.0)
+		var angle: float = PED_MAX_SWING * part.swing_scale
 		var minimum_cosine := cos(angle)
 		var maximum_sine := sin(angle)
+		var attribute := PackedFloat32Array([float(i), pivot.x, pivot.y, pivot.z])
 		for point: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
-			var vertex := point + part.position
+			var vertex := point + local_offset
 			var y_margin := absf(vertex.z) * maximum_sine
 			var z_margin := absf(vertex.y) * maximum_sine
 			var low := pivot + Vector3(vertex.x, minf(vertex.y, vertex.y * minimum_cosine) - y_margin, minf(vertex.z, vertex.z * minimum_cosine) - z_margin)
@@ -1524,7 +1541,7 @@ func _pedestrian_mesh(root: Node3D, parts: Array, material: Material) -> ArrayMe
 				animation_bounds.position = low
 			animation_bounds = animation_bounds.expand(low).expand(high)
 			vertices.append(vertex)
-			attributes.append_array(PackedFloat32Array([float(i), pivot.x, pivot.y, pivot.z]))
+			attributes.append_array(attribute)
 		normals.append_array(arrays[Mesh.ARRAY_NORMAL])
 		for index: int in arrays[Mesh.ARRAY_INDEX]:
 			indices.append(offset + index)
@@ -1542,60 +1559,47 @@ func _pedestrian_mesh(root: Node3D, parts: Array, material: Material) -> ArrayMe
 	return mesh
 
 
-func _update_pedestrian_pose(ped: Dictionary, root: Node3D, swing: float) -> void:
-	var instances: MultiMesh = ped.render_group
-	instances.set_instance_transform(ped.render_slot, root.transform)
+func _update_pedestrian_pose(ped: Dictionary, instances: MultiMesh, root: Node3D, swing: float) -> void:
+	var pose := root.transform
 	var step := roundi((swing + 1.0) * 65536.0)
-	instances.set_instance_custom_data(ped.render_slot, Color(ped.palette_index, step >> 8, step & 255, 0.0))
+	if step == ped.render_step and pose == ped.render_transform:
+		return
+	var slot: int = ped.render_slot
+	instances.set_instance_transform(slot, pose)
+	instances.set_instance_custom_data(slot, Color(ped.palette_index, step >> 8, step & 255, 0.0))
+	ped.render_transform = pose
+	ped.render_step = step
 
 
 func _make_pedestrian_node(ped_id: int, rng: RandomNumberGenerator) -> Dictionary:
 	var node := Node3D.new()
 	node.name = "Pedestrian_%02d" % ped_id
 	pedestrians_root.add_child(node)
-	return {"node": node, "hair": rng.randf() < 0.65, "stride": rng.randf() * TAU, "dodge": Vector2.ZERO, "hop": 0.0, "moving": true}
+	return {"node": node, "hair": rng.randf() < 0.65, "stride": rng.randf() * TAU, "dodge": Vector2.ZERO, "hop": 0.0, "moving": true, "render_group": null}
 
 
 func make_pedestrian_figure(parent: Node3D, figure_name: String, pants: Material, coat: Material, skin: Material, hair: Material) -> Dictionary:
 	var root := Node3D.new()
 	root.name = figure_name
 	parent.add_child(root)
-
-	var left_leg := Node3D.new()
-	left_leg.position = Vector3(-0.12, 0.58, 0.0)
-	root.add_child(left_leg)
-	_ped_mesh(left_leg, _ped_part_meshes.leg, pants, Vector3(0.0, -0.29, 0.0))
-
-	var right_leg := Node3D.new()
-	right_leg.position = Vector3(0.12, 0.58, 0.0)
-	root.add_child(right_leg)
-	_ped_mesh(right_leg, _ped_part_meshes.leg, pants, Vector3(0.0, -0.29, 0.0))
-
-	var torso := _ped_mesh(root, _ped_part_meshes.torso, coat, Vector3(0.0, 0.87, 0.0))
-
-	var left_arm := Node3D.new()
-	left_arm.position = Vector3(-0.30, 1.12, 0.0)
-	root.add_child(left_arm)
-	var left_sleeve := _ped_mesh(left_arm, _ped_part_meshes.arm, coat, Vector3(0.0, -0.22, 0.0))
-
-	var right_arm := Node3D.new()
-	right_arm.position = Vector3(0.30, 1.12, 0.0)
-	root.add_child(right_arm)
-	var right_sleeve := _ped_mesh(right_arm, _ped_part_meshes.arm, coat, Vector3(0.0, -0.22, 0.0))
-
-	var head := _ped_mesh(root, _ped_part_meshes.head, skin, Vector3(0.0, 1.35, 0.0))
-	if hair != null:
-		_ped_mesh(root, _ped_part_meshes.hat, hair, Vector3(0.0, 1.50, 0.0))
-
-	return {
-		"node": root,
-		"left_leg": left_leg,
-		"right_leg": right_leg,
-		"left_arm": left_arm,
-		"right_arm": right_arm,
-		"coat_parts": [torso, left_sleeve, right_sleeve],
-		"head": head,
-	}
+	var figure := {"node": root, "coat_parts": []}
+	var materials: Array[Material] = [pants, coat, skin, hair]
+	for i in PEDESTRIAN_PARTS.size() - int(hair == null):
+		var part: Dictionary = PEDESTRIAN_PARTS[i]
+		var part_parent := root
+		var joint: String = part.joint
+		if not joint.is_empty():
+			part_parent = Node3D.new()
+			part_parent.position = part.pivot
+			root.add_child(part_parent)
+			figure[joint] = part_parent
+		var color_row: int = part.color_row
+		var mesh := _ped_mesh(part_parent, _ped_part_meshes[part.mesh], materials[color_row], part.offset)
+		if color_row == 1:
+			figure.coat_parts.append(mesh)
+		elif color_row == 2:
+			figure.head = mesh
+	return figure
 
 
 func _ped_mesh(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
@@ -1698,7 +1702,7 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 		var stride: float = ped.stride
 		stride += delta * speed * 4.4
 		ped.stride = stride
-		swing = sin(stride) * 0.55
-	ped.swing = swing
-	if ped.has("render_group"):
-		_update_pedestrian_pose(ped, node, swing)
+		swing = sin(stride) * PED_MAX_SWING
+	var instances: MultiMesh = ped.render_group
+	if instances != null:
+		_update_pedestrian_pose(ped, instances, node, swing)
