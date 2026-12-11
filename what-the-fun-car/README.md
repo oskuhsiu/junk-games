@@ -36,6 +36,19 @@ godot --path . --resolution 1280x800 --script res://tools/capture_vr_baseline.gd
 
 The tool captures 20 seconds of default biplane sightseeing and writes screenshots, eye dimensions, and frame intervals to a new run folder under `build/vr-baseline/<window size>/`.
 
+### Android build
+
+Install the matching Godot 4.7 export templates. Set the JDK 17 path and Android SDK path in Godot’s Android editor settings. The Gradle template uses Android SDK 36 and build-tools 36.1.0.
+
+In a fresh checkout, copy `export_presets.example.cfg` to `export_presets.cfg`. To keep existing presets, copy both Android sections to your local file and give them the next free preset number. Run these commands from the game directory.
+
+```sh
+mkdir -p build/android
+godot --headless --path . --install-android-build-template --export-debug Android build/android/WhatTheFunCar.apk
+```
+
+The APK is an arm64 Gradle build for Android 8 and later.
+
 ### Railway
 
 Press **Railway** in the Garage. Pick a train, service, starting station and direction, then press **Drive**. The unified network has 12 surface stations and six underground stations along the tunnel. In order from west to east, they are West Arcade, Library Square, Central Market, Lantern Walk, Garden Court and East Arcade. **Surface Entry** jumps to Acorn Town and **Underground** jumps to West Arcade when the selected service serves that stop. Metro EMU3000 has a teal and silver livery and a top speed of 65 km/h.
