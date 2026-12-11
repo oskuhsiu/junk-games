@@ -84,6 +84,7 @@ internal class ControllerSession(
         val startedMs: Long,
         val event: PendingEvent? = null,
         val transitionNeutral: Boolean = false,
+        val preparesParentCommand: Boolean = false,
     )
 
     private data class Observation(val device: Headset, val seenMs: Long)
@@ -107,6 +108,7 @@ internal class ControllerSession(
     private var sendAfterMs = 0L
     private var mode = ControllerMode.PURE
     private var transitionNeutralRequired = false
+    private var parentCommandReady = false
     private var parentSupported = false
     private var parentSetup: Operation? = null
     private var parentSetupTimedOutFor: String? = null
@@ -205,7 +207,9 @@ internal class ControllerSession(
         io.requestHighPriority()
         val device = checkNotNull(selected)
         io.remember(RememberedHeadset(device.address, device.code))
-        this.parentSupported = parentSupported && parentSetupTimedOutFor != device.code
+        val skipParentSetup = parentSetupTimedOutFor == device.code
+        if (skipParentSetup) parentSetupTimedOutFor = null
+        this.parentSupported = parentSupported && !skipParentSetup
         parentSetup = if (this.parentSupported) Operation.SUBSCRIBE else null
         if (!this.parentSupported) mode = ControllerMode.PURE
         status = LinkStatus.CONNECTED
@@ -233,6 +237,7 @@ internal class ControllerSession(
         if (mode == ControllerMode.PARENT) {
             events.clear()
             transitionNeutralRequired = true
+            parentCommandReady = false
             stopMotion()
             sendAfterMs = 0
         }
@@ -350,16 +355,16 @@ internal class ControllerSession(
         }
         if (writing != null) return nextTickMs
         val transitionNeutral = transitionNeutralRequired
-        val parentHeartbeatDue = mode == ControllerMode.PARENT && nowMs >= sendAfterMs
-        val parentOperation = parentSetup ?: if (!transitionNeutral && !parentHeartbeatDue && commands.isNotEmpty()) {
-            Operation.COMMAND
-        } else null
+        val preparesParentCommand = mode == ControllerMode.PARENT && commands.isNotEmpty() && !parentCommandReady
+        val commandDue = !transitionNeutral && !preparesParentCommand && commands.isNotEmpty()
+        val parentOperation = parentSetup ?: if (commandDue) Operation.COMMAND else null
         if (parentOperation != null) {
             pending = PendingOperation(parentOperation, nowMs)
             val initiated = when (parentOperation) {
                 Operation.SUBSCRIBE -> io.subscribeHostState()
                 Operation.READ_STATE -> io.readHostState()
                 Operation.COMMAND -> {
+                    parentCommandReady = false
                     val command = commands.first()
                     if (command.firstAttemptMs == null) command.firstAttemptMs = nowMs
                     io.writeHostCommand(WireProtocol.encodeHostCommand(commandSequence, command.opcode, command.parameter))
@@ -369,7 +374,7 @@ internal class ControllerSession(
             if (!initiated) completeOperation(parentOperation, success = false)
             return nextTickMs
         }
-        val readyToWrite = transitionNeutral || if (input == null) nowMs >= sendAfterMs else tiltDue
+        val readyToWrite = transitionNeutral || preparesParentCommand || if (input == null) nowMs >= sendAfterMs else tiltDue
         if (!readyToWrite) return nextTickMs
         val neutral = transitionNeutral || mode == ControllerMode.PARENT
         val control = if (neutral) null else input
@@ -384,7 +389,7 @@ internal class ControllerSession(
                 event = event?.event ?: WireProtocol.Event.NONE,
             ),
         )
-        pending = PendingOperation(Operation.CONTROL, nowMs, event, transitionNeutral)
+        pending = PendingOperation(Operation.CONTROL, nowMs, event, transitionNeutral, preparesParentCommand)
         if (input == null) {
             sendAfterMs = nowMs + when {
                 mode == ControllerMode.PARENT -> PARENT_HEARTBEAT_INTERVAL_MS
@@ -461,6 +466,7 @@ internal class ControllerSession(
                 }
                 controlFailureBeganMs = null
                 if (writing.transitionNeutral) transitionNeutralRequired = false
+                if (writing.preparesParentCommand) parentCommandReady = true
                 val writtenAt = clockMs()
                 controlIntervalMs = lastControlWrittenMs?.let { writtenAt - it }
                 lastControlWrittenMs = writtenAt
@@ -533,6 +539,7 @@ internal class ControllerSession(
         commandSequence = 0
         sendAfterMs = 0
         transitionNeutralRequired = false
+        parentCommandReady = false
         parentSupported = false
         parentSetup = null
         hostState = null

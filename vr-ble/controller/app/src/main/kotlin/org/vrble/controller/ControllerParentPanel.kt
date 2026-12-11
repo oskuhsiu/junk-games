@@ -71,6 +71,7 @@ internal class ControllerParentPanel(
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 adjustingIpd = false
+                showHostIpd(seekBar)
             }
         })
     }
@@ -173,16 +174,21 @@ internal class ControllerParentPanel(
 
         ipd.isEnabled = state != null
         if (!adjustingIpd || state == null) {
-            if (state == null) {
-                ipdLabel.setText(R.string.parent_ipd)
-            } else {
-                ipd.progress = state.ipdMm
-                ipdLabel.text = context.getString(R.string.parent_ipd_value, state.ipdMm)
-            }
+            showHostIpd(ipd)
         }
         checkChoice(lenses, state?.distortion)
         checkChoice(craft, state?.subject)
         checkChoice(modes, state?.mode?.wireValue)
+    }
+
+    private fun showHostIpd(slider: SeekBar) {
+        val millimeters = hostState?.ipdMm
+        if (millimeters == null) {
+            ipdLabel.setText(R.string.parent_ipd)
+        } else {
+            slider.progress = millimeters
+            ipdLabel.text = context.getString(R.string.parent_ipd_value, millimeters)
+        }
     }
 
     private fun action(label: Int, viewId: Int, command: HostCommandCode, parameter: () -> Int = { 0 }): Button =

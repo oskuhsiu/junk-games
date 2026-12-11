@@ -529,7 +529,7 @@ class ControllerSessionTest {
     }
 
     @Test
-    fun parentTransitionAndDueHeartbeatsPrecedeCommandsAndDiscardEarlierPureEvents() {
+    fun parentTransitionAndCommandHeartbeatsPrecedeCommandsAndDiscardEarlierPureEvents() {
         val h = Harness()
         h.connectParent()
         h.session.updateTilt(TiltInput(300, 600))
@@ -559,16 +559,69 @@ class ControllerSessionTest {
         assertEquals(2, h.io.frames.size)
         h.completeCommand()
         h.tick(64)
-        assertArrayEquals(wireBytes("0101040200000000"), h.io.commands.last())
-        h.tick(96)
-        h.completeCommand()
-        h.tick(96)
-        assertEquals(2, h.io.commands.size)
+        assertEquals(1, h.io.commands.size)
         assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(2, eventSequence = 1)), h.io.frames.last())
         h.complete()
-        assertEquals(80L, h.view.controlIntervalMs)
+        h.tick(80)
+        assertArrayEquals(wireBytes("0101040200000000"), h.io.commands.last())
         h.tick(112)
+        h.completeCommand()
+        h.tick(112)
+        assertEquals(2, h.io.commands.size)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(3, eventSequence = 1)), h.io.frames.last())
+        h.complete()
+        assertEquals(48L, h.view.controlIntervalMs)
+        h.tick(128)
         assertArrayEquals(wireBytes("0102010000000000"), h.io.commands.last())
+    }
+
+    @Test
+    fun waitingCommandsTakeTurnsWithSuccessfulSlowParentHeartbeats() {
+        val h = Harness()
+        h.connectParent()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 70)
+        h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
+        h.tick(0)
+        h.tick(70)
+        assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+        h.complete()
+        h.tick(70)
+        assertArrayEquals(wireBytes("0100034600000000"), h.io.commands.single())
+        h.tick(80)
+        h.completeCommand()
+
+        h.tick(80)
+        h.tick(150)
+        assertEquals(1, h.io.commands.size)
+        h.complete()
+        h.tick(150)
+        assertArrayEquals(wireBytes("0101010000000000"), h.io.commands.last())
+        assertEquals(listOf("control", "command", "control", "command"), h.io.gattCalls.drop(2))
+    }
+
+    @Test
+    fun firstCommandAfterAnIdleNeutralGetsAFreshNeutralBeforeItsResponseWindow() {
+        val h = Harness()
+        h.connectParent()
+        h.session.setMode(ControllerMode.PARENT)
+        h.tick(0)
+        h.complete()
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_PAUSE, 1)
+        h.tick(48)
+        assertTrue(h.io.commands.isEmpty())
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 1)), h.io.frames.last())
+        h.complete()
+
+        h.tick(64)
+        assertArrayEquals(wireBytes("0100020100000000"), h.io.commands.single())
+        h.tick(128)
+        assertEquals(2, h.io.frames.size)
+        h.completeCommand()
+        h.tick(128)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 2)), h.io.frames.last())
+        h.complete()
+        assertEquals(80L, h.view.controlIntervalMs)
     }
 
     @Test
@@ -638,20 +691,26 @@ class ControllerSessionTest {
         h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 73)
 
         h.tick(32)
-        assertArrayEquals(h.io.commands.first(), h.io.commands.last())
-        h.completeCommand()
+        h.complete()
         h.tick(48)
-        assertArrayEquals(wireBytes("0101034600000000"), h.io.commands.last())
+        assertArrayEquals(h.io.commands.first(), h.io.commands.last())
         h.completeCommand()
         h.tick(64)
         h.complete()
         h.tick(80)
-        assertArrayEquals(wireBytes("0102040200000000"), h.io.commands.last())
+        assertArrayEquals(wireBytes("0101034600000000"), h.io.commands.last())
         h.completeCommand()
         h.tick(96)
+        h.complete()
+        h.tick(112)
+        assertArrayEquals(wireBytes("0102040200000000"), h.io.commands.last())
+        h.completeCommand()
+        h.tick(128)
+        h.complete()
+        h.tick(144)
         assertArrayEquals(wireBytes("0103034900000000"), h.io.commands.last())
         h.completeCommand()
-        h.tick(112)
+        h.tick(160)
         assertEquals(5, h.io.commands.size)
     }
 
@@ -702,6 +761,9 @@ class ControllerSessionTest {
 
         h.session.returnToSelection()
         h.tick(16)
+        assertTrue(h.io.commands.isEmpty())
+        h.complete()
+        h.tick(32)
         assertArrayEquals(wireBytes("0100080000000000"), h.io.commands.single())
     }
 
@@ -736,6 +798,9 @@ class ControllerSessionTest {
         h.complete()
         h.session.sendCommand(WireProtocol.HostCommandCode.SET_MODE, 2)
         h.tick(1_020)
+        assertEquals(1, h.io.commands.size)
+        h.complete()
+        h.tick(1_021)
         assertArrayEquals(wireBytes("0100060200000000"), h.io.commands.last())
     }
 
@@ -784,7 +849,7 @@ class ControllerSessionTest {
     }
 
     @Test
-    fun anOutstandingBootstrapTimeoutReconnectsInPureUntilAnExplicitRetry() {
+    fun anOutstandingBootstrapTimeoutSkipsOneProbeThenARecoveryReconnectProbesAgain() {
         val h = Harness()
         h.connect(parentSupported = true)
         h.tick(0)
@@ -805,12 +870,17 @@ class ControllerSessionTest {
         assertNull(h.view.hostState)
         assertEquals(ControllerMode.PURE, h.view.mode)
 
-        h.session.retry()
+        h.complete()
+        h.session.onDisconnected()
         h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
         h.session.onConnected()
         h.session.onServicesDiscovered(true, parentSupported = true)
         h.tick(1_018)
         assertEquals(listOf("subscribe", "read", "control", "subscribe"), h.io.gattCalls)
+        h.completeSubscription()
+        h.tick(1_019)
+        h.completeStateRead(hostState(sequence = 0))
+        assertTrue(h.view.parentAvailable)
     }
 
     @Test
