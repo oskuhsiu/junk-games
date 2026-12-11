@@ -64,7 +64,7 @@ class ControllerSessionTest {
         h.session.onAdvertisement("saved", -73, advertisement("AB01"), null)
         assertEquals(LinkStatus.CONNECTING, h.view.status)
         assertEquals("saved", h.view.selected?.address)
-        h.session.tick(10)
+        h.tick(10)
         h.session.onConnected()
         assertTrue(h.io.calls.contains("discover"))
         assertFalse(h.io.calls.contains("priority"))
@@ -91,9 +91,9 @@ class ControllerSessionTest {
         h.connect()
         h.session.onDisconnected()
         h.session.onAdvertisement("private-a", -60, advertisement("0123"), null)
-        h.session.tick(0)
+        h.tick(0)
         h.session.onAdvertisement("private-b", -40, advertisement("0123"), null)
-        h.session.tick(500)
+        h.tick(500)
         assertEquals(LinkStatus.SCANNING, h.view.status)
         h.session.onAdvertisement("headset", -80, advertisement("0123"), null)
         assertEquals("headset", h.view.selected?.address)
@@ -102,9 +102,106 @@ class ControllerSessionTest {
         h.session.onServicesDiscovered(true)
         h.session.onDisconnected()
         h.session.onAdvertisement("private-c", -50, advertisement("0123"), null)
-        h.session.tick(600)
-        h.session.tick(1100)
+        h.tick(600)
+        h.tick(1100)
         assertEquals("private-c", h.view.selected?.address)
+    }
+
+    @Test
+    fun automaticConnectionAndDiscoveryFailuresWaitBeforeRestartingTheScan() {
+        val h = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
+        h.session.start()
+        h.io.allowConnect = false
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+        h.tick(6_999)
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        assertEquals(1, h.io.calls.count { it == "scan" })
+        assertEquals(1, h.io.calls.count { it == "connect:saved" })
+
+        h.tick(7_000)
+        h.io.allowConnect = true
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        h.session.onDisconnected()
+        h.tick(13_999)
+        assertEquals(2, h.io.calls.count { it == "scan" })
+
+        h.tick(14_000)
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        h.session.onConnected()
+        h.session.onDisconnected()
+        h.tick(20_999)
+        assertEquals(3, h.io.calls.count { it == "scan" })
+
+        h.tick(21_000)
+        h.io.allowDiscover = false
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        h.session.onConnected()
+        h.tick(27_999)
+        assertEquals(4, h.io.calls.count { it == "scan" })
+
+        h.tick(28_000)
+        h.io.allowDiscover = true
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true)
+        assertEquals(5, h.io.calls.count { it == "scan" })
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
+    }
+
+    @Test
+    fun stoppingDuringAnAutomaticConnectionBackoffCancelsTheRestart() {
+        val h = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
+        h.session.start()
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        h.session.onDisconnected()
+        h.session.stop()
+        h.tick(7_000)
+        assertEquals(LinkStatus.STOPPED, h.view.status)
+        assertEquals(1, h.io.calls.count { it == "scan" })
+    }
+
+    @Test
+    fun staleSameCodeAddressExpiresWhileCurrentAddressRemainsAvailable() {
+        val h = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
+        h.session.start()
+        h.session.onAdvertisement("expired-address", -55, advertisement("AB01"), null)
+        h.tick(200)
+        h.session.onAdvertisement("current-address", -40, advertisement("AB01"), null)
+        h.tick(1_000)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+        assertEquals(listOf("current-address", "expired-address"), h.view.nearby.map { it.address })
+
+        h.tick(2_950)
+        h.session.onAdvertisement("current-address", -40, advertisement("AB01"), null)
+        h.tick(3_000)
+        assertEquals(listOf("current-address"), h.view.nearby.map { it.address })
+        h.tick(3_399)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+        h.tick(3_400)
+        assertEquals("current-address", h.view.selected?.address)
+        assertEquals(LinkStatus.CONNECTING, h.view.status)
+    }
+
+    @Test
+    fun manualAttemptWithRememberedCodeAndAutomaticIncompatibilityStayFailed() {
+        val manual = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
+        manual.session.start()
+        manual.session.onAdvertisement("rotated", -55, advertisement("AB01"), null)
+        manual.session.chooseDevice("rotated")
+        manual.session.onDisconnected()
+        manual.tick(7_000)
+        assertEquals(LinkStatus.CONNECTION_FAILED, manual.view.status)
+        assertEquals(1, manual.io.calls.count { it == "scan" })
+
+        val incompatible = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
+        incompatible.session.start()
+        incompatible.session.onAdvertisement("saved", -55, advertisement("AB01"), null)
+        incompatible.session.onConnected()
+        incompatible.session.onServicesDiscovered(false)
+        incompatible.tick(7_000)
+        assertEquals(LinkStatus.CONNECTION_FAILED, incompatible.view.status)
+        assertEquals(1, incompatible.io.calls.count { it == "scan" })
     }
 
     @Test
@@ -115,7 +212,7 @@ class ControllerSessionTest {
         h.session.chooseDevice("candidate")
         h.session.onConnected()
         h.session.onServicesDiscovered(false)
-        h.session.tick(0)
+        h.tick(0)
         assertEquals(LinkStatus.CONNECTION_FAILED, h.view.status)
         assertNull(h.io.rememberedHeadset())
         assertTrue(h.io.frames.isEmpty())
@@ -126,23 +223,23 @@ class ControllerSessionTest {
     fun heartbeatsUseOneSlotAndWatchdogDropsTheStalledGattBeforeReconnecting() {
         val h = Harness()
         h.connect()
-        h.session.tick(0)
+        h.tick(0)
         assertEquals(listOf(0), h.io.frames.map(::sequence))
         h.complete()
-        h.session.tick(79)
+        h.tick(79)
         assertEquals(1, h.io.frames.size)
-        h.session.tick(80)
+        h.tick(80)
         assertEquals(listOf(0, 1), h.io.frames.map(::sequence))
         h.session.press(WireProtocol.Event.CENTER)
-        for (time in 81L..159L) h.session.tick(time)
+        for (time in 81L..159L) h.tick(time)
         assertEquals(2, h.io.frames.size)
-        h.session.tick(160)
+        h.tick(160)
         assertEquals(LinkStatus.SCANNING, h.view.status)
         assertEquals(listOf("disconnect", "scan"), h.io.calls.takeLast(2))
         h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
         h.session.onConnected()
         h.session.onServicesDiscovered(true)
-        h.session.tick(161)
+        h.tick(161)
         assertEquals(0, sequence(h.io.frames.last()))
         assertEquals(0, h.io.frames.last()[15].toInt())
         assertEquals(2, h.io.calls.count { it == "priority" })
@@ -156,15 +253,15 @@ class ControllerSessionTest {
         h.session.press(WireProtocol.Event.TOGGLE_PAUSE)
         for (index in 0 until 12) {
             val now = index * 16L
-            h.session.tick(now)
-            h.session.tick(now + 1)
+            h.tick(now)
+            h.tick(now + 1)
             assertEquals(index + 1, h.io.frames.size)
             h.complete()
         }
         assertEquals((0..11).toList(), h.io.frames.map(::sequence))
         assertEquals(List(6) { 1 } + List(6) { 2 }, h.io.frames.map { it[14].toInt() })
         assertEquals(List(6) { 1 } + List(6) { 2 }, h.io.frames.map { it[15].toInt() })
-        h.session.tick(192)
+        h.tick(192)
         assertEquals(0, h.io.frames.last()[15].toInt())
         assertEquals(0, h.io.frames.last()[1].toInt())
     }
@@ -173,10 +270,10 @@ class ControllerSessionTest {
     fun backgroundStopsScanningOrWritesAndTheNextSessionKeepsTheLastSuccessfulHeadset() {
         val h = Harness()
         h.connect()
-        h.session.tick(0)
+        h.tick(0)
         h.session.stop()
         assertEquals(LinkStatus.STOPPED, h.view.status)
-        for (time in 1L..200L) h.session.tick(time)
+        for (time in 1L..200L) h.tick(time)
         assertEquals(1, h.io.frames.size)
         assertEquals(listOf("stopScan", "disconnect"), h.io.calls.takeLast(2))
         h.session.start()
@@ -191,17 +288,17 @@ class ControllerSessionTest {
         h.connect()
         h.session.press(WireProtocol.Event.CENTER)
         h.io.rejectWrite = true
-        h.session.tick(0)
+        h.tick(0)
         assertTrue(h.io.frames.isEmpty())
         h.io.rejectWrite = false
-        h.session.tick(16)
+        h.tick(16)
         h.complete(success = false)
         for (index in 2..7) {
-            h.session.tick(index * 16L)
+            h.tick(index * 16L)
             h.complete()
         }
         assertEquals(List(7) { 1 }, h.io.frames.map { it[15].toInt() })
-        h.session.tick(128)
+        h.tick(128)
         assertEquals(0, h.io.frames.last()[15].toInt())
     }
 
@@ -210,18 +307,18 @@ class ControllerSessionTest {
         val rejected = Harness()
         rejected.connect()
         rejected.io.rejectWrite = true
-        for (now in 0L..80L step 16) rejected.session.tick(now)
+        for (now in 0L..80L step 16) rejected.tick(now)
         assertEquals(LinkStatus.SCANNING, rejected.view.status)
         assertTrue(rejected.io.frames.isEmpty())
 
         val failed = Harness()
         failed.connect()
         for (now in 0L..64L step 16) {
-            failed.session.tick(now)
+            failed.tick(now)
             failed.complete(success = false)
         }
         assertEquals(5, failed.io.frames.size)
-        failed.session.tick(80)
+        failed.tick(80)
         assertEquals(LinkStatus.SCANNING, failed.view.status)
     }
 
@@ -247,7 +344,13 @@ class ControllerSessionTest {
     private inner class Harness(rememberedHeadset: RememberedHeadset? = null) {
         val io = FakeIo(rememberedHeadset)
         var view = ControllerView(LinkStatus.STOPPED, null, emptyList())
-        val session = ControllerSession(io) { view = it }
+        private var nowMs = 0L
+        val session = ControllerSession(io, { nowMs }) { view = it }
+
+        fun tick(timeMs: Long) {
+            nowMs = timeMs
+            session.tick()
+        }
 
         fun connect() {
             session.start()
@@ -268,15 +371,23 @@ class ControllerSessionTest {
         val frames = mutableListOf<ByteArray>()
         var writing = false
         var rejectWrite = false
+        var allowConnect = true
+        var allowDiscover = true
 
         override fun startScan(): Boolean = calls.add("scan")
         override fun stopScan() { calls.add("stopScan") }
-        override fun connect(address: String): Boolean = calls.add("connect:$address")
+        override fun connect(address: String): Boolean {
+            calls.add("connect:$address")
+            return allowConnect
+        }
         override fun disconnect() {
             calls.add("disconnect")
             writing = false
         }
-        override fun discoverServices(): Boolean = calls.add("discover")
+        override fun discoverServices(): Boolean {
+            calls.add("discover")
+            return allowDiscover
+        }
         override fun requestHighPriority() { calls.add("priority") }
 
         override fun writeControl(packet: ByteArray): Boolean {

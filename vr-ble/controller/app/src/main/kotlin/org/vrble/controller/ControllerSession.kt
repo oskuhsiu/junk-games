@@ -30,6 +30,7 @@ internal data class ControllerView(
 
 internal class ControllerSession(
     private val io: ControllerIo,
+    private val clockMs: () -> Long,
     private val viewChanged: (ControllerView) -> Unit,
 ) {
     private companion object {
@@ -38,6 +39,8 @@ internal class ControllerSession(
         const val EVENT_INTERVAL_MS = 16L
         const val EVENT_FRAME_COUNT = 6
         const val RECONNECT_DISCOVERY_MS = 400L
+        const val RECONNECT_BACKOFF_MS = 7_000L
+        const val SCAN_OBSERVATION_TTL_MS = 3_000L
     }
 
     private data class PendingEvent(
@@ -48,11 +51,17 @@ internal class ControllerSession(
 
     private data class PendingWrite(val startedMs: Long, val event: PendingEvent?)
 
+    private data class Observation(val device: Headset, val seenMs: Long)
+
+    private data class ReconnectCandidate(val address: String, val readyAtMs: Long)
+
     private var status = LinkStatus.STOPPED
     private var selected: Headset? = null
     private var reconnectTarget: RememberedHeadset? = null
-    private var reconnectAtMs: Long? = null
-    private val devices = mutableMapOf<String, Headset>()
+    private var reconnectCandidate: ReconnectCandidate? = null
+    private var scanRestartAtMs: Long? = null
+    private var automaticAttempt = false
+    private val devices = mutableMapOf<String, Observation>()
     private val events = ArrayDeque<PendingEvent>()
     private var pending: PendingWrite? = null
     private var failureBeganMs: Long? = null
@@ -80,12 +89,13 @@ internal class ControllerSession(
     }
 
     fun onAdvertisement(address: String, rssi: Int, serviceData: ByteArray?, name: String?) {
-        if (status != LinkStatus.SCANNING) return
+        if (status != LinkStatus.SCANNING || scanRestartAtMs != null) return
         val code = WireProtocol.installationCode(serviceData, name) ?: return
-        devices[address] = Headset(address, code, rssi)
+        val device = Headset(address, code, rssi)
+        devices[address] = Observation(device, clockMs())
         val target = reconnectTarget
         if (target?.address == address && target.code == code) {
-            chooseDevice(address)
+            connect(device, automatic = true)
         } else {
             publish()
         }
@@ -93,16 +103,26 @@ internal class ControllerSession(
 
     fun chooseDevice(address: String) {
         if (status != LinkStatus.SCANNING) return
-        val device = devices[address] ?: return
+        val observation = devices[address] ?: return
+        if (clockMs() - observation.seenMs >= SCAN_OBSERVATION_TTL_MS) {
+            devices.remove(address)
+            publish()
+            return
+        }
+        connect(observation.device, automatic = false)
+    }
+
+    private fun connect(device: Headset, automatic: Boolean) {
         selected = device
+        automaticAttempt = automatic
         status = LinkStatus.CONNECTING
         io.stopScan()
         publish()
-        if (!io.connect(address)) failConnection()
+        if (!io.connect(device.address)) connectionInterrupted()
     }
 
     fun onScanFailed() {
-        if (status != LinkStatus.SCANNING) return
+        if (status != LinkStatus.SCANNING || scanRestartAtMs != null) return
         status = LinkStatus.SCAN_FAILED
         io.stopScan()
         publish()
@@ -112,7 +132,7 @@ internal class ControllerSession(
         if (status != LinkStatus.CONNECTING) return
         status = LinkStatus.DISCOVERING
         publish()
-        if (!io.discoverServices()) failConnection()
+        if (!io.discoverServices()) connectionInterrupted()
     }
 
     fun onServicesDiscovered(usable: Boolean) {
@@ -131,7 +151,7 @@ internal class ControllerSession(
     fun onDisconnected() {
         when (status) {
             LinkStatus.CONNECTED -> scan(reconnect = true)
-            LinkStatus.CONNECTING, LinkStatus.DISCOVERING -> failConnection()
+            LinkStatus.CONNECTING, LinkStatus.DISCOVERING -> connectionInterrupted()
             else -> Unit
         }
     }
@@ -143,8 +163,15 @@ internal class ControllerSession(
         sendAfterMs = 0
     }
 
-    fun tick(nowMs: Long) {
+    fun tick() {
+        val nowMs = clockMs()
         if (status == LinkStatus.SCANNING) {
+            val restartAt = scanRestartAtMs
+            if (restartAt != null) {
+                if (nowMs >= restartAt) beginScan()
+                return
+            }
+            if (devices.values.removeAll { nowMs - it.seenMs >= SCAN_OBSERVATION_TTL_MS }) publish()
             reconnectNewAddress(nowMs)
             return
         }
@@ -189,24 +216,38 @@ internal class ControllerSession(
         if (event.frames == 0) events.removeFirst()
     }
 
-    private fun scan(reconnect: Boolean) {
+    private fun scan(reconnect: Boolean, delayMs: Long = 0) {
         status = LinkStatus.SCANNING
         release()
         reconnectTarget = if (reconnect) io.rememberedHeadset() else null
+        scanRestartAtMs = if (delayMs > 0) clockMs() + delayMs else null
         publish()
+        if (scanRestartAtMs == null) beginScan()
+    }
+
+    private fun beginScan() {
+        scanRestartAtMs = null
         if (!io.startScan()) onScanFailed()
     }
 
     private fun reconnectNewAddress(nowMs: Long) {
         val target = reconnectTarget ?: return
-        val candidate = devices.values.singleOrNull { it.code == target.code }
+        val candidate = devices.values.singleOrNull { it.device.code == target.code }?.device
         if (candidate == null) {
-            reconnectAtMs = null
+            reconnectCandidate = null
             return
         }
-        val deadline = reconnectAtMs ?: (nowMs + RECONNECT_DISCOVERY_MS)
-        reconnectAtMs = deadline
-        if (nowMs >= deadline) chooseDevice(candidate.address)
+        val reconnect = reconnectCandidate
+        if (reconnect?.address != candidate.address) {
+            reconnectCandidate = ReconnectCandidate(candidate.address, nowMs + RECONNECT_DISCOVERY_MS)
+        } else if (nowMs >= reconnect.readyAtMs) {
+            connect(candidate, automatic = true)
+        }
+    }
+
+    private fun connectionInterrupted() {
+        if (automaticAttempt) scan(reconnect = true, delayMs = RECONNECT_BACKOFF_MS)
+        else failConnection()
     }
 
     private fun recordWriteFailure(startedMs: Long) {
@@ -229,7 +270,9 @@ internal class ControllerSession(
         pending = null
         failureBeganMs = null
         reconnectTarget = null
-        reconnectAtMs = null
+        reconnectCandidate = null
+        scanRestartAtMs = null
+        automaticAttempt = false
         packetSequence = 0
         eventSequence = 0
         sendAfterMs = 0
@@ -239,7 +282,7 @@ internal class ControllerSession(
         val view = ControllerView(
             status,
             selected,
-            devices.values.sortedWith(compareByDescending<Headset> { it.rssi }.thenBy { it.code }),
+            devices.values.map { it.device }.sortedWith(compareByDescending<Headset> { it.rssi }.thenBy { it.code }),
         )
         if (view != lastView) {
             lastView = view

@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val permissionPreferences by lazy { getSharedPreferences("permissions", MODE_PRIVATE) }
     private lateinit var io: AndroidControllerIo
     private lateinit var session: ControllerSession
     private lateinit var root: LinearLayout
@@ -59,7 +60,7 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             if (!started) return
-            session.tick(SystemClock.elapsedRealtime())
+            session.tick()
             main.postDelayed(this, TICK_MS)
         }
     }
@@ -72,7 +73,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         io = AndroidControllerIo(this, main) { event -> session.event() }
-        session = ControllerSession(io) {
+        session = ControllerSession(io, SystemClock::elapsedRealtime) {
             view = it
             render()
         }
@@ -124,16 +125,17 @@ class MainActivity : Activity() {
     }
 
     private fun permissionAction() {
-        val preferences = getSharedPreferences("permissions", Context.MODE_PRIVATE)
-        val previouslyAsked = preferences.getBoolean("requested", false)
-        val canAskAgain = io.permissions.any(::shouldShowRequestPermissionRationale)
-        if (previouslyAsked && !canAskAgain) {
+        if (shouldOpenPermissionSettings()) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         } else {
-            preferences.edit().putBoolean("requested", true).apply()
+            permissionPreferences.edit().putBoolean("requested", true).apply()
             requestPermissions(io.permissions, PERMISSION_REQUEST)
         }
     }
+
+    private fun shouldOpenPermissionSettings(): Boolean =
+        permissionPreferences.getBoolean("requested", false) &&
+            io.permissions.none(::shouldShowRequestPermissionRationale)
 
     @Suppress("DEPRECATION")
     private fun createLayout(): View {
@@ -208,8 +210,7 @@ class MainActivity : Activity() {
             body.removeAllViews()
             when (availability) {
                 AndroidControllerIo.Availability.PERMISSION_REQUIRED -> {
-                    val asked = getSharedPreferences("permissions", MODE_PRIVATE).getBoolean("requested", false)
-                    val label = if (asked && io.permissions.none(::shouldShowRequestPermissionRationale)) {
+                    val label = if (shouldOpenPermissionSettings()) {
                         R.string.open_app_settings
                     } else R.string.allow_bluetooth
                     body.addView(action(label, R.id.authorize_bluetooth, ::permissionAction))
