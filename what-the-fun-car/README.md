@@ -28,6 +28,14 @@ Choose **VR Flight** in the Garage and ride the **Biplane**, **Seagull**, **Pige
 
 On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
 
+Run this command from the game directory to capture the desktop OpenGL baseline.
+
+```sh
+godot --path . --resolution 1280x800 --script res://tools/capture_vr_baseline.gd
+```
+
+The tool captures 20 seconds of default biplane sightseeing and writes screenshots, eye dimensions, and frame intervals to `build/vr-baseline/<window size>/`.
+
 ### Railway
 
 Press **Railway** in the Garage. Pick a train, service, starting station and direction, then press **Drive**. The unified network has 12 surface stations and six underground stations along the tunnel. In order from west to east, they are West Arcade, Library Square, Central Market, Lantern Walk, Garden Court and East Arcade. **Surface Entry** jumps to Acorn Town and **Underground** jumps to West Arcade when the selected service serves that stop. Metro EMU3000 has a teal and silver livery and a top speed of 65 km/h.
