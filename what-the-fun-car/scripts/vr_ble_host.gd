@@ -42,7 +42,7 @@ func set_connected(value: bool) -> void:
 
 
 func receive_control(packet: PackedByteArray, received_at_ms: int) -> void:
-	if not connected:
+	if not connected or Time.get_ticks_msec() - received_at_ms > INPUT_TIMEOUT_MS:
 		return
 	var control := Protocol.decode_control(packet)
 	if control == null:

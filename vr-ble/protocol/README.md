@@ -13,7 +13,7 @@ The primary legacy advertisement includes the service UUID. The scan response in
 | Host Command | `77746663-0003-4b54-9a42-5652424c4500` | Write with response |
 | Host State | `77746663-0004-4b54-9a42-5652424c4500` | Read and notify, with CCCD |
 
-The first byte of every characteristic value is the protocol version, `1`. Reject a value if its version or length differs. Multibyte integers use little-endian byte order. Payload layouts below use zero-based byte offsets.
+The first byte of every characteristic value is the protocol version, `1`. Reject a value if its version or length differs or it contains an unknown event, operation, phase, or flight mode. Multibyte integers use little-endian byte order. Payload layouts below use zero-based byte offsets.
 
 ## Control Input
 
@@ -32,7 +32,7 @@ The first byte of every characteristic value is the protocol version, `1`. Rejec
 
 Axes map `-32768` to `-1`, zero to zero, and `32767` to `1`, linearly on either side of zero. A new connection starts a fresh sequence. After the first packet, accept an unsigned modular sequence difference from 1 through 32767 and reject duplicates, older packets, and the ambiguous half-range.
 
-Event code `0` means none, `1` centres the view, `2` toggles pause, and `3` is reserved for a horn. The sender repeats an event code and sequence in six consecutive packets. The host triggers the same event sequence once. Axes become neutral when the connection closes, the enable bit is clear, or more than 300 ms have elapsed since the last accepted packet.
+Event code `0` means none, `1` centres the view, `2` toggles pause, and `3` is reserved for a horn. The sender repeats an event code and sequence in six consecutive packets. The host triggers the same event sequence once. Discard packets that arrived more than 300 ms ago before updating the axes or dispatching events. Axes become neutral when the connection closes, the enable bit is clear, or more than 300 ms have elapsed since the last accepted packet.
 
 ## Host Command
 

@@ -66,7 +66,7 @@ static func encode_control(control: ControlInput) -> PackedByteArray:
 
 
 static func decode_control(packet: PackedByteArray) -> ControlInput:
-	if not _valid_header(packet, CONTROL_SIZE):
+	if not _valid_header(packet, CONTROL_SIZE) or packet[15] > ControlEvent.HORN:
 		return null
 	var control := ControlInput.new()
 	control.flags = packet[1]
@@ -88,7 +88,7 @@ static func encode_command(command: HostCommand) -> PackedByteArray:
 
 
 static func decode_command(packet: PackedByteArray) -> HostCommand:
-	if not _valid_header(packet, COMMAND_SIZE):
+	if not _valid_header(packet, COMMAND_SIZE) or packet[2] < CommandCode.CENTER or packet[2] > CommandCode.REQUEST_STATE:
 		return null
 	var command := HostCommand.new()
 	command.sequence = packet[1]
@@ -110,7 +110,7 @@ static func encode_state(state: HostState) -> PackedByteArray:
 
 
 static func decode_state(packet: PackedByteArray) -> HostState:
-	if not _valid_header(packet, STATE_SIZE):
+	if not _valid_header(packet, STATE_SIZE) or packet[2] > Phase.PAUSE or packet[4] > FlightMode.REMOTE:
 		return null
 	var state := HostState.new()
 	state.sequence = packet[1]

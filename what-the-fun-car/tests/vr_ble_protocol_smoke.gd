@@ -10,7 +10,17 @@ var _failures := 0
 
 func _initialize() -> void:
 	var path := ProjectSettings.globalize_path(VECTORS).simplify_path()
-	var vectors: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var source := FileAccess.open(path, FileAccess.READ)
+	if source == null:
+		push_error("Unable to read %s: %s" % [path, error_string(FileAccess.get_open_error())])
+		quit(1)
+		return
+	var document := JSON.new()
+	if document.parse(source.get_as_text()) != OK or not document.data is Dictionary:
+		push_error("Expected a JSON object in " + path)
+		quit(1)
+		return
+	var vectors: Dictionary = document.data
 	_check(vectors.version == Protocol.VERSION, "Shared fixture version")
 	for row: Dictionary in vectors.control:
 		var wire := String(row.hex).hex_decode()
@@ -25,12 +35,21 @@ func _initialize() -> void:
 		var wire := String(row.hex).hex_decode()
 		var command := Protocol.decode_command(wire)
 		_check(_fields(command, row, ["sequence", "opcode", "parameter", "reserved"]) and Protocol.encode_command(command) == wire, "Host Command LE round trip")
+		wire[2] = 0xff
+		_check(Protocol.decode_command(wire) == null, "Unknown command opcode is ignored")
+		wire[2] = int(row.opcode)
 		wire[0] = 2
 		_check(Protocol.decode_command(wire) == null, "Unknown Host Command version is ignored")
 	for row: Dictionary in vectors.state:
 		var wire := String(row.hex).hex_decode()
 		var state := Protocol.decode_state(wire)
 		_check(_fields(state, row, ["sequence", "phase", "subject", "mode", "ipd_mm", "distortion", "countdown", "flags", "reserved"]) and Protocol.encode_state(state) == wire, "Host State LE round trip")
+		wire[2] = 0xff
+		_check(Protocol.decode_state(wire) == null, "Unknown Host State phase is ignored")
+		wire[2] = int(row.phase)
+		wire[4] = 0xff
+		_check(Protocol.decode_state(wire) == null, "Unknown Host State mode is ignored")
+		wire[4] = int(row.mode)
 		wire[0] = 2
 		_check(Protocol.decode_state(wire) == null, "Unknown Host State version is ignored")
 	_check(Protocol.decode_control(PackedByteArray()) == null and Protocol.decode_command(PackedByteArray([1])) == null and Protocol.decode_state(PackedByteArray([1])) == null, "Truncated packets are ignored")
@@ -65,6 +84,10 @@ func _check_transport() -> void:
 		host.receive_control(Protocol.encode_control(control), Time.get_ticks_msec())
 	_check(host.axes().is_equal_approx(Vector2.RIGHT) and events == ["center"], "Duplicate, old, and ambiguous sequence values do not move the aircraft or replay events")
 	control.sequence = 5
+	var unsupported := Protocol.encode_control(control)
+	unsupported[15] = 0xff
+	host.receive_control(unsupported, Time.get_ticks_msec())
+	_check(host.axes().is_equal_approx(Vector2.RIGHT) and events == ["center"], "Unknown event does not consume the control or action sequence")
 	host.receive_control(Protocol.encode_control(control), Time.get_ticks_msec())
 	_check(host.axes().is_equal_approx(Vector2.LEFT) and events == ["center", "pause"], "Next valid packet changes axes and wraps the event sequence")
 	control.sequence = 6
@@ -73,8 +96,10 @@ func _check_transport() -> void:
 	_check(host.axes() == Vector2.ZERO, "Disabled flight input is neutral even when packet axes are nonzero")
 	control.sequence = 7
 	control.flags = Protocol.FLIGHT_INPUT_ENABLED
+	control.event_sequence = 1
+	events.clear()
 	host.receive_control(Protocol.encode_control(control), Time.get_ticks_msec() - BleHost.INPUT_TIMEOUT_MS - 1)
-	_check(host.axes() == Vector2.ZERO, "Input older than the 300 ms limit is neutral")
+	_check(host.axes() == Vector2.ZERO and events.is_empty(), "Input older than the 300 ms limit is neutral and cannot dispatch a delayed event")
 	host.set_connected(false)
 	_check(host.advertising and not host.connected and host.axes() == Vector2.ZERO, "Disconnect clears axes and resumes advertising")
 	host.set_connected(true)
