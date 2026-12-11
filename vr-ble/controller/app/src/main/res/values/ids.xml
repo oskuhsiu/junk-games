@@ -2,6 +2,7 @@
 <resources>
     <item name="connection_status" type="id" />
     <item name="authorize_bluetooth" type="id" />
+    <item name="permission_settings" type="id" />
     <item name="enable_bluetooth" type="id" />
     <item name="change_device" type="id" />
     <item name="retry_scan" type="id" />

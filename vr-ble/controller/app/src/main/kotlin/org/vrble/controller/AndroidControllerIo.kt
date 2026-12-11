@@ -42,6 +42,9 @@ internal class AndroidControllerIo(
             arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
 
+    val hasRequiredPermissions: Boolean
+        get() = permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
     enum class Availability { READY, UNAVAILABLE, PERMISSION_REQUIRED, BLUETOOTH_OFF, LOCATION_OFF }
 
     @SuppressLint("MissingPermission")
@@ -49,9 +52,7 @@ internal class AndroidControllerIo(
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) {
             return Availability.UNAVAILABLE
         }
-        if (permissions.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
-            return Availability.PERMISSION_REQUIRED
-        }
+        if (!hasRequiredPermissions) return Availability.PERMISSION_REQUIRED
         val radio = adapter ?: return Availability.UNAVAILABLE
         if (!withRadio(false) { radio.isEnabled }) return Availability.BLUETOOTH_OFF
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !legacyLocationEnabled()) {

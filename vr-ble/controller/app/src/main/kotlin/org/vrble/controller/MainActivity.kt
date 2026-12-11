@@ -36,7 +36,6 @@ import org.vrble.protocol.WireProtocol
 class MainActivity : Activity() {
     private companion object {
         const val PERMISSION_REQUEST = 1
-        const val PERMISSION_SETTINGS_REQUIRED = "settings_required"
         const val TICK_MS = 16L
         val BACKGROUND_COLOR = Color.rgb(15, 20, 22)
         val SURFACE_COLOR = Color.rgb(30, 40, 41)
@@ -46,7 +45,6 @@ class MainActivity : Activity() {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val permissionPreferences by lazy { getSharedPreferences("permissions", MODE_PRIVATE) }
     private lateinit var io: AndroidControllerIo
     private lateinit var session: ControllerSession
     private lateinit var root: LinearLayout
@@ -58,6 +56,7 @@ class MainActivity : Activity() {
     private var availability = AndroidControllerIo.Availability.UNAVAILABLE
     private var lastScreen: Pair<AndroidControllerIo.Availability, LinkStatus>? = null
     private var started = false
+    private var offerPermissionSettings = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -115,9 +114,8 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST) {
             if (grantResults.isNotEmpty()) {
-                val settingsRequired = grantResults.any { it == PackageManager.PERMISSION_DENIED } &&
+                offerPermissionSettings = grantResults.any { it == PackageManager.PERMISSION_DENIED } &&
                     permissions.none(::shouldShowRequestPermissionRationale)
-                permissionPreferences.edit().putBoolean(PERMISSION_SETTINGS_REQUIRED, settingsRequired).apply()
             }
             lastScreen = null
             refreshAvailability()
@@ -126,26 +124,11 @@ class MainActivity : Activity() {
 
     private fun refreshAvailability() {
         if (!started) return
-        if (shouldOpenPermissionSettings() &&
-            io.permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-        ) {
-            permissionPreferences.edit().remove(PERMISSION_SETTINGS_REQUIRED).apply()
-        }
+        if (offerPermissionSettings && io.hasRequiredPermissions) offerPermissionSettings = false
         availability = io.availability()
         if (availability == AndroidControllerIo.Availability.READY) session.start() else session.stop()
         render()
     }
-
-    private fun permissionAction() {
-        if (shouldOpenPermissionSettings()) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        } else {
-            requestPermissions(io.permissions, PERMISSION_REQUEST)
-        }
-    }
-
-    private fun shouldOpenPermissionSettings(): Boolean =
-        permissionPreferences.getBoolean(PERMISSION_SETTINGS_REQUIRED, false)
 
     @Suppress("DEPRECATION")
     private fun createLayout(): View {
@@ -220,10 +203,14 @@ class MainActivity : Activity() {
             body.removeAllViews()
             when (availability) {
                 AndroidControllerIo.Availability.PERMISSION_REQUIRED -> {
-                    val label = if (shouldOpenPermissionSettings()) {
-                        R.string.open_app_settings
-                    } else R.string.allow_bluetooth
-                    body.addView(action(label, R.id.authorize_bluetooth, ::permissionAction))
+                    body.addView(action(R.string.allow_bluetooth, R.id.authorize_bluetooth) {
+                        requestPermissions(io.permissions, PERMISSION_REQUEST)
+                    })
+                    if (offerPermissionSettings) {
+                        body.addView(action(R.string.open_app_settings, R.id.permission_settings) {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+                    }
                 }
                 AndroidControllerIo.Availability.BLUETOOTH_OFF -> body.addView(
                     action(R.string.enable_bluetooth, R.id.enable_bluetooth) {
