@@ -11,6 +11,8 @@ object WireProtocol {
     const val TILT_CALIBRATED = 2
     const val HOST_COMMAND_BYTES = 8
     const val HOST_STATE_BYTES = 12
+    const val MIN_IPD_MM = 50
+    const val MAX_IPD_MM = 74
     val serviceUuid: UUID = UUID.fromString("77746663-0001-4b54-9a42-5652424c4500")
     val controlUuid: UUID = UUID.fromString("77746663-0002-4b54-9a42-5652424c4500")
     val hostCommandUuid: UUID = UUID.fromString("77746663-0003-4b54-9a42-5652424c4500")
@@ -26,6 +28,14 @@ object WireProtocol {
     enum class HostCommandCode(val wireValue: Int) {
         CENTER(1), SET_PAUSE(2), SET_IPD(3), SET_DISTORTION(4), SET_SUBJECT(5),
         SET_MODE(6), START(7), RETURN_TO_SELECTION(8), REQUEST_STATE(9),
+    }
+
+    enum class HostPhase(val wireValue: Int) {
+        GARAGE(0), SELECTION(1), COUNTDOWN(2), FLIGHT(3), PAUSE(4),
+    }
+
+    enum class FlightMode(val wireValue: Int) {
+        SIGHTSEEING(0), HEAD_STEERING(1), REMOTE(2),
     }
 
     data class Control(
@@ -49,9 +59,9 @@ object WireProtocol {
 
     data class HostState(
         val sequence: Int,
-        val phase: Int,
+        val phase: HostPhase,
         val subject: Int,
-        val mode: Int,
+        val mode: FlightMode,
         val ipdMm: Int,
         val distortion: Int,
         val countdown: Int,
@@ -101,11 +111,11 @@ object WireProtocol {
 
     fun decodeHostState(packet: ByteArray): HostState? {
         if (packet.size != HOST_STATE_BYTES || packet[0].toInt() != VERSION) return null
-        val phase = packet[2].toInt() and 0xff
-        val mode = packet[4].toInt() and 0xff
+        val phase = HostPhase.entries.firstOrNull { it.wireValue == packet[2].toInt() } ?: return null
+        val mode = FlightMode.entries.firstOrNull { it.wireValue == packet[4].toInt() } ?: return null
         val ipdMm = packet[5].toInt() and 0xff
         val distortion = packet[6].toInt() and 0xff
-        if (phase !in 0..4 || mode !in 0..2 || ipdMm !in 50..74 || distortion !in 0..2) return null
+        if (ipdMm !in MIN_IPD_MM..MAX_IPD_MM || distortion !in 0..2) return null
         return HostState(
             sequence = packet[1].toInt() and 0xff,
             phase = phase,

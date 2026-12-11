@@ -57,9 +57,9 @@ class ControllerSessionTest {
             val row = value as Map<*, *>
             val expected = WireProtocol.HostState(
                 sequence = row["sequence"] as Int,
-                phase = row["phase"] as Int,
+                phase = WireProtocol.HostPhase.entries.first { it.wireValue == row["phase"] },
                 subject = row["subject"] as Int,
-                mode = row["mode"] as Int,
+                mode = WireProtocol.FlightMode.entries.first { it.wireValue == row["mode"] },
                 ipdMm = row["ipd_mm"] as Int,
                 distortion = row["distortion"] as Int,
                 countdown = row["countdown"] as Int,
@@ -500,7 +500,7 @@ class ControllerSessionTest {
         h.completeSubscription()
         h.tick(16)
         h.completeStateRead(byteArrayOf(1, 9, 3))
-        assertTrue(h.view.parentAvailable)
+        assertFalse(h.view.parentAvailable)
         assertNull(h.view.hostState)
 
         val valid = hostState(sequence = 9, ipd = 64)
@@ -508,9 +508,11 @@ class ControllerSessionTest {
         for ((offset, value) in malformed) {
             h.session.onHostStateChanged(valid.copyOf().apply { this[offset] = value.toByte() })
             assertNull(h.view.hostState)
+            assertFalse(h.view.parentAvailable)
         }
         h.session.onHostStateChanged(valid)
         assertEquals(9, h.view.hostState?.sequence)
+        assertTrue(h.view.parentAvailable)
 
         h.session.setMode(ControllerMode.PARENT)
         h.session.onDisconnected()
@@ -527,62 +529,130 @@ class ControllerSessionTest {
     }
 
     @Test
-    fun commandsTakePriorityOverLatestTiltAndKeepButtonEventFramesThroughModeSwitches() {
+    fun parentTransitionAndDueHeartbeatsPrecedeCommandsAndDiscardEarlierPureEvents() {
         val h = Harness()
         h.connectParent()
         h.session.updateTilt(TiltInput(300, 600))
-        h.session.press(WireProtocol.Event.CENTER)
+        h.session.press(WireProtocol.Event.TOGGLE_PAUSE)
         h.tick(0)
         assertArrayEquals(
-            WireProtocol.encodeControl(WireProtocol.Control(0, 3, 300, 600, eventSequence = 1, event = WireProtocol.Event.CENTER)),
+            WireProtocol.encodeControl(WireProtocol.Control(0, 3, 300, 600, eventSequence = 1, event = WireProtocol.Event.TOGGLE_PAUSE)),
             h.io.frames.single(),
         )
 
         h.session.setMode(ControllerMode.PARENT)
         h.session.updateTilt(TiltInput(100, 200))
-        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 74)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_PAUSE, 1)
         h.session.sendCommand(WireProtocol.HostCommandCode.SET_DISTORTION, 2)
+        h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
         h.tick(10)
         assertTrue(h.io.commands.isEmpty())
         h.complete()
 
         h.tick(16)
-        assertArrayEquals(wireBytes("0100034a00000000"), h.io.commands.single())
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(1, eventSequence = 1)), h.io.frames.last())
+        assertTrue(h.io.commands.isEmpty())
+        h.complete()
+        h.tick(32)
+        assertArrayEquals(wireBytes("0100020100000000"), h.io.commands.single())
+        h.tick(64)
+        assertEquals(2, h.io.frames.size)
+        h.completeCommand()
+        h.tick(64)
+        assertArrayEquals(wireBytes("0101040200000000"), h.io.commands.last())
+        h.tick(96)
+        h.completeCommand()
+        h.tick(96)
+        assertEquals(2, h.io.commands.size)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(2, eventSequence = 1)), h.io.frames.last())
+        h.complete()
+        assertEquals(80L, h.view.controlIntervalMs)
+        h.tick(112)
+        assertArrayEquals(wireBytes("0102010000000000"), h.io.commands.last())
+    }
+
+    @Test
+    fun rapidModeSwitchKeepsTransitionNeutralAndPreservesOnlyNewPureEvents() {
+        val h = Harness()
+        h.connectParent()
+        h.session.updateTilt(TiltInput(300, 600))
+        h.session.press(WireProtocol.Event.TOGGLE_PAUSE)
+        for (time in listOf(0L, 17L, 34L, 50L, 67L)) {
+            h.tick(time)
+            h.complete()
+        }
+        h.tick(84)
+        assertEquals(List(6) { 2 }, h.io.frames.map { it[15].toInt() })
+
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_PAUSE, 0)
         h.session.setMode(ControllerMode.PURE)
         h.session.updateTilt(TiltInput(500, 800))
-        h.tick(32)
-        assertEquals(1, h.io.frames.size)
-        assertEquals(1, h.io.commands.size)
-        h.completeCommand(success = false)
+        h.session.press(WireProtocol.Event.CENTER)
+        h.complete()
+        h.tick(100)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(6, eventSequence = 2)), h.io.frames.last())
+        h.complete(success = false)
+        h.tick(117)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(7, eventSequence = 2)), h.io.frames.last())
+        assertTrue(h.io.commands.isEmpty())
+        h.complete()
 
         h.session.updateTilt(TiltInput(700, 900))
-        h.tick(49)
-        assertArrayEquals(h.io.commands.first(), h.io.commands.last())
+        h.tick(134)
+        assertArrayEquals(wireBytes("0100020000000000"), h.io.commands.single())
         h.completeCommand()
-        h.tick(66)
-        assertArrayEquals(wireBytes("0101040200000000"), h.io.commands.last())
-        h.completeCommand()
-        assertEquals(1, h.io.frames.size)
+        assertEquals(8, h.io.frames.size)
 
-        h.tick(82)
+        h.tick(150)
         assertArrayEquals(
-            WireProtocol.encodeControl(WireProtocol.Control(1, 3, 700, 900, eventSequence = 1, event = WireProtocol.Event.CENTER)),
+            WireProtocol.encodeControl(WireProtocol.Control(8, 3, 700, 900, eventSequence = 2, event = WireProtocol.Event.CENTER)),
             h.io.frames.last(),
         )
         h.complete()
-        h.session.setMode(ControllerMode.PARENT)
-        h.session.press(WireProtocol.Event.TOGGLE_PAUSE)
-        repeat(4) { index ->
-            h.tick(83 + index * 16L)
-            assertArrayEquals(
-                WireProtocol.encodeControl(WireProtocol.Control(2 + index, eventSequence = 1, event = WireProtocol.Event.CENTER)),
-                h.io.frames.last(),
-            )
+        for (time in listOf(167L, 184L, 200L, 217L, 234L)) {
+            h.tick(time)
             h.complete()
         }
-        assertEquals(16L, h.view.controlIntervalMs)
-        h.tick(147)
-        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(6, eventSequence = 1)), h.io.frames.last())
+        assertEquals(List(6) { 1 }, h.io.frames.drop(8).map { it[15].toInt() })
+        h.tick(250)
+        assertEquals(0, h.io.frames.last()[15].toInt())
+    }
+
+    @Test
+    fun unsentAdjacentIpdCommandsCoalesceWithoutRewritingAttemptedOrSeparatedCommands() {
+        val h = Harness()
+        h.connectParent()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 62)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 64)
+        h.tick(0)
+        h.complete()
+        h.tick(16)
+        assertArrayEquals(wireBytes("0100034000000000"), h.io.commands.single())
+        h.completeCommand(success = false)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 68)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 70)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_DISTORTION, 2)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 72)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 73)
+
+        h.tick(32)
+        assertArrayEquals(h.io.commands.first(), h.io.commands.last())
+        h.completeCommand()
+        h.tick(48)
+        assertArrayEquals(wireBytes("0101034600000000"), h.io.commands.last())
+        h.completeCommand()
+        h.tick(64)
+        h.complete()
+        h.tick(80)
+        assertArrayEquals(wireBytes("0102040200000000"), h.io.commands.last())
+        h.completeCommand()
+        h.tick(96)
+        assertArrayEquals(wireBytes("0103034900000000"), h.io.commands.last())
+        h.completeCommand()
+        h.tick(112)
+        assertEquals(5, h.io.commands.size)
     }
 
     @Test
@@ -643,9 +713,13 @@ class ControllerSessionTest {
         h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
         h.session.sendCommand(WireProtocol.HostCommandCode.SET_PAUSE, 1)
         h.tick(0)
-        h.tick(79)
+        h.complete()
+        h.tick(16)
+        h.tick(96)
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        h.tick(1_015)
         assertEquals(1, h.io.commands.size)
-        h.tick(80)
+        h.tick(1_016)
         assertEquals(LinkStatus.SCANNING, h.view.status)
         assertEquals(listOf("disconnect", "scan"), h.io.calls.takeLast(2))
         h.session.onHostCommandWritten(success = true)
@@ -653,16 +727,90 @@ class ControllerSessionTest {
         h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
         h.session.onConnected()
         h.session.onServicesDiscovered(true, parentSupported = true)
-        h.tick(81)
+        h.tick(1_017)
         h.completeSubscription()
-        h.tick(82)
+        h.tick(1_018)
         h.completeStateRead(hostState(sequence = 0))
-        h.tick(83)
+        h.tick(1_019)
         assertEquals(1, h.io.commands.size)
         h.complete()
         h.session.sendCommand(WireProtocol.HostCommandCode.SET_MODE, 2)
-        h.tick(84)
+        h.tick(1_020)
         assertArrayEquals(wireBytes("0100060200000000"), h.io.commands.last())
+    }
+
+    @Test
+    fun slowSubscriptionAndReadUseTheResponseDeadlineAndAcceptAnEarlyNotification() {
+        val h = Harness()
+        h.connect(parentSupported = true)
+        h.tick(0)
+        h.tick(500)
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        h.session.onHostStateChanged(hostState(sequence = 11))
+        assertFalse(h.view.parentAvailable)
+        h.completeSubscription()
+        h.tick(512)
+        h.tick(700)
+        assertEquals(listOf("subscribe", "read"), h.io.gattCalls)
+        h.completeStateRead(null, success = false)
+        assertTrue(h.view.parentAvailable)
+        assertEquals(11, h.view.hostState?.sequence)
+        h.tick(700)
+        assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+    }
+
+    @Test
+    fun subscriptionRejectionOrErrorLeavesPureControlOnTheSameGatt() {
+        for (reject in listOf(true, false)) {
+            val h = Harness()
+            h.connect(parentSupported = true)
+            h.io.rejectWrite = reject
+            h.tick(0)
+            h.io.rejectWrite = false
+            if (!reject) h.completeSubscription(success = false)
+            h.session.onHostStateChanged(hostState(sequence = 0))
+            h.session.setMode(ControllerMode.PARENT)
+            h.tick(16)
+            assertEquals(listOf("control"), h.io.gattCalls.filter { it != "subscribe" })
+            h.complete()
+            h.tick(96)
+            assertEquals(LinkStatus.CONNECTED, h.view.status)
+            assertEquals(ControllerMode.PURE, h.view.mode)
+            assertFalse(h.view.parentAvailable)
+            assertNull(h.view.hostState)
+            assertEquals(2, h.io.frames.size)
+            assertEquals(1, h.io.calls.count { it == "scan" })
+        }
+    }
+
+    @Test
+    fun anOutstandingBootstrapTimeoutReconnectsInPureUntilAnExplicitRetry() {
+        val h = Harness()
+        h.connect(parentSupported = true)
+        h.tick(0)
+        h.completeSubscription()
+        h.tick(16)
+        h.tick(1_015)
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        h.tick(1_016)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true, parentSupported = true)
+        h.session.onHostStateRead(success = true, packet = hostState(sequence = 1))
+        h.tick(1_017)
+        assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+        assertFalse(h.view.parentAvailable)
+        assertNull(h.view.hostState)
+        assertEquals(ControllerMode.PURE, h.view.mode)
+
+        h.session.retry()
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true, parentSupported = true)
+        h.tick(1_018)
+        assertEquals(listOf("subscribe", "read", "control", "subscribe"), h.io.gattCalls)
     }
 
     @Test
@@ -727,14 +875,14 @@ class ControllerSessionTest {
             session.onControlWritten(success)
         }
 
-        fun completeSubscription() {
+        fun completeSubscription(success: Boolean = true) {
             io.writing = false
-            session.onHostStateSubscribed(success = true)
+            session.onHostStateSubscribed(success)
         }
 
-        fun completeStateRead(packet: ByteArray) {
+        fun completeStateRead(packet: ByteArray?, success: Boolean = true) {
             io.writing = false
-            session.onHostStateRead(success = true, packet = packet)
+            session.onHostStateRead(success, packet)
         }
 
         fun completeCommand(success: Boolean = true) {

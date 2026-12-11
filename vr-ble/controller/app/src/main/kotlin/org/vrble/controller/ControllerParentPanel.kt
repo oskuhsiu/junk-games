@@ -15,23 +15,16 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import org.vrble.protocol.WireProtocol.HostCommandCode
+import org.vrble.protocol.WireProtocol.HostPhase
 import org.vrble.protocol.WireProtocol.HostState
+import org.vrble.protocol.WireProtocol.MAX_IPD_MM
+import org.vrble.protocol.WireProtocol.MIN_IPD_MM
 
 internal class ControllerParentPanel(
     context: Context,
     private val onCommand: (HostCommandCode, Int) -> Unit,
     onReturnToSelection: () -> Unit,
 ) : ScrollView(context) {
-    private companion object {
-        const val GARAGE = 0
-        const val SELECTION = 1
-        const val COUNTDOWN = 2
-        const val FLIGHT = 3
-        const val PAUSE = 4
-        const val MIN_IPD_MM = 50
-        const val MAX_IPD_MM = 74
-    }
-
     private var hostState: HostState? = null
     private var controlIntervalMs: Long? = null
     private var adjustingIpd = false
@@ -52,7 +45,7 @@ internal class ControllerParentPanel(
     private val start = action(R.string.parent_start, R.id.parent_start, HostCommandCode.START)
     private val center = action(R.string.center_view, R.id.center_view, HostCommandCode.CENTER)
     private val pause = action(R.string.parent_pause, R.id.toggle_pause, HostCommandCode.SET_PAUSE) {
-        if (hostState?.phase == PAUSE) 0 else 1
+        if (hostState?.phase == HostPhase.PAUSE) 0 else 1
     }
     private val ipdLabel = TextView(context).apply {
         textSize = 16f
@@ -71,18 +64,13 @@ internal class ControllerParentPanel(
             }
 
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
+                if (!fromUser || !seekBar.isEnabled) return
                 ipdLabel.text = context.getString(R.string.parent_ipd_value, progress)
-                if (!adjustingIpd && seekBar.isEnabled && progress != hostState?.ipdMm) {
-                    onCommand(HostCommandCode.SET_IPD, progress)
-                }
+                onCommand(HostCommandCode.SET_IPD, progress)
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 adjustingIpd = false
-                if (seekBar.isEnabled && seekBar.progress != hostState?.ipdMm) {
-                    onCommand(HostCommandCode.SET_IPD, seekBar.progress)
-                }
             }
         })
     }
@@ -97,7 +85,7 @@ internal class ControllerParentPanel(
     private val modes = choices(
         HostCommandCode.SET_MODE,
         listOf(R.string.parent_sightseeing, R.string.parent_head_steering, R.string.parent_remote),
-    ) { it.mode }
+    ) { it.mode.wireValue }
     private val returnToSelection = Button(context).apply {
         id = R.id.parent_return_to_selection
         setText(R.string.parent_hold_to_return)
@@ -165,20 +153,22 @@ internal class ControllerParentPanel(
                 context.getText(R.string.parent_waiting_for_state)
             } else {
                 when (state.phase) {
-                    GARAGE -> context.getText(R.string.parent_phase_garage)
-                    SELECTION -> context.getText(R.string.parent_phase_selection)
-                    COUNTDOWN -> context.getString(R.string.parent_phase_countdown, state.countdown)
-                    FLIGHT -> context.getText(R.string.parent_phase_flight)
-                    PAUSE -> context.getText(R.string.parent_phase_pause)
-                    else -> error("Invalid host phase: ${state.phase}")
+                    HostPhase.GARAGE -> context.getText(R.string.parent_phase_garage)
+                    HostPhase.SELECTION -> context.getText(R.string.parent_phase_selection)
+                    HostPhase.COUNTDOWN -> context.getString(R.string.parent_phase_countdown, state.countdown)
+                    HostPhase.FLIGHT -> context.getText(R.string.parent_phase_flight)
+                    HostPhase.PAUSE -> context.getText(R.string.parent_phase_pause)
                 }
             }
         }
-        val inFlight = hostPhase == COUNTDOWN || hostPhase == FLIGHT || hostPhase == PAUSE
-        start.isEnabled = hostPhase == SELECTION
+        val inFlight = when (hostPhase) {
+            HostPhase.COUNTDOWN, HostPhase.FLIGHT, HostPhase.PAUSE -> true
+            HostPhase.GARAGE, HostPhase.SELECTION, null -> false
+        }
+        start.isEnabled = hostPhase == HostPhase.SELECTION
         center.isEnabled = inFlight
         pause.isEnabled = inFlight
-        pause.setText(if (hostPhase == PAUSE) R.string.parent_continue else R.string.parent_pause)
+        pause.setText(if (hostPhase == HostPhase.PAUSE) R.string.parent_continue else R.string.parent_pause)
         returnToSelection.isEnabled = inFlight
 
         ipd.isEnabled = state != null
@@ -192,7 +182,7 @@ internal class ControllerParentPanel(
         }
         checkChoice(lenses, state?.distortion)
         checkChoice(craft, state?.subject)
-        checkChoice(modes, state?.mode)
+        checkChoice(modes, state?.mode?.wireValue)
     }
 
     private fun action(label: Int, viewId: Int, command: HostCommandCode, parameter: () -> Int = { 0 }): Button =
@@ -215,9 +205,9 @@ internal class ControllerParentPanel(
                     minimumHeight = dp(48)
                     isEnabled = false
                     setOnClickListener {
-                        val current = hostState?.let(selected)
-                        checkChoice(this@group, current)
-                        if (isEnabled && index != current) onCommand(command, index)
+                        if (!isEnabled) return@setOnClickListener
+                        checkChoice(this@group, hostState?.let(selected))
+                        onCommand(command, index)
                     }
                 }, RadioGroup.LayoutParams(0, WRAP_CONTENT, 1f))
             }

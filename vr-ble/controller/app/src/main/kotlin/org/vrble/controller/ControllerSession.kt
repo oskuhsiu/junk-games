@@ -50,8 +50,10 @@ internal class ControllerSession(
     private val viewChanged: (ControllerView) -> Unit,
 ) {
     private companion object {
-        const val WRITE_TIMEOUT_MS = 80L
+        const val CONTROL_TIMEOUT_MS = 80L
+        const val RESPONSE_TIMEOUT_MS = 1_000L
         const val HEARTBEAT_INTERVAL_MS = 80L
+        const val PARENT_HEARTBEAT_INTERVAL_MS = 64L
         const val EVENT_INTERVAL_MS = 16L
         const val EVENT_FRAME_COUNT = 6
         const val TILT_TICKS_PER_MS = 60L
@@ -67,12 +69,21 @@ internal class ControllerSession(
         var frames: Int = EVENT_FRAME_COUNT,
     )
 
-    private enum class Operation { SUBSCRIBE, READ_STATE, COMMAND, CONTROL }
+    private data class QueuedCommand(
+        val opcode: WireProtocol.HostCommandCode,
+        var parameter: Int,
+        var firstAttemptMs: Long? = null,
+    )
+
+    private enum class Operation(val timeoutMs: Long) {
+        SUBSCRIBE(RESPONSE_TIMEOUT_MS), READ_STATE(RESPONSE_TIMEOUT_MS), COMMAND(RESPONSE_TIMEOUT_MS), CONTROL(CONTROL_TIMEOUT_MS),
+    }
 
     private data class PendingOperation(
         val operation: Operation,
         val startedMs: Long,
         val event: PendingEvent? = null,
+        val transitionNeutral: Boolean = false,
     )
 
     private data class Observation(val device: Headset, val seenMs: Long)
@@ -87,17 +98,19 @@ internal class ControllerSession(
     private var automaticAttempt = false
     private val devices = mutableMapOf<String, Observation>()
     private val events = ArrayDeque<PendingEvent>()
-    private val commands = ArrayDeque<ByteArray>()
+    private val commands = ArrayDeque<QueuedCommand>()
     private var pending: PendingOperation? = null
-    private var failureBeganMs: Long? = null
+    private var controlFailureBeganMs: Long? = null
     private var packetSequence = 0
     private var eventSequence = 0
     private var commandSequence = 0
     private var sendAfterMs = 0L
     private var mode = ControllerMode.PURE
+    private var transitionNeutralRequired = false
     private var parentSupported = false
     private var parentSetup: Operation? = null
-    private val parentAvailable get() = parentSupported && parentSetup == null
+    private var parentSetupTimedOutFor: String? = null
+    private val parentAvailable get() = parentSupported && parentSetup == null && hostState != null
     private var hostState: WireProtocol.HostState? = null
     private var lastControlWrittenMs: Long? = null
     private var controlIntervalMs: Long? = null
@@ -112,7 +125,9 @@ internal class ControllerSession(
         set(value) { motion.invertPitch = value }
 
     fun start() {
-        if (status == LinkStatus.STOPPED) scan(reconnect = true)
+        if (status != LinkStatus.STOPPED) return
+        parentSetupTimedOutFor = null
+        scan(reconnect = true)
     }
 
     fun stop() {
@@ -122,9 +137,13 @@ internal class ControllerSession(
         publish()
     }
 
-    fun retry() = scan(reconnect = true)
+    fun retry() {
+        parentSetupTimedOutFor = null
+        scan(reconnect = true)
+    }
 
     fun changeDevice() {
+        parentSetupTimedOutFor = null
         io.remember(null)
         scan(reconnect = false)
     }
@@ -154,6 +173,7 @@ internal class ControllerSession(
     }
 
     private fun connect(device: Headset, automatic: Boolean) {
+        if (!automatic) parentSetupTimedOutFor = null
         selected = device
         automaticAttempt = automatic
         status = LinkStatus.CONNECTING
@@ -185,9 +205,9 @@ internal class ControllerSession(
         io.requestHighPriority()
         val device = checkNotNull(selected)
         io.remember(RememberedHeadset(device.address, device.code))
-        this.parentSupported = parentSupported
-        parentSetup = if (parentSupported) Operation.SUBSCRIBE else null
-        if (!parentSupported) mode = ControllerMode.PURE
+        this.parentSupported = parentSupported && parentSetupTimedOutFor != device.code
+        parentSetup = if (this.parentSupported) Operation.SUBSCRIBE else null
+        if (!this.parentSupported) mode = ControllerMode.PURE
         status = LinkStatus.CONNECTED
         publish()
     }
@@ -211,6 +231,8 @@ internal class ControllerSession(
         if (this.mode == mode || (mode == ControllerMode.PARENT && !parentAvailable)) return
         this.mode = mode
         if (mode == ControllerMode.PARENT) {
+            events.clear()
+            transitionNeutralRequired = true
             stopMotion()
             sendAfterMs = 0
         }
@@ -226,8 +248,12 @@ internal class ControllerSession(
 
     private fun queueCommand(opcode: WireProtocol.HostCommandCode, parameter: Int) {
         if (status != LinkStatus.CONNECTED || !parentAvailable || mode != ControllerMode.PARENT) return
-        commands.addLast(WireProtocol.encodeHostCommand(commandSequence, opcode, parameter))
-        commandSequence = (commandSequence + 1) and 0xff
+        val tail = commands.lastOrNull()
+        if (opcode == WireProtocol.HostCommandCode.SET_IPD && tail?.opcode == opcode && tail.firstAttemptMs == null) {
+            tail.parameter = parameter
+        } else {
+            commands.addLast(QueuedCommand(opcode, parameter))
+        }
     }
 
     fun startMotion(): Boolean {
@@ -295,11 +321,19 @@ internal class ControllerSession(
             return null
         }
         if (status != LinkStatus.CONNECTED) return null
-        val failedAt = failureBeganMs
         val writing = pending
-        if ((failedAt != null && nowMs - failedAt >= WRITE_TIMEOUT_MS) ||
-            (writing != null && nowMs - writing.startedMs >= WRITE_TIMEOUT_MS)
-        ) {
+        val controlFailure = controlFailureBeganMs
+        val commandAttempt = commands.firstOrNull()?.firstAttemptMs
+        if (writing != null && nowMs - writing.startedMs >= writing.operation.timeoutMs) {
+            if (writing.operation == Operation.SUBSCRIBE || writing.operation == Operation.READ_STATE) {
+                parentSetupTimedOutFor = checkNotNull(selected).code
+                mode = ControllerMode.PURE
+            }
+            scan(reconnect = true)
+            return null
+        }
+        if ((controlFailure != null && nowMs - controlFailure >= CONTROL_TIMEOUT_MS) ||
+            (commandAttempt != null && nowMs - commandAttempt >= RESPONSE_TIMEOUT_MS)) {
             scan(reconnect = true)
             return null
         }
@@ -315,34 +349,48 @@ internal class ControllerSession(
             (tiltSendAfterTicks - nowTicks + TILT_TICKS_PER_MS - 1) / TILT_TICKS_PER_MS
         }
         if (writing != null) return nextTickMs
-        val parentOperation = parentSetup ?: if (commands.isNotEmpty()) Operation.COMMAND else null
+        val transitionNeutral = transitionNeutralRequired
+        val parentHeartbeatDue = mode == ControllerMode.PARENT && nowMs >= sendAfterMs
+        val parentOperation = parentSetup ?: if (!transitionNeutral && !parentHeartbeatDue && commands.isNotEmpty()) {
+            Operation.COMMAND
+        } else null
         if (parentOperation != null) {
             pending = PendingOperation(parentOperation, nowMs)
             val initiated = when (parentOperation) {
                 Operation.SUBSCRIBE -> io.subscribeHostState()
                 Operation.READ_STATE -> io.readHostState()
-                Operation.COMMAND -> io.writeHostCommand(commands.first())
+                Operation.COMMAND -> {
+                    val command = commands.first()
+                    if (command.firstAttemptMs == null) command.firstAttemptMs = nowMs
+                    io.writeHostCommand(WireProtocol.encodeHostCommand(commandSequence, command.opcode, command.parameter))
+                }
                 Operation.CONTROL -> error("Control uses its own cadence")
             }
             if (!initiated) completeOperation(parentOperation, success = false)
             return nextTickMs
         }
-        val readyToWrite = if (input == null) nowMs >= sendAfterMs else tiltDue
+        val readyToWrite = transitionNeutral || if (input == null) nowMs >= sendAfterMs else tiltDue
         if (!readyToWrite) return nextTickMs
-        val event = events.firstOrNull()
+        val neutral = transitionNeutral || mode == ControllerMode.PARENT
+        val control = if (neutral) null else input
+        val event = if (neutral) null else events.firstOrNull()
         val packet = WireProtocol.encodeControl(
             WireProtocol.Control(
                 sequence = packetSequence,
-                flags = if (input == null) 0 else WireProtocol.FLIGHT_INPUT_ENABLED or WireProtocol.TILT_CALIBRATED,
-                steering = input?.steering ?: 0,
-                pitch = input?.pitch ?: 0,
+                flags = if (control == null) 0 else WireProtocol.FLIGHT_INPUT_ENABLED or WireProtocol.TILT_CALIBRATED,
+                steering = control?.steering ?: 0,
+                pitch = control?.pitch ?: 0,
                 eventSequence = event?.sequence ?: eventSequence,
                 event = event?.event ?: WireProtocol.Event.NONE,
             ),
         )
-        pending = PendingOperation(Operation.CONTROL, nowMs, event)
+        pending = PendingOperation(Operation.CONTROL, nowMs, event, transitionNeutral)
         if (input == null) {
-            sendAfterMs = nowMs + if (event == null) HEARTBEAT_INTERVAL_MS else EVENT_INTERVAL_MS
+            sendAfterMs = nowMs + when {
+                mode == ControllerMode.PARENT -> PARENT_HEARTBEAT_INTERVAL_MS
+                events.isNotEmpty() -> EVENT_INTERVAL_MS
+                else -> HEARTBEAT_INTERVAL_MS
+            }
         }
         if (io.writeControl(packet)) {
             packetSequence = (packetSequence + 1) and 0xffff
@@ -361,11 +409,7 @@ internal class ControllerSession(
     }
 
     fun onHostStateRead(success: Boolean, packet: ByteArray?) {
-        if (pending?.operation != Operation.READ_STATE) return
-        completeOperation(Operation.READ_STATE, success)
-        if (!success) return
-        if (packet != null) onHostStateChanged(packet)
-        publish()
+        completeOperation(Operation.READ_STATE, success, packet)
     }
 
     fun onHostCommandWritten(success: Boolean) {
@@ -373,33 +417,55 @@ internal class ControllerSession(
     }
 
     fun onHostStateChanged(packet: ByteArray) {
+        receiveHostState(packet)
+    }
+
+    private fun receiveHostState(packet: ByteArray, publishChange: Boolean = true) {
         if (!parentSupported) return
         val state = WireProtocol.decodeHostState(packet) ?: return
         val previous = hostState
         if (previous != null && ((state.sequence - previous.sequence) and 0xff) !in 1..127) return
         hostState = state
-        publish()
+        if (publishChange) publish()
     }
 
-    private fun completeOperation(operation: Operation, success: Boolean) {
+    private fun completeOperation(operation: Operation, success: Boolean, packet: ByteArray? = null) {
         val writing = pending ?: return
         if (writing.operation != operation) return
         pending = null
-        if (!success) {
-            recordWriteFailure(writing.startedMs)
-            return
-        }
-        failureBeganMs = null
         when (operation) {
-            Operation.SUBSCRIBE -> parentSetup = Operation.READ_STATE
-            Operation.READ_STATE -> parentSetup = null
-            Operation.COMMAND -> commands.removeFirst()
+            Operation.SUBSCRIBE -> {
+                parentSetup = if (success) Operation.READ_STATE else null
+                if (!success) {
+                    parentSupported = false
+                    hostState = null
+                    mode = ControllerMode.PURE
+                    publish()
+                }
+            }
+            Operation.READ_STATE -> {
+                if (success && packet != null) receiveHostState(packet, publishChange = false)
+                parentSetup = null
+                if (!parentAvailable) mode = ControllerMode.PURE
+                publish()
+            }
+            Operation.COMMAND -> if (success) {
+                commands.removeFirst()
+                commandSequence = (commandSequence + 1) and 0xff
+            }
             Operation.CONTROL -> {
+                if (!success) {
+                    controlFailureBeganMs = controlFailureBeganMs ?: writing.startedMs
+                    sendAfterMs = minOf(sendAfterMs, writing.startedMs + EVENT_INTERVAL_MS)
+                    return
+                }
+                controlFailureBeganMs = null
+                if (writing.transitionNeutral) transitionNeutralRequired = false
                 val writtenAt = clockMs()
                 controlIntervalMs = lastControlWrittenMs?.let { writtenAt - it }
                 lastControlWrittenMs = writtenAt
                 val event = writing.event
-                if (event != null) {
+                if (event != null && events.firstOrNull() === event) {
                     event.frames -= 1
                     if (event.frames == 0) events.removeFirst()
                 }
@@ -442,11 +508,6 @@ internal class ControllerSession(
         else failConnection()
     }
 
-    private fun recordWriteFailure(startedMs: Long) {
-        failureBeganMs = failureBeganMs ?: startedMs
-        sendAfterMs = minOf(sendAfterMs, startedMs + EVENT_INTERVAL_MS)
-    }
-
     private fun failConnection() {
         status = LinkStatus.CONNECTION_FAILED
         release()
@@ -462,7 +523,7 @@ internal class ControllerSession(
         events.clear()
         commands.clear()
         pending = null
-        failureBeganMs = null
+        controlFailureBeganMs = null
         reconnectTarget = null
         reconnectCandidate = null
         scanRestartAtMs = null
@@ -471,6 +532,7 @@ internal class ControllerSession(
         eventSequence = 0
         commandSequence = 0
         sendAfterMs = 0
+        transitionNeutralRequired = false
         parentSupported = false
         parentSetup = null
         hostState = null
