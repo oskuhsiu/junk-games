@@ -6,6 +6,8 @@ const INPUT_TIMEOUT_MS := 300
 signal state_changed
 signal center_requested
 signal pause_requested
+signal command_received(command: Protocol.HostCommand)
+signal state_published(packet: PackedByteArray)
 
 var pairing_code := ""
 var advertising: bool:
@@ -19,8 +21,12 @@ var _connection_id := 0
 var _active := false
 var _last_sequence := -1
 var _last_event_sequence := -1
+var _last_command_sequence := -1
 var _received_at_ms := 0
 var _axes := Vector2.ZERO
+var _input_enabled := false
+var _state_sequence := 0
+var _published_state := PackedByteArray()
 
 
 func _init() -> void:
@@ -55,8 +61,15 @@ func poll() -> void:
 	if not _active or _native == null:
 		return
 	var update: Dictionary = _native.pollUpdate()
-	if update.is_empty():
-		return
+	if not update.is_empty():
+		_apply_transport_update(update)
+	if connected:
+		var packet: PackedByteArray = _native.takeCommand(_connection_id)
+		if not packet.is_empty():
+			receive_command(packet)
+
+
+func _apply_transport_update(update: Dictionary) -> void:
 	if _connection_id != update["connection_id"]:
 		_connection_id = update["connection_id"]
 		_clear_input()
@@ -101,7 +114,9 @@ func set_connected(value: bool) -> void:
 func _clear_input() -> void:
 	_last_sequence = -1
 	_last_event_sequence = -1
+	_last_command_sequence = -1
 	_axes = Vector2.ZERO
+	_input_enabled = false
 
 
 func receive_control(packet: PackedByteArray, received_at_ms: int) -> void:
@@ -115,7 +130,8 @@ func receive_control(packet: PackedByteArray, received_at_ms: int) -> void:
 		return
 	_last_sequence = control.sequence
 	_received_at_ms = received_at_ms
-	_axes = control.axes if (control.flags & Protocol.FLIGHT_INPUT_ENABLED) != 0 else Vector2.ZERO
+	_input_enabled = (control.flags & Protocol.FLIGHT_INPUT_ENABLED) != 0
+	_axes = control.axes
 	if control.event_code == Protocol.ControlEvent.NONE or control.event_sequence == _last_event_sequence:
 		return
 	_last_event_sequence = control.event_sequence
@@ -125,6 +141,34 @@ func receive_control(packet: PackedByteArray, received_at_ms: int) -> void:
 
 
 func axes() -> Vector2:
-	if Time.get_ticks_msec() - _received_at_ms > INPUT_TIMEOUT_MS:
-		return Vector2.ZERO
-	return _axes
+	return _axes if remote_input_active() else Vector2.ZERO
+
+
+func remote_input_active() -> bool:
+	return connected and _input_enabled and Time.get_ticks_msec() - _received_at_ms <= INPUT_TIMEOUT_MS
+
+
+func receive_command(packet: PackedByteArray) -> void:
+	if not connected:
+		return
+	var command := Protocol.decode_command(packet)
+	if command == null:
+		return
+	var distance := (command.sequence - _last_command_sequence) & 0xff
+	if _last_command_sequence >= 0 and (distance == 0 or distance >= 0x80):
+		return
+	_last_command_sequence = command.sequence
+	command_received.emit(command)
+
+
+func publish_state(state: Protocol.HostState, force := false) -> void:
+	state.sequence = _state_sequence
+	var packet := Protocol.encode_state(state)
+	if not force and packet == _published_state:
+		return
+	_state_sequence = (_state_sequence + 1) & 0xff
+	packet[1] = _state_sequence
+	_published_state = packet
+	if _native != null:
+		_native.publishState(packet)
+	state_published.emit(packet)

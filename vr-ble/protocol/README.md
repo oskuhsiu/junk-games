@@ -46,7 +46,9 @@ Event code `0` means none, `1` centres the view, `2` toggles pause, and `3` is r
 | 3 | 1 | Primary parameter |
 | 4 | 4 | Reserved extension parameter |
 
-Operation codes 1 through 9 are centre view, set pause or resume, set IPD, set distortion, set subject, set mode, start, return to selection, and request state. IPD is in millimetres from 50 through 74. Distortion values 0, 1, and 2 are none, light, and standard. Subjects are game-defined slots. Mode values 0, 1, and 2 are sightseeing, head steering, and remote control.
+Operation codes 1 through 9 are centre view, set pause or resume, set IPD, set distortion, set subject, set mode, start, return to selection, and request state. For pause, parameter `0` resumes and `1` pauses. IPD is in millimetres from 50 through 74. Distortion values 0, 1, and 2 are none, light, and standard. Subjects are game-defined slots. Mode values 0, 1, and 2 are sightseeing, head steering, and remote control.
+
+A new connection starts a fresh command sequence. After accepting the first command, the host accepts forward unsigned modular sequence differences from 1 through 127 and ignores duplicates and older commands.
 
 ## Host State
 

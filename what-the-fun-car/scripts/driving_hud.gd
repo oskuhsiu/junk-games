@@ -398,6 +398,9 @@ var _vr_pause_button: Button
 var _vr_bird_species := -1
 var _vr_mode := VrBleProtocol.FlightMode.SIGHTSEEING
 var _vr_pause_mode: Label
+var _vr_subject_buttons: Array[Button] = []
+var _vr_mode_buttons: Array[Button] = []
+var _vr_distortion_buttons: Array[Button] = []
 var _vr_ble_codes: Array[Label] = []
 var _vr_ble_statuses: Array[Label] = []
 var _vr_ipd: HSlider
@@ -1364,17 +1367,18 @@ func _build_vr_menu() -> void:
 	for index in names.size():
 		var subject: String = names[index]
 		var rect := Rect2(35 + (index % 2) * 206, 315 + floori(index * 0.5) * 58, 196, 50)
-		var choice := _choice_button(selection, subject.to_upper(), rect, 28, func() -> void: _vr_bird_species = index - 1)
+		var choice := _choice_button(selection, subject.to_upper(), rect, 28, set_vr_bird_species.bind(index - 1))
 		choice.name = subject
 		choice.button_group = subjects
 		choice.set_pressed_no_signal(index == 0)
+		_vr_subject_buttons.append(choice)
 	var modes := ButtonGroup.new()
 	for index in VR_MODE_CAPTIONS.size():
-		var choice := _choice_button(selection, VR_MODE_CAPTIONS[index], Rect2(35 + index * 137, 444, 128, 50), 20, func() -> void:
-			_vr_mode = index as VrBleProtocol.FlightMode)
+		var choice := _choice_button(selection, VR_MODE_CAPTIONS[index], Rect2(35 + index * 137, 444, 128, 50), 20, set_vr_mode.bind(index as VrBleProtocol.FlightMode))
 		choice.name = VR_MODE_CAPTIONS[index].capitalize().replace(" ", "")
 		choice.button_group = modes
 		choice.set_pressed_no_signal(index == 0)
+		_vr_mode_buttons.append(choice)
 	_add_vr_ble_labels(selection, Rect2(35, 501, 402, 34))
 	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 544, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_bird_species, _vr_mode))
 	_vr_launch.name = "StartFlight"
@@ -1417,12 +1421,11 @@ func _build_vr_menu() -> void:
 	var lens_group := ButtonGroup.new()
 	var lens_names := ["NONE", "LIGHT", "STANDARD"]
 	for index in lens_names.size():
-		var choice := _choice_button(paused, lens_names[index], Rect2(24 + index * 144, 194, 136, 36), 23, func() -> void:
-			vr_distortion = index as VrStereo.LensDistortion
-			vr_optics_changed.emit())
+		var choice := _choice_button(paused, lens_names[index], Rect2(24 + index * 144, 194, 136, 36), 23, set_vr_distortion.bind(index as VrStereo.LensDistortion))
 		choice.name = lens_names[index].capitalize()
 		choice.button_group = lens_group
 		choice.set_pressed_no_signal(index == vr_distortion)
+		_vr_distortion_buttons.append(choice)
 	_vr_resume = _button(paused, "RESUME", Rect2(24, 244, 208, 37), CORAL, CREAM, 25, pause_requested.emit)
 	_vr_resume.name = "Resume"
 	_button(paused, "GARAGE", Rect2(240, 244, 208, 37), INK, CREAM, 25, vr_garage_requested.emit).name = "Garage"
@@ -1449,8 +1452,35 @@ func set_vr_ble_status(code: String, status: String) -> void:
 func is_vr_overlay() -> bool:
 	return _overlay_kind in VR_OVERLAYS
 
+func vr_bird_species() -> int:
+	return _vr_bird_species
+
+func set_vr_bird_species(species: int) -> void:
+	_vr_bird_species = species
+	_select_vr_choice(_vr_subject_buttons, species + 1)
+
+func vr_mode() -> VrBleProtocol.FlightMode:
+	return _vr_mode
+
+func set_vr_mode(mode: VrBleProtocol.FlightMode) -> void:
+	_vr_mode = mode
+	_select_vr_choice(_vr_mode_buttons, mode)
+	_set_text(_vr_pause_mode, VR_MODE_CAPTIONS[mode])
+
 func vr_ipd_mm() -> float:
 	return _vr_ipd.value
+
+func set_vr_ipd_mm(value: float) -> void:
+	_vr_ipd.value = value
+
+func set_vr_distortion(distortion: VrStereo.LensDistortion) -> void:
+	vr_distortion = distortion
+	_select_vr_choice(_vr_distortion_buttons, distortion)
+	vr_optics_changed.emit()
+
+func _select_vr_choice(buttons: Array[Button], selected: int) -> void:
+	for index in buttons.size():
+		buttons[index].set_pressed_no_signal(index == selected)
 
 func _selector(parent: Control, caption: String, value: String, y: float, trigger: Signal, previous: Signal) -> Button:
 	var caption_label := _label(parent, caption.to_upper(), Rect2(37, y, 97, 45), 23, INK, true)

@@ -7,6 +7,7 @@ const GRAVITY_CORRECTION_RATE := 2.0
 const VERTICAL_TOLERANCE := deg_to_rad(0.5)
 
 var angles := Vector3.ZERO
+var has_motion := false
 
 var _orientation := Quaternion.IDENTITY
 var _motion_pose := Vector3.ZERO
@@ -29,7 +30,8 @@ func update_motion(gyroscope: Vector3, gravity: Vector3, delta: float, ipad_basi
 	var speed := gyroscope.length()
 	if not is_zero_approx(speed):
 		_orientation = (_orientation * Quaternion(gyroscope / speed, speed * delta)).normalized()
-	if gravity.length_squared() > 1.0:
+	has_motion = gravity.length_squared() > 1.0
+	if has_motion:
 		var measured_down := _orientation * gravity.normalized()
 		var correction := Quaternion(measured_down, Vector3.DOWN)
 		var weight := 1.0 - exp(-GRAVITY_CORRECTION_RATE * delta) if _gravity_aligned else 1.0

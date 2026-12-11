@@ -163,6 +163,7 @@ var city_rail: MetroCityRail
 var flight: Flight
 var vr_flight: VrFlight
 var vr_ble_host := VrBleHost.new()
+var _vr_state := VrBleProtocol.HostState.new()
 var _vr_stereo: VrStereo
 var _vr_tracking: VrHeadTracking
 var _vr_center_remaining := 0.0
@@ -351,9 +352,8 @@ func _ready() -> void:
 	hud.vr_optics_changed.connect(_apply_vr_optics)
 	hud.vr_scope_changed.connect(_set_vr_ble_active)
 	vr_ble_host.state_changed.connect(_show_vr_ble_status)
-	vr_ble_host.center_requested.connect(func() -> void:
-		if vr_flight != null:
-			_vr_tracking.recenter())
+	vr_ble_host.command_received.connect(_apply_vr_command)
+	vr_ble_host.center_requested.connect(_center_vr_view)
 	vr_ble_host.pause_requested.connect(func() -> void:
 		if vr_flight != null:
 			_toggle_vr_pause())
@@ -1396,6 +1396,7 @@ func enter_vr_flight(bird_species: int, mode: VrBleProtocol.FlightMode) -> void:
 
 
 func _set_vr_ble_active(active: bool) -> void:
+	_publish_vr_state()
 	if not active:
 		vr_ble_host.stop()
 		return
@@ -1413,8 +1414,78 @@ func _show_vr_ble_status() -> void:
 
 
 func _apply_vr_optics() -> void:
+	if _vr_stereo == null:
+		return
 	_vr_stereo.ipd_mm = hud.vr_ipd_mm()
 	_vr_stereo.distortion = hud.vr_distortion
+
+
+func _center_vr_view() -> void:
+	if vr_flight == null:
+		return
+	_vr_tracking.recenter()
+	vr_flight.head_angles = _vr_tracking.angles
+	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+
+
+func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
+	match command.opcode:
+		VrBleProtocol.CommandCode.CENTER:
+			_center_vr_view()
+		VrBleProtocol.CommandCode.SET_PAUSE:
+			if vr_flight != null and command.parameter <= 1 and (command.parameter == 1) != _vr_menu_open():
+				_toggle_vr_pause()
+		VrBleProtocol.CommandCode.SET_IPD:
+			hud.set_vr_ipd_mm(command.parameter)
+		VrBleProtocol.CommandCode.SET_DISTORTION:
+			if command.parameter <= VrStereo.LensDistortion.STANDARD:
+				hud.set_vr_distortion(command.parameter as VrStereo.LensDistortion)
+		VrBleProtocol.CommandCode.SET_SUBJECT:
+			if command.parameter <= BirdVisual.NAMES.size():
+				var species := command.parameter - 1
+				hud.set_vr_bird_species(species)
+				if vr_flight != null:
+					vr_flight.change_subject(species)
+					_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+		VrBleProtocol.CommandCode.SET_MODE:
+			if command.parameter <= VrBleProtocol.FlightMode.REMOTE:
+				var mode := command.parameter as VrBleProtocol.FlightMode
+				hud.set_vr_mode(mode)
+				if vr_flight != null:
+					vr_flight.mode = mode
+		VrBleProtocol.CommandCode.START:
+			if hud.is_vr_overlay() and vr_flight == null:
+				enter_vr_flight(hud.vr_bird_species(), hud.vr_mode())
+		VrBleProtocol.CommandCode.RETURN_TO_SELECTION:
+			if vr_flight != null:
+				_leave_vr_flight("vr_select")
+	_publish_vr_state(command.opcode == VrBleProtocol.CommandCode.REQUEST_STATE)
+
+
+func _publish_vr_state(force := false) -> void:
+	_vr_state.phase = VrBleProtocol.Phase.SELECTION if hud.is_vr_overlay() else VrBleProtocol.Phase.GARAGE
+	_vr_state.subject = hud.vr_bird_species() + 1
+	_vr_state.mode = hud.vr_mode()
+	_vr_state.ipd_mm = roundi(hud.vr_ipd_mm())
+	_vr_state.distortion = hud.vr_distortion
+	_vr_state.countdown = ceili(_vr_center_remaining)
+	_vr_state.flags = 0
+	if vr_flight != null:
+		_vr_state.subject = vr_flight.bird_species + 1
+		_vr_state.mode = vr_flight.mode
+		if _vr_center_remaining > 0.0:
+			_vr_state.phase = VrBleProtocol.Phase.COUNTDOWN
+		elif vr_flight.paused:
+			_vr_state.phase = VrBleProtocol.Phase.PAUSE
+		else:
+			_vr_state.phase = VrBleProtocol.Phase.FLIGHT
+			if vr_flight.mode == VrBleProtocol.FlightMode.REMOTE and vr_ble_host.remote_input_active():
+				_vr_state.flags |= VrBleProtocol.STATE_REMOTE_INPUT
+			if vr_flight.airspace_protection_active:
+				_vr_state.flags |= VrBleProtocol.STATE_AIRSPACE_PROTECTION
+		if _vr_tracking.has_motion:
+			_vr_state.flags |= VrBleProtocol.STATE_HEAD_MOTION
+	vr_ble_host.publish_state(_vr_state, force)
 
 
 func _add_vr_lighting() -> void:
@@ -1468,7 +1539,7 @@ func _vr_menu_open() -> bool:
 	return vr_flight.paused and _vr_center_remaining == 0.0
 
 
-func _leave_vr_flight() -> void:
+func _leave_vr_flight(overlay := "start") -> void:
 	remove_child(_vr_stereo)
 	_vr_stereo.queue_free()
 	_vr_stereo = null
@@ -1476,7 +1547,7 @@ func _leave_vr_flight() -> void:
 	_vr_tracking = null
 	_vr_center_remaining = 0.0
 	get_viewport().disable_3d = false
-	_return_to_garage()
+	_return_to_garage(overlay)
 
 
 func _set_road_active(active: bool) -> void:
@@ -1491,13 +1562,13 @@ func _set_road_active(active: bool) -> void:
 	_set_course_light(active and _is_desert(), not active)
 
 
-func _return_to_garage() -> void:
+func _return_to_garage(overlay := "start") -> void:
 	_set_road_active(true)
 	car.set_taxi_occupied(false)
 	hud.clear_metro_navigation()
 	controls.sample(0.0)
 	hud.set_opposite_bottom(controls.opposite_bottom)
-	hud.show_overlay("start")
+	hud.show_overlay(overlay)
 	camera.make_current()
 	_update_camera(1.0)
 
@@ -2174,7 +2245,10 @@ func _process(delta: float) -> void:
 	vr_ble_host.poll()
 	if vr_flight != null:
 		_update_vr_flight(delta)
+		_publish_vr_state()
 		return
+	if hud.is_vr_overlay():
+		_publish_vr_state()
 	if _replay_subject != null:
 		if _replay_playing:
 			_set_replay_time(_replay_time + delta)
@@ -2975,7 +3049,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if vr_flight != null:
 		match event.physical_keycode:
 			KEY_ESCAPE, KEY_P: _toggle_vr_pause()
-			KEY_T: _vr_tracking.recenter()
+			KEY_T: _center_vr_view()
 			_: return
 		get_viewport().set_input_as_handled()
 		return

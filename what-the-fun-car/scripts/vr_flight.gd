@@ -39,6 +39,7 @@ var bird_species := -1
 var mode := Protocol.FlightMode.SIGHTSEEING
 var ble_host: BleHost
 var paused := false
+var airspace_protection_active := false
 
 var _subject: Node3D
 var _seat := COCKPIT
@@ -69,7 +70,23 @@ func _ready() -> void:
 	_location.y = TOUR_HEIGHT
 	_previous_location = _location
 	_render_location = _location
+	var clearance := CylinderShape3D.new()
+	clearance.height = 0.5
+	_clearance_query.shape = clearance
+	_clearance_query.motion = Vector3.DOWN * CLEARANCE_PROBE_DROP
+	_build_subject()
 
+
+func change_subject(species: int) -> void:
+	if bird_species == species:
+		return
+	bird_species = species
+	remove_child(_subject)
+	_subject.queue_free()
+	_build_subject()
+
+
+func _build_subject() -> void:
 	if bird_species >= 0:
 		var bird := Bird.new()
 		bird.species = bird_species as Bird.Species
@@ -86,13 +103,13 @@ func _ready() -> void:
 		airplane.name = "Biplane"
 		add_child(airplane)
 		_subject = airplane
-	_subject.position = _location
+		_seat = COCKPIT
+		_cruise_speed = BIPLANE_SPEED
+	_subject.position = _render_location
+	_subject.rotation = _subject_rotation()
 
-	var clearance := CylinderShape3D.new()
-	clearance.radius = _cruise_speed * CLEARANCE_LOOKAHEAD + AIRFRAME_MARGIN
-	clearance.height = 0.5
-	_clearance_query.shape = clearance
-	_clearance_query.motion = Vector3.DOWN * CLEARANCE_PROBE_DROP
+	(_clearance_query.shape as CylinderShape3D).radius = _cruise_speed * CLEARANCE_LOOKAHEAD + AIRFRAME_MARGIN
+	_clearance_update_remaining = 0.0
 
 
 func eye_pose() -> Transform3D:
@@ -118,6 +135,8 @@ func _physics_process(delta: float) -> void:
 		var axes := ble_host.axes() if mode == Protocol.FlightMode.REMOTE else Vector2(-_head_axis(head_angles.y), _head_axis(head_angles.x))
 		turn = -axes.x * MAX_TURN
 		climb = axes.y * (MAX_CLIMB if axes.y > 0.0 else MAX_DESCENT)
+	var requested_turn := turn
+	var requested_climb := climb
 	var near_edges := point - _airspace.position
 	var far_edges := _airspace.end - point
 	var edge_distance := minf(minf(near_edges.x, near_edges.y), minf(far_edges.x, far_edges.y))
@@ -142,6 +161,7 @@ func _physics_process(delta: float) -> void:
 		var distance_x := INF if is_zero_approx(forward.x) else ahead_x / absf(forward.x)
 		var distance_z := INF if is_zero_approx(forward.z) else ahead_z / absf(forward.z)
 		speed *= smoothstep(0.0, EDGE_SLOW_DISTANCE, minf(distance_x, distance_z))
+	airspace_protection_active = not is_equal_approx(turn, requested_turn) or not is_equal_approx(climb, requested_climb) or speed < _cruise_speed
 	_location += (forward * speed + Vector3.UP * _vertical_speed) * delta
 
 
@@ -167,8 +187,12 @@ func _process(delta: float) -> void:
 	_render_location = _previous_location.lerp(_location, fraction)
 	_render_heading = lerp_angle(_previous_heading, _heading, fraction)
 	_subject.position = _render_location
-	_subject.rotation = Vector3(_vertical_speed * 0.015, _render_heading, _turn_rate / MAX_TURN * deg_to_rad(8.0))
+	_subject.rotation = _subject_rotation()
 	if _subject is Bird:
 		(_subject as Bird).advance_flight(delta, 0.34 + maxf(0.0, _vertical_speed / MAX_CLIMB) * 0.14)
 	else:
 		(_subject as Airplane).advance_propeller(delta)
+
+
+func _subject_rotation() -> Vector3:
+	return Vector3(_vertical_speed * 0.015, _render_heading, _turn_rate / MAX_TURN * deg_to_rad(8.0))
