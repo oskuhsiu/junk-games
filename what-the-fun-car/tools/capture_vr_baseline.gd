@@ -19,7 +19,8 @@ func _run() -> void:
 	root.grab_focus()
 	await process_frame
 	var window_size := root.size
-	output_directory = OUTPUT.path_join("%dx%d" % [window_size.x, window_size.y])
+	var run_name := "%d-%d" % [int(Time.get_unix_time_from_system()), OS.get_process_id()]
+	output_directory = OUTPUT.path_join("%dx%d" % [window_size.x, window_size.y]).path_join(run_name)
 	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_directory)) != OK:
 		push_error("Cannot create the VR baseline output directory.")
 		quit(1)
@@ -33,11 +34,13 @@ func _run() -> void:
 	game.record_path = records.get_current_dir().path_join("record.cfg")
 	root.add_child(game)
 	await process_frame
-	_capture("garage")
+	if not _capture("garage"):
+		return
 	game.hud._vr_button.pressed.emit()
 	game.hud._vr_launch.pressed.emit()
 	await process_frame
-	_capture("countdown")
+	if not _capture("countdown"):
+		return
 	var flight := game.vr_flight
 	while flight.paused:
 		if game._vr_menu_open():
@@ -66,7 +69,8 @@ func _run() -> void:
 		push_error("No desktop frames were rendered during the VR baseline.")
 		quit(1)
 		return
-	_capture("sightseeing")
+	if not _capture("sightseeing"):
+		return
 
 	var eye_size := game._vr_stereo.flight_viewport.size
 	frame_intervals.sort()
@@ -90,12 +94,14 @@ func _run() -> void:
 		},
 	}
 	game.hud.pause_requested.emit()
-	_capture("pause")
+	if not _capture("pause"):
+		return
 	game.hud.vr_garage_requested.emit()
 	game.hud._fly_button.pressed.emit()
 	game.hud._vehicle_flight_button.pressed.emit()
 	await process_frame
-	_capture("ordinary-fly")
+	if not _capture("ordinary-fly"):
+		return
 	var manifest := FileAccess.open(output_directory.path_join("baseline.json"), FileAccess.WRITE)
 	if manifest == null:
 		push_error("Cannot write the VR baseline measurements.")
@@ -103,6 +109,7 @@ func _run() -> void:
 		return
 	manifest.store_string(JSON.stringify(receipt, "\t") + "\n")
 	manifest.close()
+	print("VR baseline saved to ", output_directory)
 	print(JSON.stringify(receipt))
 	game.hud.flight_garage_requested.emit()
 	game.queue_free()
@@ -110,7 +117,12 @@ func _run() -> void:
 	quit(0)
 
 
-func _capture(label: String) -> void:
+func _capture(label: String) -> bool:
 	RenderingServer.force_draw(false)
-	var result := root.get_texture().get_image().save_png(output_directory.path_join(label + ".png"))
-	assert(result == OK, "Cannot save the VR baseline capture.")
+	var path := output_directory.path_join(label + ".png")
+	var result := root.get_texture().get_image().save_png(path)
+	if result != OK:
+		push_error("Cannot save %s: %s" % [path, error_string(result)])
+		quit(1)
+		return false
+	return true

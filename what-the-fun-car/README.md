@@ -34,7 +34,7 @@ Run this command from the game directory to capture the desktop OpenGL baseline.
 godot --path . --resolution 1280x800 --script res://tools/capture_vr_baseline.gd
 ```
 
-The tool captures 20 seconds of default biplane sightseeing and writes screenshots, eye dimensions, and frame intervals to `build/vr-baseline/<window size>/`.
+The tool captures 20 seconds of default biplane sightseeing and writes screenshots, eye dimensions, and frame intervals to a new run folder under `build/vr-baseline/<window size>/`.
 
 ### Railway
 
