@@ -612,7 +612,14 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         private fun acknowledgeWrite(device: BluetoothDevice, requestId: Int, accept: (Link) -> Unit) {
             val link = acceptedLink(device)
             if (link == null) {
-                respond(device, requestId, BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION)
+                main.post {
+                    val connected = acceptedLink(device)
+                    if (connected == null) {
+                        respond(device, requestId, BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION)
+                    } else if (respond(device, requestId, BluetoothGatt.GATT_SUCCESS)) {
+                        accept(connected)
+                    }
+                }
                 return
             }
             synchronized(link) {
