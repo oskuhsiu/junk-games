@@ -10,8 +10,14 @@ internal interface ControllerIo {
     fun discoverServices(): Boolean
     fun requestHighPriority()
     fun writeControl(packet: ByteArray): Boolean
+    fun startTilt(source: TiltSource, onSample: (FloatArray, Int, Long) -> Unit): Boolean
+    fun stopTilt()
     fun rememberedHeadset(): RememberedHeadset?
     fun remember(headset: RememberedHeadset?)
+}
+
+internal enum class TiltSource {
+    GAME_ROTATION_VECTOR, GRAVITY, ACCELEROMETER,
 }
 
 internal data class Headset(val address: String, val code: String, val rssi: Int)
@@ -31,6 +37,7 @@ internal data class ControllerView(
 internal class ControllerSession(
     private val io: ControllerIo,
     private val clockMs: () -> Long,
+    private val tiltChanged: (TiltInput?) -> Unit = {},
     private val viewChanged: (ControllerView) -> Unit,
 ) {
     private companion object {
@@ -40,8 +47,6 @@ internal class ControllerSession(
         const val EVENT_FRAME_COUNT = 6
         const val TILT_TICKS_PER_MS = 60L
         const val TILT_INTERVAL_TICKS = 1_000L
-        const val FLIGHT_INPUT_ENABLED = 1
-        const val TILT_CALIBRATED = 2
         const val RECONNECT_DISCOVERY_MS = 400L
         const val RECONNECT_BACKOFF_MS = 7_000L
         const val SCAN_OBSERVATION_TTL_MS = 3_000L
@@ -72,9 +77,15 @@ internal class ControllerSession(
     private var packetSequence = 0
     private var eventSequence = 0
     private var sendAfterMs = 0L
+    private val motion = ControllerTilt()
+    private var tiltRegistration: Any? = null
     private var tilt: TiltInput? = null
     private var tiltSendAfterTicks = 0L
     private var lastView: ControllerView? = null
+
+    var invertPitch: Boolean
+        get() = motion.invertPitch
+        set(value) { motion.invertPitch = value }
 
     fun start() {
         if (status == LinkStatus.STOPPED) scan(reconnect = true)
@@ -169,13 +180,56 @@ internal class ControllerSession(
         if (tilt == null) sendAfterMs = 0
     }
 
+    fun startMotion(): Boolean {
+        if (status != LinkStatus.CONNECTED) return false
+        if (tiltRegistration != null) return true
+        for (source in TiltSource.entries) {
+            val registration = Any()
+            val started = io.startTilt(source) { values, rotationDegrees, timestampNanos ->
+                if (tiltRegistration === registration) {
+                    val input = when (source) {
+                        TiltSource.GAME_ROTATION_VECTOR -> motion.rotationVector(
+                            values[1], values[2], values[3], values[0], rotationDegrees, timestampNanos,
+                        )
+                        TiltSource.GRAVITY, TiltSource.ACCELEROMETER -> motion.gravity(
+                            values[0], values[1], values[2], rotationDegrees, timestampNanos,
+                            accelerometer = source == TiltSource.ACCELEROMETER,
+                        )
+                    }
+                    updateTilt(input)
+                }
+            }
+            if (started) {
+                tiltRegistration = registration
+                return true
+            }
+        }
+        return false
+    }
+
+    fun stopMotion() {
+        if (tiltRegistration != null) {
+            tiltRegistration = null
+            io.stopTilt()
+        }
+        motion.reset()
+        updateTilt(null)
+    }
+
+    fun zeroTilt() {
+        if (tilt == null) return
+        motion.zero()
+        updateTilt(TiltInput(0, 0))
+    }
+
     fun updateTilt(input: TiltInput?) {
-        if (status != LinkStatus.CONNECTED) return
+        if (input == tilt || (input != null && status != LinkStatus.CONNECTED)) return
         if ((input == null) != (tilt == null)) {
             sendAfterMs = 0
             tiltSendAfterTicks = 0
         }
         tilt = input
+        tiltChanged(input)
     }
 
     fun tick(): Long? {
@@ -216,7 +270,7 @@ internal class ControllerSession(
         val packet = WireProtocol.encodeControl(
             WireProtocol.Control(
                 sequence = packetSequence,
-                flags = if (input == null) 0 else FLIGHT_INPUT_ENABLED or TILT_CALIBRATED,
+                flags = if (input == null) 0 else WireProtocol.FLIGHT_INPUT_ENABLED or WireProtocol.TILT_CALIBRATED,
                 steering = input?.steering ?: 0,
                 pitch = input?.pitch ?: 0,
                 eventSequence = event?.sequence ?: eventSequence,
@@ -295,6 +349,7 @@ internal class ControllerSession(
     }
 
     private fun release() {
+        stopMotion()
         io.stopScan()
         io.disconnect()
         selected = null
@@ -309,8 +364,6 @@ internal class ControllerSession(
         packetSequence = 0
         eventSequence = 0
         sendAfterMs = 0
-        tilt = null
-        tiltSendAfterTicks = 0
     }
 
     private fun publish() {

@@ -9,65 +9,48 @@ import android.hardware.SensorManager
 internal class AndroidControllerMotion(
     context: Context,
     private val rotationDegrees: () -> Int,
-    private val inputChanged: (TiltInput?) -> Unit,
 ) : SensorEventListener {
     private val sensors = context.getSystemService(SensorManager::class.java)
-    private val tilt = ControllerTilt()
     private val quaternion = FloatArray(4)
     private var sensor: Sensor? = null
-    private var lastInput: TiltInput? = null
+    private var onSample: ((FloatArray, Int, Long) -> Unit)? = null
 
-    var invertPitch: Boolean
-        get() = tilt.invertPitch
-        set(value) { tilt.invertPitch = value }
-
-    fun start(): Boolean {
-        if (sensor != null) return true
+    fun start(source: TiltSource, callback: (FloatArray, Int, Long) -> Unit): Boolean {
+        check(sensor == null)
         val manager = sensors ?: return false
-        val rotationVector = if (manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null) {
-            manager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-        } else null
-        val sources = listOfNotNull(
-            rotationVector,
-            manager.getDefaultSensor(Sensor.TYPE_GRAVITY),
-            manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),
-        )
-        sensor = sources.firstOrNull { manager.registerListener(this, it, 10_000) }
-        return sensor != null
+        val type = when (source) {
+            TiltSource.GAME_ROTATION_VECTOR -> {
+                if (manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) == null) return false
+                Sensor.TYPE_GAME_ROTATION_VECTOR
+            }
+            TiltSource.GRAVITY -> Sensor.TYPE_GRAVITY
+            TiltSource.ACCELEROMETER -> Sensor.TYPE_ACCELEROMETER
+        }
+        val selected = manager.getDefaultSensor(type) ?: return false
+        if (!manager.registerListener(this, selected, 10_000)) return false
+        sensor = selected
+        onSample = callback
+        return true
     }
 
     fun stop() {
         if (sensor == null) return
         sensor = null
-        sensors?.unregisterListener(this)
-        tilt.reset()
-        publish(null)
-    }
-
-    fun zero() {
-        if (lastInput == null) return
-        tilt.zero()
-        publish(TiltInput(0, 0))
+        onSample = null
+        checkNotNull(sensors).unregisterListener(this)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor != sensor) return
         val rotation = rotationDegrees()
-        val values = event.values
-        val input = if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
-            SensorManager.getQuaternionFromVector(quaternion, values)
-            tilt.rotationVector(quaternion[1], quaternion[2], quaternion[3], quaternion[0], rotation, event.timestamp)
+        val sample = if (event.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
+            SensorManager.getQuaternionFromVector(quaternion, event.values)
+            quaternion
         } else {
-            tilt.gravity(values[0], values[1], values[2], rotation, event.timestamp, event.sensor.type == Sensor.TYPE_ACCELEROMETER)
+            event.values
         }
-        publish(input)
+        checkNotNull(onSample)(sample, rotation, event.timestamp)
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
-
-    private fun publish(input: TiltInput?) {
-        if (lastInput == input) return
-        lastInput = input
-        inputChanged(input)
-    }
 }

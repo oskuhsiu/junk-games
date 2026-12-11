@@ -12,26 +12,22 @@ internal data class TiltInput(val steering: Int, val pitch: Int)
 internal class ControllerTilt {
     var invertPitch = false
 
-    private var latestRotation: Rotation? = null
-    private var neutralRotation: Rotation? = null
     private var latestGravity: Vector3? = null
     private var neutralGravity: Vector3? = null
-    private var filteredX = 0.0
-    private var filteredY = 0.0
+    private var filteredSteering = 0.0
+    private var filteredPitch = 0.0
     private var lastTimestampNanos: Long? = null
 
     fun reset() {
-        latestRotation = null
         latestGravity = null
         lastTimestampNanos = null
         zero()
     }
 
     fun zero() {
-        neutralRotation = latestRotation
-        neutralGravity = latestGravity
-        filteredX = 0.0
-        filteredY = 0.0
+        neutralGravity = latestGravity?.unit()
+        filteredSteering = 0.0
+        filteredPitch = 0.0
     }
 
     fun rotationVector(
@@ -42,20 +38,19 @@ internal class ControllerTilt {
         rotationDegrees: Int,
         timestampNanos: Long,
     ): TiltInput? {
-        val vector = Vector3(x.toDouble(), y.toDouble(), z.toDouble())
-        val scalar = w.toDouble()
-        val lengthSquared = vector.dot(vector) + scalar * scalar
+        val qx = x.toDouble()
+        val qy = y.toDouble()
+        val qz = z.toDouble()
+        val qw = w.toDouble()
+        val lengthSquared = qx * qx + qy * qy + qz * qz + qw * qw
         if (!lengthSquared.isFinite() || lengthSquared == 0.0) return null
-        val weight = sampleWeight(timestampNanos) ?: return null
-
-        val rotation = Rotation(vector, scalar)
-        latestRotation = rotation
-        val neutral = neutralRotation ?: rotation.also { neutralRotation = it }
-        val relativeScalar = neutral.scalar * scalar + neutral.vector.dot(vector)
-        val relativeVector = vector * neutral.scalar - neutral.vector * scalar - neutral.vector.cross(vector)
-        val halfAngle = atan2(relativeVector.length(), abs(relativeScalar))
-        val signedAngle = if (relativeScalar < 0.0) -2 * halfAngle else 2 * halfAngle
-        return input(relativeVector, signedAngle, rotationDegrees, weight)
+        val scale = 2.0 / lengthSquared
+        val gravity = Vector3(
+            scale * (qx * qz - qw * qy),
+            scale * (qy * qz + qw * qx),
+            1.0 - scale * (qx * qx + qy * qy),
+        )
+        return trackGravity(gravity, rotationDegrees, timestampNanos, accelerometer = false)
     }
 
     fun gravity(
@@ -67,17 +62,29 @@ internal class ControllerTilt {
         accelerometer: Boolean,
     ): TiltInput? {
         val sample = Vector3(x.toDouble(), y.toDouble(), z.toDouble())
-        val lengthSquared = sample.dot(sample)
+        val lengthSquared = sample.lengthSquared()
         if (!lengthSquared.isFinite() || lengthSquared == 0.0) return null
-        val weight = sampleWeight(timestampNanos) ?: return null
+        return trackGravity(sample, rotationDegrees, timestampNanos, accelerometer)
+    }
 
+    private fun trackGravity(
+        sample: Vector3,
+        rotationDegrees: Int,
+        timestampNanos: Long,
+        accelerometer: Boolean,
+    ): TiltInput? {
+        val weight = sampleWeight(timestampNanos) ?: return null
         val previousGravity = latestGravity ?: sample
         val gravity = if (accelerometer) previousGravity + (sample - previousGravity) * weight else sample
+        if (gravity.lengthSquared() == 0.0) return null
         latestGravity = gravity
-        val neutral = neutralGravity ?: gravity.also { neutralGravity = it }
-        val axis = gravity.cross(neutral)
-        val angle = atan2(axis.length(), gravity.dot(neutral))
-        return input(axis, angle, rotationDegrees, if (accelerometer) 1.0 else weight)
+        val vertical = gravity.unit()
+        val neutral = neutralGravity ?: vertical.also { neutralGravity = it }
+        return input(
+            vertical.inScreen(rotationDegrees),
+            neutral.inScreen(rotationDegrees),
+            if (accelerometer) 1.0 else weight,
+        )
     }
 
     private fun sampleWeight(timestampNanos: Long): Double? {
@@ -89,42 +96,49 @@ internal class ControllerTilt {
         return 1.0 - exp(-2.0 * PI * FILTER_HZ * seconds)
     }
 
-    private fun input(axis: Vector3, angle: Double, rotationDegrees: Int, weight: Double): TiltInput {
-        val length = axis.length()
-        val degreesPerComponent = if (length == 0.0) 0.0 else Math.toDegrees(angle) / length
-        filteredX += weight * (axis.x * degreesPerComponent - filteredX)
-        filteredY += weight * (axis.y * degreesPerComponent - filteredY)
-        return when (rotationDegrees) {
-            0 -> quantize(filteredY, filteredX)
-            90 -> quantize(filteredX, -filteredY)
-            180 -> quantize(-filteredY, -filteredX)
-            270 -> quantize(-filteredX, filteredY)
-            else -> error("Invalid screen rotation: $rotationDegrees")
-        }
+    private fun input(vertical: Vector3, neutral: Vector3, weight: Double): TiltInput {
+        val bankAroundScreenY = abs(neutral.z) >= MIN_SCREEN_NORMAL_COMPONENT
+        val neutralBankUp = if (bankAroundScreenY) neutral.z else neutral.y
+        val bankPlaneRadiusSquared = neutral.x * neutral.x + neutralBankUp * neutralBankUp
+        val bankPlaneRadius = sqrt(bankPlaneRadiusSquared)
+        val bankedRight = vertical.x.coerceIn(-bankPlaneRadius, bankPlaneRadius)
+        val bankedUp = sqrt((bankPlaneRadiusSquared - bankedRight * bankedRight).coerceAtLeast(0.0))
+        val steering = atan2(
+            neutral.x * bankedUp - abs(neutralBankUp) * bankedRight,
+            neutral.x * bankedRight + abs(neutralBankUp) * bankedUp,
+        )
+        val signedBankedUp = Math.copySign(bankedUp, neutralBankUp)
+        val bankedY = if (bankAroundScreenY) neutral.y else signedBankedUp
+        val bankedZ = if (bankAroundScreenY) signedBankedUp else neutral.z
+        val pitch = atan2(
+            vertical.y * bankedZ - vertical.z * bankedY,
+            vertical.y * bankedY + vertical.z * bankedZ,
+        )
+        filteredSteering += weight * (Math.toDegrees(steering) - filteredSteering)
+        filteredPitch += weight * (Math.toDegrees(pitch) - filteredPitch)
+        return TiltInput(
+            steering = quantizeAxis(filteredSteering, deadZone = 5.0, fullTilt = 35.0),
+            pitch = quantizeAxis(if (invertPitch) -filteredPitch else filteredPitch, deadZone = 6.0, fullTilt = 30.0),
+        )
     }
-
-    private fun quantize(steering: Double, pitch: Double): TiltInput = TiltInput(
-        steering = quantizeAxis(steering, deadZone = 5.0, fullTilt = 35.0),
-        pitch = quantizeAxis(if (invertPitch) -pitch else pitch, deadZone = 6.0, fullTilt = 30.0),
-    )
 
     private fun quantizeAxis(degrees: Double, deadZone: Double, fullTilt: Double): Int {
         val magnitude = ((abs(degrees) - deadZone) / (fullTilt - deadZone)).coerceIn(0.0, 1.0)
         return if (degrees < 0) -(magnitude * 32768).roundToInt() else (magnitude * 32767).roundToInt()
     }
 
-    private data class Rotation(val vector: Vector3, val scalar: Double)
-
     private data class Vector3(val x: Double, val y: Double, val z: Double) {
-        fun dot(other: Vector3) = x * other.x + y * other.y + z * other.z
+        fun lengthSquared() = x * x + y * y + z * z
 
-        fun cross(other: Vector3) = Vector3(
-            y * other.z - z * other.y,
-            z * other.x - x * other.z,
-            x * other.y - y * other.x,
-        )
+        fun unit() = this * (1.0 / sqrt(lengthSquared()))
 
-        fun length() = sqrt(dot(this))
+        fun inScreen(rotationDegrees: Int) = when (rotationDegrees) {
+            0 -> this
+            90 -> Vector3(-y, x, z)
+            180 -> Vector3(-x, -y, z)
+            270 -> Vector3(y, -x, z)
+            else -> error("Invalid screen rotation: $rotationDegrees")
+        }
 
         operator fun plus(other: Vector3) = Vector3(x + other.x, y + other.y, z + other.z)
 
@@ -135,5 +149,6 @@ internal class ControllerTilt {
 
     private companion object {
         const val FILTER_HZ = 8.0
+        const val MIN_SCREEN_NORMAL_COMPONENT = 0.2
     }
 }

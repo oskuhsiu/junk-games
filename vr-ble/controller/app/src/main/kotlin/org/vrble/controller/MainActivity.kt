@@ -51,7 +51,6 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var io: AndroidControllerIo
     private lateinit var session: ControllerSession
-    private lateinit var motion: AndroidControllerMotion
     private lateinit var root: LinearLayout
     private lateinit var body: LinearLayout
     private lateinit var statusView: TextView
@@ -83,17 +82,15 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        io = AndroidControllerIo(this, main) { event -> session.event() }
-        session = ControllerSession(io, SystemClock::elapsedRealtime) {
-            view = it
-            render()
-            syncMotion()
-        }
-        motion = AndroidControllerMotion(this, ::rotationDegrees) { input ->
-            session.updateTilt(input)
+        io = AndroidControllerIo(this, main, ::rotationDegrees) { event -> session.event() }
+        session = ControllerSession(io, SystemClock::elapsedRealtime, tiltChanged = { input ->
             tiltInput = input
             tiltReticle?.update(input)
             zeroTilt?.isEnabled = input != null
+        }) {
+            view = it
+            render()
+            syncMotion()
         }
         nearbyAdapter = NearbyAdapter()
         setContentView(createLayout())
@@ -123,7 +120,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         resumed = false
-        motion.stop()
+        session.stopMotion()
         super.onPause()
     }
 
@@ -299,7 +296,7 @@ class MainActivity : Activity() {
 
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val center = action(R.string.center_view, R.id.center_view) { session.press(WireProtocol.Event.CENTER) }
-        val zero = action(R.string.zero_tilt, R.id.zero_tilt, motion::zero).apply { isEnabled = tiltInput != null }
+        val zero = action(R.string.zero_tilt, R.id.zero_tilt, session::zeroTilt).apply { isEnabled = tiltInput != null }
         val pause = action(R.string.toggle_pause, R.id.toggle_pause) { session.press(WireProtocol.Event.TOGGLE_PAUSE) }
         zeroTilt = zero
         for ((button, margin) in listOf(center to 8, zero to 8, pause to 0)) {
@@ -309,7 +306,7 @@ class MainActivity : Activity() {
         body.addView(controls, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        options.addView(option(R.string.reverse_pitch, R.id.reverse_pitch, motion.invertPitch) { motion.invertPitch = it })
+        options.addView(option(R.string.reverse_pitch, R.id.reverse_pitch, session.invertPitch) { session.invertPitch = it })
         options.addView(option(R.string.dim_screen, R.id.dim_screen, dimScreen) { enabled ->
             dimScreen = enabled
             window.attributes = window.attributes.apply {
@@ -332,10 +329,10 @@ class MainActivity : Activity() {
 
     private fun syncMotion() {
         if (resumed && availability == AndroidControllerIo.Availability.READY && view.status == LinkStatus.CONNECTED) {
-            val available = motion.start()
+            val available = session.startMotion()
             tiltUnavailable?.visibility = if (available) View.GONE else View.VISIBLE
         } else {
-            motion.stop()
+            session.stopMotion()
         }
     }
 

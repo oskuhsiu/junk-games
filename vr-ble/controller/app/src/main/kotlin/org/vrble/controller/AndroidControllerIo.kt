@@ -25,11 +25,13 @@ import org.vrble.protocol.WireProtocol
 internal class AndroidControllerIo(
     private val context: Context,
     private val main: Handler,
+    rotationDegrees: () -> Int,
     private val publish: (ControllerSession.() -> Unit) -> Unit,
 ) : ControllerIo {
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val preferences = context.getSharedPreferences("controller", Context.MODE_PRIVATE)
     private val service = ParcelUuid(WireProtocol.serviceUuid)
+    private val motion = AndroidControllerMotion(context, rotationDegrees)
     private var scanner: BluetoothLeScanner? = null
     private var scanCallback: ScanCallback? = null
     private var connectedGatt: BluetoothGatt? = null
@@ -44,6 +46,11 @@ internal class AndroidControllerIo(
 
     val hasRequiredPermissions: Boolean
         get() = permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    override fun startTilt(source: TiltSource, onSample: (FloatArray, Int, Long) -> Unit): Boolean =
+        motion.start(source, onSample)
+
+    override fun stopTilt() = motion.stop()
 
     enum class Availability { READY, UNAVAILABLE, PERMISSION_REQUIRED, BLUETOOTH_OFF, LOCATION_OFF }
 

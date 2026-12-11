@@ -339,6 +339,38 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun sensorFallbackConvertsRawSamplesAndStopsSendingTilt() {
+        for (source in listOf(TiltSource.GRAVITY, TiltSource.ACCELEROMETER)) {
+            val h = Harness()
+            h.io.availableTilt = source
+            h.connect()
+            assertTrue(h.session.startMotion())
+            assertTrue(h.session.startMotion())
+            assertEquals(TiltSource.entries.take(source.ordinal + 1), h.io.tiltAttempts)
+
+            val sample = checkNotNull(h.io.tiltSample)
+            sample(floatArrayOf(0f, 0f, 1f), 90, 0)
+            sample(floatArrayOf(0f, 0f, 1f), 90, 10_000_000)
+            sample(floatArrayOf(0f, 1f, 1f), 90, 1_000_000_000)
+            assertEquals(listOf(TiltInput(0, 0), TiltInput(32_767, 0)), h.tiltInputs)
+            h.tick(0)
+            val active = WireProtocol.Control(sequence = 0, flags = 3, steering = 32_767)
+            assertArrayEquals(WireProtocol.encodeControl(active), h.io.frames.last())
+            h.complete()
+
+            h.session.stopMotion()
+            assertNull(h.io.tiltSample)
+            assertTrue(h.session.startMotion())
+            sample(floatArrayOf(0f, 1f, 1f), 90, 2_000_000_000)
+            assertEquals(listOf(TiltInput(0, 0), TiltInput(32_767, 0), null), h.tiltInputs)
+            assertNull(h.tick(1))
+            assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 1)), h.io.frames.last())
+            h.session.onDisconnected()
+            assertNull(h.io.tiltSample)
+        }
+    }
+
+    @Test
     fun backgroundStopsScanningOrWritesAndTheNextSessionKeepsTheLastSuccessfulHeadset() {
         val h = Harness()
         h.connect()
@@ -415,9 +447,10 @@ class ControllerSessionTest {
 
     private inner class Harness(rememberedHeadset: RememberedHeadset? = null) {
         val io = FakeIo(rememberedHeadset)
+        val tiltInputs = mutableListOf<TiltInput?>()
         var view = ControllerView(LinkStatus.STOPPED, null, emptyList())
         private var nowMs = 0L
-        val session = ControllerSession(io, { nowMs }) { view = it }
+        val session = ControllerSession(io, { nowMs }, tiltChanged = { tiltInputs.add(it) }) { view = it }
 
         fun tick(timeMs: Long): Long? {
             nowMs = timeMs
@@ -441,6 +474,10 @@ class ControllerSessionTest {
     private class FakeIo(private var remembered: RememberedHeadset?) : ControllerIo {
         val calls = mutableListOf<String>()
         val frames = mutableListOf<ByteArray>()
+        val tiltAttempts = mutableListOf<TiltSource>()
+        var tiltSample: ((FloatArray, Int, Long) -> Unit)? = null
+            private set
+        var availableTilt: TiltSource? = null
         var writing = false
         var rejectWrite = false
         var allowConnect = true
@@ -469,6 +506,16 @@ class ControllerSessionTest {
             frames.add(packet.copyOf())
             return true
         }
+
+        override fun startTilt(source: TiltSource, onSample: (FloatArray, Int, Long) -> Unit): Boolean {
+            tiltAttempts.add(source)
+            if (source != availableTilt) return false
+            assertNull(tiltSample)
+            tiltSample = onSample
+            return true
+        }
+
+        override fun stopTilt() { tiltSample = null }
 
         override fun rememberedHeadset(): RememberedHeadset? = remembered
         override fun remember(headset: RememberedHeadset?) {

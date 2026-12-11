@@ -7,6 +7,8 @@ import java.util.UUID
 
 object WireProtocol {
     const val VERSION = 1
+    const val FLIGHT_INPUT_ENABLED = 1
+    const val TILT_CALIBRATED = 2
     const val HOST_COMMAND_BYTES = 8
     const val HOST_STATE_BYTES = 12
     val serviceUuid: UUID = UUID.fromString("77746663-0001-4b54-9a42-5652424c4500")
