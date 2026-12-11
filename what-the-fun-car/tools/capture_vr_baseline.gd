@@ -102,13 +102,20 @@ func _run() -> void:
 	await process_frame
 	if not _capture("ordinary-fly"):
 		return
-	var manifest := FileAccess.open(output_directory.path_join("baseline.json"), FileAccess.WRITE)
+	var receipt_path := output_directory.path_join("baseline.json")
+	var pending_receipt := receipt_path + ".tmp"
+	var manifest := FileAccess.open(pending_receipt, FileAccess.WRITE)
 	if manifest == null:
-		push_error("Cannot write the VR baseline measurements.")
+		push_error("Cannot open %s: %s" % [pending_receipt, error_string(FileAccess.get_open_error())])
 		quit(1)
 		return
-	manifest.store_string(JSON.stringify(receipt, "\t") + "\n")
+	var stored := manifest.store_string(JSON.stringify(receipt, "\t") + "\n")
 	manifest.close()
+	var receipt_error := DirAccess.rename_absolute(pending_receipt, receipt_path) if stored else ERR_FILE_CANT_WRITE
+	if receipt_error != OK:
+		push_error("Cannot write %s: %s" % [receipt_path, error_string(receipt_error)])
+		quit(1)
+		return
 	print("VR baseline saved to ", output_directory)
 	print(JSON.stringify(receipt))
 	game.hud.flight_garage_requested.emit()
