@@ -49,11 +49,11 @@ godot --headless --path . --install-android-build-template --export-debug Androi
 
 The APK is an arm64 Gradle build for Android 8 and later.
 
-Connect an Android handset with USB debugging enabled. List the available serials and replace `SERIAL` with the handset’s serial.
+Put the Android SDK’s `platform-tools` directory on your `PATH`, then connect an Android handset with USB debugging enabled. List the available serials and replace `SERIAL` with the handset’s serial.
 
 ```sh
 adb devices
-android install --device=SERIAL build/android/WhatTheFunCar.apk
+adb -s SERIAL install -r build/android/WhatTheFunCar.apk
 ```
 
 Open **What the Fun Car** on the handset, then choose **VR Flight** in the Garage.
