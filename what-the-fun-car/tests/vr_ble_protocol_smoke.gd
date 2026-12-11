@@ -21,7 +21,16 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var vectors: Dictionary = document.data
-	_check(vectors.version == Protocol.VERSION, "Shared fixture version")
+	if vectors.get("version") != Protocol.VERSION:
+		push_error("Expected protocol version %d in %s" % [Protocol.VERSION, path])
+		quit(1)
+		return
+	for section: String in ["control", "command", "state"]:
+		var rows: Variant = vectors.get(section)
+		if not rows is Array or rows.is_empty():
+			push_error("Expected a nonempty %s array in %s" % [section, path])
+			quit(1)
+			return
 	for row: Dictionary in vectors.control:
 		var wire := String(row.hex).hex_decode()
 		var control := Protocol.decode_control(wire)
