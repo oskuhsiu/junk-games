@@ -1440,11 +1440,11 @@ func _add_vr_ble_labels(page: Control, row: Rect2) -> void:
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_vr_ble_statuses.append(status)
 
-func set_vr_ble_connection(code: String, connected: bool) -> void:
+func set_vr_ble_status(code: String, status: String) -> void:
 	for label in _vr_ble_codes:
 		_set_text(label, code)
 	for label in _vr_ble_statuses:
-		_set_text(label, "BLE CONNECTED" if connected else "BLE DISCONNECTED")
+		_set_text(label, status)
 
 func is_vr_overlay() -> bool:
 	return _overlay_kind in VR_OVERLAYS

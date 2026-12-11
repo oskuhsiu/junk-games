@@ -38,13 +38,14 @@ The tool captures 20 seconds of default biplane sightseeing and writes screensho
 
 ### Android build
 
-Install the matching Godot 4.7 export templates. Set the JDK 17 path and Android SDK path in Godot’s Android editor settings. The Gradle template uses Android SDK 36 and build-tools 36.1.0.
+Install the matching Godot 4.7 export templates and choose **Project → Install Android Build Template**. Set the JDK 17 path and Android SDK path in Godot’s Android editor settings and use the same SDK and JDK for Gradle. The Gradle template uses Android SDK 36 and build-tools 36.1.0.
 
 In a fresh checkout, copy `export_presets.example.cfg` to `export_presets.cfg`. To keep existing presets, copy both Android sections to your local file and give them the next free preset number. Run these commands from the game directory.
 
 ```sh
+android/build/gradlew -p android-plugins/wtfc-ble-host assembleRelease
 mkdir -p build/android
-godot --headless --path . --install-android-build-template --export-debug Android build/android/WhatTheFunCar.apk
+godot --headless --path . --export-debug Android build/android/WhatTheFunCar.apk
 ```
 
 The APK is an arm64 Gradle build for Android 8 and later.
@@ -56,7 +57,7 @@ adb devices
 adb -s SERIAL install -r build/android/WhatTheFunCar.apk
 ```
 
-Open **What the Fun Car** on the handset, then choose **VR Flight** in the Garage.
+Open **What the Fun Car** on the handset, then choose **VR Flight** in the Garage. On phones with BLE advertising, allow nearby access if prompted and select the displayed code in the standalone [VR Controller](../vr-ble/controller/README.md).
 
 ### Railway
 

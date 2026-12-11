@@ -1,0 +1,26 @@
+pluginManagement {
+    apply from: '../../android/build/config.gradle'
+    plugins {
+        id 'com.android.library' version versions.androidGradlePlugin
+        id 'org.jetbrains.kotlin.android' version versions.kotlinVersion
+    }
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id == 'com.android.library') {
+            useModule("com.android.tools.build:gradle:${versions.androidGradlePlugin}")
+        }
+    }
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'wtfc-ble-host'

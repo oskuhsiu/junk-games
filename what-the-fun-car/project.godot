@@ -23,6 +23,10 @@ window/energy_saving/keep_screen_on=true
 
 import/use_multiple_threads=false
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/wtfc_ble_host/plugin.cfg")
+
 [input_devices]
 
 pointing/emulate_touch_from_mouse=true

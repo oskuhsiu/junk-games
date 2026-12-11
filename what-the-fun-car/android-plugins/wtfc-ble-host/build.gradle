@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+apply from: '../../android/build/config.gradle'
+
+android {
+    namespace = 'org.wtfc.ble'
+    compileSdk = versions.compileSdk
+    buildToolsVersion = versions.buildTools
+
+    defaultConfig {
+        minSdk = 26
+    }
+
+    compileOptions {
+        sourceCompatibility = versions.javaVersion
+        targetCompatibility = versions.javaVersion
+    }
+
+    sourceSets.main.java.srcDir '../../../vr-ble/protocol/kotlin/src/main/kotlin'
+}
+
+kotlin {
+    jvmToolchain 17
+}
+
+def template = file('../../android/build/libs/debug/godot-lib.template_debug.aar')
+def godotApi = layout.buildDirectory.dir('godot-api')
+def extractGodotApi = tasks.register('extractGodotApi', Sync) {
+    from(zipTree(template)) {
+        include 'classes.jar'
+    }
+    into godotApi
+}
+
+dependencies {
+    compileOnly files(godotApi.map { it.file('classes.jar') }).builtBy(extractGodotApi)
+}

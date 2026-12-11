@@ -350,7 +350,7 @@ func _ready() -> void:
 	hud.vr_garage_requested.connect(_leave_vr_flight)
 	hud.vr_optics_changed.connect(_apply_vr_optics)
 	hud.vr_scope_changed.connect(_set_vr_ble_active)
-	vr_ble_host.connection_changed.connect(_show_vr_ble_connection)
+	vr_ble_host.state_changed.connect(_show_vr_ble_status)
 	vr_ble_host.center_requested.connect(func() -> void:
 		if vr_flight != null:
 			_vr_tracking.recenter())
@@ -1405,11 +1405,11 @@ func _set_vr_ble_active(active: bool) -> void:
 		_record.set_value("vr_ble", "pairing_code", stored)
 		_save_record()
 	vr_ble_host.start("WTFC-%04X" % stored)
-	_show_vr_ble_connection(vr_ble_host.connected)
+	_show_vr_ble_status()
 
 
-func _show_vr_ble_connection(connected: bool) -> void:
-	hud.set_vr_ble_connection(vr_ble_host.pairing_code, connected)
+func _show_vr_ble_status() -> void:
+	hud.set_vr_ble_status(vr_ble_host.pairing_code, vr_ble_host.status_text())
 
 
 func _apply_vr_optics() -> void:
@@ -2171,6 +2171,7 @@ func _update_flight_hud(on_road: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	vr_ble_host.poll()
 	if vr_flight != null:
 		_update_vr_flight(delta)
 		return
@@ -2958,7 +2959,7 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	if what == NOTIFICATION_APPLICATION_PAUSED:
-		vr_ble_host.stop()
+		vr_ble_host.suspend()
 	controls.clear_gamepad()
 	if vr_flight != null:
 		if not _vr_menu_open():

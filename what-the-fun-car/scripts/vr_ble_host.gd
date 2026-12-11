@@ -3,16 +3,19 @@ extends RefCounted
 const Protocol = preload("res://scripts/vr_ble_protocol.gd")
 const INPUT_TIMEOUT_MS := 300
 
-signal connection_changed(connected: bool)
+signal state_changed
 signal center_requested
 signal pause_requested
 
 var pairing_code := ""
 var advertising: bool:
 	get:
-		return _active and not connected
+		return _active and (_native_status == "advertising" if OS.has_feature("android") else not connected)
 var connected := false
 
+var _native: Object
+var _native_status := ""
+var _connection_id := 0
 var _active := false
 var _last_sequence := -1
 var _last_event_sequence := -1
@@ -20,25 +23,83 @@ var _received_at_ms := 0
 var _axes := Vector2.ZERO
 
 
+func _init() -> void:
+	if Engine.has_singleton("WtfcBleHost"):
+		_native = Engine.get_singleton("WtfcBleHost")
+	elif OS.has_feature("android"):
+		_native_status = "error"
+
+
 func start(code: String) -> void:
 	_active = true
 	pairing_code = code
+	if _native != null:
+		_native.start(code)
 
 
 func stop() -> void:
 	_active = false
+	if _native != null:
+		_native.stop()
 	set_connected(false)
+
+
+func suspend() -> void:
+	if _native == null:
+		stop()
+	else:
+		set_connected(false)
+
+
+func poll() -> void:
+	if not _active or _native == null:
+		return
+	var update: Dictionary = _native.pollUpdate()
+	if update.is_empty():
+		return
+	if _connection_id != update["connection_id"]:
+		_connection_id = update["connection_id"]
+		_clear_input()
+	var previous_status := _native_status
+	var was_connected := connected
+	_native_status = update["status"]
+	set_connected(_native_status == "connected")
+	if connected == was_connected and _native_status != previous_status:
+		state_changed.emit()
+	if connected and update.has("packet"):
+		receive_control(update["packet"], Time.get_ticks_msec() - int(update["age_ms"]))
+
+
+func status_text() -> String:
+	if connected:
+		return "BLE CONNECTED"
+	match _native_status:
+		"advertising":
+			return "BLE ADVERTISING"
+		"unsupported":
+			return "BLE UNSUPPORTED"
+		"permission_required":
+			return "BLE NEEDS ACCESS"
+		"bluetooth_off":
+			return "BLUETOOTH OFF"
+		"error":
+			return "BLE UNAVAILABLE"
+	return "BLE DISCONNECTED"
 
 
 func set_connected(value: bool) -> void:
 	var was_connected := connected
 	connected = _active and value
 	if not connected:
-		_last_sequence = -1
-		_last_event_sequence = -1
-		_axes = Vector2.ZERO
+		_clear_input()
 	if connected != was_connected:
-		connection_changed.emit(connected)
+		state_changed.emit()
+
+
+func _clear_input() -> void:
+	_last_sequence = -1
+	_last_event_sequence = -1
+	_axes = Vector2.ZERO
 
 
 func receive_control(packet: PackedByteArray, received_at_ms: int) -> void:
