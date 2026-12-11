@@ -39,6 +39,7 @@ signal bird_flight_requested(species: int)
 signal flight_garage_requested
 signal vr_flight_requested(bird_species: int, head_controlled: bool)
 signal vr_garage_requested
+signal vr_optics_changed
 signal events_requested
 signal course_previous_requested
 signal vehicle_previous_requested
@@ -60,6 +61,7 @@ const RAIL_SERVICES: Array[String] = ["", "underground", "cross_vale", "surface"
 const DrivePedalGesture := preload("res://scripts/drive_pedal_gesture.gd")
 const Ticket := preload("res://scripts/postcard_ticket.gd")
 const BirdVisual := preload("res://assets/birds/bird_visual.gd")
+const VrStereo := preload("res://scripts/vr_stereo.gd")
 const INK := Color("152d35")
 const CREAM := Color("faedce")
 const CORAL := Color("c74224")
@@ -68,6 +70,7 @@ const GOLD := Color("ffd38a")
 const TITLE_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
+const VR_PAUSE_SIZE := Vector2(472, 252)
 const START_TITLE_WIDTH := 407.0
 enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY, ALDER_VALE_RAILWAY }
 const FLIGHT_MAPS: Array[Destination] = [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY]
@@ -390,6 +393,9 @@ var _vr_resume: Button
 var _vr_pause_button: Button
 var _vr_bird_species := -1
 var _vr_head_controlled := false
+var _vr_ipd: HSlider
+var _vr_ipd_finger := -1
+var vr_distortion := VrStereo.LensDistortion.NONE
 var _events_flight_map := Destination.PORT_ALDER
 var selected_flight_map := Destination.PORT_ALDER
 var _overlay: Control
@@ -1367,18 +1373,56 @@ func _build_vr_menu() -> void:
 	_vr_launch.name = "StartFlight"
 	_button(selection, "GARAGE", Rect2(35, 632, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
 
-	var paused := _page("vr_pause")
+	var paused := Panel.new()
 	paused.name = "VRPause"
-	_label(paused, "VR FLIGHT", Rect2(36, 154, 400, 35), 28, INK, true)
-	_label(paused, "PAUSED", Rect2(32, 188, 406, 94), 75, INK, true)
-	_rule(paused, 292, INK)
-	_vr_resume = _button(paused, "RESUME", Rect2(35, 339, 402, 64), CORAL, CREAM, 35, pause_requested.emit)
+	paused.size = VR_PAUSE_SIZE
+	paused.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	paused.add_theme_stylebox_override("panel", _style(CREAM))
+	_ticket.add_child(paused)
+	_pages["vr_pause"] = paused
+	_label(paused, "PAUSED", Rect2(24, 13, 424, 39), 34, INK, true)
+	_label(paused, "IPD", Rect2(24, 57, 320, 31), 25, INK, true)
+	var ipd_readout := _label(paused, "%d mm" % roundi(VrStereo.DEFAULT_IPD_MM), Rect2(342, 57, 106, 31), 25, INK, true)
+	ipd_readout.name = "IPDValue"
+	ipd_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_vr_ipd = HSlider.new()
+	_vr_ipd.name = "IPD"
+	_vr_ipd.position = Vector2(24, 88)
+	_vr_ipd.size = Vector2(424, 32)
+	_vr_ipd.min_value = VrStereo.MIN_IPD_MM
+	_vr_ipd.max_value = VrStereo.MAX_IPD_MM
+	_vr_ipd.step = 1.0
+	_vr_ipd.value = VrStereo.DEFAULT_IPD_MM
+	var slider_colors := {"slider": Color("dfd3b5"), "grabber_area": Color("226358"), "grabber_area_highlight": INK}
+	for style_name: String in slider_colors:
+		var track := _style(slider_colors[style_name])
+		track.content_margin_top = 4.0
+		track.content_margin_bottom = 4.0
+		_vr_ipd.add_theme_stylebox_override(style_name, track)
+	_vr_ipd.value_changed.connect(func(value: float) -> void:
+		_set_text(ipd_readout, "%d mm" % roundi(value))
+		vr_optics_changed.emit())
+	paused.add_child(_vr_ipd)
+	_label(paused, "LENS DISTORTION", Rect2(24, 125, 424, 29), 24, INK, true)
+	var lens_group := ButtonGroup.new()
+	var lens_names := ["NONE", "LIGHT", "STANDARD"]
+	for index in lens_names.size():
+		var choice := _choice_button(paused, lens_names[index], Rect2(24 + index * 144, 155, 136, 36), 23, func() -> void:
+			vr_distortion = index as VrStereo.LensDistortion
+			vr_optics_changed.emit())
+		choice.name = lens_names[index].capitalize()
+		choice.button_group = lens_group
+		choice.set_pressed_no_signal(index == vr_distortion)
+	_vr_resume = _button(paused, "RESUME", Rect2(24, 203, 208, 37), CORAL, CREAM, 25, pause_requested.emit)
 	_vr_resume.name = "Resume"
-	_button(paused, "GARAGE", Rect2(35, 422, 402, 52), INK, CREAM, 27, vr_garage_requested.emit).name = "Garage"
+	_button(paused, "GARAGE", Rect2(240, 203, 208, 37), INK, CREAM, 25, vr_garage_requested.emit).name = "Garage"
 	_vr_pause_button = _button(self, "PAUSE", Rect2(0, 0, 100, 44), INK, CREAM, 22, pause_requested.emit)
 	_vr_pause_button.name = "VRPauseButton"
 	_vr_pause_button.focus_mode = Control.FOCUS_NONE
 	_vr_pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
+
+func vr_ipd_mm() -> float:
+	return _vr_ipd.value
 
 func _selector(parent: Control, caption: String, value: String, y: float, trigger: Signal, previous: Signal) -> Button:
 	var caption_label := _label(parent, caption.to_upper(), Rect2(37, y, 97, 45), 23, INK, true)
@@ -1533,6 +1577,11 @@ func _layout() -> void:
 	var ticket_scale := ticket_width / TICKET_SIZE.x
 	_ticket.scale = Vector2(ticket_scale, ticket_scale if settings else size.y / TICKET_SIZE.y)
 	_ticket.position = (size - TICKET_SIZE * _ticket.scale) * 0.5 if settings else Vector2.ZERO
+	if _overlay_kind == "vr_pause":
+		var panel_scale := minf(1.0, minf(size.x * 0.9 / VR_PAUSE_SIZE.x, size.y * 0.42 / VR_PAUSE_SIZE.y))
+		var panel_size := VR_PAUSE_SIZE * panel_scale
+		_ticket.scale = Vector2.ONE * panel_scale
+		_ticket.position = Vector2((size.x - panel_size.x) * 0.5, size.y - panel_size.y - 16.0)
 	_layout_metro_navigation()
 	_layout_readouts()
 	_layout_pedals()
@@ -2343,6 +2392,7 @@ func show_overlay(kind: String) -> void:
 	_overlay_kind = kind
 	_clear_flight_attack()
 	_touch_contacts.clear()
+	_vr_ipd_finger = -1
 	_selector_mouse_press = null
 	_overlay.visible = kind not in ["hidden", "flight", "vr_flight"]
 	_replay_bar.visible = kind == "replay"
@@ -2424,6 +2474,7 @@ func show_overlay(kind: String) -> void:
 		"vr_select":
 			_vr_launch.grab_focus()
 		"vr_pause":
+			_vr_ipd.accessibility_name = AppLocale.t("IPD")
 			_vr_resume.grab_focus()
 		"flight":
 			if previous == "start" or previous == "flight_select":
@@ -2684,6 +2735,18 @@ func _input(event: InputEvent) -> void:
 				_replay_finger = -1
 			get_viewport().set_input_as_handled()
 			return
+	if _vr_ipd.is_visible_in_tree() and event.device != InputEvent.DEVICE_ID_EMULATION and (event is InputEventScreenTouch or event is InputEventScreenDrag):
+		var point: Vector2 = _vr_ipd.get_global_transform_with_canvas().affine_inverse() * event.position
+		if event is InputEventScreenTouch and event.pressed and _vr_ipd_finger < 0 and Rect2(Vector2.ZERO, _vr_ipd.size).has_point(point):
+			_vr_ipd_finger = event.index
+			_vr_ipd.grab_focus()
+		if _vr_ipd_finger == event.index:
+			if event is InputEventScreenTouch and not event.pressed:
+				_vr_ipd_finger = -1
+			if not (event is InputEventScreenTouch and event.canceled):
+				_vr_ipd.ratio = clampf(point.x / _vr_ipd.size.x, 0.0, 1.0)
+			get_viewport().set_input_as_handled()
+			return
 	if orbit.visible and event is InputEventKey and event.is_action("brake"):
 		get_viewport().set_input_as_handled()
 		return
@@ -2747,6 +2810,7 @@ func _notification(what: int) -> void:
 			_brake.hide()
 			_sync_pedals()
 		_touch_contacts.clear()
+		_vr_ipd_finger = -1
 
 func _exit_tree() -> void:
 	_clear_flight_attack()

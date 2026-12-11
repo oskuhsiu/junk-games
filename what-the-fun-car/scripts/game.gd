@@ -345,6 +345,7 @@ func _ready() -> void:
 	hud.flight_garage_requested.connect(_leave_flight)
 	hud.vr_flight_requested.connect(enter_vr_flight)
 	hud.vr_garage_requested.connect(_leave_vr_flight)
+	hud.vr_optics_changed.connect(_apply_vr_optics)
 	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -1370,6 +1371,7 @@ func enter_vr_flight(bird_species: int, head_controlled: bool) -> void:
 	_vr_stereo = VrStereo.new()
 	_vr_stereo.name = "VRStereo"
 	add_child(_vr_stereo)
+	_apply_vr_optics()
 	_add_vr_lighting()
 	vr_flight = VrFlight.new()
 	vr_flight.name = "VRFlight"
@@ -1379,6 +1381,11 @@ func enter_vr_flight(bird_species: int, head_controlled: bool) -> void:
 	_vr_stereo.flight_viewport.add_child(vr_flight)
 	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
 	_begin_vr_countdown()
+
+
+func _apply_vr_optics() -> void:
+	_vr_stereo.ipd_mm = hud.vr_ipd_mm()
+	_vr_stereo.distortion = hud.vr_distortion
 
 
 func _add_vr_lighting() -> void:
