@@ -55,6 +55,11 @@ const VrStereo = preload("res://scripts/vr_stereo.gd")
 const VrHeadTracking = preload("res://scripts/vr_head_tracking.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
+const ALDER_AMBIENT_COLOR := Color("c9e4f4")
+const ALDER_FOG_COLOR := Color("bfdcda")
+const ALDER_SUN_ROTATION := Vector3(-39.0, -85.0, 0.0)
+const ALDER_SUN_COLOR := Color("fff2d9")
+const ALDER_SUN_ENERGY := 0.75
 const WRECK_PULLBACK_SECONDS := 2.4
 const COURSE_NAMES := ["Breakwater Bay", "Red Mesa"]
 const COURSE_IDS := ["breakwater_bay_v1", "red_mesa_v1"]
@@ -382,19 +387,8 @@ func _register_actions() -> void:
 
 
 func _build_environment() -> void:
-	_environment = Environment.new()
-	_environment.background_mode = Environment.BG_SKY
-	_sky_material = ShaderMaterial.new()
-	_sky_material.shader = TOUR_SKY
-	var sky := Sky.new()
-	sky.sky_material = _sky_material
-	sky.radiance_size = Sky.RADIANCE_SIZE_64
-	_environment.sky = sky
-	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_environment.ambient_light_energy = 0.40
-	_environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	_environment.fog_enabled = true
-	_environment.fog_sky_affect = 0.0
+	_environment = _make_tour_environment()
+	_sky_material = _environment.sky.sky_material
 	var world := WorldEnvironment.new()
 	world.environment = _environment
 	add_child(world)
@@ -402,6 +396,23 @@ func _build_environment() -> void:
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_max_distance = 100.0
 	add_child(_sun)
+
+
+func _make_tour_environment() -> Environment:
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = TOUR_SKY
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_energy = 0.40
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	environment.fog_enabled = true
+	environment.fog_sky_affect = 0.0
+	return environment
 
 
 func _build_course() -> void:
@@ -488,16 +499,16 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.directional_shadow_max_distance = 230.0
 		return
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
-	_environment.ambient_light_color = Color("ebc9c3") if mesa else Color("c9e4f4")
+	_environment.ambient_light_color = Color("ebc9c3") if mesa else ALDER_AMBIENT_COLOR
 	_environment.ambient_light_energy = 0.40
 	_environment.ambient_light_sky_contribution = 0.12 if open_landscape else 1.0
 	_environment.tonemap_exposure = 0.86 if open_landscape else 1.0
-	_environment.fog_light_color = Color("f9bf9a") if mesa else Color("bfdcda")
+	_environment.fog_light_color = Color("f9bf9a") if mesa else ALDER_FOG_COLOR
 	_environment.fog_sky_affect = 0.0
 	_environment.fog_density = 0.00135 if mesa else 0.0011
-	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else Vector3(-39.0, -85.0, 0.0)
-	_sun.light_color = Color("ffd8ad") if mesa else Color("fff2d9")
-	_sun.light_energy = 0.77 if mesa else 0.75
+	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else ALDER_SUN_ROTATION
+	_sun.light_color = Color("ffd8ad") if mesa else ALDER_SUN_COLOR
+	_sun.light_energy = 0.77 if mesa else ALDER_SUN_ENERGY
 	_sun.directional_shadow_max_distance = 100.0
 	if open_landscape:
 		_environment.fog_light_color = Color("93b5b5")
@@ -1358,10 +1369,28 @@ func enter_vr_flight() -> void:
 	_vr_stereo = VrStereo.new()
 	_vr_stereo.name = "VRStereo"
 	add_child(_vr_stereo)
+	_add_vr_lighting()
 	vr_flight = VrFlight.new()
 	vr_flight.name = "VRFlight"
 	_vr_stereo.flight_viewport.add_child(vr_flight)
 	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+
+
+func _add_vr_lighting() -> void:
+	var environment := _make_tour_environment()
+	environment.ambient_light_color = ALDER_AMBIENT_COLOR
+	environment.ambient_light_energy = 0.55
+	environment.ambient_light_sky_contribution = 0.0
+	environment.fog_light_color = ALDER_FOG_COLOR
+	environment.fog_density = 0.0009
+	var lighting := WorldEnvironment.new()
+	lighting.environment = environment
+	_vr_stereo.flight_viewport.add_child(lighting)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = ALDER_SUN_ROTATION
+	sun.light_color = ALDER_SUN_COLOR
+	sun.light_energy = ALDER_SUN_ENERGY
+	_vr_stereo.flight_viewport.add_child(sun)
 
 
 func _update_vr_flight(delta: float) -> void:

@@ -12,6 +12,7 @@ const BRASS := Color("d59959")
 const ALLOY := Color("b1bbbe")
 
 var kind: Kind = Kind.SINGLE
+var biplane_upper_wing_lift := 0.0
 var collision_meshes: Array[MeshInstance3D] = []
 var _airframe: Node3D
 var _propellers: Array[Node3D] = []
@@ -94,8 +95,9 @@ func _biplane() -> void:
 	cockpit.scale.z = 1.32
 	BODYWORK.block(_airframe, Vector3(0, 0.43, 0.77), Vector3(0.39, 0.20, 0.11), Color("9d563e")).rotation.x = 0.21
 
+	var upper_wing_height := 1.12 + biplane_upper_wing_lift
 	for upper: bool in [false, true]:
-		var y := 1.12 if upper else -0.32
+		var y := upper_wing_height if upper else -0.32
 		var z := -0.45 if upper else 0.10
 		var span := 4.15 if upper else 3.80
 		_airfoil([
@@ -109,8 +111,8 @@ func _biplane() -> void:
 	var strut := BODYWORK.material(DARK)
 	for side: float in [-1.0, 1.0]:
 		for z: float in [-0.98, 0.18]:
-			BODYWORK.rail(_airframe, Vector3(side * 2.86, -0.30, 0.08), Vector3(side * 3.04, 1.13, z), 0.095, strut)
-			BODYWORK.rail(_airframe, Vector3(side * 0.38, 0.24, z + 0.32), Vector3(side * 0.78, 1.12, z), 0.074, strut)
+			BODYWORK.rail(_airframe, Vector3(side * 2.86, -0.30, 0.08), Vector3(side * 3.04, upper_wing_height + 0.01, z), 0.095, strut)
+			BODYWORK.rail(_airframe, Vector3(side * 0.38, 0.24, z + 0.32), Vector3(side * 0.78, upper_wing_height, z), 0.074, strut)
 		BODYWORK.rail(_airframe, Vector3(side * 0.33, -0.18, -1.34), Vector3(side * 0.87, -0.77, -1.03), 0.11, strut)
 		BODYWORK.rail(_airframe, Vector3(side * 0.39, -0.26, -0.02), Vector3(side * 0.87, -0.77, -1.03), 0.09, strut)
 		_wheel(Vector3(side * 0.88, -0.77, -1.03), 0.33, 0.17)
