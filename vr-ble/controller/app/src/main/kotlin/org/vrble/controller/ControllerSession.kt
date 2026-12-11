@@ -38,6 +38,10 @@ internal class ControllerSession(
         const val HEARTBEAT_INTERVAL_MS = 80L
         const val EVENT_INTERVAL_MS = 16L
         const val EVENT_FRAME_COUNT = 6
+        const val TILT_TICKS_PER_MS = 60L
+        const val TILT_INTERVAL_TICKS = 1_000L
+        const val FLIGHT_INPUT_ENABLED = 1
+        const val TILT_CALIBRATED = 2
         const val RECONNECT_DISCOVERY_MS = 400L
         const val RECONNECT_BACKOFF_MS = 7_000L
         const val SCAN_OBSERVATION_TTL_MS = 3_000L
@@ -68,6 +72,8 @@ internal class ControllerSession(
     private var packetSequence = 0
     private var eventSequence = 0
     private var sendAfterMs = 0L
+    private var tilt: TiltInput? = null
+    private var tiltSendAfterTicks = 0L
     private var lastView: ControllerView? = null
 
     fun start() {
@@ -160,47 +166,74 @@ internal class ControllerSession(
         if (status != LinkStatus.CONNECTED) return
         eventSequence = (eventSequence + 1) and 0xff
         events.addLast(PendingEvent(eventSequence, event))
-        sendAfterMs = 0
+        if (tilt == null) sendAfterMs = 0
     }
 
-    fun tick() {
+    fun updateTilt(input: TiltInput?) {
+        if (status != LinkStatus.CONNECTED) return
+        if ((input == null) != (tilt == null)) {
+            sendAfterMs = 0
+            tiltSendAfterTicks = 0
+        }
+        tilt = input
+    }
+
+    fun tick(): Long? {
         val nowMs = clockMs()
         if (status == LinkStatus.SCANNING) {
             val restartAt = scanRestartAtMs
             if (restartAt != null) {
                 if (nowMs >= restartAt) beginScan()
-                return
+                return null
             }
             if (devices.values.removeAll { nowMs - it.seenMs >= SCAN_OBSERVATION_TTL_MS }) publish()
             reconnectNewAddress(nowMs)
-            return
+            return null
         }
-        if (status != LinkStatus.CONNECTED) return
+        if (status != LinkStatus.CONNECTED) return null
         val failedAt = failureBeganMs
         val writing = pending
         if ((failedAt != null && nowMs - failedAt >= WRITE_TIMEOUT_MS) ||
             (writing != null && nowMs - writing.startedMs >= WRITE_TIMEOUT_MS)
         ) {
             scan(reconnect = true)
-            return
+            return null
         }
-        if (writing != null || nowMs < sendAfterMs) return
+        val input = tilt
+        val nowTicks = nowMs * TILT_TICKS_PER_MS
+        val tiltDue = input != null && nowTicks >= tiltSendAfterTicks
+        if (tiltDue) {
+            val deadline = if (tiltSendAfterTicks == 0L) nowTicks else tiltSendAfterTicks
+            val skippedFrames = (nowTicks - deadline + TILT_INTERVAL_TICKS / 2) / TILT_INTERVAL_TICKS
+            tiltSendAfterTicks = deadline + (skippedFrames + 1) * TILT_INTERVAL_TICKS
+        }
+        val nextTickMs = if (input == null) null else {
+            (tiltSendAfterTicks - nowTicks + TILT_TICKS_PER_MS - 1) / TILT_TICKS_PER_MS
+        }
+        val readyToWrite = if (input == null) nowMs >= sendAfterMs else tiltDue
+        if (writing != null || !readyToWrite) return nextTickMs
         val event = events.firstOrNull()
         val packet = WireProtocol.encodeControl(
             WireProtocol.Control(
                 sequence = packetSequence,
+                flags = if (input == null) 0 else FLIGHT_INPUT_ENABLED or TILT_CALIBRATED,
+                steering = input?.steering ?: 0,
+                pitch = input?.pitch ?: 0,
                 eventSequence = event?.sequence ?: eventSequence,
                 event = event?.event ?: WireProtocol.Event.NONE,
             ),
         )
         pending = PendingWrite(nowMs, event)
-        sendAfterMs = nowMs + if (event == null) HEARTBEAT_INTERVAL_MS else EVENT_INTERVAL_MS
+        if (input == null) {
+            sendAfterMs = nowMs + if (event == null) HEARTBEAT_INTERVAL_MS else EVENT_INTERVAL_MS
+        }
         if (io.writeControl(packet)) {
             packetSequence = (packetSequence + 1) and 0xffff
         } else {
             pending = null
             recordWriteFailure(nowMs)
         }
+        return nextTickMs
     }
 
     fun onControlWritten(success: Boolean) {
@@ -276,6 +309,8 @@ internal class ControllerSession(
         packetSequence = 0
         eventSequence = 0
         sendAfterMs = 0
+        tilt = null
+        tiltSendAfterTicks = 0
     }
 
     private fun publish() {

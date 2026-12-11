@@ -20,4 +20,9 @@
     <string name="device_entry">%1$s · %2$d dBm</string>
     <string name="center_view">VR 置中</string>
     <string name="toggle_pause">暫停／繼續</string>
+    <string name="zero_tilt">搖桿歸零</string>
+    <string name="tilt_indicator">傾斜準星</string>
+    <string name="tilt_unavailable">此裝置無法感測傾斜。</string>
+    <string name="reverse_pitch">反轉俯仰</string>
+    <string name="dim_screen">降低亮度</string>
 </resources>

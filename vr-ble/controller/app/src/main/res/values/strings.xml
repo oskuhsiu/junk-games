@@ -20,4 +20,9 @@
     <string name="device_entry">%1$s · %2$d dBm</string>
     <string name="center_view">Center VR</string>
     <string name="toggle_pause">Pause / Resume</string>
+    <string name="zero_tilt">Zero tilt</string>
+    <string name="tilt_indicator">Tilt indicator</string>
+    <string name="tilt_unavailable">Tilt sensors are unavailable.</string>
+    <string name="reverse_pitch">Reverse pitch</string>
+    <string name="dim_screen">Dim screen</string>
 </resources>

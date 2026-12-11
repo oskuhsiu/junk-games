@@ -8,7 +8,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -22,6 +24,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -30,6 +33,7 @@ import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.Switch
 import android.widget.TextView
 import org.vrble.protocol.WireProtocol
 
@@ -47,6 +51,7 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var io: AndroidControllerIo
     private lateinit var session: ControllerSession
+    private lateinit var motion: AndroidControllerMotion
     private lateinit var root: LinearLayout
     private lateinit var body: LinearLayout
     private lateinit var statusView: TextView
@@ -56,13 +61,18 @@ class MainActivity : Activity() {
     private var availability = AndroidControllerIo.Availability.UNAVAILABLE
     private var lastScreen: Pair<AndroidControllerIo.Availability, LinkStatus>? = null
     private var started = false
+    private var resumed = false
     private var offerPermissionSettings = false
+    private var dimScreen = false
+    private var tiltInput: TiltInput? = null
+    private var tiltReticle: TiltReticle? = null
+    private var zeroTilt: Button? = null
+    private var tiltUnavailable: TextView? = null
 
     private val tick = object : Runnable {
         override fun run() {
             if (!started) return
-            session.tick()
-            main.postDelayed(this, TICK_MS)
+            main.postDelayed(this, session.tick() ?: TICK_MS)
         }
     }
 
@@ -77,6 +87,13 @@ class MainActivity : Activity() {
         session = ControllerSession(io, SystemClock::elapsedRealtime) {
             view = it
             render()
+            syncMotion()
+        }
+        motion = AndroidControllerMotion(this, ::rotationDegrees) { input ->
+            session.updateTilt(input)
+            tiltInput = input
+            tiltReticle?.update(input)
+            zeroTilt?.isEnabled = input != null
         }
         nearbyAdapter = NearbyAdapter()
         setContentView(createLayout())
@@ -99,7 +116,15 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         refreshAvailability()
+        syncMotion()
+    }
+
+    override fun onPause() {
+        resumed = false
+        motion.stop()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -201,6 +226,9 @@ class MainActivity : Activity() {
         if (screen != lastScreen) {
             lastScreen = screen
             body.removeAllViews()
+            tiltReticle = null
+            zeroTilt = null
+            tiltUnavailable = null
             when (availability) {
                 AndroidControllerIo.Availability.PERMISSION_REQUIRED -> {
                     body.addView(action(R.string.allow_bluetooth, R.id.authorize_bluetooth) {
@@ -251,20 +279,74 @@ class MainActivity : Activity() {
                 }
                 body.addView(list, LinearLayout.LayoutParams(MATCH, MATCH))
             }
-            LinkStatus.CONNECTED -> {
-                val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                val center = action(R.string.center_view, R.id.center_view) { session.press(WireProtocol.Event.CENTER) }
-                val pause = action(R.string.toggle_pause, R.id.toggle_pause) { session.press(WireProtocol.Event.TOGGLE_PAUSE) }
-                for ((button, space) in listOf(center to 12, pause to 0)) {
-                    button.textSize = 24f
-                    controls.addView(button, LinearLayout.LayoutParams(0, dp(108), 1f).apply { marginEnd = dp(space) })
-                }
-                body.addView(controls, LinearLayout.LayoutParams(MATCH, WRAP))
-            }
+            LinkStatus.CONNECTED -> renderTiltControls()
             LinkStatus.SCAN_FAILED, LinkStatus.CONNECTION_FAILED ->
                 body.addView(action(R.string.retry, R.id.retry_scan, session::retry))
             else -> Unit
         }
+    }
+
+    private fun renderTiltControls() {
+        val reticle = TiltReticle().apply { update(tiltInput) }
+        tiltReticle = reticle
+        body.addView(reticle, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        tiltUnavailable = TextView(this).apply {
+            setText(R.string.tilt_unavailable)
+            setTextColor(SECONDARY_COLOR)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }.also { body.addView(it, LinearLayout.LayoutParams(MATCH, WRAP)) }
+
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val center = action(R.string.center_view, R.id.center_view) { session.press(WireProtocol.Event.CENTER) }
+        val zero = action(R.string.zero_tilt, R.id.zero_tilt, motion::zero).apply { isEnabled = tiltInput != null }
+        val pause = action(R.string.toggle_pause, R.id.toggle_pause) { session.press(WireProtocol.Event.TOGGLE_PAUSE) }
+        zeroTilt = zero
+        for ((button, margin) in listOf(center to 8, zero to 8, pause to 0)) {
+            button.textSize = 22f
+            controls.addView(button, LinearLayout.LayoutParams(0, dp(72), 1f).apply { marginEnd = dp(margin) })
+        }
+        body.addView(controls, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val options = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        options.addView(option(R.string.reverse_pitch, R.id.reverse_pitch, motion.invertPitch) { motion.invertPitch = it })
+        options.addView(option(R.string.dim_screen, R.id.dim_screen, dimScreen) { enabled ->
+            dimScreen = enabled
+            window.attributes = window.attributes.apply {
+                screenBrightness = if (enabled) 0.14f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+        })
+        body.addView(options, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+    }
+
+    private fun option(label: Int, viewId: Int, enabled: Boolean, changed: (Boolean) -> Unit): Switch = Switch(this).apply {
+        id = viewId
+        setText(label)
+        setTextColor(FOREGROUND_COLOR)
+        minHeight = dp(48)
+        setPadding(dp(10), 0, dp(10), 0)
+        isChecked = enabled
+        layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        setOnCheckedChangeListener { _, checked -> changed(checked) }
+    }
+
+    private fun syncMotion() {
+        if (resumed && availability == AndroidControllerIo.Availability.READY && view.status == LinkStatus.CONNECTED) {
+            val available = motion.start()
+            tiltUnavailable?.visibility = if (available) View.GONE else View.VISIBLE
+        } else {
+            motion.stop()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun rotationDegrees(): Int {
+        val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            windowManager.defaultDisplay.rotation
+        }
+        return rotation * 90
     }
 
     private fun action(label: Int, buttonId: Int, invoke: () -> Unit): Button = Button(this).apply {
@@ -291,6 +373,43 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private inner class TiltReticle : View(this@MainActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var input: TiltInput? = null
+
+        init {
+            id = R.id.tilt_indicator
+            contentDescription = getString(R.string.tilt_indicator)
+        }
+
+        fun update(input: TiltInput?) {
+            this.input = input
+            postInvalidateOnAnimation()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val x = width * 0.5f
+            val y = height * 0.5f
+            val radius = minOf(width, height) * 0.38f
+            paint.color = SECONDARY_COLOR
+            paint.strokeWidth = dp(1).toFloat()
+            paint.style = Paint.Style.STROKE
+            canvas.drawCircle(x, y, radius, paint)
+            canvas.drawLine(x - radius, y, x + radius, y, paint)
+            canvas.drawLine(x, y - radius, x, y + radius, paint)
+            val tilt = input ?: return
+            paint.color = ACCENT_COLOR
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(
+                x + radius * (tilt.steering / 32768f),
+                y - radius * (tilt.pitch / 32768f),
+                dp(5).toFloat(),
+                paint,
+            )
+        }
+    }
 
     private inner class NearbyAdapter : BaseAdapter() {
         private var devices: List<Headset> = emptyList()

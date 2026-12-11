@@ -8,4 +8,8 @@
     <item name="retry_scan" type="id" />
     <item name="center_view" type="id" />
     <item name="toggle_pause" type="id" />
+    <item name="zero_tilt" type="id" />
+    <item name="tilt_indicator" type="id" />
+    <item name="reverse_pitch" type="id" />
+    <item name="dim_screen" type="id" />
 </resources>

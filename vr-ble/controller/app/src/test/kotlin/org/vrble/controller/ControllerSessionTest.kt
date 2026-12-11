@@ -267,6 +267,78 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun calibratedTiltReplacesTheHeartbeatWithSixtyHertzControlFrames() {
+        val h = Harness()
+        h.connect()
+        h.tick(0)
+        h.complete()
+        h.session.updateTilt(TiltInput(12_345, -23_456))
+
+        var nowMs = 5L
+        repeat(60) { index ->
+            assertEquals(5 + (index * 1_000L + 59) / 60, nowMs)
+            val nextDelayMs = checkNotNull(h.tick(nowMs))
+            val control = WireProtocol.Control(
+                sequence = index + 1,
+                flags = 3,
+                steering = 12_345,
+                pitch = -23_456,
+                eventSequence = if (index == 0) 0 else 1,
+                event = if (index in 1..6) WireProtocol.Event.CENTER else WireProtocol.Event.NONE,
+            )
+            assertEquals(index + 2, h.io.frames.size)
+            assertArrayEquals(WireProtocol.encodeControl(control), h.io.frames.last())
+            h.complete()
+            if (index == 0) {
+                h.session.press(WireProtocol.Event.CENTER)
+                assertEquals(nextDelayMs - 1, h.tick(nowMs + 1))
+                assertEquals(2, h.io.frames.size)
+            }
+            nowMs += nextDelayMs
+        }
+        assertEquals(1_005L, nowMs)
+    }
+
+    @Test
+    fun stalledTiltWriteDropsIntermediateInputAndSkipsMissedDeadlines() {
+        val h = Harness()
+        h.connect()
+        h.session.updateTilt(TiltInput(100, 200))
+        assertEquals(17L, h.tick(0))
+        h.session.updateTilt(TiltInput(300, 400))
+        assertEquals(17L, h.tick(17))
+        h.session.updateTilt(TiltInput(-12_345, 5_432))
+        assertEquals(16L, h.tick(34))
+        h.complete()
+
+        assertEquals(15L, h.tick(35))
+        assertEquals(1, h.io.frames.size)
+        assertEquals(17L, h.tick(50))
+        val latest = WireProtocol.Control(sequence = 1, flags = 3, steering = -12_345, pitch = 5_432)
+        assertArrayEquals(WireProtocol.encodeControl(latest), h.io.frames.last())
+        h.complete()
+
+        assertEquals(18L, h.tick(82))
+        h.complete()
+        assertEquals(16L, h.tick(84))
+        assertEquals(3, h.io.frames.size)
+
+        h.session.updateTilt(null)
+        assertNull(h.tick(84))
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 3)), h.io.frames.last())
+        h.complete()
+        h.session.updateTilt(TiltInput(12_345, -5_432))
+        h.tick(85)
+        assertEquals(3, h.io.frames.last()[1].toInt())
+        h.session.onDisconnected()
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true)
+        assertNull(h.tick(86))
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 0)), h.io.frames.last())
+    }
+
+    @Test
     fun backgroundStopsScanningOrWritesAndTheNextSessionKeepsTheLastSuccessfulHeadset() {
         val h = Harness()
         h.connect()
@@ -347,9 +419,9 @@ class ControllerSessionTest {
         private var nowMs = 0L
         val session = ControllerSession(io, { nowMs }) { view = it }
 
-        fun tick(timeMs: Long) {
+        fun tick(timeMs: Long): Long? {
             nowMs = timeMs
-            session.tick()
+            return session.tick()
         }
 
         fun connect() {
