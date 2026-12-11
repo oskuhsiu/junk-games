@@ -21,6 +21,8 @@ const VERTICAL_ACCELERATION := 2.8
 const CEILING := 172.0
 const EDGE_NOTICE_DISTANCE := 225.0
 const EDGE_TURN_DISTANCE := 160.0
+const EDGE_SLOW_DISTANCE := 90.0
+const AIRFRAME_MARGIN := 6.0
 const CLEARANCE_LOOKAHEAD := 6.25
 const CLEARANCE_UPDATE_INTERVAL := 0.16
 const CLEARANCE_PROBE_START := 200.0
@@ -52,7 +54,7 @@ func _ready() -> void:
 	island.name = "PortAlder"
 	island.for_flight = true
 	add_child(island)
-	_airspace = island.flight_bounds()
+	_airspace = island.flight_bounds().grow(-AIRFRAME_MARGIN)
 	_location = island.flight_start_position()
 	_location.y = TOUR_HEIGHT
 	_previous_location = _location
@@ -111,7 +113,15 @@ func _physics_process(delta: float) -> void:
 	var lift := 1.0 - smoothstep(9.0, 26.0, _location.y - _surface_height(delta))
 	climb = minf(ceiling_climb, lerpf(climb, MAX_CLIMB, lift))
 	_vertical_speed = move_toward(_vertical_speed, climb, VERTICAL_ACCELERATION * delta)
-	_location += (-Basis(Vector3.UP, _heading).z * TOUR_SPEED + Vector3.UP * _vertical_speed) * delta
+	var forward := -Basis(Vector3.UP, _heading).z
+	var speed := TOUR_SPEED
+	if edge_distance < EDGE_SLOW_DISTANCE:
+		var ahead_x := far_edges.x if forward.x >= 0.0 else near_edges.x
+		var ahead_z := far_edges.y if forward.z >= 0.0 else near_edges.y
+		var distance_x := INF if is_zero_approx(forward.x) else ahead_x / absf(forward.x)
+		var distance_z := INF if is_zero_approx(forward.z) else ahead_z / absf(forward.z)
+		speed *= smoothstep(0.0, EDGE_SLOW_DISTANCE, minf(distance_x, distance_z))
+	_location += (forward * speed + Vector3.UP * _vertical_speed) * delta
 
 
 func _head_axis(angle: float) -> float:
