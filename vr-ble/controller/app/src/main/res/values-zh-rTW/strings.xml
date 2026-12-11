@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VR 搖控器</string>
+    <string name="nearby_permission">請允許鄰近裝置權限，以搜尋並連線頭顯。</string>
+    <string name="legacy_permission">此 Android 版本需要定位權限才能掃描藍牙裝置。</string>
+    <string name="allow_bluetooth">允許存取</string>
+    <string name="open_app_settings">應用程式設定</string>
+    <string name="bluetooth_unavailable">此裝置無法使用低功耗藍牙。</string>
+    <string name="bluetooth_off">藍牙已關閉</string>
+    <string name="enable_bluetooth">開啟藍牙</string>
+    <string name="location_off">定位已關閉</string>
+    <string name="enable_location">定位設定</string>
+    <string name="scan_status">正在搜尋頭顯</string>
+    <string name="connect_status">正在連線至 %1$s</string>
+    <string name="connected_status">已連線至 %1$s</string>
+    <string name="connection_failed">無法連線</string>
+    <string name="scan_failed">無法掃描</string>
+    <string name="change_device">更換裝置</string>
+    <string name="retry">重試</string>
+    <string name="device_entry">%1$s · %2$d dBm</string>
+    <string name="center_view">VR 置中</string>
+    <string name="toggle_pause">暫停／繼續</string>
+</resources>

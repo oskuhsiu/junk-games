@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VR Controller</string>
+    <string name="nearby_permission">Nearby device access is needed to find and connect to a headset.</string>
+    <string name="legacy_permission">Android requires location permission to scan for Bluetooth devices.</string>
+    <string name="allow_bluetooth">Allow access</string>
+    <string name="open_app_settings">App settings</string>
+    <string name="bluetooth_unavailable">Bluetooth Low Energy is unavailable.</string>
+    <string name="bluetooth_off">Bluetooth is off</string>
+    <string name="enable_bluetooth">Turn on Bluetooth</string>
+    <string name="location_off">Location is off</string>
+    <string name="enable_location">Location settings</string>
+    <string name="scan_status">Searching for headsets</string>
+    <string name="connect_status">Connecting to %1$s</string>
+    <string name="connected_status">Connected to %1$s</string>
+    <string name="connection_failed">Unable to connect</string>
+    <string name="scan_failed">Unable to scan</string>
+    <string name="change_device">Change device</string>
+    <string name="retry">Retry</string>
+    <string name="device_entry">%1$s · %2$d dBm</string>
+    <string name="center_view">Center VR</string>
+    <string name="toggle_pause">Pause / Resume</string>
+</resources>

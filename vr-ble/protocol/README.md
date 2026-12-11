@@ -2,6 +2,8 @@
 
 A handheld controller is the BLE central. A game is the BLE peripheral and accepts one controller at a time. V1 uses unbonded GATT and works with the default ATT MTU. The [shared test vectors](v1-vectors.json) contain wire bytes and their decoded fields for independent implementations.
 
+The [Kotlin codec](kotlin/src/main/kotlin/org/vrble/protocol/WireProtocol.kt) uses the JVM standard library and can be included directly in a Kotlin application.
+
 ## Discovery and service
 
 The primary legacy advertisement includes the service UUID. The scan response includes service data for the same UUID, with a one-byte protocol version followed by four uppercase ASCII hex digits identifying the installation. An app can display those digits with its own prefix.
