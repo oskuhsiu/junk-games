@@ -24,7 +24,7 @@ On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **�
 
 ### VR flight
 
-Choose **VR Flight** in the Garage and ride the **Biplane**, **Seagull**, **Pigeon**, or **Eagle** over Port Alder. In **Sightseeing**, the flight follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. Look straight ahead during the three-second countdown when starting or resuming to set your neutral view.
+Choose **VR Flight** in the Garage and ride the **Biplane**, **Seagull**, **Pigeon**, or **Eagle** over Port Alder. In **Sightseeing**, the flight follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. **Remote Control** uses controller inputs for flight while you look around independently. It returns to level flight when control packets stop. The VR selection and pause screens show the installation code and BLE connection status. Look straight ahead during the three-second countdown when starting or resuming to set your neutral view.
 
 On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
 

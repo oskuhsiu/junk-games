@@ -53,6 +53,8 @@ const Flight = preload("res://scripts/airplane_flight.gd")
 const VrFlight = preload("res://scripts/vr_flight.gd")
 const VrStereo = preload("res://scripts/vr_stereo.gd")
 const VrHeadTracking = preload("res://scripts/vr_head_tracking.gd")
+const VrBleHost = preload("res://scripts/vr_ble_host.gd")
+const VrBleProtocol = preload("res://scripts/vr_ble_protocol.gd")
 const VR_CENTER_SECONDS := 3.0
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
@@ -160,6 +162,7 @@ var railway: Railway
 var city_rail: MetroCityRail
 var flight: Flight
 var vr_flight: VrFlight
+var vr_ble_host := VrBleHost.new()
 var _vr_stereo: VrStereo
 var _vr_tracking: VrHeadTracking
 var _vr_center_remaining := 0.0
@@ -346,6 +349,14 @@ func _ready() -> void:
 	hud.vr_flight_requested.connect(enter_vr_flight)
 	hud.vr_garage_requested.connect(_leave_vr_flight)
 	hud.vr_optics_changed.connect(_apply_vr_optics)
+	hud.vr_scope_changed.connect(_set_vr_ble_active)
+	vr_ble_host.connection_changed.connect(_show_vr_ble_connection)
+	vr_ble_host.center_requested.connect(func() -> void:
+		if vr_flight != null:
+			_vr_tracking.recenter())
+	vr_ble_host.pause_requested.connect(func() -> void:
+		if vr_flight != null:
+			_toggle_vr_pause())
 	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -1360,7 +1371,7 @@ func _leave_flight() -> void:
 	_return_to_garage()
 
 
-func enter_vr_flight(bird_species: int, head_controlled: bool) -> void:
+func enter_vr_flight(bird_species: int, mode: VrBleProtocol.FlightMode) -> void:
 	if _started or railway != null or city_rail != null or flight != null or vr_flight != null:
 		return
 	_set_road_active(false)
@@ -1376,11 +1387,29 @@ func enter_vr_flight(bird_species: int, head_controlled: bool) -> void:
 	vr_flight = VrFlight.new()
 	vr_flight.name = "VRFlight"
 	vr_flight.bird_species = bird_species
-	vr_flight.head_controlled = head_controlled
+	vr_flight.mode = mode
+	vr_flight.ble_host = vr_ble_host
 	vr_flight.paused = true
 	_vr_stereo.flight_viewport.add_child(vr_flight)
 	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
 	_begin_vr_countdown()
+
+
+func _set_vr_ble_active(active: bool) -> void:
+	if not active:
+		vr_ble_host.stop()
+		return
+	var stored: Variant = _record.get_value("vr_ble", "pairing_code", -1)
+	if not (stored is int) or stored < 0 or stored > 0xffff:
+		stored = randi_range(0, 0xffff)
+		_record.set_value("vr_ble", "pairing_code", stored)
+		_save_record()
+	vr_ble_host.start("WTFC-%04X" % stored)
+	_show_vr_ble_connection(vr_ble_host.connected)
+
+
+func _show_vr_ble_connection(connected: bool) -> void:
+	hud.set_vr_ble_connection(vr_ble_host.pairing_code, connected)
 
 
 func _apply_vr_optics() -> void:
@@ -2922,8 +2951,14 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		if is_instance_valid(hud) and hud.is_vr_overlay():
+			_set_vr_ble_active(true)
+		return
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		vr_ble_host.stop()
 	controls.clear_gamepad()
 	if vr_flight != null:
 		if not _vr_menu_open():

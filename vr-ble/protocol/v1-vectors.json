@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "uuids": {
+    "1": "77746663-0001-4b54-9a42-5652424c4500",
+    "2": "77746663-0002-4b54-9a42-5652424c4500",
+    "3": "77746663-0003-4b54-9a42-5652424c4500",
+    "4": "77746663-0004-4b54-9a42-5652424c4500"
+  },
+  "control": [
+    {
+      "hex": "0103341200400080feffff003412fe01",
+      "flags": 3,
+      "sequence": 4660,
+      "steering": 16384,
+      "pitch": -32768,
+      "throttle": -2,
+      "brake": 255,
+      "buttons": 4660,
+      "event_sequence": 254,
+      "event_code": 1
+    },
+    {
+      "hex": "0100ffff0000ff7f000000000000ff02",
+      "flags": 0,
+      "sequence": 65535,
+      "steering": 0,
+      "pitch": 32767,
+      "throttle": 0,
+      "brake": 0,
+      "buttons": 0,
+      "event_sequence": 255,
+      "event_code": 2
+    },
+    {
+      "hex": "01030000c7cfe8030000000001000000",
+      "flags": 3,
+      "sequence": 0,
+      "steering": -12345,
+      "pitch": 1000,
+      "throttle": 0,
+      "brake": 0,
+      "buttons": 1,
+      "event_sequence": 0,
+      "event_code": 0
+    }
+  ],
+  "command": [
+    {
+      "hex": "0107034aefcdab89",
+      "sequence": 7,
+      "opcode": 3,
+      "parameter": 74,
+      "reserved": 2309737967
+    },
+    {
+      "hex": "0100060200000000",
+      "sequence": 0,
+      "opcode": 6,
+      "parameter": 2,
+      "reserved": 0
+    }
+  ],
+  "state": [
+    {
+      "hex": "01130302024001000587a9cb",
+      "sequence": 19,
+      "phase": 3,
+      "subject": 2,
+      "mode": 2,
+      "ipd_mm": 64,
+      "distortion": 1,
+      "countdown": 0,
+      "flags": 5,
+      "reserved": 13347207
+    },
+    {
+      "hex": "01ff02000032000300000000",
+      "sequence": 255,
+      "phase": 2,
+      "subject": 0,
+      "mode": 0,
+      "ipd_mm": 50,
+      "distortion": 0,
+      "countdown": 3,
+      "flags": 0,
+      "reserved": 0
+    }
+  ]
+}

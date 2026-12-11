@@ -37,9 +37,10 @@ signal railway_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
 signal flight_garage_requested
-signal vr_flight_requested(bird_species: int, head_controlled: bool)
+signal vr_flight_requested(bird_species: int, mode: VrBleProtocol.FlightMode)
 signal vr_garage_requested
 signal vr_optics_changed
+signal vr_scope_changed(active: bool)
 signal events_requested
 signal course_previous_requested
 signal vehicle_previous_requested
@@ -62,6 +63,7 @@ const DrivePedalGesture := preload("res://scripts/drive_pedal_gesture.gd")
 const Ticket := preload("res://scripts/postcard_ticket.gd")
 const BirdVisual := preload("res://assets/birds/bird_visual.gd")
 const VrStereo := preload("res://scripts/vr_stereo.gd")
+const VrBleProtocol := preload("res://scripts/vr_ble_protocol.gd")
 const INK := Color("152d35")
 const CREAM := Color("faedce")
 const CORAL := Color("c74224")
@@ -70,7 +72,9 @@ const GOLD := Color("ffd38a")
 const TITLE_FONT := preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const BODY_FONT := preload("res://assets/type/Barlow-SemiBold.ttf")
 const TICKET_SIZE := Vector2(472, 750)
-const VR_PAUSE_SIZE := Vector2(472, 252)
+const VR_PAUSE_SIZE := Vector2(472, 294)
+const VR_OVERLAYS := ["vr_select", "vr_pause", "vr_flight"]
+const VR_MODE_CAPTIONS := ["SIGHTSEEING", "HEAD STEERING", "REMOTE CONTROL"]
 const START_TITLE_WIDTH := 407.0
 enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY, ALDER_VALE_RAILWAY }
 const FLIGHT_MAPS: Array[Destination] = [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY]
@@ -392,7 +396,10 @@ var _vr_launch: Button
 var _vr_resume: Button
 var _vr_pause_button: Button
 var _vr_bird_species := -1
-var _vr_head_controlled := false
+var _vr_mode := VrBleProtocol.FlightMode.SIGHTSEEING
+var _vr_pause_mode: Label
+var _vr_ble_codes: Array[Label] = []
+var _vr_ble_statuses: Array[Label] = []
 var _vr_ipd: HSlider
 var vr_distortion := VrStereo.LensDistortion.NONE
 var _events_flight_map := Destination.PORT_ALDER
@@ -1362,13 +1369,14 @@ func _build_vr_menu() -> void:
 		choice.button_group = subjects
 		choice.set_pressed_no_signal(index == 0)
 	var modes := ButtonGroup.new()
-	for index in 2:
-		var caption := "SIGHTSEEING" if index == 0 else "HEAD STEERING"
-		var choice := _choice_button(selection, caption, Rect2(35 + index * 206, 456, 196, 52), 24, func() -> void: _vr_head_controlled = index == 1)
-		choice.name = "Sightseeing" if index == 0 else "HeadSteering"
+	for index in VR_MODE_CAPTIONS.size():
+		var choice := _choice_button(selection, VR_MODE_CAPTIONS[index], Rect2(35 + index * 137, 444, 128, 50), 20, func() -> void:
+			_vr_mode = index as VrBleProtocol.FlightMode)
+		choice.name = VR_MODE_CAPTIONS[index].capitalize().replace(" ", "")
 		choice.button_group = modes
 		choice.set_pressed_no_signal(index == 0)
-	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 544, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_bird_species, _vr_head_controlled))
+	_add_vr_ble_labels(selection, Rect2(35, 501, 402, 34))
+	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 544, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_bird_species, _vr_mode))
 	_vr_launch.name = "StartFlight"
 	_button(selection, "GARAGE", Rect2(35, 632, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
 
@@ -1379,14 +1387,17 @@ func _build_vr_menu() -> void:
 	paused.add_theme_stylebox_override("panel", _style(CREAM))
 	_ticket.add_child(paused)
 	_pages["vr_pause"] = paused
-	_label(paused, "PAUSED", Rect2(24, 13, 424, 39), 34, INK, true)
-	_label(paused, "IPD", Rect2(24, 57, 320, 31), 25, INK, true)
-	var ipd_readout := _label(paused, "%d mm" % roundi(VrStereo.DEFAULT_IPD_MM), Rect2(342, 57, 106, 31), 25, INK, true)
+	_label(paused, "PAUSED", Rect2(24, 13, 198, 39), 34, INK, true)
+	_vr_pause_mode = _label(paused, VR_MODE_CAPTIONS[_vr_mode], Rect2(224, 13, 224, 39), 23, INK, true)
+	_vr_pause_mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_add_vr_ble_labels(paused, Rect2(24, 54, 424, 34))
+	_label(paused, "IPD", Rect2(24, 94, 320, 31), 25, INK, true)
+	var ipd_readout := _label(paused, "%d mm" % roundi(VrStereo.DEFAULT_IPD_MM), Rect2(342, 94, 106, 31), 25, INK, true)
 	ipd_readout.name = "IPDValue"
 	ipd_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_vr_ipd = HSlider.new()
 	_vr_ipd.name = "IPD"
-	_vr_ipd.position = Vector2(24, 88)
+	_vr_ipd.position = Vector2(24, 125)
 	_vr_ipd.size = Vector2(424, 32)
 	_vr_ipd.min_value = VrStereo.MIN_IPD_MM
 	_vr_ipd.max_value = VrStereo.MAX_IPD_MM
@@ -1402,23 +1413,41 @@ func _build_vr_menu() -> void:
 		_set_text(ipd_readout, "%d mm" % roundi(value))
 		vr_optics_changed.emit())
 	paused.add_child(_vr_ipd)
-	_label(paused, "LENS DISTORTION", Rect2(24, 125, 424, 29), 24, INK, true)
+	_label(paused, "LENS DISTORTION", Rect2(24, 163, 424, 29), 24, INK, true)
 	var lens_group := ButtonGroup.new()
 	var lens_names := ["NONE", "LIGHT", "STANDARD"]
 	for index in lens_names.size():
-		var choice := _choice_button(paused, lens_names[index], Rect2(24 + index * 144, 155, 136, 36), 23, func() -> void:
+		var choice := _choice_button(paused, lens_names[index], Rect2(24 + index * 144, 194, 136, 36), 23, func() -> void:
 			vr_distortion = index as VrStereo.LensDistortion
 			vr_optics_changed.emit())
 		choice.name = lens_names[index].capitalize()
 		choice.button_group = lens_group
 		choice.set_pressed_no_signal(index == vr_distortion)
-	_vr_resume = _button(paused, "RESUME", Rect2(24, 203, 208, 37), CORAL, CREAM, 25, pause_requested.emit)
+	_vr_resume = _button(paused, "RESUME", Rect2(24, 244, 208, 37), CORAL, CREAM, 25, pause_requested.emit)
 	_vr_resume.name = "Resume"
-	_button(paused, "GARAGE", Rect2(240, 203, 208, 37), INK, CREAM, 25, vr_garage_requested.emit).name = "Garage"
+	_button(paused, "GARAGE", Rect2(240, 244, 208, 37), INK, CREAM, 25, vr_garage_requested.emit).name = "Garage"
 	_vr_pause_button = _button(self, "PAUSE", Rect2(0, 0, 100, 44), INK, CREAM, 22, pause_requested.emit)
 	_vr_pause_button.name = "VRPauseButton"
 	_vr_pause_button.focus_mode = Control.FOCUS_NONE
 	_vr_pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
+
+func _add_vr_ble_labels(page: Control, row: Rect2) -> void:
+	var code := _label(page, "", Rect2(row.position, Vector2(row.size.x * 0.45, row.size.y)), 21, INK, true)
+	code.name = "PairingCode"
+	_vr_ble_codes.append(code)
+	var status := _label(page, "BLE DISCONNECTED", Rect2(row.position + Vector2(row.size.x * 0.45, 0), Vector2(row.size.x * 0.55, row.size.y)), 21, INK, true)
+	status.name = "BluetoothStatus"
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_vr_ble_statuses.append(status)
+
+func set_vr_ble_connection(code: String, connected: bool) -> void:
+	for label in _vr_ble_codes:
+		_set_text(label, code)
+	for label in _vr_ble_statuses:
+		_set_text(label, "BLE CONNECTED" if connected else "BLE DISCONNECTED")
+
+func is_vr_overlay() -> bool:
+	return _overlay_kind in VR_OVERLAYS
 
 func vr_ipd_mm() -> float:
 	return _vr_ipd.value
@@ -2472,6 +2501,7 @@ func show_overlay(kind: String) -> void:
 		"vr_select":
 			_vr_launch.grab_focus()
 		"vr_pause":
+			_set_text(_vr_pause_mode, VR_MODE_CAPTIONS[_vr_mode])
 			_vr_ipd.accessibility_name = AppLocale.t("IPD")
 			_vr_resume.grab_focus()
 		"flight":
@@ -2487,6 +2517,8 @@ func show_overlay(kind: String) -> void:
 	_layout()
 	_sync_responder_buttons()
 	_sync_wreck_reset()
+	if is_vr_overlay() != (previous in VR_OVERLAYS):
+		vr_scope_changed.emit(is_vr_overlay())
 
 func close_orbit() -> void:
 	show_overlay("pause" if _overlay_kind == "photo" else "start")

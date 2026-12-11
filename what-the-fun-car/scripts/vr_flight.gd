@@ -3,6 +3,8 @@ extends Node3D
 const Airplane = preload("res://scripts/airplane_visual.gd")
 const Bird = preload("res://assets/birds/bird_visual.gd")
 const Island = preload("res://scripts/port_alder.gd")
+const BleHost = preload("res://scripts/vr_ble_host.gd")
+const Protocol = preload("res://scripts/vr_ble_protocol.gd")
 const TOUR_HEIGHT := 84.0
 const BIPLANE_SPEED := 23.0
 const BIRD_SPEED := 15.0
@@ -34,7 +36,8 @@ const CLEARANCE_PROBE_DROP := 205.0
 
 var head_angles := Vector3.ZERO
 var bird_species := -1
-var head_controlled := false
+var mode := Protocol.FlightMode.SIGHTSEEING
+var ble_host: BleHost
 var paused := false
 
 var _subject: Node3D
@@ -105,16 +108,16 @@ func _physics_process(delta: float) -> void:
 	var point := Vector2(_location.x, _location.z)
 	var turn: float
 	var climb: float
-	if head_controlled:
-		turn = _head_axis(head_angles.y) * MAX_TURN
-		var pitch := _head_axis(head_angles.x)
-		climb = pitch * (MAX_CLIMB if pitch > 0.0 else MAX_DESCENT)
-	else:
+	if mode == Protocol.FlightMode.SIGHTSEEING:
 		if point.distance_to(TOUR_POINTS[_waypoint]) < 95.0:
 			_waypoint = (_waypoint + 1) % TOUR_POINTS.size()
 		var target: Vector2 = TOUR_POINTS[_waypoint] - point
 		turn = clampf(angle_difference(_heading, atan2(-target.x, -target.y)) * 0.5, -MAX_TURN, MAX_TURN)
 		climb = clampf((TOUR_HEIGHT - _location.y) * 0.18, -MAX_DESCENT, MAX_CLIMB)
+	else:
+		var axes := ble_host.axes() if mode == Protocol.FlightMode.REMOTE else Vector2(-_head_axis(head_angles.y), _head_axis(head_angles.x))
+		turn = -axes.x * MAX_TURN
+		climb = axes.y * (MAX_CLIMB if axes.y > 0.0 else MAX_DESCENT)
 	var near_edges := point - _airspace.position
 	var far_edges := _airspace.end - point
 	var edge_distance := minf(minf(near_edges.x, near_edges.y), minf(far_edges.x, far_edges.y))
