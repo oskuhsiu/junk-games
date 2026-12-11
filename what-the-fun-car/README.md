@@ -49,6 +49,15 @@ godot --headless --path . --install-android-build-template --export-debug Androi
 
 The APK is an arm64 Gradle build for Android 8 and later.
 
+Connect an Android handset with USB debugging enabled. List the available serials and replace `SERIAL` with the handset’s serial.
+
+```sh
+adb devices
+android install --device=SERIAL build/android/WhatTheFunCar.apk
+```
+
+Open **What the Fun Car** on the handset, then choose **VR Flight** in the Garage.
+
 ### Railway
 
 Press **Railway** in the Garage. Pick a train, service, starting station and direction, then press **Drive**. The unified network has 12 surface stations and six underground stations along the tunnel. In order from west to east, they are West Arcade, Library Square, Central Market, Lantern Walk, Garden Court and East Arcade. **Surface Entry** jumps to Acorn Town and **Underground** jumps to West Arcade when the selected service serves that stop. Metro EMU3000 has a teal and silver livery and a top speed of 65 km/h.
