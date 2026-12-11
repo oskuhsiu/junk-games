@@ -394,7 +394,6 @@ var _vr_pause_button: Button
 var _vr_bird_species := -1
 var _vr_head_controlled := false
 var _vr_ipd: HSlider
-var _vr_ipd_finger := -1
 var vr_distortion := VrStereo.LensDistortion.NONE
 var _events_flight_map := Destination.PORT_ALDER
 var selected_flight_map := Destination.PORT_ALDER
@@ -468,7 +467,7 @@ var _replay_pause: Button
 var _replay_back: Button
 var _replay_slider: HSlider
 var _replay_clock: Label
-var _replay_finger := -1
+var _slider_finger := -1
 var _pace_button: Button
 var _place: Label
 var _event_detail: Label
@@ -2392,11 +2391,10 @@ func show_overlay(kind: String) -> void:
 	_overlay_kind = kind
 	_clear_flight_attack()
 	_touch_contacts.clear()
-	_vr_ipd_finger = -1
 	_selector_mouse_press = null
 	_overlay.visible = kind not in ["hidden", "flight", "vr_flight"]
 	_replay_bar.visible = kind == "replay"
-	_replay_finger = -1
+	_slider_finger = -1
 	_flight_deck.visible = kind == "flight"
 	_vr_pause_button.visible = kind == "vr_flight"
 	_grid_controls.visible = kind == "start"
@@ -2722,31 +2720,35 @@ func _sync_horn() -> void:
 func can_honk() -> bool:
 	return _horn_button.is_visible_in_tree()
 
+func _consume_slider_touch(event: InputEvent) -> bool:
+	if event.device == InputEvent.DEVICE_ID_EMULATION or not (event is InputEventScreenTouch or event is InputEventScreenDrag):
+		return false
+	var replaying := _replay_bar.visible
+	var slider := _replay_slider if replaying else _vr_ipd
+	if not slider.is_visible_in_tree():
+		return false
+	var point: Vector2 = slider.get_global_transform_with_canvas().affine_inverse() * event.position
+	if event is InputEventScreenTouch and event.pressed and _slider_finger < 0 and Rect2(Vector2.ZERO, slider.size).has_point(point):
+		_slider_finger = event.index
+		if not replaying:
+			slider.grab_focus()
+	if _slider_finger != event.index:
+		return false
+	if event is InputEventScreenTouch and not event.pressed:
+		_slider_finger = -1
+	var fraction := clampf(point.x / slider.size.x, 0.0, 1.0)
+	if replaying:
+		replay_scrubbed.emit(fraction)
+	elif not (event is InputEventScreenTouch and event.canceled):
+		slider.ratio = fraction
+	return true
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
-	if _replay_bar.visible and event.device != InputEvent.DEVICE_ID_EMULATION and (event is InputEventScreenTouch or event is InputEventScreenDrag):
-		var point: Vector2 = _replay_slider.get_global_transform_with_canvas().affine_inverse() * event.position
-		if event is InputEventScreenTouch and event.pressed and _replay_finger < 0 and Rect2(Vector2.ZERO, _replay_slider.size).has_point(point):
-			_replay_finger = event.index
-		if _replay_finger == event.index:
-			replay_scrubbed.emit(clampf(point.x / _replay_slider.size.x, 0.0, 1.0))
-			if event is InputEventScreenTouch and not event.pressed:
-				_replay_finger = -1
-			get_viewport().set_input_as_handled()
-			return
-	if _vr_ipd.is_visible_in_tree() and event.device != InputEvent.DEVICE_ID_EMULATION and (event is InputEventScreenTouch or event is InputEventScreenDrag):
-		var point: Vector2 = _vr_ipd.get_global_transform_with_canvas().affine_inverse() * event.position
-		if event is InputEventScreenTouch and event.pressed and _vr_ipd_finger < 0 and Rect2(Vector2.ZERO, _vr_ipd.size).has_point(point):
-			_vr_ipd_finger = event.index
-			_vr_ipd.grab_focus()
-		if _vr_ipd_finger == event.index:
-			if event is InputEventScreenTouch and not event.pressed:
-				_vr_ipd_finger = -1
-			if not (event is InputEventScreenTouch and event.canceled):
-				_vr_ipd.ratio = clampf(point.x / _vr_ipd.size.x, 0.0, 1.0)
-			get_viewport().set_input_as_handled()
-			return
+	if _consume_slider_touch(event):
+		get_viewport().set_input_as_handled()
+		return
 	if orbit.visible and event is InputEventKey and event.is_action("brake"):
 		get_viewport().set_input_as_handled()
 		return
@@ -2810,7 +2812,8 @@ func _notification(what: int) -> void:
 			_brake.hide()
 			_sync_pedals()
 		_touch_contacts.clear()
-		_vr_ipd_finger = -1
+		if _overlay_kind == "vr_pause":
+			_slider_finger = -1
 
 func _exit_tree() -> void:
 	_clear_flight_attack()
