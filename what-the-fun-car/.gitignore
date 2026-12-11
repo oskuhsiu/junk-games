@@ -1,5 +1,6 @@
 .godot/
 build/
+/android/.build_version
 export_presets.cfg
 export_credentials.cfg
 .DS_Store

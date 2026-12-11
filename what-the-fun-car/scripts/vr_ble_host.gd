@@ -78,6 +78,8 @@ func status_text() -> String:
 			return "BLE ADVERTISING"
 		"unsupported":
 			return "BLE UNSUPPORTED"
+		"advertising_unavailable":
+			return "BLE CAN'T ADVERTISE"
 		"permission_required":
 			return "BLE NEEDS ACCESS"
 		"bluetooth_off":

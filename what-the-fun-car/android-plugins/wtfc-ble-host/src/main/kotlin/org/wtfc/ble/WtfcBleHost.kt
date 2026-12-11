@@ -31,6 +31,7 @@ import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.UsedByGodot
 import org.vrble.protocol.WireProtocol
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -55,6 +56,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
 
     private val appContext = godot.context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    private val gattOpener = Executors.newSingleThreadExecutor { operation -> Thread(operation, "$TAG-GattOpen") }
     private val serviceUuid = ParcelUuid(WireProtocol.serviceUuid)
     private val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
@@ -63,11 +65,11 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
     }
     private val snapshot = AtomicReference(Snapshot("idle", 0))
     private var lastPolled: Snapshot? = null
-    private var desiredCode: String? = null
+    private var desiredServiceData: ByteArray? = null
     private var permissionRequested = false
     private var resumed = false
     private var destroyed = false
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
 
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -80,14 +82,15 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot
     fun start(code: String) {
         main.post {
-            if (destroyed || code == desiredCode) return@post
+            if (destroyed) return@post
             val serviceData = byteArrayOf(WireProtocol.VERSION.toByte()) +
                 code.removePrefix(CODE_PREFIX).toByteArray(Charsets.US_ASCII)
             if (!code.startsWith(CODE_PREFIX) || WireProtocol.installationCode(serviceData, null) == null) {
                 leave("error")
                 return@post
             }
-            if (desiredCode == null) {
+            if (serviceData.contentEquals(desiredServiceData)) return@post
+            if (desiredServiceData == null) {
                 val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     appContext.registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -95,7 +98,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
                     appContext.registerReceiver(bluetoothStateReceiver, filter)
                 }
             }
-            desiredCode = code
+            desiredServiceData = serviceData
             if (session != null) closeRadio("starting")
             refresh()
         }
@@ -137,6 +140,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         destroyed = true
         resumed = false
         leave()
+        gattOpener.shutdown()
     }
 
     override fun onMainRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -144,8 +148,8 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
     }
 
     private fun leave(status: String = "idle") {
-        if (desiredCode != null) appContext.unregisterReceiver(bluetoothStateReceiver)
-        desiredCode = null
+        if (desiredServiceData != null) appContext.unregisterReceiver(bluetoothStateReceiver)
+        desiredServiceData = null
         permissionRequested = false
         closeRadio(status)
     }
@@ -155,7 +159,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
     }
 
     private fun refresh() {
-        val code = desiredCode ?: return
+        val serviceData = desiredServiceData ?: return
         if (!resumed) return
 
         val manager = appContext.getSystemService(BluetoothManager::class.java)
@@ -174,7 +178,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
             return
         }
 
-        val opened = callBluetooth {
+        val checkedAdapter = callBluetooth {
             if (!adapter.isEnabled) {
                 closeRadio("bluetooth_off")
                 return
@@ -186,15 +190,42 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
                 return
             }
 
-            val opening = Session(advertiser, code)
-            val server = manager.openGattServer(appContext, opening)
+            val opening = Session(advertiser, serviceData)
+            session = opening
+            publishStatus("starting")
+            gattOpener.execute {
+                if (session !== opening) return@execute
+                var server: BluetoothGattServer? = null
+                callBluetooth { server = manager.openGattServer(appContext, opening) }
+                val openedServer = server
+                if (!main.post { completeOpen(opening, adapter, openedServer) } && openedServer != null) {
+                    callBluetooth { openedServer.close() }
+                }
+            }
+        }
+        if (!checkedAdapter) radioFailed()
+    }
+
+    private fun completeOpen(opening: Session, adapter: BluetoothAdapter, server: BluetoothGattServer?) {
+        if (session !== opening) {
+            if (server != null) callBluetooth { server.close() }
+            return
+        }
+        opening.server = server
+        val registered = callBluetooth {
+            if (!hasPermissions()) {
+                closeRadio("permission_required")
+                return
+            }
+            if (!adapter.isEnabled) {
+                closeRadio("bluetooth_off")
+                return
+            }
             if (server == null) {
                 radioFailed()
                 return
             }
-            opening.server = server
-            session = opening
-            publishStatus("starting")
+
             val control = BluetoothGattCharacteristic(
                 WireProtocol.controlUuid,
                 BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
@@ -204,7 +235,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
             service.addCharacteristic(control)
             if (!server.addService(service)) radioFailed()
         }
-        if (!opened) radioFailed()
+        if (!registered) radioFailed()
     }
 
     private fun publishStatus(status: String) {
@@ -222,8 +253,9 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         if (previous == null) return
 
         previous.stopAdvertising()
-        if (disconnect && device != null) callBluetooth { previous.server.cancelConnection(device) }
-        callBluetooth { previous.server.close() }
+        val server = previous.server ?: return
+        if (disconnect && device != null) callBluetooth { server.cancelConnection(device) }
+        callBluetooth { server.close() }
     }
 
     private fun radioFailed(status: String = "error") {
@@ -242,9 +274,9 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         return false
     }
 
-    private inner class Session(private val advertiser: BluetoothLeAdvertiser, private val code: String) :
+    private inner class Session(private val advertiser: BluetoothLeAdvertiser, private val serviceData: ByteArray) :
         BluetoothGattServerCallback() {
-        lateinit var server: BluetoothGattServer
+        var server: BluetoothGattServer? = null
         private var advertisingRequested = false
 
         private val advertisingCallback = object : AdvertiseCallback() {
@@ -259,14 +291,18 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
                     if (session !== this@Session || !advertisingRequested) return@post
                     advertisingRequested = false
                     Log.w(TAG, "Advertising failed with status $errorCode")
-                    radioFailed(if (errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED) "unsupported" else "error")
+                    radioFailed(when (errorCode) {
+                        ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> "unsupported"
+                        ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> "advertising_unavailable"
+                        else -> "error"
+                    })
                 }
             }
         }
 
         override fun onServiceAdded(status: Int, service: BluetoothGattService) {
             main.post {
-                if (session !== this || service.uuid != WireProtocol.serviceUuid) return@post
+                if (session !== this || server == null || service.uuid != WireProtocol.serviceUuid) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     Log.w(TAG, "GATT service registration failed with status $status")
                     radioFailed()
@@ -278,8 +314,6 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
                     .setConnectable(true)
                     .build()
                 val primary = AdvertiseData.Builder().addServiceUuid(serviceUuid).build()
-                val serviceData = byteArrayOf(WireProtocol.VERSION.toByte()) +
-                    code.removePrefix(CODE_PREFIX).toByteArray(Charsets.US_ASCII)
                 val response = AdvertiseData.Builder().addServiceData(serviceUuid, serviceData).build()
                 advertisingRequested = true
                 if (!callBluetooth { advertiser.startAdvertising(settings, primary, response, advertisingCallback) }) {
@@ -297,6 +331,7 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             main.post {
                 if (session !== this) return@post
+                val server = server ?: return@post
                 val current = snapshot.get()
                 if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
                     if (current.link?.device == device) return@post
@@ -356,7 +391,9 @@ class WtfcBleHost(godot: Godot) : GodotPlugin(godot) {
 
         private fun reject(device: BluetoothDevice, requestId: Int, status: Int) {
             main.post {
-                if (session === this) callBluetooth { server.sendResponse(device, requestId, status, 0, null) }
+                if (session !== this) return@post
+                val server = server ?: return@post
+                callBluetooth { server.sendResponse(device, requestId, status, 0, null) }
             }
         }
     }

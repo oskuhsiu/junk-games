@@ -66,6 +66,7 @@ const EXACT_ZH := {
 	"BLE DISCONNECTED": "BLE 未連線",
 	"BLE ADVERTISING": "BLE 廣播中",
 	"BLE UNSUPPORTED": "不支援 BLE 廣播",
+	"BLE CAN'T ADVERTISE": "BLE 無法廣播",
 	"BLE NEEDS ACCESS": "請允許藍牙權限",
 	"BLUETOOTH OFF": "藍牙未開啟",
 	"BLE UNAVAILABLE": "BLE 無法使用",
