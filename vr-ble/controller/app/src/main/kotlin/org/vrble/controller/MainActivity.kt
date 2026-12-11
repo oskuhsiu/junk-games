@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -35,6 +36,7 @@ import org.vrble.protocol.WireProtocol
 class MainActivity : Activity() {
     private companion object {
         const val PERMISSION_REQUEST = 1
+        const val PERMISSION_SETTINGS_REQUIRED = "settings_required"
         const val TICK_MS = 16L
         val BACKGROUND_COLOR = Color.rgb(15, 20, 22)
         val SURFACE_COLOR = Color.rgb(30, 40, 41)
@@ -112,6 +114,11 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == PERMISSION_REQUEST) {
+            if (grantResults.isNotEmpty()) {
+                val settingsRequired = grantResults.any { it == PackageManager.PERMISSION_DENIED } &&
+                    permissions.none(::shouldShowRequestPermissionRationale)
+                permissionPreferences.edit().putBoolean(PERMISSION_SETTINGS_REQUIRED, settingsRequired).apply()
+            }
             lastScreen = null
             refreshAvailability()
         }
@@ -119,6 +126,11 @@ class MainActivity : Activity() {
 
     private fun refreshAvailability() {
         if (!started) return
+        if (shouldOpenPermissionSettings() &&
+            io.permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        ) {
+            permissionPreferences.edit().remove(PERMISSION_SETTINGS_REQUIRED).apply()
+        }
         availability = io.availability()
         if (availability == AndroidControllerIo.Availability.READY) session.start() else session.stop()
         render()
@@ -128,14 +140,12 @@ class MainActivity : Activity() {
         if (shouldOpenPermissionSettings()) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         } else {
-            permissionPreferences.edit().putBoolean("requested", true).apply()
             requestPermissions(io.permissions, PERMISSION_REQUEST)
         }
     }
 
     private fun shouldOpenPermissionSettings(): Boolean =
-        permissionPreferences.getBoolean("requested", false) &&
-            io.permissions.none(::shouldShowRequestPermissionRationale)
+        permissionPreferences.getBoolean(PERMISSION_SETTINGS_REQUIRED, false)
 
     @Suppress("DEPRECATION")
     private fun createLayout(): View {
