@@ -40,11 +40,11 @@ class ControllerTiltTest {
     @Test
     fun zeroCalibratesAgainstTheLatestPoseAndResetCapturesAFreshPose() {
         val tilt = ControllerTilt()
-        val neutral = Quaternion(0.2, 0.4, 0.4, 0.8)
-        val climb = neutral * yRotation(-22.0)
+        val neutral = gripRotation(90, pitch = 43.0, bank = -20.0)
+        val climb = gripRotation(90, pitch = 65.0, bank = -20.0)
         tilt.zero()
         assertEquals(TiltInput(0, 0), neutral.sample(tilt, 90, 0))
-        assertEquals(TiltInput(21845, 0), (neutral * xRotation(25.0)).sample(tilt, 90, SECOND))
+        assertEquals(TiltInput(21845, 0), gripRotation(90, pitch = 43.0, bank = 5.0).sample(tilt, 90, SECOND))
         assertEquals(TiltInput(0, 21845), climb.sample(tilt, 90, 2 * SECOND))
         tilt.invertPitch = true
         assertEquals(TiltInput(0, -21845), (climb * -1.0).sample(tilt, 90, 3 * SECOND))
@@ -95,80 +95,31 @@ class ControllerTiltTest {
     }
 
     @Test
-    fun pitchedNeutralPreservesFullBankAndPitchAcrossVertical() {
-        val bank = Math.toRadians(35.0)
-        for ((rotation, sign) in listOf(90 to 1, 270 to -1)) {
-            for (neutralDegrees in listOf(45.0, 75.0)) {
-                val neutralAngle = Math.toRadians(neutralDegrees)
-                val neutral = yRotation(-neutralDegrees * sign)
-                val fused = ControllerTilt()
-                val fallback = ControllerTilt()
-                assertEquals(TiltInput(0, 0), neutral.sample(fused, rotation, 0))
-                assertEquals(
-                    TiltInput(0, 0),
-                    fallback.gravity(
-                        (sin(neutralAngle) * sign).toFloat(), 0f, cos(neutralAngle).toFloat(), rotation, 0, false,
-                    ),
-                )
-                assertEquals(
-                    TiltInput(32767, 0),
-                    (neutral * xRotation(35.0 * sign)).sample(fused, rotation, SECOND),
-                )
-                assertEquals(
-                    TiltInput(32767, 0),
-                    fallback.gravity(
-                        (sin(neutralAngle) * sign).toFloat(),
-                        (cos(neutralAngle) * sin(bank) * sign).toFloat(),
-                        (cos(neutralAngle) * cos(bank)).toFloat(),
-                        rotation,
-                        SECOND,
-                        false,
-                    ),
-                )
-                val pitchedAngle = Math.toRadians(neutralDegrees + 26.0)
-                assertEquals(
-                    TiltInput(0, 27306),
-                    (neutral * yRotation(-26.0 * sign)).sample(fused, rotation, 2 * SECOND),
-                )
-                assertEquals(
-                    TiltInput(0, 27306),
-                    fallback.gravity(
-                        (sin(pitchedAngle) * sign).toFloat(), 0f, cos(pitchedAngle).toFloat(),
-                        rotation, 2 * SECOND, false,
-                    ),
-                )
+    fun rightEdgeDownAtConstantPitchSteersTheSameAtEveryGripIncline() {
+        for (rotation in listOf(90, 270)) {
+            for (pitch in listOf(75.0, 78.0, 79.0, 0.0, 45.0, 90.0, 135.0)) {
+                val neutralBank = if (pitch == 135.0) -18.0 else 0.0
+                val sensors = LandscapeSensors(rotation)
+                sensors.assertInput(TiltInput(0, 0), pitch, neutralBank)
+                sensors.assertInput(TiltInput(16384, 0), pitch, neutralBank + 20.0, steeringTolerance = 1.0)
+                sensors.assertInput(TiltInput(-16384, 0), pitch, neutralBank - 20.0)
+                sensors.assertInput(TiltInput(32767, 0), pitch, neutralBank + 35.0)
+                sensors.assertInput(TiltInput(-32768, 0), pitch, neutralBank - 35.0)
             }
         }
     }
 
     @Test
-    fun uprightRightEdgeDownSteersRightAndYawStaysNeutral() {
-        for ((rotation, sign) in listOf(90 to 1, 270 to -1)) {
-            val neutral = yRotation(-90.0 * sign)
-            val fused = ControllerTilt()
-            val fallback = ControllerTilt()
-            assertEquals(TiltInput(0, 0), neutral.sample(fused, rotation, 0))
-            assertEquals(TiltInput(0, 0), fallback.gravity(sign.toFloat(), 0f, 0f, rotation, 0, false))
-            for ((bankDegrees, expected) in listOf(35.0 to 32767, -35.0 to -32768)) {
-                val bank = Math.toRadians(bankDegrees)
-                val timestamp = if (bankDegrees > 0.0) SECOND else 2 * SECOND
-                assertEquals(
-                    TiltInput(expected, 0),
-                    (neutral * zRotation(-bankDegrees)).sample(fused, rotation, timestamp),
-                )
-                assertEquals(
-                    TiltInput(expected, 0),
-                    fallback.gravity(
-                        (cos(bank) * sign).toFloat(), (sin(bank) * sign).toFloat(), 0f,
-                        rotation, timestamp, false,
-                    ),
-                )
+    fun foreAftPitchDoesNotSteerWhenCrossingVerticalOrTheAngleBoundary() {
+        for (rotation in listOf(90, 270)) {
+            for (pitch in listOf(75.0, 90.0, 170.0, -170.0)) {
+                val bank = -18.0
+                val sensors = LandscapeSensors(rotation)
+                sensors.assertInput(TiltInput(0, 0), pitch, bank)
+                sensors.assertInput(TiltInput(0, 32767), pitch + 30.0, bank)
+                sensors.assertInput(TiltInput(0, -32768), pitch - 30.0, bank)
+                sensors.assertInput(TiltInput(0, 0), pitch, bank, yaw = 45.0)
             }
-            assertEquals(
-                TiltInput(0, 0),
-                (neutral * xRotation(45.0 * sign)).sample(fused, rotation, 3 * SECOND),
-            )
-            assertEquals(TiltInput(0, 0), fallback.gravity(sign.toFloat(), 0f, 0f, rotation, 3 * SECOND, false))
         }
     }
 
@@ -205,6 +156,41 @@ class ControllerTiltTest {
         tilt.reset()
         assertNull(tilt.gravity(0f, 0f, 0f, 90, SECOND, accelerometer = true))
         assertEquals(TiltInput(0, 0), tilt.gravity(0f, 0f, 1f, 90, 0, accelerometer = true))
+    }
+
+    private inner class LandscapeSensors(private val rotation: Int) {
+        private val fused = ControllerTilt()
+        private val fallback = ControllerTilt()
+        private val sign = if (rotation == 90) 1 else -1
+        private var timestamp = 0L
+
+        fun assertInput(expected: TiltInput, pitch: Double, bank: Double, yaw: Double = 0.0, steeringTolerance: Double = 0.0) {
+            val pitchRadians = Math.toRadians(pitch)
+            val bankRadians = Math.toRadians(bank)
+            val inputs = mapOf(
+                "rotation vector" to (zRotation(yaw) * gripRotation(rotation, pitch, bank)).sample(fused, rotation, timestamp),
+                "gravity" to fallback.gravity(
+                    (sign * sin(pitchRadians) * cos(bankRadians)).toFloat(),
+                    (sign * sin(bankRadians)).toFloat(),
+                    (cos(pitchRadians) * cos(bankRadians)).toFloat(),
+                    rotation,
+                    timestamp,
+                    accelerometer = false,
+                ),
+            )
+            for ((source, input) in inputs) {
+                val reading = checkNotNull(input)
+                val message = "$source at rotation $rotation, pitch $pitch°, bank $bank°, yaw $yaw°: $reading"
+                assertEquals(message, expected.steering.toDouble(), reading.steering.toDouble(), steeringTolerance)
+                assertEquals(message, expected.pitch, reading.pitch)
+            }
+            timestamp += SECOND
+        }
+    }
+
+    private fun gripRotation(rotation: Int, pitch: Double, bank: Double): Quaternion {
+        val sign = if (rotation == 90) 1 else -1
+        return xRotation(bank * sign) * yRotation(-pitch * sign)
     }
 
     private data class Quaternion(val x: Double, val y: Double, val z: Double, val w: Double) {

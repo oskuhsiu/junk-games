@@ -4,8 +4,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 internal data class TiltInput(val steering: Int, val pitch: Int)
 
@@ -25,7 +25,7 @@ internal class ControllerTilt {
     }
 
     fun zero() {
-        neutralGravity = latestGravity?.unit()
+        neutralGravity = latestGravity
         filteredSteering = 0.0
         filteredPitch = 0.0
     }
@@ -78,10 +78,9 @@ internal class ControllerTilt {
         val gravity = if (accelerometer) previousGravity + (sample - previousGravity) * weight else sample
         if (gravity.lengthSquared() == 0.0) return null
         latestGravity = gravity
-        val vertical = gravity.unit()
-        val neutral = neutralGravity ?: vertical.also { neutralGravity = it }
+        val neutral = neutralGravity ?: gravity.also { neutralGravity = it }
         return input(
-            vertical.inScreen(rotationDegrees),
+            gravity.inScreen(rotationDegrees),
             neutral.inScreen(rotationDegrees),
             if (accelerometer) 1.0 else weight,
         )
@@ -97,22 +96,10 @@ internal class ControllerTilt {
     }
 
     private fun input(vertical: Vector3, neutral: Vector3, weight: Double): TiltInput {
-        val bankAroundScreenY = abs(neutral.z) >= MIN_SCREEN_NORMAL_COMPONENT
-        val neutralBankUp = if (bankAroundScreenY) neutral.z else neutral.y
-        val bankPlaneRadiusSquared = neutral.x * neutral.x + neutralBankUp * neutralBankUp
-        val bankPlaneRadius = sqrt(bankPlaneRadiusSquared)
-        val bankedRight = vertical.x.coerceIn(-bankPlaneRadius, bankPlaneRadius)
-        val bankedUp = sqrt((bankPlaneRadiusSquared - bankedRight * bankedRight).coerceAtLeast(0.0))
-        val steering = atan2(
-            neutral.x * bankedUp - abs(neutralBankUp) * bankedRight,
-            neutral.x * bankedRight + abs(neutralBankUp) * bankedUp,
-        )
-        val signedBankedUp = Math.copySign(bankedUp, neutralBankUp)
-        val bankedY = if (bankAroundScreenY) neutral.y else signedBankedUp
-        val bankedZ = if (bankAroundScreenY) signedBankedUp else neutral.z
+        val steering = vertical.bankRadians() - neutral.bankRadians()
         val pitch = atan2(
-            vertical.y * bankedZ - vertical.z * bankedY,
-            vertical.y * bankedY + vertical.z * bankedZ,
+            vertical.y * neutral.z - vertical.z * neutral.y,
+            vertical.y * neutral.y + vertical.z * neutral.z,
         )
         filteredSteering += weight * (Math.toDegrees(steering) - filteredSteering)
         filteredPitch += weight * (Math.toDegrees(pitch) - filteredPitch)
@@ -130,7 +117,7 @@ internal class ControllerTilt {
     private data class Vector3(val x: Double, val y: Double, val z: Double) {
         fun lengthSquared() = x * x + y * y + z * z
 
-        fun unit() = this * (1.0 / sqrt(lengthSquared()))
+        fun bankRadians() = atan2(-x, hypot(y, z))
 
         fun inScreen(rotationDegrees: Int) = when (rotationDegrees) {
             0 -> this
@@ -149,6 +136,5 @@ internal class ControllerTilt {
 
     private companion object {
         const val FILTER_HZ = 8.0
-        const val MIN_SCREEN_NORMAL_COMPONENT = 0.2
     }
 }
