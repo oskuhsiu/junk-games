@@ -37,6 +37,8 @@ signal railway_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
 signal flight_garage_requested
+signal vr_flight_requested
+signal vr_garage_requested
 signal events_requested
 signal course_previous_requested
 signal vehicle_previous_requested
@@ -382,6 +384,10 @@ var _flight_subject: Label
 var _fly_button: Button
 var _vehicle_flight_button: Button
 var _flight_map_buttons: Array[Button] = []
+var _vr_button: Button
+var _vr_launch: Button
+var _vr_resume: Button
+var _vr_pause_button: Button
 var _events_flight_map := Destination.PORT_ALDER
 var selected_flight_map := Destination.PORT_ALDER
 var _overlay: Control
@@ -906,10 +912,12 @@ func _build_overlay() -> void:
 	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, open_free_drive_maps)
 	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested.emit)
 	_events_button.hide()
-	_railway_button = _button(start, "RAILWAY", Rect2(35, 692, 225, 44), Color("226358"), CREAM, 23, show_overlay.bind("rail_select"))
+	_railway_button = _button(start, "RAILWAY", Rect2(35, 692, 148, 44), Color("226358"), CREAM, 23, show_overlay.bind("rail_select"))
 	_railway_button.name = "Railway"
-	_fly_button = _button(start, "FLY  ›", Rect2(268, 692, 169, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
+	_fly_button = _button(start, "FLY  ›", Rect2(191, 692, 114, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
 	_fly_button.name = "Fly"
+	_vr_button = _button(start, "VR FLIGHT", Rect2(313, 692, 124, 44), TEAL, INK, 23, show_overlay.bind("vr_select"))
+	_vr_button.name = "VRFlight"
 
 	var rail_select := _page("rail_select")
 	rail_select.name = "RailSelection"
@@ -1019,6 +1027,8 @@ func _build_overlay() -> void:
 	_button(flight_pause, "CENTRE CONTROLS", Rect2(35, 439, 402, 58), TEAL, INK, 29, calibrate_requested.emit)
 	_button(flight_pause, "RESTART", Rect2(35, 511, 402, 58), TEAL, INK, 29, restart_requested.emit)
 	_button(flight_pause, "GARAGE", Rect2(35, 601, 402, 58), INK, CREAM, 29, flight_garage_requested.emit).name = "Garage"
+
+	_build_vr_menu()
 
 	var paused := _page("pause")
 	_label(paused, "POSTCARD RALLY", Rect2(38, 159, 400, 35), 31, INK, true)
@@ -1333,6 +1343,31 @@ func _page(key: String) -> Control:
 	page.add_child(art)
 	_art[key] = art
 	return page
+
+func _build_vr_menu() -> void:
+	var selection := _page("vr_select")
+	selection.name = "VRSelection"
+	_label(selection, "PORT ALDER", Rect2(36, 154, 400, 35), 28, INK, true)
+	_label(selection, "VR FLIGHT", Rect2(32, 188, 406, 94), 75, INK, true)
+	_rule(selection, 292, INK)
+	_label(selection, "BIPLANE", Rect2(36, 337, 400, 54), 44, INK, true)
+	_label(selection, "SIGHTSEEING", Rect2(36, 400, 400, 46), 32, INK, true)
+	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 488, 402, 64), CORAL, CREAM, 35, vr_flight_requested.emit)
+	_vr_launch.name = "StartFlight"
+	_button(selection, "GARAGE", Rect2(35, 570, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
+
+	var paused := _page("vr_pause")
+	paused.name = "VRPause"
+	_label(paused, "VR FLIGHT", Rect2(36, 154, 400, 35), 28, INK, true)
+	_label(paused, "PAUSED", Rect2(32, 188, 406, 94), 75, INK, true)
+	_rule(paused, 292, INK)
+	_vr_resume = _button(paused, "RESUME", Rect2(35, 339, 402, 64), CORAL, CREAM, 35, pause_requested.emit)
+	_vr_resume.name = "Resume"
+	_button(paused, "GARAGE", Rect2(35, 422, 402, 52), INK, CREAM, 27, vr_garage_requested.emit).name = "Garage"
+	_vr_pause_button = _button(self, "PAUSE", Rect2(0, 0, 100, 44), INK, CREAM, 22, pause_requested.emit)
+	_vr_pause_button.name = "VRPauseButton"
+	_vr_pause_button.focus_mode = Control.FOCUS_NONE
+	_vr_pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
 
 func _selector(parent: Control, caption: String, value: String, y: float, trigger: Signal, previous: Signal) -> Button:
 	var caption_label := _label(parent, caption.to_upper(), Rect2(37, y, 97, 45), 23, INK, true)
@@ -2279,16 +2314,17 @@ func _record_time(seconds: float) -> String:
 	return format_time(seconds) if seconds > 0.0 else "—"
 
 func show_overlay(kind: String) -> void:
-	assert(kind == "hidden" or kind == "flight" or kind in ["inspect", "photo", "replay"] or _pages.has(kind))
+	assert(kind in ["hidden", "flight", "vr_flight", "inspect", "photo", "replay"] or _pages.has(kind))
 	var previous := _overlay_kind
 	_overlay_kind = kind
 	_clear_flight_attack()
 	_touch_contacts.clear()
 	_selector_mouse_press = null
-	_overlay.visible = kind != "hidden" and kind != "flight"
+	_overlay.visible = kind not in ["hidden", "flight", "vr_flight"]
 	_replay_bar.visible = kind == "replay"
 	_replay_finger = -1
 	_flight_deck.visible = kind == "flight"
+	_vr_pause_button.visible = kind == "vr_flight"
 	_grid_controls.visible = kind == "start"
 	_garage_version.visible = kind == "start"
 	orbit.visible = kind in ["inspect", "photo"]
@@ -2318,6 +2354,8 @@ func show_overlay(kind: String) -> void:
 				_orbit_entry.grab_focus()
 			elif previous == "flight_select":
 				_fly_button.grab_focus()
+			elif previous in ["vr_select", "vr_pause", "vr_flight"]:
+				_vr_button.grab_focus()
 			elif previous == "rail_select":
 				_railway_button.grab_focus()
 			elif previous == "free_drive_select":
@@ -2359,6 +2397,10 @@ func show_overlay(kind: String) -> void:
 			_vehicle_flight_button.grab_focus()
 		"flight_pause":
 			_flight_resume.grab_focus()
+		"vr_select":
+			_vr_launch.grab_focus()
+		"vr_pause":
+			_vr_resume.grab_focus()
 		"flight":
 			if previous == "start" or previous == "flight_select":
 				_update_flight_map()
@@ -2496,7 +2538,7 @@ func close_railway_selection() -> void:
 	show_overlay("rail_select" if _overlay_kind == "rail_stations" else "start")
 
 func is_choosing_flight() -> bool:
-	return _overlay_kind == "flight_select"
+	return _overlay_kind in ["flight_select", "vr_select"]
 
 func is_choosing_free_drive_map() -> bool:
 	return _overlay_kind == "free_drive_select"

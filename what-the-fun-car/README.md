@@ -22,6 +22,12 @@ Drive forward until **TAKE OFF** or **BOOST TAKE OFF** becomes available in the 
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
+### VR flight
+
+Choose **VR Flight** in the Garage and start the **Biplane** sightseeing flight over Port Alder.
+
+On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Click **Pause** or press **P / Esc**, then resume from your current position or return to the Garage.
+
 ### Railway
 
 Press **Railway** in the Garage. Pick a train, service, starting station and direction, then press **Drive**. The unified network has 12 surface stations and six underground stations along the tunnel. In order from west to east, they are West Arcade, Library Square, Central Market, Lantern Walk, Garden Court and East Arcade. **Surface Entry** jumps to Acorn Town and **Underground** jumps to West Arcade when the selected service serves that stop. Metro EMU3000 has a teal and silver livery and a top speed of 65 km/h.

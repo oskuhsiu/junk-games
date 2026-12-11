@@ -50,6 +50,9 @@ const AlderRailDrive = preload("res://scripts/alder_rail_drive.gd")
 const LocalRoom = preload("res://scripts/local_race_room.gd")
 const LOCAL_RACE := 19
 const Flight = preload("res://scripts/airplane_flight.gd")
+const VrFlight = preload("res://scripts/vr_flight.gd")
+const VrStereo = preload("res://scripts/vr_stereo.gd")
+const VrHeadTracking = preload("res://scripts/vr_head_tracking.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const WRECK_PULLBACK_SECONDS := 2.4
@@ -150,6 +153,9 @@ var local_room: LocalRoom
 var railway: Railway
 var city_rail: MetroCityRail
 var flight: Flight
+var vr_flight: VrFlight
+var _vr_stereo: VrStereo
+var _vr_tracking: VrHeadTracking
 var car: ArcadeCar
 var camera: Camera3D
 var controls := MotionControls.new()
@@ -330,6 +336,8 @@ func _ready() -> void:
 	hud.flight_requested.connect(enter_flight.bind(-1))
 	hud.bird_flight_requested.connect(enter_flight)
 	hud.flight_garage_requested.connect(_leave_flight)
+	hud.vr_flight_requested.connect(enter_vr_flight)
+	hud.vr_garage_requested.connect(_leave_vr_flight)
 	hud.events_requested.connect(leave_free_drive)
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -1293,7 +1301,7 @@ func _leave_city_rail() -> void:
 
 
 func enter_flight(bird_species: int) -> void:
-	if _started or railway != null or flight != null:
+	if _started or railway != null or flight != null or vr_flight != null:
 		return
 	flight = Flight.new()
 	flight.name = "AirplaneFlight"
@@ -1335,6 +1343,49 @@ func _leave_flight() -> void:
 	remove_child(flight)
 	flight.queue_free()
 	flight = null
+	_return_to_garage()
+
+
+func enter_vr_flight() -> void:
+	if _started or railway != null or city_rail != null or flight != null or vr_flight != null:
+		return
+	_set_road_active(false)
+	hud.set_driving_enabled(false)
+	hud.set_opposite_bottom(false)
+	hud.show_overlay("vr_flight")
+	get_viewport().disable_3d = true
+	_vr_tracking = VrHeadTracking.new()
+	_vr_stereo = VrStereo.new()
+	_vr_stereo.name = "VRStereo"
+	add_child(_vr_stereo)
+	vr_flight = VrFlight.new()
+	vr_flight.name = "VRFlight"
+	_vr_stereo.flight_viewport.add_child(vr_flight)
+	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+
+
+func _update_vr_flight(delta: float) -> void:
+	if not vr_flight.paused:
+		_vr_tracking.update(delta)
+		vr_flight.head_angles = _vr_tracking.angles
+		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+	audio.score.update_score(&"paused" if vr_flight.paused else &"drive", 0.16, delta)
+
+
+func _toggle_vr_pause() -> void:
+	vr_flight.paused = not vr_flight.paused
+	if vr_flight.paused:
+		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+	hud.show_overlay("vr_pause" if vr_flight.paused else "vr_flight")
+
+
+func _leave_vr_flight() -> void:
+	remove_child(_vr_stereo)
+	_vr_stereo.queue_free()
+	_vr_stereo = null
+	vr_flight = null
+	_vr_tracking = null
+	get_viewport().disable_3d = false
 	_return_to_garage()
 
 
@@ -2030,6 +2081,9 @@ func _update_flight_hud(on_road: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if vr_flight != null:
+		_update_vr_flight(delta)
+		return
 	if _replay_subject != null:
 		if _replay_playing:
 			_set_replay_time(_replay_time + delta)
@@ -2321,6 +2375,9 @@ func start_run() -> void:
 
 
 func toggle_pause() -> void:
+	if vr_flight != null:
+		_toggle_vr_pause()
+		return
 	if city_rail != null:
 		city_rail.set_paused(not city_rail.paused)
 		return
@@ -2786,6 +2843,10 @@ func _uses_road_gamepad() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if vr_flight != null and not vr_flight.paused and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		_vr_tracking.look_delta(event.relative)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventJoypadMotion and _uses_road_gamepad():
 		controls.set_gamepad_axis(event)
 	if _hot_seat_echo_blocked.is_empty() or not event is InputEventKey or not event.pressed:
@@ -2803,12 +2864,20 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
+	if vr_flight != null and not vr_flight.paused:
+		_toggle_vr_pause()
+		return
 	if city_rail == null and running and (track is PortAlder or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
 		toggle_pause()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if vr_flight != null:
+		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
+			_toggle_vr_pause()
+			get_viewport().set_input_as_handled()
 		return
 	if _replay_subject != null:
 		if event.physical_keycode == KEY_ESCAPE:
