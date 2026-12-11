@@ -9,6 +9,9 @@ internal interface ControllerIo {
     fun disconnect()
     fun discoverServices(): Boolean
     fun requestHighPriority()
+    fun subscribeHostState(): Boolean
+    fun readHostState(): Boolean
+    fun writeHostCommand(packet: ByteArray): Boolean
     fun writeControl(packet: ByteArray): Boolean
     fun startTilt(source: TiltSource, onSample: (FloatArray, Int, Long) -> Unit): Boolean
     fun stopTilt()
@@ -28,10 +31,16 @@ internal enum class LinkStatus {
     STOPPED, SCANNING, CONNECTING, DISCOVERING, CONNECTED, SCAN_FAILED, CONNECTION_FAILED,
 }
 
+internal enum class ControllerMode { PURE, PARENT }
+
 internal data class ControllerView(
     val status: LinkStatus,
     val selected: Headset?,
     val nearby: List<Headset>,
+    val mode: ControllerMode = ControllerMode.PURE,
+    val parentAvailable: Boolean = false,
+    val hostState: WireProtocol.HostState? = null,
+    val controlIntervalMs: Long? = null,
 )
 
 internal class ControllerSession(
@@ -58,7 +67,13 @@ internal class ControllerSession(
         var frames: Int = EVENT_FRAME_COUNT,
     )
 
-    private data class PendingWrite(val startedMs: Long, val event: PendingEvent?)
+    private enum class Operation { SUBSCRIBE, READ_STATE, COMMAND, CONTROL }
+
+    private data class PendingOperation(
+        val operation: Operation,
+        val startedMs: Long,
+        val event: PendingEvent? = null,
+    )
 
     private data class Observation(val device: Headset, val seenMs: Long)
 
@@ -72,11 +87,20 @@ internal class ControllerSession(
     private var automaticAttempt = false
     private val devices = mutableMapOf<String, Observation>()
     private val events = ArrayDeque<PendingEvent>()
-    private var pending: PendingWrite? = null
+    private val commands = ArrayDeque<ByteArray>()
+    private var pending: PendingOperation? = null
     private var failureBeganMs: Long? = null
     private var packetSequence = 0
     private var eventSequence = 0
+    private var commandSequence = 0
     private var sendAfterMs = 0L
+    private var mode = ControllerMode.PURE
+    private var parentSupported = false
+    private var parentSetup: Operation? = null
+    private val parentAvailable get() = parentSupported && parentSetup == null
+    private var hostState: WireProtocol.HostState? = null
+    private var lastControlWrittenMs: Long? = null
+    private var controlIntervalMs: Long? = null
     private val motion = ControllerTilt()
     private var tiltRegistration: Any? = null
     private var tilt: TiltInput? = null
@@ -152,7 +176,7 @@ internal class ControllerSession(
         if (!io.discoverServices()) connectionInterrupted()
     }
 
-    fun onServicesDiscovered(usable: Boolean) {
+    fun onServicesDiscovered(usable: Boolean, parentSupported: Boolean = false) {
         if (status != LinkStatus.DISCOVERING) return
         if (!usable) {
             failConnection()
@@ -161,6 +185,9 @@ internal class ControllerSession(
         io.requestHighPriority()
         val device = checkNotNull(selected)
         io.remember(RememberedHeadset(device.address, device.code))
+        this.parentSupported = parentSupported
+        parentSetup = if (parentSupported) Operation.SUBSCRIBE else null
+        if (!parentSupported) mode = ControllerMode.PURE
         status = LinkStatus.CONNECTED
         publish()
     }
@@ -174,14 +201,37 @@ internal class ControllerSession(
     }
 
     fun press(event: WireProtocol.Event) {
-        if (status != LinkStatus.CONNECTED) return
+        if (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE) return
         eventSequence = (eventSequence + 1) and 0xff
         events.addLast(PendingEvent(eventSequence, event))
         if (tilt == null) sendAfterMs = 0
     }
 
+    fun setMode(mode: ControllerMode) {
+        if (this.mode == mode || (mode == ControllerMode.PARENT && !parentAvailable)) return
+        this.mode = mode
+        if (mode == ControllerMode.PARENT) {
+            stopMotion()
+            sendAfterMs = 0
+        }
+        publish()
+    }
+
+    fun sendCommand(opcode: WireProtocol.HostCommandCode, parameter: Int = 0) {
+        if (opcode == WireProtocol.HostCommandCode.RETURN_TO_SELECTION) return
+        queueCommand(opcode, parameter)
+    }
+
+    fun returnToSelection() = queueCommand(WireProtocol.HostCommandCode.RETURN_TO_SELECTION, 0)
+
+    private fun queueCommand(opcode: WireProtocol.HostCommandCode, parameter: Int) {
+        if (status != LinkStatus.CONNECTED || !parentAvailable || mode != ControllerMode.PARENT) return
+        commands.addLast(WireProtocol.encodeHostCommand(commandSequence, opcode, parameter))
+        commandSequence = (commandSequence + 1) and 0xff
+    }
+
     fun startMotion(): Boolean {
-        if (status != LinkStatus.CONNECTED) return false
+        if (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE) return false
         if (tiltRegistration != null) return true
         for (source in TiltSource.entries) {
             val registration = Any()
@@ -223,7 +273,7 @@ internal class ControllerSession(
     }
 
     fun updateTilt(input: TiltInput?) {
-        if (input == tilt || (input != null && status != LinkStatus.CONNECTED)) return
+        if (input == tilt || (input != null && (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE))) return
         if ((input == null) != (tilt == null)) {
             sendAfterMs = 0
             tiltSendAfterTicks = 0
@@ -264,8 +314,21 @@ internal class ControllerSession(
         val nextTickMs = if (input == null) null else {
             (tiltSendAfterTicks - nowTicks + TILT_TICKS_PER_MS - 1) / TILT_TICKS_PER_MS
         }
+        if (writing != null) return nextTickMs
+        val parentOperation = parentSetup ?: if (commands.isNotEmpty()) Operation.COMMAND else null
+        if (parentOperation != null) {
+            pending = PendingOperation(parentOperation, nowMs)
+            val initiated = when (parentOperation) {
+                Operation.SUBSCRIBE -> io.subscribeHostState()
+                Operation.READ_STATE -> io.readHostState()
+                Operation.COMMAND -> io.writeHostCommand(commands.first())
+                Operation.CONTROL -> error("Control uses its own cadence")
+            }
+            if (!initiated) completeOperation(parentOperation, success = false)
+            return nextTickMs
+        }
         val readyToWrite = if (input == null) nowMs >= sendAfterMs else tiltDue
-        if (writing != null || !readyToWrite) return nextTickMs
+        if (!readyToWrite) return nextTickMs
         val event = events.firstOrNull()
         val packet = WireProtocol.encodeControl(
             WireProtocol.Control(
@@ -277,30 +340,72 @@ internal class ControllerSession(
                 event = event?.event ?: WireProtocol.Event.NONE,
             ),
         )
-        pending = PendingWrite(nowMs, event)
+        pending = PendingOperation(Operation.CONTROL, nowMs, event)
         if (input == null) {
             sendAfterMs = nowMs + if (event == null) HEARTBEAT_INTERVAL_MS else EVENT_INTERVAL_MS
         }
         if (io.writeControl(packet)) {
             packetSequence = (packetSequence + 1) and 0xffff
         } else {
-            pending = null
-            recordWriteFailure(nowMs)
+            completeOperation(Operation.CONTROL, success = false)
         }
         return nextTickMs
     }
 
     fun onControlWritten(success: Boolean) {
+        completeOperation(Operation.CONTROL, success)
+    }
+
+    fun onHostStateSubscribed(success: Boolean) {
+        completeOperation(Operation.SUBSCRIBE, success)
+    }
+
+    fun onHostStateRead(success: Boolean, packet: ByteArray?) {
+        if (pending?.operation != Operation.READ_STATE) return
+        completeOperation(Operation.READ_STATE, success)
+        if (!success) return
+        if (packet != null) onHostStateChanged(packet)
+        publish()
+    }
+
+    fun onHostCommandWritten(success: Boolean) {
+        completeOperation(Operation.COMMAND, success)
+    }
+
+    fun onHostStateChanged(packet: ByteArray) {
+        if (!parentSupported) return
+        val state = WireProtocol.decodeHostState(packet) ?: return
+        val previous = hostState
+        if (previous != null && ((state.sequence - previous.sequence) and 0xff) !in 1..127) return
+        hostState = state
+        publish()
+    }
+
+    private fun completeOperation(operation: Operation, success: Boolean) {
         val writing = pending ?: return
+        if (writing.operation != operation) return
         pending = null
         if (!success) {
             recordWriteFailure(writing.startedMs)
             return
         }
         failureBeganMs = null
-        val event = writing.event ?: return
-        event.frames -= 1
-        if (event.frames == 0) events.removeFirst()
+        when (operation) {
+            Operation.SUBSCRIBE -> parentSetup = Operation.READ_STATE
+            Operation.READ_STATE -> parentSetup = null
+            Operation.COMMAND -> commands.removeFirst()
+            Operation.CONTROL -> {
+                val writtenAt = clockMs()
+                controlIntervalMs = lastControlWrittenMs?.let { writtenAt - it }
+                lastControlWrittenMs = writtenAt
+                val event = writing.event
+                if (event != null) {
+                    event.frames -= 1
+                    if (event.frames == 0) events.removeFirst()
+                }
+                if (mode == ControllerMode.PARENT) publish()
+            }
+        }
     }
 
     private fun scan(reconnect: Boolean, delayMs: Long = 0) {
@@ -355,6 +460,7 @@ internal class ControllerSession(
         selected = null
         devices.clear()
         events.clear()
+        commands.clear()
         pending = null
         failureBeganMs = null
         reconnectTarget = null
@@ -363,7 +469,13 @@ internal class ControllerSession(
         automaticAttempt = false
         packetSequence = 0
         eventSequence = 0
+        commandSequence = 0
         sendAfterMs = 0
+        parentSupported = false
+        parentSetup = null
+        hostState = null
+        lastControlWrittenMs = null
+        controlIntervalMs = null
     }
 
     private fun publish() {
@@ -371,6 +483,10 @@ internal class ControllerSession(
             status,
             selected,
             devices.values.map { it.device }.sortedWith(compareByDescending<Headset> { it.rssi }.thenBy { it.code }),
+            mode,
+            parentAvailable,
+            hostState,
+            controlIntervalMs,
         )
         if (view != lastView) {
             lastView = view

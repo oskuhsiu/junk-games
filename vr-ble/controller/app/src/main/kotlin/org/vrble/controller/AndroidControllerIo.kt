@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
@@ -20,6 +21,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.ParcelUuid
+import java.util.UUID
 import org.vrble.protocol.WireProtocol
 
 internal class AndroidControllerIo(
@@ -28,6 +30,10 @@ internal class AndroidControllerIo(
     rotationDegrees: () -> Int,
     private val publish: (ControllerSession.() -> Unit) -> Unit,
 ) : ControllerIo {
+    private companion object {
+        val CLIENT_CONFIG_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    }
+
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
     private val preferences = context.getSharedPreferences("controller", Context.MODE_PRIVATE)
     private val service = ParcelUuid(WireProtocol.serviceUuid)
@@ -36,6 +42,9 @@ internal class AndroidControllerIo(
     private var scanCallback: ScanCallback? = null
     private var connectedGatt: BluetoothGatt? = null
     private var control: BluetoothGattCharacteristic? = null
+    private var hostCommand: BluetoothGattCharacteristic? = null
+    private var hostState: BluetoothGattCharacteristic? = null
+    private var hostStateConfig: BluetoothGattDescriptor? = null
 
     val permissions: Array<String>
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -134,10 +143,16 @@ internal class AndroidControllerIo(
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             main.post {
                 if (connectedGatt !== gatt) return@post
-                control = gatt.getService(WireProtocol.serviceUuid)?.getCharacteristic(WireProtocol.controlUuid)
-                val available = status == BluetoothGatt.GATT_SUCCESS &&
-                    (control?.properties?.and(BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) ?: 0) != 0
-                publish { onServicesDiscovered(available) }
+                val service = if (status == BluetoothGatt.GATT_SUCCESS) gatt.getService(WireProtocol.serviceUuid) else null
+                control = service?.getCharacteristic(WireProtocol.controlUuid)
+                hostCommand = service?.getCharacteristic(WireProtocol.hostCommandUuid)
+                hostState = service?.getCharacteristic(WireProtocol.hostStateUuid)
+                hostStateConfig = hostState?.getDescriptor(CLIENT_CONFIG_UUID)
+                val usable = hasProperties(control, BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)
+                val parentSupported = hasProperties(hostCommand, BluetoothGattCharacteristic.PROPERTY_WRITE) &&
+                    hasProperties(hostState, BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_NOTIFY) &&
+                    hostStateConfig != null
+                publish { onServicesDiscovered(usable, parentSupported) }
             }
         }
 
@@ -147,9 +162,73 @@ internal class AndroidControllerIo(
             status: Int,
         ) {
             main.post {
-                if (connectedGatt === gatt && characteristic.uuid == WireProtocol.controlUuid) {
-                    publish { onControlWritten(status == BluetoothGatt.GATT_SUCCESS) }
+                if (connectedGatt !== gatt) return@post
+                val success = status == BluetoothGatt.GATT_SUCCESS
+                when (characteristic.uuid) {
+                    WireProtocol.controlUuid -> publish { onControlWritten(success) }
+                    WireProtocol.hostCommandUuid -> publish { onHostCommandWritten(success) }
                 }
+            }
+        }
+
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            main.post {
+                if (connectedGatt === gatt && descriptor.uuid == CLIENT_CONFIG_UUID &&
+                    descriptor.characteristic.uuid == WireProtocol.hostStateUuid
+                ) {
+                    publish { onHostStateSubscribed(status == BluetoothGatt.GATT_SUCCESS) }
+                }
+            }
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int,
+        ) {
+            postHostStateRead(gatt, characteristic, status, value)
+        }
+
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                postHostStateRead(gatt, characteristic, status, characteristic.value?.copyOf())
+            }
+        }
+
+        private fun postHostStateRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+            value: ByteArray?,
+        ) {
+            if (characteristic.uuid != WireProtocol.hostStateUuid) return
+            main.post {
+                if (connectedGatt === gatt) publish { onHostStateRead(status == BluetoothGatt.GATT_SUCCESS, value) }
+            }
+        }
+
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) {
+            postHostStateChanged(gatt, characteristic, value)
+        }
+
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                val value = characteristic.value?.copyOf() ?: return
+                postHostStateChanged(gatt, characteristic, value)
+            }
+        }
+
+        private fun postHostStateChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            if (characteristic.uuid != WireProtocol.hostStateUuid) return
+            main.post {
+                if (connectedGatt === gatt) publish { onHostStateChanged(value) }
             }
         }
     }
@@ -168,6 +247,9 @@ internal class AndroidControllerIo(
         val previous = connectedGatt ?: return
         connectedGatt = null
         control = null
+        hostCommand = null
+        hostState = null
+        hostStateConfig = null
         withRadio(Unit) { previous.disconnect() }
         withRadio(Unit) { previous.close() }
     }
@@ -182,11 +264,41 @@ internal class AndroidControllerIo(
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    override fun writeControl(packet: ByteArray): Boolean {
+    override fun subscribeHostState(): Boolean {
         val gatt = connectedGatt ?: return false
-        val characteristic = control ?: return false
+        val characteristic = hostState ?: return false
+        val config = hostStateConfig ?: return false
+        val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         return withRadio(false) {
-            val writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            if (!gatt.setCharacteristicNotification(characteristic, true)) return@withRadio false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gatt.writeDescriptor(config, value) == BluetoothStatusCodes.SUCCESS
+            } else {
+                config.value = value
+                gatt.writeDescriptor(config)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun readHostState(): Boolean {
+        val gatt = connectedGatt ?: return false
+        val characteristic = hostState ?: return false
+        return withRadio(false) { gatt.readCharacteristic(characteristic) }
+    }
+
+    override fun writeHostCommand(packet: ByteArray): Boolean =
+        writeCharacteristic(hostCommand, packet, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+
+    override fun writeControl(packet: ByteArray): Boolean =
+        writeCharacteristic(control, packet, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun writeCharacteristic(characteristic: BluetoothGattCharacteristic?, packet: ByteArray, writeType: Int): Boolean {
+        val gatt = connectedGatt ?: return false
+        if (characteristic == null) return false
+        return withRadio(false) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gatt.writeCharacteristic(characteristic, packet, writeType) == BluetoothStatusCodes.SUCCESS
             } else {
@@ -196,6 +308,9 @@ internal class AndroidControllerIo(
             }
         }
     }
+
+    private fun hasProperties(characteristic: BluetoothGattCharacteristic?, properties: Int): Boolean =
+        characteristic != null && characteristic.properties and properties == properties
 
     override fun rememberedHeadset(): RememberedHeadset? {
         val address = preferences.getString("headset_address", null) ?: return null

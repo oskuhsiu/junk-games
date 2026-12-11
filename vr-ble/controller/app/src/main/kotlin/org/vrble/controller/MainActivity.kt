@@ -33,6 +33,8 @@ import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.Switch
 import android.widget.TextView
 import org.vrble.protocol.WireProtocol
@@ -55,10 +57,11 @@ class MainActivity : Activity() {
     private lateinit var body: LinearLayout
     private lateinit var statusView: TextView
     private lateinit var changeDevice: Button
+    private lateinit var modeChoices: RadioGroup
     private lateinit var nearbyAdapter: NearbyAdapter
     private var view = ControllerView(LinkStatus.STOPPED, null, emptyList())
     private var availability = AndroidControllerIo.Availability.UNAVAILABLE
-    private var lastScreen: Pair<AndroidControllerIo.Availability, LinkStatus>? = null
+    private var lastScreen: Triple<AndroidControllerIo.Availability, LinkStatus, ControllerMode>? = null
     private var started = false
     private var resumed = false
     private var offerPermissionSettings = false
@@ -67,6 +70,7 @@ class MainActivity : Activity() {
     private var tiltReticle: TiltReticle? = null
     private var zeroTilt: Button? = null
     private var tiltUnavailable: TextView? = null
+    private var parentPanel: ControllerParentPanel? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -192,6 +196,20 @@ class MainActivity : Activity() {
         }
         labels.addView(statusView)
         header.addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f))
+        modeChoices = RadioGroup(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(modeChoice(R.string.control_mode, R.id.control_mode))
+            addView(modeChoice(R.string.parent_mode, R.id.parent_mode))
+            check(R.id.control_mode)
+            visibility = View.GONE
+            setOnCheckedChangeListener { _, checkedId ->
+                when (checkedId) {
+                    R.id.control_mode -> session.setMode(ControllerMode.PURE)
+                    R.id.parent_mode -> session.setMode(ControllerMode.PARENT)
+                }
+            }
+        }
+        header.addView(modeChoices, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8) })
         changeDevice = action(R.string.change_device, R.id.change_device) { session.changeDevice() }
         header.addView(changeDevice, LinearLayout.LayoutParams(WRAP, dp(50)))
         root.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -203,12 +221,25 @@ class MainActivity : Activity() {
         return root
     }
 
+    private fun modeChoice(label: Int, viewId: Int): RadioButton = RadioButton(this).apply {
+        id = viewId
+        setText(label)
+        setTextColor(FOREGROUND_COLOR)
+        minHeight = dp(48)
+        setPadding(dp(4), 0, dp(10), 0)
+    }
+
     private fun render() {
         if (!::body.isInitialized) return
         val ready = availability == AndroidControllerIo.Availability.READY
         changeDevice.visibility = if (ready &&
             (view.status == LinkStatus.CONNECTED || io.rememberedHeadset() != null)
         ) View.VISIBLE else View.GONE
+        modeChoices.visibility = if (ready && view.status == LinkStatus.CONNECTED && view.parentAvailable) {
+            View.VISIBLE
+        } else View.GONE
+        val activeChoice = if (view.mode == ControllerMode.PARENT) R.id.parent_mode else R.id.control_mode
+        if (modeChoices.checkedRadioButtonId != activeChoice) modeChoices.check(activeChoice)
         when (availability) {
             AndroidControllerIo.Availability.UNAVAILABLE -> statusView.setText(R.string.bluetooth_unavailable)
             AndroidControllerIo.Availability.PERMISSION_REQUIRED -> statusView.setText(
@@ -219,13 +250,14 @@ class MainActivity : Activity() {
             AndroidControllerIo.Availability.LOCATION_OFF -> statusView.setText(R.string.location_off)
             AndroidControllerIo.Availability.READY -> renderLinkStatus()
         }
-        val screen = availability to view.status
+        val screen = Triple(availability, view.status, view.mode)
         if (screen != lastScreen) {
             lastScreen = screen
             body.removeAllViews()
             tiltReticle = null
             zeroTilt = null
             tiltUnavailable = null
+            parentPanel = null
             when (availability) {
                 AndroidControllerIo.Availability.PERMISSION_REQUIRED -> {
                     body.addView(action(R.string.allow_bluetooth, R.id.authorize_bluetooth) {
@@ -251,6 +283,7 @@ class MainActivity : Activity() {
                 AndroidControllerIo.Availability.UNAVAILABLE -> Unit
             }
         }
+        parentPanel?.update(view.hostState, view.controlIntervalMs)
         nearbyAdapter.update(view.nearby)
     }
 
@@ -276,7 +309,15 @@ class MainActivity : Activity() {
                 }
                 body.addView(list, LinearLayout.LayoutParams(MATCH, MATCH))
             }
-            LinkStatus.CONNECTED -> renderTiltControls()
+            LinkStatus.CONNECTED -> {
+                if (view.mode == ControllerMode.PARENT) {
+                    val panel = ControllerParentPanel(this, session::sendCommand, session::returnToSelection)
+                    parentPanel = panel
+                    body.addView(panel, LinearLayout.LayoutParams(MATCH, MATCH))
+                } else {
+                    renderTiltControls()
+                }
+            }
             LinkStatus.SCAN_FAILED, LinkStatus.CONNECTION_FAILED ->
                 body.addView(action(R.string.retry, R.id.retry_scan, session::retry))
             else -> Unit
@@ -328,7 +369,9 @@ class MainActivity : Activity() {
     }
 
     private fun syncMotion() {
-        if (resumed && availability == AndroidControllerIo.Availability.READY && view.status == LinkStatus.CONNECTED) {
+        if (resumed && availability == AndroidControllerIo.Availability.READY &&
+            view.status == LinkStatus.CONNECTED && view.mode == ControllerMode.PURE
+        ) {
             val available = session.startMotion()
             tiltUnavailable?.visibility = if (available) View.GONE else View.VISIBLE
         } else {

@@ -13,8 +13,7 @@ import org.vrble.protocol.WireProtocol
 class ControllerSessionTest {
     @Test
     fun controlEncodingMatchesSharedWireVectors() {
-        val source = checkNotNull(javaClass.getResourceAsStream("/v1-vectors.json"))
-        val fixture = source.bufferedReader().use { JsonSlurper().parse(it) } as Map<*, *>
+        val fixture = wireVectors()
         assertEquals(WireProtocol.VERSION, fixture["version"])
         val uuids = fixture["uuids"] as Map<*, *>
         assertEquals(WireProtocol.serviceUuid.toString(), uuids["1"])
@@ -32,8 +31,41 @@ class ControllerSessionTest {
                 eventSequence = row["event_sequence"] as Int,
                 event = WireProtocol.Event.entries.first { it.wireValue == row["event_code"] },
             )
-            val expected = (row["hex"] as String).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val expected = wireBytes(row["hex"] as String)
             assertArrayEquals(expected, WireProtocol.encodeControl(input))
+        }
+    }
+
+    @Test
+    fun hostCommandsAndStateMatchSharedWireVectors() {
+        val fixture = wireVectors()
+        val uuids = fixture["uuids"] as Map<*, *>
+        assertEquals(WireProtocol.hostCommandUuid.toString(), uuids["3"])
+        assertEquals(WireProtocol.hostStateUuid.toString(), uuids["4"])
+        for (value in fixture["command"] as List<*>) {
+            val row = value as Map<*, *>
+            val opcode = WireProtocol.HostCommandCode.entries.first { it.wireValue == row["opcode"] }
+            val command = WireProtocol.encodeHostCommand(
+                sequence = row["sequence"] as Int,
+                opcode = opcode,
+                parameter = row["parameter"] as Int,
+                reserved = row["reserved"].toString().toUInt(),
+            )
+            assertArrayEquals(wireBytes(row["hex"] as String), command)
+        }
+        for (value in fixture["state"] as List<*>) {
+            val row = value as Map<*, *>
+            val expected = WireProtocol.HostState(
+                sequence = row["sequence"] as Int,
+                phase = row["phase"] as Int,
+                subject = row["subject"] as Int,
+                mode = row["mode"] as Int,
+                ipdMm = row["ipd_mm"] as Int,
+                distortion = row["distortion"] as Int,
+                countdown = row["countdown"] as Int,
+                flags = row["flags"] as Int,
+            )
+            assertEquals(expected, WireProtocol.decodeHostState(wireBytes(row["hex"] as String)))
         }
     }
 
@@ -427,6 +459,213 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun subscriptionPrecedesTheInitialReadAndNeitherOverlapsControl() {
+        val h = Harness()
+        h.connect(parentSupported = true)
+        assertFalse(h.view.parentAvailable)
+        h.tick(0)
+        h.session.setMode(ControllerMode.PARENT)
+        assertEquals(ControllerMode.PURE, h.view.mode)
+        h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
+        h.session.onHostStateChanged(hostState(sequence = 255, ipd = 64))
+        h.tick(16)
+        assertEquals(listOf("subscribe"), h.io.gattCalls)
+        h.completeSubscription()
+
+        h.tick(16)
+        h.session.onHostCommandWritten(success = true)
+        h.tick(32)
+        assertEquals(listOf("subscribe", "read"), h.io.gattCalls)
+        assertFalse(h.view.parentAvailable)
+        h.completeStateRead(hostState(sequence = 254, ipd = 59))
+
+        assertTrue(h.view.parentAvailable)
+        assertEquals(255, h.view.hostState?.sequence)
+        assertEquals(64, h.view.hostState?.ipdMm)
+        h.session.onHostStateChanged(hostState(sequence = 255, ipd = 59))
+        assertEquals(64, h.view.hostState?.ipdMm)
+        h.session.onHostStateChanged(hostState(sequence = 0, ipd = 70))
+        assertEquals(70, h.view.hostState?.ipdMm)
+        h.session.setMode(ControllerMode.PARENT)
+        h.tick(32)
+        assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 0)), h.io.frames.single())
+    }
+
+    @Test
+    fun malformedStateIsIgnoredAndStateIsClearedWhenTheLinkCloses() {
+        val h = Harness()
+        h.connect(parentSupported = true)
+        h.tick(0)
+        h.completeSubscription()
+        h.tick(16)
+        h.completeStateRead(byteArrayOf(1, 9, 3))
+        assertTrue(h.view.parentAvailable)
+        assertNull(h.view.hostState)
+
+        val valid = hostState(sequence = 9, ipd = 64)
+        val malformed = listOf(0 to 2, 2 to 5, 4 to 3, 5 to 49, 5 to 75, 6 to 3)
+        for ((offset, value) in malformed) {
+            h.session.onHostStateChanged(valid.copyOf().apply { this[offset] = value.toByte() })
+            assertNull(h.view.hostState)
+        }
+        h.session.onHostStateChanged(valid)
+        assertEquals(9, h.view.hostState?.sequence)
+
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.onDisconnected()
+        h.session.onHostStateChanged(hostState(sequence = 10, ipd = 72))
+        assertFalse(h.view.parentAvailable)
+        assertNull(h.view.hostState)
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true)
+        assertEquals(ControllerMode.PURE, h.view.mode)
+        assertFalse(h.view.parentAvailable)
+        h.tick(32)
+        assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+    }
+
+    @Test
+    fun commandsTakePriorityOverLatestTiltAndKeepButtonEventFramesThroughModeSwitches() {
+        val h = Harness()
+        h.connectParent()
+        h.session.updateTilt(TiltInput(300, 600))
+        h.session.press(WireProtocol.Event.CENTER)
+        h.tick(0)
+        assertArrayEquals(
+            WireProtocol.encodeControl(WireProtocol.Control(0, 3, 300, 600, eventSequence = 1, event = WireProtocol.Event.CENTER)),
+            h.io.frames.single(),
+        )
+
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.updateTilt(TiltInput(100, 200))
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_IPD, 74)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_DISTORTION, 2)
+        h.tick(10)
+        assertTrue(h.io.commands.isEmpty())
+        h.complete()
+
+        h.tick(16)
+        assertArrayEquals(wireBytes("0100034a00000000"), h.io.commands.single())
+        h.session.setMode(ControllerMode.PURE)
+        h.session.updateTilt(TiltInput(500, 800))
+        h.tick(32)
+        assertEquals(1, h.io.frames.size)
+        assertEquals(1, h.io.commands.size)
+        h.completeCommand(success = false)
+
+        h.session.updateTilt(TiltInput(700, 900))
+        h.tick(49)
+        assertArrayEquals(h.io.commands.first(), h.io.commands.last())
+        h.completeCommand()
+        h.tick(66)
+        assertArrayEquals(wireBytes("0101040200000000"), h.io.commands.last())
+        h.completeCommand()
+        assertEquals(1, h.io.frames.size)
+
+        h.tick(82)
+        assertArrayEquals(
+            WireProtocol.encodeControl(WireProtocol.Control(1, 3, 700, 900, eventSequence = 1, event = WireProtocol.Event.CENTER)),
+            h.io.frames.last(),
+        )
+        h.complete()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.press(WireProtocol.Event.TOGGLE_PAUSE)
+        repeat(4) { index ->
+            h.tick(83 + index * 16L)
+            assertArrayEquals(
+                WireProtocol.encodeControl(WireProtocol.Control(2 + index, eventSequence = 1, event = WireProtocol.Event.CENTER)),
+                h.io.frames.last(),
+            )
+            h.complete()
+        }
+        assertEquals(16L, h.view.controlIntervalMs)
+        h.tick(147)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(6, eventSequence = 1)), h.io.frames.last())
+    }
+
+    @Test
+    fun parentModeInvalidatesOldSamplesAndPureModeCalibratesFromTheCurrentPose() {
+        val h = Harness()
+        h.io.availableTilt = TiltSource.GRAVITY
+        h.connectParent()
+        assertTrue(h.session.startMotion())
+        val oldSample = checkNotNull(h.io.tiltSample)
+        oldSample(floatArrayOf(0f, 0f, 1f), 90, 0)
+        oldSample(floatArrayOf(0f, 1f, 1f), 90, 1_000_000_000)
+        h.tick(0)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(0, 3, 32_767)), h.io.frames.last())
+
+        h.session.setMode(ControllerMode.PARENT)
+        assertNull(h.io.tiltSample)
+        assertFalse(h.session.startMotion())
+        oldSample(floatArrayOf(0f, -1f, 1f), 90, 2_000_000_000)
+        h.tick(16)
+        assertEquals(1, h.io.frames.size)
+        h.complete()
+        h.tick(32)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(1)), h.io.frames.last())
+        h.complete()
+
+        h.session.setMode(ControllerMode.PURE)
+        assertTrue(h.session.startMotion())
+        val freshSample = checkNotNull(h.io.tiltSample)
+        oldSample(floatArrayOf(0f, 0f, 1f), 90, 3_000_000_000)
+        assertNull(h.tiltInputs.last())
+        freshSample(floatArrayOf(0f, -1f, 1f), 90, 4_000_000_000)
+        assertEquals(TiltInput(0, 0), h.tiltInputs.last())
+        h.tick(33)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(2, 3)), h.io.frames.last())
+    }
+
+    @Test
+    fun returnToSelectionRequiresTheConfirmedAction() {
+        val h = Harness()
+        h.connectParent()
+        h.session.returnToSelection()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.sendCommand(WireProtocol.HostCommandCode.RETURN_TO_SELECTION)
+        h.tick(0)
+        assertTrue(h.io.commands.isEmpty())
+        h.complete()
+
+        h.session.returnToSelection()
+        h.tick(16)
+        assertArrayEquals(wireBytes("0100080000000000"), h.io.commands.single())
+    }
+
+    @Test
+    fun stalledCommandReleasesTheGattAndDoesNotReplayAfterReconnect() {
+        val h = Harness()
+        h.connectParent()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_PAUSE, 1)
+        h.tick(0)
+        h.tick(79)
+        assertEquals(1, h.io.commands.size)
+        h.tick(80)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+        assertEquals(listOf("disconnect", "scan"), h.io.calls.takeLast(2))
+        h.session.onHostCommandWritten(success = true)
+
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true, parentSupported = true)
+        h.tick(81)
+        h.completeSubscription()
+        h.tick(82)
+        h.completeStateRead(hostState(sequence = 0))
+        h.tick(83)
+        assertEquals(1, h.io.commands.size)
+        h.complete()
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_MODE, 2)
+        h.tick(84)
+        assertArrayEquals(wireBytes("0100060200000000"), h.io.commands.last())
+    }
+
+    @Test
     fun publicWireCodecRejectsValuesOutsideTheWireWidth() {
         assertThrows(IllegalArgumentException::class.java) {
             WireProtocol.Control(sequence = 0, steering = 32768)
@@ -441,6 +680,16 @@ class ControllerSessionTest {
 
     private fun advertisement(code: String, version: Int = 1): ByteArray =
         byteArrayOf(version.toByte()) + code.toByteArray(Charsets.US_ASCII)
+
+    private fun wireVectors(): Map<*, *> {
+        val source = checkNotNull(javaClass.getResourceAsStream("/v1-vectors.json"))
+        return source.bufferedReader().use { JsonSlurper().parse(it) } as Map<*, *>
+    }
+
+    private fun wireBytes(hex: String): ByteArray = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private fun hostState(sequence: Int, ipd: Int = 64): ByteArray =
+        byteArrayOf(1, sequence.toByte(), 3, 2, 2, ipd.toByte(), 1, 0, 5, 0, 0, 0)
 
     private fun sequence(frame: ByteArray): Int =
         (frame[2].toInt() and 0xff) or ((frame[3].toInt() and 0xff) shl 8)
@@ -457,23 +706,48 @@ class ControllerSessionTest {
             return session.tick()
         }
 
-        fun connect() {
+        fun connect(parentSupported: Boolean = false) {
             session.start()
             session.onAdvertisement("headset", -70, advertisement("0123"), null)
             session.chooseDevice("headset")
             session.onConnected()
-            session.onServicesDiscovered(true)
+            session.onServicesDiscovered(true, parentSupported)
+        }
+
+        fun connectParent() {
+            connect(parentSupported = true)
+            tick(0)
+            completeSubscription()
+            tick(0)
+            completeStateRead(hostState(sequence = 0))
         }
 
         fun complete(success: Boolean = true) {
             io.writing = false
             session.onControlWritten(success)
         }
+
+        fun completeSubscription() {
+            io.writing = false
+            session.onHostStateSubscribed(success = true)
+        }
+
+        fun completeStateRead(packet: ByteArray) {
+            io.writing = false
+            session.onHostStateRead(success = true, packet = packet)
+        }
+
+        fun completeCommand(success: Boolean = true) {
+            io.writing = false
+            session.onHostCommandWritten(success)
+        }
     }
 
     private class FakeIo(private var remembered: RememberedHeadset?) : ControllerIo {
         val calls = mutableListOf<String>()
         val frames = mutableListOf<ByteArray>()
+        val commands = mutableListOf<ByteArray>()
+        val gattCalls = mutableListOf<String>()
         val tiltAttempts = mutableListOf<TiltSource>()
         var tiltSample: ((FloatArray, Int, Long) -> Unit)? = null
             private set
@@ -499,11 +773,27 @@ class ControllerSessionTest {
         }
         override fun requestHighPriority() { calls.add("priority") }
 
+        override fun subscribeHostState(): Boolean = beginOperation("subscribe")
+
+        override fun readHostState(): Boolean = beginOperation("read")
+
+        override fun writeHostCommand(packet: ByteArray): Boolean {
+            if (!beginOperation("command")) return false
+            commands.add(packet.copyOf())
+            return true
+        }
+
         override fun writeControl(packet: ByteArray): Boolean {
+            if (!beginOperation("control")) return false
+            frames.add(packet.copyOf())
+            return true
+        }
+
+        private fun beginOperation(operation: String): Boolean {
             assertFalse(writing)
             if (rejectWrite) return false
             writing = true
-            frames.add(packet.copyOf())
+            gattCalls.add(operation)
             return true
         }
 

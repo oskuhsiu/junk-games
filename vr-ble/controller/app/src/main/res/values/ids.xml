@@ -12,4 +12,12 @@
     <item name="tilt_indicator" type="id" />
     <item name="reverse_pitch" type="id" />
     <item name="dim_screen" type="id" />
+    <item name="control_mode" type="id" />
+    <item name="parent_mode" type="id" />
+    <item name="parent_panel" type="id" />
+    <item name="parent_phase" type="id" />
+    <item name="parent_packet_interval" type="id" />
+    <item name="parent_start" type="id" />
+    <item name="parent_ipd" type="id" />
+    <item name="parent_return_to_selection" type="id" />
 </resources>

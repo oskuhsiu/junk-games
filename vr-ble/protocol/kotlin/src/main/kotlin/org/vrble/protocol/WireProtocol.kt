@@ -23,6 +23,11 @@ object WireProtocol {
         NONE(0), CENTER(1), TOGGLE_PAUSE(2), RESERVED_HORN(3),
     }
 
+    enum class HostCommandCode(val wireValue: Int) {
+        CENTER(1), SET_PAUSE(2), SET_IPD(3), SET_DISTORTION(4), SET_SUBJECT(5),
+        SET_MODE(6), START(7), RETURN_TO_SELECTION(8), REQUEST_STATE(9),
+    }
+
     data class Control(
         val sequence: Int,
         val flags: Int = 0,
@@ -41,6 +46,17 @@ object WireProtocol {
             require(steering in axis && pitch in axis && throttle in axis && brake in axis) { "Control axes must be signed 16-bit values" }
         }
     }
+
+    data class HostState(
+        val sequence: Int,
+        val phase: Int,
+        val subject: Int,
+        val mode: Int,
+        val ipdMm: Int,
+        val distortion: Int,
+        val countdown: Int,
+        val flags: Int,
+    )
 
     fun installationCode(serviceData: ByteArray?, advertisingName: String?): String? {
         if (serviceData == null) {
@@ -65,4 +81,40 @@ object WireProtocol {
         .put(control.eventSequence.toByte())
         .put(control.event.wireValue.toByte())
         .array()
+
+    fun encodeHostCommand(
+        sequence: Int,
+        opcode: HostCommandCode,
+        parameter: Int = 0,
+        reserved: UInt = 0u,
+    ): ByteArray {
+        require(sequence in 0..0xff && parameter in 0..0xff) { "Host command sequence and parameter must be unsigned bytes" }
+        return ByteBuffer.allocate(HOST_COMMAND_BYTES)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put(VERSION.toByte())
+            .put(sequence.toByte())
+            .put(opcode.wireValue.toByte())
+            .put(parameter.toByte())
+            .putInt(reserved.toInt())
+            .array()
+    }
+
+    fun decodeHostState(packet: ByteArray): HostState? {
+        if (packet.size != HOST_STATE_BYTES || packet[0].toInt() != VERSION) return null
+        val phase = packet[2].toInt() and 0xff
+        val mode = packet[4].toInt() and 0xff
+        val ipdMm = packet[5].toInt() and 0xff
+        val distortion = packet[6].toInt() and 0xff
+        if (phase !in 0..4 || mode !in 0..2 || ipdMm !in 50..74 || distortion !in 0..2) return null
+        return HostState(
+            sequence = packet[1].toInt() and 0xff,
+            phase = phase,
+            subject = packet[3].toInt() and 0xff,
+            mode = mode,
+            ipdMm = ipdMm,
+            distortion = distortion,
+            countdown = packet[7].toInt() and 0xff,
+            flags = packet[8].toInt() and 0xff,
+        )
+    }
 }
