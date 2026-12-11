@@ -8,7 +8,9 @@ signal center_requested
 signal pause_requested
 
 var pairing_code := ""
-var advertising := false
+var advertising: bool:
+	get:
+		return _active and not connected
 var connected := false
 
 var _active := false
@@ -21,7 +23,6 @@ var _axes := Vector2.ZERO
 func start(code: String) -> void:
 	_active = true
 	pairing_code = code
-	advertising = not connected
 
 
 func stop() -> void:
@@ -32,7 +33,6 @@ func stop() -> void:
 func set_connected(value: bool) -> void:
 	var was_connected := connected
 	connected = _active and value
-	advertising = _active and not connected
 	if not connected:
 		_last_sequence = -1
 		_last_event_sequence = -1

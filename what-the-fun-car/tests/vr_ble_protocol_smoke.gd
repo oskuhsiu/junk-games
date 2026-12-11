@@ -3,6 +3,9 @@ extends SceneTree
 const Protocol = preload("res://scripts/vr_ble_protocol.gd")
 const BleHost = preload("res://scripts/vr_ble_host.gd")
 const VECTORS := "res://../vr-ble/protocol/v1-vectors.json"
+const CONTROL_FIELDS := ["flags", "sequence", "throttle", "brake", "buttons", "event_sequence", "event_code"]
+const COMMAND_FIELDS := ["sequence", "opcode", "parameter", "reserved"]
+const STATE_FIELDS := ["sequence", "phase", "subject", "mode", "ipd_mm", "distortion", "countdown", "flags", "reserved"]
 
 var _checks := 0
 var _failures := 0
@@ -31,28 +34,34 @@ func _initialize() -> void:
 			push_error("Expected a nonempty %s array in %s" % [section, path])
 			quit(1)
 			return
-	for row: Dictionary in vectors.control:
-		var wire := String(row.hex).hex_decode()
+	for row: Variant in vectors.control:
+		var wire := _read_vector(row, Protocol.CONTROL_SIZE, CONTROL_FIELDS + ["steering", "pitch"], path)
+		if wire.is_empty():
+			return
 		var control := Protocol.decode_control(wire)
-		_check(_fields(control, row, ["flags", "sequence", "throttle", "brake", "buttons", "event_sequence", "event_code"]), "Control fields " + row.hex)
+		_check(_fields(control, row, CONTROL_FIELDS), "Control fields " + row.hex)
 		if control != null:
 			var axes := Vector2(_normalized(row.steering), _normalized(row.pitch))
 			_check(control.axes.is_equal_approx(axes) and Protocol.encode_control(control) == wire, "Signed control axes and LE round trip")
 		wire[0] = 2
 		_check(Protocol.decode_control(wire) == null, "Unknown Control Input version is ignored")
-	for row: Dictionary in vectors.command:
-		var wire := String(row.hex).hex_decode()
+	for row: Variant in vectors.command:
+		var wire := _read_vector(row, Protocol.COMMAND_SIZE, COMMAND_FIELDS, path)
+		if wire.is_empty():
+			return
 		var command := Protocol.decode_command(wire)
-		_check(_fields(command, row, ["sequence", "opcode", "parameter", "reserved"]) and Protocol.encode_command(command) == wire, "Host Command LE round trip")
+		_check(_fields(command, row, COMMAND_FIELDS) and Protocol.encode_command(command) == wire, "Host Command LE round trip")
 		wire[2] = 0xff
 		_check(Protocol.decode_command(wire) == null, "Unknown command opcode is ignored")
 		wire[2] = int(row.opcode)
 		wire[0] = 2
 		_check(Protocol.decode_command(wire) == null, "Unknown Host Command version is ignored")
-	for row: Dictionary in vectors.state:
-		var wire := String(row.hex).hex_decode()
+	for row: Variant in vectors.state:
+		var wire := _read_vector(row, Protocol.STATE_SIZE, STATE_FIELDS, path)
+		if wire.is_empty():
+			return
 		var state := Protocol.decode_state(wire)
-		_check(_fields(state, row, ["sequence", "phase", "subject", "mode", "ipd_mm", "distortion", "countdown", "flags", "reserved"]) and Protocol.encode_state(state) == wire, "Host State LE round trip")
+		_check(_fields(state, row, STATE_FIELDS) and Protocol.encode_state(state) == wire, "Host State LE round trip")
 		wire[2] = 0xff
 		_check(Protocol.decode_state(wire) == null, "Unknown Host State phase is ignored")
 		wire[2] = int(row.phase)
@@ -65,6 +74,24 @@ func _initialize() -> void:
 	_check_transport()
 	print("VR BLE protocol: %d checks, %d failures" % [_checks, _failures])
 	quit(int(_failures > 0))
+
+
+func _read_vector(row: Variant, size: int, keys: Array, path: String) -> PackedByteArray:
+	var wire := PackedByteArray()
+	if row is Dictionary:
+		var hex: Variant = row.get("hex")
+		if hex is String and hex.length() == size * 2 and hex.is_valid_hex_number():
+			wire = hex.hex_decode()
+		for key: String in keys:
+			var value: Variant = row.get(key)
+			if not (value is int or value is float):
+				wire.clear()
+				break
+	if wire.size() == size:
+		return wire
+	push_error("Expected a %d-byte vector with numeric fields in %s" % [size, path])
+	quit(1)
+	return PackedByteArray()
 
 
 func _check_transport() -> void:

@@ -33,7 +33,7 @@ class ControlInput:
 
 class HostCommand:
 	var sequence := 0
-	var opcode := 0
+	var opcode := CommandCode.CENTER
 	var parameter := 0
 	var reserved := 0
 
@@ -92,7 +92,7 @@ static func decode_command(packet: PackedByteArray) -> HostCommand:
 		return null
 	var command := HostCommand.new()
 	command.sequence = packet[1]
-	command.opcode = packet[2]
+	command.opcode = packet[2] as CommandCode
 	command.parameter = packet[3]
 	command.reserved = packet.decode_u32(4)
 	return command
