@@ -37,7 +37,7 @@ signal railway_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
 signal flight_garage_requested
-signal vr_flight_requested(head_controlled: bool)
+signal vr_flight_requested(bird_species: int, head_controlled: bool)
 signal vr_garage_requested
 signal events_requested
 signal course_previous_requested
@@ -388,6 +388,7 @@ var _vr_button: Button
 var _vr_launch: Button
 var _vr_resume: Button
 var _vr_pause_button: Button
+var _vr_bird_species := -1
 var _vr_head_controlled := false
 var _events_flight_map := Destination.PORT_ALDER
 var selected_flight_map := Destination.PORT_ALDER
@@ -1346,17 +1347,25 @@ func _build_vr_menu() -> void:
 	_label(selection, "PORT ALDER", Rect2(36, 154, 400, 35), 28, INK, true)
 	_label(selection, "VR FLIGHT", Rect2(32, 188, 406, 94), 75, INK, true)
 	_rule(selection, 292, INK)
-	_label(selection, "BIPLANE", Rect2(36, 337, 400, 54), 44, INK, true)
+	var subjects := ButtonGroup.new()
+	var names := ["Biplane"] + BirdVisual.NAMES
+	for index in names.size():
+		var subject: String = names[index]
+		var rect := Rect2(35 + (index % 2) * 206, 315 + floori(index * 0.5) * 58, 196, 50)
+		var choice := _choice_button(selection, subject.to_upper(), rect, 28, func() -> void: _vr_bird_species = index - 1)
+		choice.name = subject
+		choice.button_group = subjects
+		choice.set_pressed_no_signal(index == 0)
 	var modes := ButtonGroup.new()
 	for index in 2:
 		var caption := "SIGHTSEEING" if index == 0 else "HEAD STEERING"
-		var choice := _choice_button(selection, caption, Rect2(35 + index * 206, 410, 196, 52), 24, func() -> void: _vr_head_controlled = index == 1)
+		var choice := _choice_button(selection, caption, Rect2(35 + index * 206, 456, 196, 52), 24, func() -> void: _vr_head_controlled = index == 1)
 		choice.name = "Sightseeing" if index == 0 else "HeadSteering"
 		choice.button_group = modes
 		choice.set_pressed_no_signal(index == 0)
-	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 488, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_head_controlled))
+	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 544, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_bird_species, _vr_head_controlled))
 	_vr_launch.name = "StartFlight"
-	_button(selection, "GARAGE", Rect2(35, 570, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
+	_button(selection, "GARAGE", Rect2(35, 632, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
 
 	var paused := _page("vr_pause")
 	paused.name = "VRPause"

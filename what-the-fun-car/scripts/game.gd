@@ -1359,7 +1359,7 @@ func _leave_flight() -> void:
 	_return_to_garage()
 
 
-func enter_vr_flight(head_controlled: bool) -> void:
+func enter_vr_flight(bird_species: int, head_controlled: bool) -> void:
 	if _started or railway != null or city_rail != null or flight != null or vr_flight != null:
 		return
 	_set_road_active(false)
@@ -1373,6 +1373,7 @@ func enter_vr_flight(head_controlled: bool) -> void:
 	_add_vr_lighting()
 	vr_flight = VrFlight.new()
 	vr_flight.name = "VRFlight"
+	vr_flight.bird_species = bird_species
 	vr_flight.head_controlled = head_controlled
 	vr_flight.paused = true
 	_vr_stereo.flight_viewport.add_child(vr_flight)

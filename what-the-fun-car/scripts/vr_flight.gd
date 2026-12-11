@@ -1,11 +1,15 @@
 extends Node3D
 
 const Airplane = preload("res://scripts/airplane_visual.gd")
+const Bird = preload("res://assets/birds/bird_visual.gd")
 const Island = preload("res://scripts/port_alder.gd")
 const TOUR_HEIGHT := 84.0
-const TOUR_SPEED := 23.0
+const BIPLANE_SPEED := 23.0
+const BIRD_SPEED := 15.0
+const BIRD_WINGSPAN := 3.6
 const COCKPIT := Vector3(0.0, 1.45, 0.48)
 const COCKPIT_WING_LIFT := 0.84
+const BIRD_SEATS := [Vector3(0.0, 0.49, 0.62), Vector3(0.0, 0.80, 0.90), Vector3(0.0, 0.60, 0.82)]
 const TOUR_POINTS := [
 	Vector2(-32.0, -185.0), Vector2(-253.0, -282.0), Vector2(-351.0, -10.0),
 	Vector2(-204.0, 218.0), Vector2(176.0, 202.0), Vector2(327.0, -80.0),
@@ -29,10 +33,13 @@ const CLEARANCE_PROBE_START := 200.0
 const CLEARANCE_PROBE_DROP := 205.0
 
 var head_angles := Vector3.ZERO
+var bird_species := -1
 var head_controlled := false
 var paused := false
 
-var _airplane: Airplane
+var _subject: Node3D
+var _seat := COCKPIT
+var _cruise_speed := BIPLANE_SPEED
 var _location: Vector3
 var _previous_location: Vector3
 var _heading := 0.0
@@ -60,15 +67,26 @@ func _ready() -> void:
 	_previous_location = _location
 	_render_location = _location
 
-	_airplane = Airplane.new()
-	_airplane.kind = Airplane.Kind.BIPLANE
-	_airplane.biplane_upper_wing_lift = COCKPIT_WING_LIFT
-	_airplane.name = "Biplane"
-	_airplane.position = _location
-	add_child(_airplane)
+	if bird_species >= 0:
+		var bird := Bird.new()
+		bird.species = bird_species as Bird.Species
+		bird.name = Bird.NAMES[bird.species]
+		add_child(bird)
+		bird.scale = Vector3.ONE * (BIRD_WINGSPAN / bird.wingspan)
+		_subject = bird
+		_seat = BIRD_SEATS[bird.species]
+		_cruise_speed = BIRD_SPEED
+	else:
+		var airplane := Airplane.new()
+		airplane.kind = Airplane.Kind.BIPLANE
+		airplane.biplane_upper_wing_lift = COCKPIT_WING_LIFT
+		airplane.name = "Biplane"
+		add_child(airplane)
+		_subject = airplane
+	_subject.position = _location
 
 	var clearance := CylinderShape3D.new()
-	clearance.radius = TOUR_SPEED * CLEARANCE_LOOKAHEAD + 6.0
+	clearance.radius = _cruise_speed * CLEARANCE_LOOKAHEAD + AIRFRAME_MARGIN
 	clearance.height = 0.5
 	_clearance_query.shape = clearance
 	_clearance_query.motion = Vector3.DOWN * CLEARANCE_PROBE_DROP
@@ -76,7 +94,7 @@ func _ready() -> void:
 
 func eye_pose() -> Transform3D:
 	var body_heading := Basis(Vector3.UP, _render_heading)
-	return Transform3D(body_heading * Basis.from_euler(head_angles), _render_location + body_heading * COCKPIT)
+	return Transform3D(body_heading * Basis.from_euler(head_angles), _render_location + body_heading * _seat)
 
 
 func _physics_process(delta: float) -> void:
@@ -114,7 +132,7 @@ func _physics_process(delta: float) -> void:
 	climb = minf(ceiling_climb, lerpf(climb, MAX_CLIMB, lift))
 	_vertical_speed = move_toward(_vertical_speed, climb, VERTICAL_ACCELERATION * delta)
 	var forward := -Basis(Vector3.UP, _heading).z
-	var speed := TOUR_SPEED
+	var speed := _cruise_speed
 	if edge_distance < EDGE_SLOW_DISTANCE:
 		var ahead_x := far_edges.x if forward.x >= 0.0 else near_edges.x
 		var ahead_z := far_edges.y if forward.z >= 0.0 else near_edges.y
@@ -145,6 +163,9 @@ func _process(delta: float) -> void:
 	var fraction := Engine.get_physics_interpolation_fraction()
 	_render_location = _previous_location.lerp(_location, fraction)
 	_render_heading = lerp_angle(_previous_heading, _heading, fraction)
-	_airplane.position = _render_location
-	_airplane.rotation = Vector3(_vertical_speed * 0.015, _render_heading, _turn_rate / MAX_TURN * deg_to_rad(8.0))
-	_airplane.advance_propeller(delta)
+	_subject.position = _render_location
+	_subject.rotation = Vector3(_vertical_speed * 0.015, _render_heading, _turn_rate / MAX_TURN * deg_to_rad(8.0))
+	if _subject is Bird:
+		(_subject as Bird).advance_flight(delta, 0.34 + maxf(0.0, _vertical_speed / MAX_CLIMB) * 0.14)
+	else:
+		(_subject as Airplane).advance_propeller(delta)
