@@ -11,6 +11,8 @@ var flight_viewport: SubViewport
 
 var _viewports: Array[SubViewport] = []
 var _cameras: Array[Camera3D] = []
+var _countdowns: Array[Label] = []
+var _countdown := 0
 
 
 func _ready() -> void:
@@ -46,6 +48,20 @@ func _ready() -> void:
 		display.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		display.set_anchor(SIDE_LEFT, index * 0.5, true)
 		display.set_anchor(SIDE_RIGHT, (index + 1) * 0.5, true)
+
+		var countdown := Label.new()
+		countdown.name = "CenterCountdown"
+		countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		countdown.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		countdown.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		countdown.add_theme_font_override("font", AppLocale.title_font())
+		countdown.add_theme_font_size_override("font_size", 54)
+		countdown.add_theme_constant_override("outline_size", 10)
+		countdown.add_theme_color_override("font_outline_color", Color("152d35"))
+		countdown.hide()
+		display.add_child(countdown)
+		countdown.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_countdowns.append(countdown)
 	resized.connect(_resize_eyes)
 	_resize_eyes()
 
@@ -54,6 +70,15 @@ func set_eye_pose(pose: Transform3D) -> void:
 	for index in _cameras.size():
 		var offset := (index - 0.5) * EYE_SEPARATION
 		_cameras[index].global_transform = pose.translated_local(Vector3(offset, 0.0, 0.0))
+
+
+func set_countdown(seconds: int) -> void:
+	if _countdown == seconds:
+		return
+	_countdown = seconds
+	for countdown in _countdowns:
+		countdown.text = str(seconds)
+		countdown.visible = seconds > 0
 
 
 func _resize_eyes() -> void:

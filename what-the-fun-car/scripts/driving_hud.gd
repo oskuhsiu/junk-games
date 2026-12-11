@@ -37,7 +37,7 @@ signal railway_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
 signal flight_garage_requested
-signal vr_flight_requested
+signal vr_flight_requested(head_controlled: bool)
 signal vr_garage_requested
 signal events_requested
 signal course_previous_requested
@@ -388,6 +388,7 @@ var _vr_button: Button
 var _vr_launch: Button
 var _vr_resume: Button
 var _vr_pause_button: Button
+var _vr_head_controlled := false
 var _events_flight_map := Destination.PORT_ALDER
 var selected_flight_map := Destination.PORT_ALDER
 var _overlay: Control
@@ -990,13 +991,8 @@ func _build_overlay() -> void:
 	for index in FLIGHT_MAPS.size():
 		var map := FLIGHT_MAPS[index]
 		var map_name: String = FREE_DRIVE_MAP_NAMES[map]
-		var choice := _button(flight_select, map_name.to_upper(), Rect2(35 + 137 * index, 292, 128, 45), Color("dfd3b5"), INK, 22, _choose_flight_map.bind(map))
+		var choice := _choice_button(flight_select, map_name.to_upper(), Rect2(35 + 137 * index, 292, 128, 45), 22, _choose_flight_map.bind(map))
 		choice.name = "FlightMap" + map_name.replace(" ", "")
-		choice.toggle_mode = true
-		choice.add_theme_stylebox_override("pressed", _style(INK))
-		choice.add_theme_stylebox_override("hover_pressed", _style(INK.lightened(0.11)))
-		choice.add_theme_color_override("font_pressed_color", GOLD)
-		choice.add_theme_color_override("font_hover_pressed_color", GOLD)
 		_flight_map_buttons.append(choice)
 	_vehicle_flight_button = _button(flight_select, "", Rect2(35, 355, 402, 58), GOLD, INK, 36, flight_requested.emit)
 	_vehicle_flight_button.name = "VehicleFlight"
@@ -1351,8 +1347,14 @@ func _build_vr_menu() -> void:
 	_label(selection, "VR FLIGHT", Rect2(32, 188, 406, 94), 75, INK, true)
 	_rule(selection, 292, INK)
 	_label(selection, "BIPLANE", Rect2(36, 337, 400, 54), 44, INK, true)
-	_label(selection, "SIGHTSEEING", Rect2(36, 400, 400, 46), 32, INK, true)
-	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 488, 402, 64), CORAL, CREAM, 35, vr_flight_requested.emit)
+	var modes := ButtonGroup.new()
+	for index in 2:
+		var caption := "SIGHTSEEING" if index == 0 else "HEAD STEERING"
+		var choice := _choice_button(selection, caption, Rect2(35 + index * 206, 410, 196, 52), 24, func() -> void: _vr_head_controlled = index == 1)
+		choice.name = "Sightseeing" if index == 0 else "HeadSteering"
+		choice.button_group = modes
+		choice.set_pressed_no_signal(index == 0)
+	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 488, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_head_controlled))
 	_vr_launch.name = "StartFlight"
 	_button(selection, "GARAGE", Rect2(35, 570, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
 
@@ -1457,6 +1459,19 @@ func _button(parent: Control, caption: String, rect: Rect2, background: Color, f
 	_touch_actions[button] = action.unbind(1)
 	parent.add_child(button)
 	return button
+
+func _choice_button(parent: Control, caption: String, rect: Rect2, font_size: int, action: Callable) -> Button:
+	var choice := _button(parent, caption, rect, Color("dfd3b5"), INK, font_size, action)
+	choice.toggle_mode = true
+	choice.add_theme_stylebox_override("pressed", _style(INK))
+	choice.add_theme_stylebox_override("hover_pressed", _style(INK.lightened(0.11)))
+	choice.add_theme_color_override("font_pressed_color", GOLD)
+	choice.add_theme_color_override("font_hover_pressed_color", GOLD)
+	_touch_actions[choice] = func(_point: Vector2) -> void:
+		if choice.button_group != null:
+			choice.button_pressed = true
+		action.call()
+	return choice
 
 func _pedal(accelerator: bool) -> TouchScreenButton:
 	var pedal := TouchScreenButton.new()

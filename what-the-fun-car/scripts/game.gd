@@ -53,6 +53,7 @@ const Flight = preload("res://scripts/airplane_flight.gd")
 const VrFlight = preload("res://scripts/vr_flight.gd")
 const VrStereo = preload("res://scripts/vr_stereo.gd")
 const VrHeadTracking = preload("res://scripts/vr_head_tracking.gd")
+const VR_CENTER_SECONDS := 3.0
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const TOUR_SKY := preload("res://assets/tour_sky.gdshader")
 const ALDER_AMBIENT_COLOR := Color("c9e4f4")
@@ -161,6 +162,7 @@ var flight: Flight
 var vr_flight: VrFlight
 var _vr_stereo: VrStereo
 var _vr_tracking: VrHeadTracking
+var _vr_center_remaining := 0.0
 var car: ArcadeCar
 var camera: Camera3D
 var controls := MotionControls.new()
@@ -1357,13 +1359,12 @@ func _leave_flight() -> void:
 	_return_to_garage()
 
 
-func enter_vr_flight() -> void:
+func enter_vr_flight(head_controlled: bool) -> void:
 	if _started or railway != null or city_rail != null or flight != null or vr_flight != null:
 		return
 	_set_road_active(false)
 	hud.set_driving_enabled(false)
 	hud.set_opposite_bottom(false)
-	hud.show_overlay("vr_flight")
 	get_viewport().disable_3d = true
 	_vr_tracking = VrHeadTracking.new()
 	_vr_stereo = VrStereo.new()
@@ -1372,8 +1373,11 @@ func enter_vr_flight() -> void:
 	_add_vr_lighting()
 	vr_flight = VrFlight.new()
 	vr_flight.name = "VRFlight"
+	vr_flight.head_controlled = head_controlled
+	vr_flight.paused = true
 	_vr_stereo.flight_viewport.add_child(vr_flight)
 	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+	_begin_vr_countdown()
 
 
 func _add_vr_lighting() -> void:
@@ -1394,18 +1398,37 @@ func _add_vr_lighting() -> void:
 
 
 func _update_vr_flight(delta: float) -> void:
-	if not vr_flight.paused:
+	if not _vr_menu_open():
 		_vr_tracking.update(delta)
+		if _vr_center_remaining > 0.0:
+			_vr_center_remaining = maxf(0.0, _vr_center_remaining - delta)
+			if _vr_center_remaining == 0.0:
+				_vr_tracking.recenter()
+				vr_flight.paused = false
+			_vr_stereo.set_countdown(ceili(_vr_center_remaining))
 		vr_flight.head_angles = _vr_tracking.angles
 		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
 	audio.score.update_score(&"paused" if vr_flight.paused else &"drive", 0.16, delta)
 
 
 func _toggle_vr_pause() -> void:
-	vr_flight.paused = not vr_flight.paused
-	if vr_flight.paused:
-		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
-	hud.show_overlay("vr_pause" if vr_flight.paused else "vr_flight")
+	if _vr_menu_open():
+		_begin_vr_countdown()
+		return
+	vr_flight.paused = true
+	_vr_center_remaining = 0.0
+	_vr_stereo.set_countdown(0)
+	hud.show_overlay("vr_pause")
+
+
+func _begin_vr_countdown() -> void:
+	_vr_center_remaining = VR_CENTER_SECONDS
+	_vr_stereo.set_countdown(ceili(_vr_center_remaining))
+	hud.show_overlay("vr_flight")
+
+
+func _vr_menu_open() -> bool:
+	return vr_flight.paused and _vr_center_remaining == 0.0
 
 
 func _leave_vr_flight() -> void:
@@ -1414,6 +1437,7 @@ func _leave_vr_flight() -> void:
 	_vr_stereo = null
 	vr_flight = null
 	_vr_tracking = null
+	_vr_center_remaining = 0.0
 	get_viewport().disable_3d = false
 	_return_to_garage()
 
@@ -2872,7 +2896,7 @@ func _uses_road_gamepad() -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if vr_flight != null and not vr_flight.paused and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+	if vr_flight != null and not _vr_menu_open() and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		_vr_tracking.look_delta(event.relative)
 		get_viewport().set_input_as_handled()
 		return
@@ -2893,8 +2917,9 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_APPLICATION_FOCUS_OUT and what != NOTIFICATION_APPLICATION_PAUSED:
 		return
 	controls.clear_gamepad()
-	if vr_flight != null and not vr_flight.paused:
-		_toggle_vr_pause()
+	if vr_flight != null:
+		if not _vr_menu_open():
+			_toggle_vr_pause()
 		return
 	if city_rail == null and running and (track is PortAlder or event_index in [0, REVERSE_TRIAL, THREE_LAP, RAIL_CROSSING, FOG_TRIAL]):
 		toggle_pause()
@@ -2904,9 +2929,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if vr_flight != null:
-		if event.physical_keycode in [KEY_ESCAPE, KEY_P]:
-			_toggle_vr_pause()
-			get_viewport().set_input_as_handled()
+		match event.physical_keycode:
+			KEY_ESCAPE, KEY_P: _toggle_vr_pause()
+			KEY_T: _vr_tracking.recenter()
+			_: return
+		get_viewport().set_input_as_handled()
 		return
 	if _replay_subject != null:
 		if event.physical_keycode == KEY_ESCAPE:

@@ -24,9 +24,9 @@ On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **�
 
 ### VR flight
 
-Choose **VR Flight** in the Garage and start the **Biplane** sightseeing flight over Port Alder.
+Choose **VR Flight** in the Garage to fly the **Biplane** over Port Alder. In **Sightseeing**, the plane follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. Look straight ahead during the three-second countdown when starting or resuming to set your neutral view.
 
-On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Click **Pause** or press **P / Esc**, then resume from your current position or return to the Garage.
+On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. Click **Pause** or press **P / Esc**, then resume from your current position or return to the Garage.
 
 ### Railway
 

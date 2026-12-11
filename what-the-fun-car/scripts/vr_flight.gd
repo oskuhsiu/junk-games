@@ -13,8 +13,21 @@ const TOUR_POINTS := [
 ]
 const MAX_TURN := deg_to_rad(13.0)
 const TURN_ACCELERATION := deg_to_rad(8.0)
+const HEAD_DEAD_ZONE := deg_to_rad(7.0)
+const HEAD_FULL_INPUT := deg_to_rad(34.0)
+const MAX_CLIMB := 5.0
+const MAX_DESCENT := 3.0
+const VERTICAL_ACCELERATION := 2.8
+const CEILING := 172.0
+const EDGE_NOTICE_DISTANCE := 225.0
+const EDGE_TURN_DISTANCE := 160.0
+const CLEARANCE_LOOKAHEAD := 6.25
+const CLEARANCE_UPDATE_INTERVAL := 0.16
+const CLEARANCE_PROBE_START := 200.0
+const CLEARANCE_PROBE_DROP := 205.0
 
 var head_angles := Vector3.ZERO
+var head_controlled := false
 var paused := false
 
 var _airplane: Airplane
@@ -25,7 +38,12 @@ var _previous_heading := 0.0
 var _render_location: Vector3
 var _render_heading := 0.0
 var _turn_rate := 0.0
+var _vertical_speed := 0.0
 var _waypoint := 0
+var _airspace: Rect2
+var _clearance_query := PhysicsShapeQueryParameters3D.new()
+var _clearance_update_remaining := 0.0
+var _surface_ahead := 0.0
 
 
 func _ready() -> void:
@@ -34,6 +52,7 @@ func _ready() -> void:
 	island.name = "PortAlder"
 	island.for_flight = true
 	add_child(island)
+	_airspace = island.flight_bounds()
 	_location = island.flight_start_position()
 	_location.y = TOUR_HEIGHT
 	_previous_location = _location
@@ -45,6 +64,12 @@ func _ready() -> void:
 	_airplane.name = "Biplane"
 	_airplane.position = _location
 	add_child(_airplane)
+
+	var clearance := CylinderShape3D.new()
+	clearance.radius = TOUR_SPEED * CLEARANCE_LOOKAHEAD + 6.0
+	clearance.height = 0.5
+	_clearance_query.shape = clearance
+	_clearance_query.motion = Vector3.DOWN * CLEARANCE_PROBE_DROP
 
 
 func eye_pose() -> Transform3D:
@@ -58,13 +83,50 @@ func _physics_process(delta: float) -> void:
 	_previous_location = _location
 	_previous_heading = _heading
 	var point := Vector2(_location.x, _location.z)
-	if point.distance_to(TOUR_POINTS[_waypoint]) < 95.0:
-		_waypoint = (_waypoint + 1) % TOUR_POINTS.size()
-	var target: Vector2 = TOUR_POINTS[_waypoint] - point
-	var turn := clampf(angle_difference(_heading, atan2(-target.x, -target.y)) * 0.5, -MAX_TURN, MAX_TURN)
+	var turn: float
+	var climb: float
+	if head_controlled:
+		turn = _head_axis(head_angles.y) * MAX_TURN
+		var pitch := _head_axis(head_angles.x)
+		climb = pitch * (MAX_CLIMB if pitch > 0.0 else MAX_DESCENT)
+	else:
+		if point.distance_to(TOUR_POINTS[_waypoint]) < 95.0:
+			_waypoint = (_waypoint + 1) % TOUR_POINTS.size()
+		var target: Vector2 = TOUR_POINTS[_waypoint] - point
+		turn = clampf(angle_difference(_heading, atan2(-target.x, -target.y)) * 0.5, -MAX_TURN, MAX_TURN)
+		climb = clampf((TOUR_HEIGHT - _location.y) * 0.18, -MAX_DESCENT, MAX_CLIMB)
+	var near_edges := point - _airspace.position
+	var far_edges := _airspace.end - point
+	var edge_distance := minf(minf(near_edges.x, near_edges.y), minf(far_edges.x, far_edges.y))
+	if edge_distance < EDGE_NOTICE_DISTANCE:
+		var toward_center := point - _airspace.get_center()
+		var inward := angle_difference(_heading, atan2(toward_center.x, toward_center.y))
+		if absf(inward) > deg_to_rad(165.0):
+			inward = -PI if _turn_rate < 0.0 else PI
+		var boundary_turn := clampf(inward * 0.5, -MAX_TURN, MAX_TURN)
+		turn = lerpf(boundary_turn, turn, smoothstep(EDGE_TURN_DISTANCE, EDGE_NOTICE_DISTANCE, edge_distance))
 	_turn_rate = move_toward(_turn_rate, turn, TURN_ACCELERATION * delta)
 	_heading = wrapf(_heading + _turn_rate * delta, -PI, PI)
-	_location -= Basis(Vector3.UP, _heading).z * TOUR_SPEED * delta
+	var ceiling_climb := maxf(0.0, (CEILING - _location.y) * 0.25)
+	var lift := 1.0 - smoothstep(9.0, 26.0, _location.y - _surface_height(delta))
+	climb = minf(ceiling_climb, lerpf(climb, MAX_CLIMB, lift))
+	_vertical_speed = move_toward(_vertical_speed, climb, VERTICAL_ACCELERATION * delta)
+	_location += (-Basis(Vector3.UP, _heading).z * TOUR_SPEED + Vector3.UP * _vertical_speed) * delta
+
+
+func _head_axis(angle: float) -> float:
+	return signf(angle) * smoothstep(HEAD_DEAD_ZONE, HEAD_FULL_INPUT, absf(angle))
+
+
+func _surface_height(delta: float) -> float:
+	_clearance_update_remaining -= delta
+	if _clearance_update_remaining <= 0.0:
+		_clearance_update_remaining = CLEARANCE_UPDATE_INTERVAL
+		var origin := Vector3(_location.x, CLEARANCE_PROBE_START, _location.z)
+		_clearance_query.transform = Transform3D(Basis.IDENTITY, origin)
+		var sweep := get_world_3d().direct_space_state.cast_motion(_clearance_query)
+		_surface_ahead = maxf(0.0, CLEARANCE_PROBE_START - CLEARANCE_PROBE_DROP * sweep[0] - 0.25)
+	return _surface_ahead
 
 
 func _process(delta: float) -> void:
@@ -74,5 +136,5 @@ func _process(delta: float) -> void:
 	_render_location = _previous_location.lerp(_location, fraction)
 	_render_heading = lerp_angle(_previous_heading, _heading, fraction)
 	_airplane.position = _render_location
-	_airplane.rotation = Vector3(0.0, _render_heading, _turn_rate / MAX_TURN * deg_to_rad(8.0))
+	_airplane.rotation = Vector3(_vertical_speed * 0.015, _render_heading, _turn_rate / MAX_TURN * deg_to_rad(8.0))
 	_airplane.advance_propeller(delta)

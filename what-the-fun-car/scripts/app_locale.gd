@@ -60,6 +60,7 @@ const EXACT_ZH := {
 	"VR FLIGHT": "VR 飛行",
 	"BIPLANE": "雙翼機",
 	"SIGHTSEEING": "觀光巡航",
+	"HEAD STEERING": "頭控飛行",
 	"START FLIGHT": "開始飛行",
 	"RAILWAY": "鐵路模式",
 	"METRO": "地鐵",
