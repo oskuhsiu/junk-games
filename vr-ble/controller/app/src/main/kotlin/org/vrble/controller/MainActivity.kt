@@ -190,7 +190,7 @@ class MainActivity : Activity() {
         if (!::body.isInitialized) return
         val ready = availability == AndroidControllerIo.Availability.READY
         changeDevice.visibility = if (ready &&
-            (view.status == LinkStatus.CONNECTED || io.rememberedAddress() != null)
+            (view.status == LinkStatus.CONNECTED || io.rememberedHeadset() != null)
         ) View.VISIBLE else View.GONE
         when (availability) {
             AndroidControllerIo.Availability.UNAVAILABLE -> statusView.setText(R.string.bluetooth_unavailable)

@@ -5,6 +5,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.vrble.protocol.WireProtocol
@@ -55,9 +56,10 @@ class ControllerSessionTest {
 
     @Test
     fun rememberedHeadsetReconnectsThroughServiceDiscoveryAndPriority() {
-        val h = Harness(rememberedAddress = "saved")
+        val h = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
         h.session.start()
         h.session.onAdvertisement("louder", -17, advertisement("E3E3"), null)
+        h.session.onAdvertisement("saved", -71, advertisement("AB07"), null)
         assertEquals(LinkStatus.SCANNING, h.view.status)
         h.session.onAdvertisement("saved", -73, advertisement("AB01"), null)
         assertEquals(LinkStatus.CONNECTING, h.view.status)
@@ -78,9 +80,31 @@ class ControllerSessionTest {
         assertEquals(2, h.io.calls.count { it == "priority" })
         assertEquals(LinkStatus.CONNECTED, h.view.status)
         h.session.changeDevice()
-        assertNull(h.io.rememberedAddress())
+        assertNull(h.io.rememberedHeadset())
         h.session.onAdvertisement("saved", -50, advertisement("AB01"), null)
         assertEquals(LinkStatus.SCANNING, h.view.status)
+    }
+
+    @Test
+    fun rememberedInstallationReconnectsAfterAnAddressChangeWithoutChoosingAnAmbiguousCode() {
+        val h = Harness()
+        h.connect()
+        h.session.onDisconnected()
+        h.session.onAdvertisement("private-a", -60, advertisement("0123"), null)
+        h.session.tick(0)
+        h.session.onAdvertisement("private-b", -40, advertisement("0123"), null)
+        h.session.tick(500)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+        h.session.onAdvertisement("headset", -80, advertisement("0123"), null)
+        assertEquals("headset", h.view.selected?.address)
+
+        h.session.onConnected()
+        h.session.onServicesDiscovered(true)
+        h.session.onDisconnected()
+        h.session.onAdvertisement("private-c", -50, advertisement("0123"), null)
+        h.session.tick(600)
+        h.session.tick(1100)
+        assertEquals("private-c", h.view.selected?.address)
     }
 
     @Test
@@ -93,7 +117,7 @@ class ControllerSessionTest {
         h.session.onServicesDiscovered(false)
         h.session.tick(0)
         assertEquals(LinkStatus.CONNECTION_FAILED, h.view.status)
-        assertNull(h.io.rememberedAddress())
+        assertNull(h.io.rememberedHeadset())
         assertTrue(h.io.frames.isEmpty())
         assertFalse(h.io.calls.contains("priority"))
     }
@@ -181,14 +205,47 @@ class ControllerSessionTest {
         assertEquals(0, h.io.frames.last()[15].toInt())
     }
 
+    @Test
+    fun repeatedWriteRejectionsAndFailuresReconnectInsteadOfDisplayingADeadLink() {
+        val rejected = Harness()
+        rejected.connect()
+        rejected.io.rejectWrite = true
+        for (now in 0L..80L step 16) rejected.session.tick(now)
+        assertEquals(LinkStatus.SCANNING, rejected.view.status)
+        assertTrue(rejected.io.frames.isEmpty())
+
+        val failed = Harness()
+        failed.connect()
+        for (now in 0L..64L step 16) {
+            failed.session.tick(now)
+            failed.complete(success = false)
+        }
+        assertEquals(5, failed.io.frames.size)
+        failed.session.tick(80)
+        assertEquals(LinkStatus.SCANNING, failed.view.status)
+    }
+
+    @Test
+    fun publicWireCodecRejectsValuesOutsideTheWireWidth() {
+        assertThrows(IllegalArgumentException::class.java) {
+            WireProtocol.Control(sequence = 0, steering = 32768)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WireProtocol.Control(sequence = 65536)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WireProtocol.Control(sequence = 1, eventSequence = -1)
+        }
+    }
+
     private fun advertisement(code: String, version: Int = 1): ByteArray =
         byteArrayOf(version.toByte()) + code.toByteArray(Charsets.US_ASCII)
 
     private fun sequence(frame: ByteArray): Int =
         (frame[2].toInt() and 0xff) or ((frame[3].toInt() and 0xff) shl 8)
 
-    private inner class Harness(rememberedAddress: String? = null) {
-        val io = FakeIo(rememberedAddress)
+    private inner class Harness(rememberedHeadset: RememberedHeadset? = null) {
+        val io = FakeIo(rememberedHeadset)
         var view = ControllerView(LinkStatus.STOPPED, null, emptyList())
         val session = ControllerSession(io) { view = it }
 
@@ -206,7 +263,7 @@ class ControllerSessionTest {
         }
     }
 
-    private class FakeIo(private var remembered: String?) : ControllerIo {
+    private class FakeIo(private var remembered: RememberedHeadset?) : ControllerIo {
         val calls = mutableListOf<String>()
         val frames = mutableListOf<ByteArray>()
         var writing = false
@@ -230,10 +287,10 @@ class ControllerSessionTest {
             return true
         }
 
-        override fun rememberedAddress(): String? = remembered
-        override fun remember(address: String?) {
-            remembered = address
-            calls.add("remember:$address")
+        override fun rememberedHeadset(): RememberedHeadset? = remembered
+        override fun remember(headset: RememberedHeadset?) {
+            remembered = headset
+            calls.add("remember:${headset?.address}")
         }
 
         fun connectionCalls(): List<String> = calls.filter { it !in setOf("scan", "stopScan", "disconnect") }

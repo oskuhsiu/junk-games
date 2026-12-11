@@ -189,10 +189,17 @@ internal class AndroidControllerIo(
         }
     }
 
-    override fun rememberedAddress(): String? = preferences.getString("headset", null)
+    override fun rememberedHeadset(): RememberedHeadset? {
+        val address = preferences.getString("headset_address", null) ?: return null
+        val code = preferences.getString("headset_code", null) ?: return null
+        return RememberedHeadset(address, code)
+    }
 
-    override fun remember(address: String?) {
-        preferences.edit().putString("headset", address).apply()
+    override fun remember(headset: RememberedHeadset?) {
+        preferences.edit()
+            .putString("headset_address", headset?.address)
+            .putString("headset_code", headset?.code)
+            .apply()
     }
 
     private inline fun <T> withRadio(unavailable: T, operation: () -> T): T =

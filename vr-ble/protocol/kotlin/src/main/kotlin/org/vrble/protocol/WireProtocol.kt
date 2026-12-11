@@ -27,7 +27,14 @@ object WireProtocol {
         val buttons: Int = 0,
         val eventSequence: Int = 0,
         val event: Event = Event.NONE,
-    )
+    ) {
+        init {
+            require(sequence in 0..0xffff && buttons in 0..0xffff) { "Control sequence and buttons must be unsigned 16-bit values" }
+            require(flags in 0..0xff && eventSequence in 0..0xff) { "Control flags and event sequence must be unsigned bytes" }
+            val axis = Short.MIN_VALUE.toInt()..Short.MAX_VALUE.toInt()
+            require(steering in axis && pitch in axis && throttle in axis && brake in axis) { "Control axes must be signed 16-bit values" }
+        }
+    }
 
     fun installationCode(serviceData: ByteArray?, advertisingName: String?): String? {
         if (serviceData == null) {
