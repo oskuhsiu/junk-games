@@ -6,8 +6,8 @@ extends Node3D
 @onready var paper: Camera3D = $PaperCamera
 
 func _ready() -> void:
-	var body := board.sticker(mouse, preload("res://art/mouse.svg"), 0.97, board.PAPER) as Sprite3D
-	body.position.y = 1.02
+	var body := board.sticker(mouse, preload("res://art/mouse.svg"), 0.72, board.PAPER) as Sprite3D
+	body.position = Vector3(0, 0.12, 0.10)
 	body.rotate_y(PI / 2)
 	get_viewport().size_changed.connect(_fit_paper)
 	_fit_paper()

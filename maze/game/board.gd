@@ -107,7 +107,7 @@ func _landmark(texture: Texture2D, center: Vector3, toward_wall: Vector3) -> voi
 	floor_mark.position = center + Vector3.UP * 0.006
 	var wall_mark := sticker(self, texture, 0.47, EYE)
 	wall_mark.position = center + toward_wall * 0.446 + Vector3.UP * 0.243
-	wall_mark.look_at(wall_mark.position - toward_wall)
+	wall_mark.look_at(wall_mark.position - toward_wall, Vector3.UP, true)
 
 func _biscuit() -> ArrayMesh:
 	var surface := SurfaceTool.new()
