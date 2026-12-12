@@ -7,6 +7,10 @@ signal replay
 signal shuffle
 signal home
 signal retry
+signal help_requested
+signal hint_selected(mode: int)
+
+const Guide := preload("res://guide.gd")
 
 const MAP := preload("res://art/map.svg")
 const FACE := preload("res://art/face.svg")
@@ -29,6 +33,10 @@ var another := Button.new()
 var back := Button.new()
 var retry_button := Button.new()
 var crumbs := Control.new()
+var nose := Button.new()
+var arrow := TextureRect.new()
+var ring := TextureRect.new()
+var hints := HBoxContainer.new()
 
 func _ready() -> void:
 	cover.texture = preload("res://art/desk.png")
@@ -83,12 +91,27 @@ func _ready() -> void:
 	tools.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tools.add_theme_constant_override("separation", 14)
 	var stop := Button.new()
-	for button: Button in [change, stop]:
+	for button: Button in [change, stop, nose]:
 		tools.add_child(button)
-		_style(button, Vector2(54, 54))
+		_style(button, Vector2(60, 60))
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_constant_override("icon_max_width", 44)
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nose.icon = preload("res://art/hints/nose.svg")
+	nose.pressed.connect(help_requested.emit)
+	nose.add_child(arrow)
+	arrow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrow.size = Vector2(56, 56)
+	arrow.position = Vector2(-56, 2)
+	arrow.hide()
+	nose.add_child(ring)
+	ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ring.texture = Guide.RING
+	ring.size = Vector2(68, 68)
+	ring.position = Vector2(-4, -4)
+	ring.modulate.a = 0
 	stop.icon = preload("res://art/pause.svg")
 	stop.pressed.connect(pause.emit)
 	change.pressed.connect(switch_view.emit)
@@ -112,6 +135,20 @@ func _ready() -> void:
 	retry_button.pressed.connect(retry.emit)
 	back.text = "回封面"
 	back.pressed.connect(home.emit)
+	hints.theme = theme
+	add_child(hints)
+	hints.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	hints.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hints.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hints.position.y -= 55
+	hints.add_theme_constant_override("separation", 14)
+	for option in [Guide.Mode.SCENT, Guide.Mode.SECTION, Guide.Mode.FULL, Guide.Mode.OFF, -1]:
+		var button := Button.new()
+		hints.add_child(button)
+		_style(button, Vector2(164, 72))
+		button.text = ["關閉", "小鼠嗅覺", "指引一段", "完整解答", "返回"][option]
+		button.pressed.connect(hint_selected.emit.bind(option))
+	hints.hide()
 	add_child(crumbs)
 	crumbs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -169,6 +206,7 @@ func failed() -> void:
 	retry_button.grab_focus()
 
 func playing(overhead: bool) -> void:
+	hints.hide()
 	menu.hide()
 	cover.hide()
 	tools.show()
@@ -182,6 +220,22 @@ func actions(paused: bool, generated: bool) -> void:
 	another.visible = generated
 	retry_button.hide()
 	(resume if paused else again).grab_focus()
+
+func show_hints(mode: Guide.Mode) -> void:
+	tools.hide()
+	hints.show()
+	hints.get_child(maxi(0, mode - 1)).grab_focus()
+
+func show_direction(active: bool, turn: Guide.Turn) -> void:
+	nose.self_modulate = Color("ffd163") if active else Color.WHITE
+	arrow.visible = turn != Guide.Turn.NONE
+	if arrow.visible:
+		arrow.texture = preload("res://art/hints/back.svg") if turn == Guide.Turn.BACK else preload("res://art/hints/turn.svg")
+		arrow.flip_h = turn == Guide.Turn.RIGHT
+
+func flash_ring() -> void:
+	ring.modulate.a = 1
+	ring.create_tween().tween_property(ring, "modulate:a", 0.0, 0.65)
 
 func clear_crumbs() -> void:
 	for crumb in crumbs.get_children():

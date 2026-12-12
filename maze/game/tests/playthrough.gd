@@ -238,10 +238,10 @@ func generated_games() -> void:
 			tap(KEY_ENTER)
 			check(game.eye.current and game.phase == game.Phase.PLAYING)
 			var goal := Vector3(6, 0, -4)
-			game.mouse.position = goal + side * 0.4
+			game.mouse.position = goal + side
 			game.mouse.look_at(goal)
-			for tick in 3:
-				await physics_frame
+			await walk(KEY_W, 18)
+			check(absf(game.mouse.position.distance_to(goal) - 0.4) < 0.001)
 			check(game.phase == game.Phase.PLAYING)
 			check(game.eye.is_position_in_frustum(game.board.cookie.position))
 			await walk(KEY_W, 3)

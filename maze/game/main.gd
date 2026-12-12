@@ -1,6 +1,8 @@
 extends Node3D
 
-enum Phase { CHOOSING, PLAYING, PAUSED, WON, RETRY }
+enum Phase { CHOOSING, PLAYING, PAUSED, WON, RETRY, HELP }
+const Guide := preload("res://guide.gd")
+var guide := Guide.new()
 
 @onready var board := $Board
 @onready var mouse: CharacterBody3D = $Mouse
@@ -23,6 +25,10 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_paper)
 	_fit_paper()
 	$Goal.body_entered.connect(_finish)
+	add_child(guide)
+	guide.arrived.connect(hud.flash_ring)
+	hud.help_requested.connect(_help)
+	hud.hint_selected.connect(_select_hint)
 	hud.start.connect(_start)
 	hud.switch_view.connect(_switch_view)
 	hud.pause.connect(_pause)
@@ -38,6 +44,7 @@ func _fit_paper() -> void:
 
 func _choose(same := false) -> void:
 	phase = Phase.CHOOSING
+	guide.clear()
 	repeating = same
 	mouse.transform = start
 	board.cookie.mesh = board.whole
@@ -46,6 +53,7 @@ func _choose(same := false) -> void:
 
 func _start(overhead: bool) -> void:
 	if repeating:
+		guide.prepare(board.layout)
 		phase = Phase.PLAYING
 		_set_view(overhead)
 	else:
@@ -73,6 +81,7 @@ func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) ->
 	$Sounds.silence()
 	hud.clear_crumbs()
 	board.set_layout(layout)
+	guide.prepare(layout)
 	start.basis = Basis(Vector3.UP, -PI / 2 if layout.east else 0.0)
 	mouse.transform = start
 	board.cookie.mesh = board.whole
@@ -90,6 +99,23 @@ func _set_view(overhead: bool) -> void:
 		board.cookie.scale = Vector3.ONE * 0.18
 		board.cookie.look_at(eye.global_position, Vector3.UP, true)
 	hud.playing(overhead)
+	_update_hint()
+
+func _help() -> void:
+	if phase == Phase.PLAYING:
+		_stop()
+		phase = Phase.HELP
+		hud.show_hints(guide.mode)
+
+func _select_hint(mode: int) -> void:
+	if mode >= 0:
+		guide.select(mode as Guide.Mode, mouse.position)
+	phase = Phase.PAUSED
+	_pause()
+	_update_hint()
+
+func _update_hint() -> void:
+	hud.show_direction(guide.mode != Guide.Mode.OFF, guide.turn(eye) if eye.current else Guide.Turn.NONE)
 
 func _switch_view() -> void:
 	_set_view(not paper.current)
@@ -120,6 +146,7 @@ func _notification(what: int) -> void:
 func _finish(body: Node3D) -> void:
 	if phase == Phase.PLAYING and body == mouse:
 		_stop()
+		guide.clear()
 		phase = Phase.WON
 		board.cookie.mesh = board.bitten
 		if eye.current:
@@ -134,12 +161,16 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo:
 		return
 	if event.pressed and event.keycode == KEY_ESCAPE:
-		if phase == Phase.RETRY or (phase == Phase.CHOOSING and repeating):
+		if phase == Phase.HELP:
+			_select_hint(-1)
+		elif phase == Phase.RETRY or (phase == Phase.CHOOSING and repeating):
 			_choose()
 		else:
 			_pause()
 	elif phase == Phase.PLAYING:
-		if event.pressed and event.keycode == KEY_C:
+		if event.pressed and event.keycode == KEY_H:
+			_help()
+		elif event.pressed and event.keycode == KEY_C:
 			_switch_view()
 		else:
 			controls.key(event.keycode, event.pressed, paper.current, mouse)
@@ -149,6 +180,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var before := mouse.position
 	controls.move(mouse, delta)
+	guide.update_cell(mouse.position)
+	_update_hint()
 	stride += before.distance_to(mouse.position)
 	if stride >= 0.32:
 		stride -= 0.32

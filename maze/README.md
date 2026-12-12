@@ -25,6 +25,7 @@ godot --path maze/game
 | 紙面 | WASD 或方向鍵移動，可斜走 |
 | 鼠眼 | W、S 前進和倒退，A、D 左右轉頭，也可用方向鍵 |
 | 切換視角 | C。持續按著移動鍵會沿原方向走，放開再按才按新視角移動 |
+| 求助 | H 或點鼻子，選「小鼠嗅覺」看下一步、「指引一段」走到下個路口或「完整解答」。Esc 取消選擇 |
 | 暫停或繼續 | Esc。重玩選視角時按 Esc 可回封面 |
 
 用 Godot 4.7 的 Mac 匯出範本建立本機應用程式。
@@ -40,6 +41,7 @@ godot --headless --path maze/game --export-release Mac build/紙箱逃亡.app
 ```sh
 godot --headless --path maze/game --script res://tests/generation.gd
 godot --headless --path maze/game --fixed-fps 60 --script res://tests/playthrough.gd
+godot --headless --path maze/game --fixed-fps 60 --script res://tests/guidance.gd
 ```
 
 執行 `node maze/art/textures.mjs` 可重製紙箱、紙張與切割墊貼圖。選單使用 [Noto Sans TC 字集與授權](game/art/NotoSansTC-OFL.txt)。
