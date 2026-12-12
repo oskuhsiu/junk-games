@@ -19,6 +19,7 @@ var path: Array[Vector2i] = []
 var toward: Dictionary[Vector2i, Vector2i] = {}
 var layout: MazeLayout
 var _first: Array[Sprite3D] = []
+var _segments: Dictionary[Vector2i, Array] = {}
 
 func prepare(maze: MazeLayout, target := MazeLayout.GOAL, origin := MazeLayout.START) -> void:
 	clear()
@@ -41,6 +42,7 @@ func clear() -> void:
 	mode = Mode.OFF
 	path.clear()
 	_first.clear()
+	_segments.clear()
 	for piece in get_children():
 		piece.free()
 
@@ -49,6 +51,14 @@ func select(request: Mode, position_3d: Vector3) -> void:
 	mode = request
 	if mode == Mode.OFF:
 		return
+	_trace()
+	if mode == Mode.SECTION and not path.is_empty() and path.back() != destination:
+		var ring := BOARD.sticker(self, RING, 0.86, 1)
+		ring.position = _center(path.back()) + Vector3.UP * 0.001
+	_lead(position_3d)
+
+func _trace() -> void:
+	path.clear()
 	var next := cell
 	while next != destination:
 		next = toward[next]
@@ -56,7 +66,6 @@ func select(request: Mode, position_3d: Vector3) -> void:
 		if mode == Mode.SCENT or (mode == Mode.SECTION and layout.openings[next].size() >= 3):
 			break
 	_draw_path()
-	_lead(position_3d)
 
 func update_cell(position_3d: Vector3) -> void:
 	var local := Vector2(position_3d.x, position_3d.z) + Vector2(ORIGIN)
@@ -66,6 +75,12 @@ func update_cell(position_3d: Vector3) -> void:
 	if absf(local.y - cell.y) <= 0.5:
 		next.y = cell.y
 	if cell != next:
+		if mode == Mode.FULL and not path.is_empty():
+			var direction := path[0] - cell
+			var opening := _opening()
+			for piece in _first:
+				piece.position = opening
+				piece.rotation = Vector3(-PI / 2, atan2(-direction.x, -direction.y), 0)
 		cell = next
 		if mode == Mode.SCENT:
 			clear()
@@ -76,9 +91,9 @@ func update_cell(position_3d: Vector3) -> void:
 				clear()
 				arrived.emit()
 			else:
-				select(mode, position_3d)
+				_trace()
 		elif mode == Mode.FULL:
-			select(mode, position_3d)
+			_trace()
 	if mode != Mode.OFF:
 		_lead(position_3d)
 
@@ -100,27 +115,35 @@ func _draw_path() -> void:
 		aroma.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		_first.append(aroma)
 		return
+	_first.clear()
+	for source in _segments:
+		var visible_here := source == cell or path.has(source)
+		if _segments[source][0].visible != visible_here:
+			for piece: Sprite3D in _segments[source]:
+				piece.visible = visible_here
 	var previous := cell
 	for i in path.size():
 		var next := path[i]
-		var end := _center(next)
-		var start := _center(previous)
-		for layer in [BOARD.PAPER, BOARD.EYE]:
-			var piece := BOARD.sticker(self, DASH if layer == BOARD.PAPER else PAW, 0.30, layer)
-			piece.position = (start + end) * 0.5
-			piece.rotate_y(atan2(start.x - end.x, start.z - end.z))
-			if previous == cell:
-				_first.append(piece)
-			var follower := piece.duplicate() as Sprite3D
-			follower.position = end
-			if i + 1 < path.size():
-				var outgoing := path[i + 1] - next
-				follower.rotation = Vector3(-PI / 2, atan2(-outgoing.x, -outgoing.y), 0)
-			add_child(follower)
+		if not _segments.has(previous):
+			var pieces: Array[Sprite3D] = []
+			var end := _center(next)
+			var start := _center(previous)
+			var outgoing := path[i + 1] - next if i + 1 < path.size() else next - previous
+			for layer in [BOARD.PAPER, BOARD.EYE]:
+				var texture := DASH if layer == BOARD.PAPER else PAW
+				var piece := BOARD.sticker(self, texture, 0.30, layer)
+				piece.position = (start + end) * 0.5
+				piece.rotate_y(atan2(start.x - end.x, start.z - end.z))
+				var follower := BOARD.sticker(self, texture, 0.30, layer)
+				follower.position = end
+				follower.rotate_y(atan2(-outgoing.x, -outgoing.y))
+				pieces.append(piece)
+				pieces.append(follower)
+			_segments[previous] = pieces
+		if previous == cell:
+			_first.append(_segments[previous][0])
+			_first.append(_segments[previous][2])
 		previous = next
-	if mode == Mode.SECTION and previous != destination:
-		var ring := BOARD.sticker(self, RING, 0.86, 1)
-		ring.position = _center(previous) + Vector3.UP * 0.001
 
 func _lead(position_3d: Vector3) -> void:
 	var target := _opening()

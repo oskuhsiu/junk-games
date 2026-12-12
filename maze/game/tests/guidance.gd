@@ -31,9 +31,23 @@ func run() -> void:
 				var icon := guide.get_child(i * 4 + marker) as Sprite3D
 				check(icon.basis.y.is_equal_approx(Vector3(step.x, 0, step.y)))
 	check(guide.turn(game.eye) == Guide.Turn.BACK)
+	var continuing := guide.get_child(0) as Sprite3D
+	var junction := guide.get_child(3) as Sprite3D
+	var heading := junction.transform
 	mouse.position.z += 1
 	await physics_frame
 	check(guide.path[0] == Vector2i(11, 0) and guide.path.size() == 18)
+	check(is_instance_valid(continuing) and continuing.visible)
+	check(is_instance_valid(junction) and junction.transform == heading)
+	var original_count := guide.get_child_count()
+	var detour := guide.get_child(original_count - 1) as Sprite3D
+	check(detour.visible)
+	mouse.position.z -= 1
+	await physics_frame
+	check(guide.path.size() == 17 and continuing.visible and not detour.visible)
+	mouse.position.z += 1
+	await physics_frame
+	check(guide.get_child_count() == original_count and junction.transform == heading and detour.visible)
 	tap(KEY_H)
 	check(game.phase == game.Phase.HELP)
 	tap(KEY_ESCAPE)
