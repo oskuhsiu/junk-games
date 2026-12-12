@@ -23,6 +23,7 @@ var _timer := 0.0
 var _side := 0
 var _bars: Array[Node3D] = []
 var _open_marks: Array[Sprite3D] = []
+var _notice: Node3D
 var _train: Node3D
 var _parcel: Node3D
 var _opened: Array[int] = []
@@ -162,6 +163,16 @@ func _build_gate() -> void:
 		paper.position = GATE + Vector3(side * 0.36, 1.02, 0)
 		_open_marks.append(rim)
 		_open_marks.append(paper)
+	if mode in [Mode.TEAR, Mode.TIMED]:
+		_notice = Node3D.new()
+		_notice.hide()
+		add_child(_notice)
+		var texture := preload("res://art/challenges/torn.svg") if mode == Mode.TEAR else preload("res://art/challenges/flaps.svg")
+		for side: int in [-1, 1] if mode == Mode.TEAR else [0]:
+			var badge := Board.sticker(_notice, texture, 0.88, Board.EYE)
+			badge.rotation = Vector3.ZERO
+			badge.position = GATE + Vector3(0, 0.46, side * 0.065)
+		Board.sticker(_notice, texture, 0.88, Board.PAPER).position = GATE + Vector3.UP * 1.03
 	if mode == Mode.TEAR:
 		var seam := Board.sticker(self, SEAM, 0.77, Board.EYE)
 		seam.rotation = Vector3.ZERO
@@ -170,11 +181,13 @@ func _build_gate() -> void:
 		var top := Board.sticker(self, SEAM, 0.76, Board.PAPER)
 		top.position = GATE + Vector3.UP * 1.01
 		_open_marks.append(top)
-		_set_gate(true)
+	_set_gate(mode == Mode.TEAR)
 
 func _set_gate(opened: bool) -> void:
 	gate_open = opened
 	_open(gate, opened)
+	if mode != Mode.DELIVERY:
+		_notice.visible = mode == Mode.TEAR and not opened
 	for bar in _bars:
 		bar.visible = not opened
 	for mark in _open_marks:
@@ -279,7 +292,7 @@ func _update_gate(delta: float, offset: Vector3) -> void:
 		elif not inside and _side != 0:
 			if signf(offset.z) != _side:
 				_set_gate(false)
-				$"../Sounds".flip.play()
+				$"../Sounds".tear.play()
 			else:
 				for mark in _open_marks:
 					mark.scale.x = 1
@@ -292,9 +305,11 @@ func _update_gate(delta: float, offset: Vector3) -> void:
 		_set_gate(false)
 		_timer = 0
 	elif _timer >= 4.5:
-		if not _bars[0].visible:
+		if not _notice.visible:
 			$"../Sounds".flip.play()
-			_bars[0].show()
+			for mark in _open_marks:
+				mark.hide()
+			_notice.show()
 	elif _timer >= 3.0:
 		if not gate_open:
 			_set_gate(true)

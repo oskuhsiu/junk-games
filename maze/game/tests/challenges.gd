@@ -162,9 +162,11 @@ func _edges() -> void:
 	await walk(KEY_W, 8)
 	for i in 180:
 		await physics_frame
-	check(challenge.gate_open)
+	check(challenge.gate_open and challenge._notice.visible)
+	for bar in challenge._bars:
+		check(not bar.visible)
 	await walk(KEY_W, 15)
-	check(not challenge.gate_open)
+	check(not challenge.gate_open and not challenge._notice.visible)
 	game.new_challenge(Mode.TEAR, true)
 	await physics_frame
 	mouse.position = Vector3(0, 0, -1)
@@ -174,7 +176,7 @@ func _edges() -> void:
 	check(challenge.gate_open)
 	toggle()
 	await walk(KEY_W, 30)
-	check(not challenge.gate_open)
+	check(not challenge.gate_open and challenge._notice.visible)
 	await walk(KEY_S, 30)
 	check(absf(mouse.position.z + 1.75) < 0.01)
 

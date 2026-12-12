@@ -3,12 +3,13 @@ extends Node
 var step := AudioStreamPlayer.new()
 var flip := AudioStreamPlayer.new()
 var crunch := AudioStreamPlayer.new()
+var tear := AudioStreamPlayer.new()
 var rub := AudioStreamPlayer.new()
 
 func _ready() -> void:
 	var noise := RandomNumberGenerator.new()
 	noise.seed = 31
-	for player: AudioStreamPlayer in [step, flip, crunch, rub]:
+	for player: AudioStreamPlayer in [step, flip, crunch, rub, tear]:
 		var stream := AudioStreamWAV.new()
 		stream.format = AudioStreamWAV.FORMAT_16_BITS
 		stream.mix_rate = 22050
@@ -24,6 +25,8 @@ func _ready() -> void:
 				sample = (0.12 * sin(TAU * 290 * t) + 0.15 * rustle) * exp(-95 * t)
 			elif player == rub:
 				sample = (rustle * 0.16 + grain * 0.024) * exp(-820 * (t - 0.065) ** 2)
+			elif player == tear:
+				sample = (grain - rustle) * (0.14 + 0.27 * absf(sin(TAU * (21 + t * 63) * t))) * exp(-11 * t)
 			elif player == flip:
 				sample = rustle * 0.5 * exp(-430 * (t - 0.09) ** 2)
 			else:
@@ -40,4 +43,5 @@ func silence() -> void:
 	step.stop()
 	rub.stop()
 	flip.stop()
+	tear.stop()
 	crunch.stop()
