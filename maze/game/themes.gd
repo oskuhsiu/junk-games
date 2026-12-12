@@ -3,6 +3,12 @@ extends RefCounted
 const SETS := [
 	["cardboard", "紙箱王國", Color("c68f56")],
 	["cheese", "起司世界", Color("eaa12e")],
+	["blocks", "積木城市", Color("1d9996")],
+	["garden", "花園迷宮", Color("689737")],
+	["castle", "古堡迷宮", Color("6f7188")],
+	["candy", "糖果工廠", Color("d95780")],
+	["ice", "冰雪迷宮", Color("4b9ec8")],
+	["study", "巨人書房", Color("853c3b")],
 ]
 
 var colors: Array[Texture2D] = []
