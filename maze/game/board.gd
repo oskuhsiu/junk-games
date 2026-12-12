@@ -128,7 +128,8 @@ func _apply_quality() -> void:
 
 func _report_slow(p95: float) -> void:
 	print("Maze ", OS.get_model_name(), " ", OS.get_name(), " seed ", layout.puzzle_seed,
-		" tier ", layout.tier, " theme ", theme_id, " P95 ", p95, " ms ", quality.levels)
+		" tier ", layout.tier, " theme ", theme_id, " camera ", get_viewport().get_camera_3d().name,
+		" resolution ", get_window().size, " P95 ", p95, " ms ", quality.levels)
 
 func _plane(size: Vector2, texture: Texture2D, repeat: float) -> PlaneMesh:
 	var plane := PlaneMesh.new()

@@ -106,10 +106,11 @@ function cheese(x, y, fiber, variant) {
     const wobble = noise(x, y, 128) * 10 + noise(x, y, 32) * 2
     const step = [256, 128, 256][variant]
     const row = floor(y / step)
-    const column = floor(x / step + (row % 2) * 0.5)
+    const column = floor(x / step)
     const shift = noise(column * 64 + 128, row * 64 + 256, 64)
-    const dx = repeat(x + step * ((row % 2) * 0.5 - 0.5), step) + step * 0.115 * shift
-    const dy = repeat(y - step / 2, step) + step * 0.13 * noise(row * 64, column * 64, 64)
+    const stagger = (row % 2 ? 1 : -1) * (0.11 - 0.05 * shift)
+    const dx = repeat(x - step / 2, step) + (step - 36) * stagger
+    const dy = repeat(y - step / 2, step) + step * 0.08 * noise(row * 64, column * 64, 64)
     const radius = step * (0.245 + shift * 0.105) * (variant === 2 ? 0.64 : 1)
     const distance = Math.hypot(dx, dy * 1.15) + wobble * 0.3 - radius
     const rim = ridge(distance, 0.08 * radius)
@@ -117,7 +118,7 @@ function cheese(x, y, fiber, variant) {
     const shade = 3 * noise(x, y, 2) + 9 * noise(x, y, 64) + 12 * noise(x, y, 256)
         - 20 * ridge(min(x, size - x), 13) - y * 0.018
     const light = rim * (36 - 30 * dy / radius) + hole * (-56 + (dy + dx * 0.3) / radius * 48)
-    const fold = repeat(y + 14 * sin(x * PI / 512) + wobble, 128)
+    const fold = repeat(y + 14 * cos(x * PI / 512) + wobble * (1 - ridge(min(x, size - x), 48)), 128)
     const slices = variant === 2 ? 41 * ridge(fold - 12, 9) - 60 * ridge(fold, 5) - 26 * ridge(fold + 12, 23) : 0
     return [255 + shade + light * 0.66 + slices * 0.64, 189 + shade + light * 1.16 + slices, 58 + shade + light * 0.69 + slices * 0.68 + rim * 26]
 }
