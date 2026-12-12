@@ -22,6 +22,8 @@ func _ready() -> void:
 	var body := board.sticker(mouse, preload("res://art/mouse.svg"), 0.72, board.PAPER) as Sprite3D
 	body.position = Vector3(0, 0.12, 0.10)
 	body.rotate_y(PI / 2)
+	if OS.has_feature("ios") or DisplayServer.is_touchscreen_available():
+		controls.enable_touch(hud, mouse, paper)
 	get_viewport().size_changed.connect(_fit_paper)
 	_fit_paper()
 	$Goal.body_entered.connect(_finish)
@@ -39,6 +41,9 @@ func _ready() -> void:
 	_choose()
 
 func _fit_paper() -> void:
+	if controls.touch:
+		controls.touch.fit_paper()
+		return
 	var size := get_viewport().get_visible_rect().size
 	paper.size = maxf(10.4, 14.4 * size.y / (size.x - 152))
 
@@ -89,7 +94,7 @@ func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) ->
 	_set_view(overhead)
 
 func _set_view(overhead: bool) -> void:
-	controls.turning.clear()
+	controls.switch_view()
 	if overhead:
 		paper.make_current()
 		board.cookie.rotation = Vector3(-PI / 2, 0, 0)

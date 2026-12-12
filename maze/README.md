@@ -45,3 +45,23 @@ godot --headless --path maze/game --fixed-fps 60 --script res://tests/guidance.g
 ```
 
 執行 `node maze/art/textures.mjs` 可重製紙箱、紙張與切割墊貼圖。選單使用 [Noto Sans TC 字集與授權](game/art/NotoSansTC-OFL.txt)。
+
+## iPad 橫持
+
+紙面用左下搖桿移動。鼠眼用搖桿前後走，在右半部左右拖曳轉頭。右上方依序是切換視角、暫停、求助。
+
+在 Godot 4.7 安裝 iOS 匯出範本後，從倉庫根目錄執行以下命令。
+
+```sh
+mkdir -p maze/game/build/xcode
+touch maze/game/build/.gdignore
+godot --headless --path maze/game --export-debug iPad build/xcode/CardboardMaze.ipa
+```
+
+用 Xcode 開啟匯出的 `game/build/xcode/CardboardMaze.xcodeproj`。在 Signing & Capabilities 選擇自己的開發團隊取代預設的 `0000000000`，選取執行 iPadOS 15 以上版本的 iPad，按 Run。
+
+用合成觸控事件重播兩指移動、切鏡、求助與通關。
+
+```sh
+godot --headless --path maze/game --fixed-fps 60 --script res://tests/touch.gd
+```
