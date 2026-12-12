@@ -749,6 +749,35 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun gameRotationCalibratesAfterOneStartupIdentity() {
+        val h = Harness()
+        h.io.availableTilt = TiltSource.GAME_ROTATION_VECTOR
+        h.connect()
+        assertTrue(h.session.startMotion())
+        val identity = floatArrayOf(1f, 0f, 0f, 0f)
+        val sample = checkNotNull(h.io.tiltSample)
+        sample(identity, 90, 115_000_000)
+        assertNull(h.tiltInputs.lastOrNull())
+        h.tick(0)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(0)), h.io.frames.last())
+        h.complete()
+
+        sample(floatArrayOf(0.008196f, 0.000021f, -0.999963f, -0.002567f), 90, 125_053_000)
+        assertEquals(TiltInput(0, 0), h.tiltInputs.last())
+        h.tick(16)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(1, 3)), h.io.frames.last())
+        h.complete()
+
+        h.session.stopMotion()
+        assertTrue(h.session.startMotion())
+        val restarted = checkNotNull(h.io.tiltSample)
+        restarted(identity, 90, 145_053_000)
+        assertNull(h.tiltInputs.last())
+        restarted(identity, 90, 155_053_000)
+        assertEquals(TiltInput(0, 0), h.tiltInputs.last())
+    }
+
+    @Test
     fun returnToSelectionRequiresTheConfirmedAction() {
         val h = Harness()
         h.connectParent()

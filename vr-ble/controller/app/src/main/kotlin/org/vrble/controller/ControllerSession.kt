@@ -269,17 +269,23 @@ internal class ControllerSession(
         if (tiltRegistration != null) return true
         for (source in TiltSource.entries) {
             val registration = Any()
+            var firstSample = true
             val started = io.startTilt(source) { values, rotationDegrees, timestampNanos ->
                 if (tiltRegistration === registration) {
                     val input = when (source) {
-                        TiltSource.GAME_ROTATION_VECTOR -> motion.rotationVector(
-                            values[1], values[2], values[3], values[0], rotationDegrees, timestampNanos,
-                        )
+                        TiltSource.GAME_ROTATION_VECTOR -> {
+                            val startupIdentity = firstSample && values[0] == 1f &&
+                                values[1] == 0f && values[2] == 0f && values[3] == 0f
+                            if (startupIdentity) null else motion.rotationVector(
+                                values[1], values[2], values[3], values[0], rotationDegrees, timestampNanos,
+                            )
+                        }
                         TiltSource.GRAVITY, TiltSource.ACCELEROMETER -> motion.gravity(
                             values[0], values[1], values[2], rotationDegrees, timestampNanos,
                             accelerometer = source == TiltSource.ACCELEROMETER,
                         )
                     }
+                    firstSample = false
                     updateTilt(input)
                 }
             }
