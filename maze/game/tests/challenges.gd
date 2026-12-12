@@ -76,6 +76,7 @@ func run() -> void:
 			check(challenge.mode == mode and game.board.cookie.visible and not challenge.delivered and not challenge.carrying)
 			check(challenge.ink == 0 and challenge.toppings.is_empty() and challenge.gate_open == (mode == Mode.TEAR))
 		print("PASS ", MazeChallenge.TITLES[mode], " paper, eye, mixed and replay")
+	await _cargo_quality()
 	await _edges()
 	if game.get_node("Sounds").flip.playing:
 		await game.get_node("Sounds").flip.finished
@@ -162,3 +163,25 @@ func _edges() -> void:
 	check(not challenge.gate_open)
 	await walk(KEY_S, 30)
 	check(absf(mouse.position.z + 1.75) < 0.01)
+
+func _cargo_quality() -> void:
+	for mode in [Mode.DELIVERY, Mode.TEAR]:
+		game.board.quality.configure(Vector3i(1, 1, 2))
+		game.new_challenge(mode, false)
+		tap(KEY_ESCAPE)
+		game.board.quality.configure(Vector3i(1, 1, 0))
+		tap(KEY_ESCAPE)
+		game.mouse.position = Vector3(6, 0, -3.6)
+		game.mouse.look_at(Vector3(6, 0, -4))
+		await walk(KEY_W, 4)
+		check(challenge.carrying)
+		for level in [0, 2, 1, 0]:
+			tap(KEY_ESCAPE)
+			game.board.quality.configure(Vector3i(1, 1, level))
+			for parcel: MeshInstance3D in challenge._parcel.get_children():
+				check(parcel.mesh == game.board.whole)
+			tap(KEY_ESCAPE)
+			toggle()
+		game._choose()
+		await physics_frame
+	print("PASS delivery and tear parcels follow model changes before and after pickup")

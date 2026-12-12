@@ -89,6 +89,8 @@ func clear() -> void:
 			toppings.clear()
 			_beans.clear()
 		Mode.DELIVERY, Mode.TEAR, Mode.TIMED:
+			if mode != Mode.TIMED:
+				board.quality.changed.disconnect(_sync_parcel)
 			_open(gate, false)
 			_bars.clear()
 			_open_marks.clear()
@@ -174,7 +176,6 @@ func _build_station() -> void:
 	_parcel.hide()
 	for layer in [Board.PAPER, Board.EYE]:
 		var cookie := MeshInstance3D.new()
-		cookie.mesh = board.whole
 		cookie.layers = layer
 		_parcel.add_child(cookie)
 		if layer == Board.PAPER:
@@ -184,6 +185,13 @@ func _build_station() -> void:
 		else:
 			cookie.position = Vector3(0, 0.41, -0.11)
 			cookie.scale = Vector3.ONE * 0.02
+
+	_sync_parcel()
+	board.quality.changed.connect(_sync_parcel)
+
+func _sync_parcel() -> void:
+	for cookie: MeshInstance3D in _parcel.get_children():
+		cookie.mesh = board.whole
 
 func take_cookie(mouse: CharacterBody3D) -> bool:
 	if mode not in [Mode.DELIVERY, Mode.TEAR]:
