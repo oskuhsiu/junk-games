@@ -14,6 +14,11 @@ func _initialize() -> void:
 			quit(1)
 			return
 		print("PASS seed 1 tier ", tier, " ", example.score, " ", example.marks)
+		var replacement := MazeLayout.generate(tier, 1, example.walls)
+		if not replacement or replacement.walls == example.walls or replacement.attempt <= example.attempt:
+			push_error("Duplicate puzzle accepted for tier %d" % tier)
+			quit(1)
+			return
 		var distribution := [[], [], [], []]
 		for number in range(1, 1001):
 			var maze := MazeLayout.generate(tier, number)

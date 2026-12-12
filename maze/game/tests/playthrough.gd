@@ -184,6 +184,7 @@ func check_switches() -> void:
 	print("PASS switching, diagonal speed, turning, backing up, pause, focus, wall, false exit, 0.40 clearance")
 
 func generated_games() -> void:
+	seed(52)
 	tap(KEY_ESCAPE)
 	await process_frame
 	await process_frame
@@ -230,6 +231,23 @@ func generated_games() -> void:
 			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
 			check(game.board.cookie.mesh == game.board.bitten and game.hud.crumbs.get_child_count() == 12)
 			print("PASS generated tier ", tier, " seed 1 ", mode, " steps=", puzzle.score.x, " switches=", switches)
+		for side in [Vector3.LEFT, Vector3.BACK]:
+			tap(KEY_ENTER)
+			await physics_frame
+			tap(KEY_RIGHT)
+			tap(KEY_ENTER)
+			check(game.eye.current and game.phase == game.Phase.PLAYING)
+			var goal := Vector3(6, 0, -4)
+			game.mouse.position = goal + side * 0.4
+			game.mouse.look_at(goal)
+			for tick in 3:
+				await physics_frame
+			check(game.phase == game.Phase.PLAYING)
+			check(game.eye.is_position_in_frustum(game.board.cookie.position))
+			await walk(KEY_W, 3)
+			await physics_frame
+			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
+		print("PASS seed 1 west and south goal approaches tier ", tier)
 		if game.get_node("Sounds").crunch.playing:
 			await game.get_node("Sounds").crunch.finished
 		var overhead: bool = game.paper.current
@@ -250,3 +268,13 @@ func generated_games() -> void:
 		tap(KEY_ENTER)
 		check(game.phase == game.Phase.CHOOSING)
 	print("PASS difficulty picker, same puzzle replay, new puzzle and back to cover")
+	var previous: MazeLayout = game.board.layout
+	game.new_game(MazeLayout.Tier.EASY, false, 4051)
+	check(game.phase == game.Phase.RETRY and game.board.layout == previous)
+	tap(KEY_ESCAPE)
+	check(game.phase == game.Phase.CHOOSING and game.board.layout == previous)
+	game.new_game(MazeLayout.Tier.EASY, false, 4051)
+	tap(KEY_ENTER)
+	check(game.phase == game.Phase.PLAYING and game.eye.current)
+	check(game.board.layout.tier == MazeLayout.Tier.EASY and game.board.layout != previous)
+	print("PASS exhausted seed 4051 retains puzzle, cancel and retry")
