@@ -7,6 +7,7 @@ signal replay
 signal shuffle
 signal home
 signal retry
+signal customize
 signal help_requested
 signal hint_selected(mode: int)
 
@@ -37,6 +38,11 @@ var nose := Button.new()
 var arrow := TextureRect.new()
 var ring := TextureRect.new()
 var hints := HBoxContainer.new()
+var options := HBoxContainer.new()
+var settings := Button.new()
+var pause_settings := Button.new()
+var _buttons: Array[Button] = []
+var _ui_level := -1
 
 func _ready() -> void:
 	cover.texture = preload("res://art/desk.png")
@@ -85,6 +91,13 @@ func _ready() -> void:
 		button.pressed.connect(start.emit.bind(button == paper_button))
 	paper_button.focus_neighbor_right = paper_button.get_path_to(eye_button)
 	eye_button.focus_neighbor_left = eye_button.get_path_to(paper_button)
+	front.add_child(options)
+	options.alignment = BoxContainer.ALIGNMENT_CENTER
+	options.add_theme_constant_override("separation", 18)
+	options.add_child(settings)
+	_style(settings, Vector2(258, 68))
+	settings.text = "主題與畫質"
+	settings.pressed.connect(customize.emit)
 	add_child(tools)
 	tools.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	tools.position += Vector2(-16, 18)
@@ -122,7 +135,7 @@ func _ready() -> void:
 	menu.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	menu.position.y -= 55
 	menu.add_theme_constant_override("separation", 18)
-	for button: Button in [resume, again, another, retry_button, back]:
+	for button: Button in [resume, again, another, retry_button, back, pause_settings]:
 		menu.add_child(button)
 		_style(button, Vector2(184, 72))
 	resume.text = "繼續"
@@ -135,6 +148,8 @@ func _ready() -> void:
 	retry_button.pressed.connect(retry.emit)
 	back.text = "回封面"
 	back.pressed.connect(home.emit)
+	pause_settings.text = "主題與畫質"
+	pause_settings.pressed.connect(customize.emit)
 	hints.theme = theme
 	add_child(hints)
 	hints.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -154,12 +169,26 @@ func _ready() -> void:
 
 func _style(button: Button, minimum: Vector2) -> void:
 	button.custom_minimum_size = minimum
+	_buttons.append(button)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		button.add_theme_color_override("font_" + ("" if state == "normal" else state + "_") + "color", INK)
+
+func set_quality(level: int) -> void:
+	if _ui_level == level:
+		return
+	_ui_level = level
 	var base := StyleBoxFlat.new()
 	base.bg_color = CREAM
 	base.set_corner_radius_all(10)
-	base.shadow_color = Color("0b2025a0")
-	base.shadow_size = 5
-	base.shadow_offset = Vector2(0, 6)
+	if level == 0:
+		base.border_color = INK
+		base.set_border_width_all(2)
+	if level == 2:
+		base.shadow_color = Color("0b2025a0")
+		base.shadow_size = 6
+		base.shadow_offset = Vector2(0, 6)
+		base.border_color = Color("e9c386")
+		base.border_width_bottom = 4
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var style := base.duplicate() as StyleBoxFlat
 		if state == "hover":
@@ -171,8 +200,28 @@ func _style(button: Button, minimum: Vector2) -> void:
 			style.shadow_size = 0
 			style.border_color = Color("ed7f2e")
 			style.set_border_width_all(6)
-		button.add_theme_stylebox_override(state, style)
-		button.add_theme_color_override("font_" + ("" if state == "normal" else state + "_") + "color", INK)
+		for button in _buttons:
+			button.add_theme_stylebox_override(state, style)
+	var panel := StyleBoxTexture.new()
+	panel.texture = preload("res://art/panel.svg")
+	panel.set_texture_margin_all(16)
+	panel.set_content_margin_all(0)
+	for button in _buttons:
+		if level == 1:
+			button.add_theme_stylebox_override("normal", panel)
+		var paper := button.get_node_or_null("Grain") as TextureRect
+		if level == 2 and not paper:
+			paper = TextureRect.new()
+			paper.name = "Grain"
+			paper.texture = preload("res://art/paper.png")
+			paper.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			paper.stretch_mode = TextureRect.STRETCH_TILE
+			paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			paper.modulate.a = 0.12
+			button.add_child(paper)
+			paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if paper:
+			paper.visible = level == 2
 
 func choose(overhead: bool, tier: MazeLayout.Tier, repeating: bool) -> void:
 	clear_crumbs()
@@ -181,6 +230,7 @@ func choose(overhead: bool, tier: MazeLayout.Tier, repeating: bool) -> void:
 	tools.hide()
 	title.text = "再玩一次" if repeating else "紙 箱 逃 亡"
 	levels.visible = not repeating
+	options.visible = not repeating
 	choices.show()
 	var selected := levels.get_child(tier) as Button
 	selected.button_pressed = true
@@ -196,6 +246,8 @@ func failed() -> void:
 	title.text = "未能出題"
 	cover.show()
 	levels.hide()
+	options.hide()
+	pause_settings.hide()
 	choices.hide()
 	tools.hide()
 	menu.show()
@@ -216,6 +268,7 @@ func actions(paused: bool, generated: bool) -> void:
 	tools.hide()
 	menu.show()
 	resume.visible = paused
+	pause_settings.visible = paused
 	again.show()
 	another.visible = generated
 	retry_button.hide()
@@ -242,14 +295,15 @@ func clear_crumbs() -> void:
 		crumb.free()
 
 func scatter(center: Vector2) -> void:
-	for i in 12:
+	var count: int = [0, 4, 12][_ui_level]
+	for i in count:
 		var crumb := ColorRect.new()
 		crumb.color = Color("ef992c") if i % 3 else Color("813b1e")
 		crumb.size = Vector2(9, 6) * (0.6 + i % 4 * 0.2)
 		crumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		crumb.position = center
 		crumbs.add_child(crumb)
-		var shift := Vector2.from_angle(TAU * i / 12) * (54 + 14 * (i % 5))
+		var shift := Vector2.from_angle(TAU * i / count) * (54 + 14 * (i % 5))
 		var tween := crumb.create_tween().set_parallel()
 		tween.tween_property(crumb, "position:x", center.x + shift.x, 0.55)
 		tween.tween_property(crumb, "position:y", center.y + shift.y - 65, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

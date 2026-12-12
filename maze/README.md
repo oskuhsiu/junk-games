@@ -12,6 +12,8 @@
 
 暫停或過關後，「再玩一次」保留原圖，可換視角重走。「換一張」保留難度和視角，在隨機關換新題。「回封面」可改選難度。
 
+在封面或暫停選單開啟「主題與畫質」。可切換牆面，並獨立選擇介面、材質和模型的自動、低、中、高檔。切換主題會保留位置、視角和提示。暫停時換完主題，按「繼續」才恢復移動。
+
 在 Mac 雙擊已匯出的 `game/build/紙箱逃亡.app`，或用 Godot 4.7 開啟 `game/project.godot` 後按 F5。從倉庫根目錄也能啟動。
 
 ```sh
@@ -44,7 +46,7 @@ godot --headless --path maze/game --fixed-fps 60 --script res://tests/playthroug
 godot --headless --path maze/game --fixed-fps 60 --script res://tests/guidance.gd
 ```
 
-執行 `node maze/art/textures.mjs` 可重製紙箱、紙張與切割墊貼圖。選單使用 [Noto Sans TC 字集與授權](game/art/NotoSansTC-OFL.txt)。
+執行 `node maze/art/textures.mjs` 可重製牆面、紙張與切割墊貼圖。選單使用 [Noto Sans TC 字集與授權](game/art/NotoSansTC-OFL.txt)。
 
 ## iPad 橫持
 

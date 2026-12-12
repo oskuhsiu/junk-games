@@ -229,7 +229,7 @@ func generated_games() -> void:
 					await physics_frame
 				key(code, false)
 			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
-			check(game.board.cookie.mesh == game.board.bitten and game.hud.crumbs.get_child_count() == 12)
+			check(game.board.cookie.mesh == game.board.bitten and game.hud.crumbs.get_child_count() == 4)
 			print("PASS generated tier ", tier, " seed 1 ", mode, " steps=", puzzle.score.x, " switches=", switches)
 		for side in [Vector3.LEFT, Vector3.BACK]:
 			tap(KEY_ENTER)

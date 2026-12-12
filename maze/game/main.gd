@@ -3,6 +3,7 @@ extends Node3D
 enum Phase { CHOOSING, PLAYING, PAUSED, WON, RETRY, HELP }
 const Guide := preload("res://guide.gd")
 var guide := Guide.new()
+var picker := preload("res://theme_picker.gd").new()
 
 @onready var board := $Board
 @onready var mouse: CharacterBody3D = $Mouse
@@ -28,6 +29,11 @@ func _ready() -> void:
 	_fit_paper()
 	$Goal.body_entered.connect(_finish)
 	add_child(guide)
+	add_child(picker)
+	picker.closed.connect(_close_picker)
+	hud.customize.connect(_open_picker)
+	board.quality.changed.connect(_quality_changed)
+	_quality_changed()
 	guide.arrived.connect(hud.flash_ring)
 	hud.help_requested.connect(_help)
 	hud.hint_selected.connect(_select_hint)
@@ -39,6 +45,20 @@ func _ready() -> void:
 	hud.shuffle.connect(_shuffle)
 	hud.retry.connect(_retry)
 	_choose()
+
+func _quality_changed() -> void:
+	hud.set_quality(board.quality.levels.x)
+
+func _process(_delta: float) -> void:
+	board.quality.update(phase == Phase.PLAYING)
+
+func _open_picker() -> void:
+	hud.hide()
+	picker.open(board)
+
+func _close_picker() -> void:
+	hud.show()
+	(hud.resume if phase == Phase.PAUSED else hud.settings).grab_focus()
 
 func _fit_paper() -> void:
 	if controls.touch:
@@ -58,6 +78,7 @@ func _choose(same := false) -> void:
 
 func _start(overhead: bool) -> void:
 	if repeating:
+		board.quality.new_game()
 		guide.prepare(board.layout)
 		phase = Phase.PLAYING
 		_set_view(overhead)
@@ -86,6 +107,7 @@ func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) ->
 	$Sounds.silence()
 	hud.clear_crumbs()
 	board.set_layout(layout)
+	board.quality.new_game()
 	guide.prepare(layout)
 	start.basis = Basis(Vector3.UP, -PI / 2 if layout.east else 0.0)
 	mouse.transform = start
@@ -164,6 +186,10 @@ func _finish(body: Node3D) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo:
+		return
+	if picker.visible:
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			picker.cancel()
 		return
 	if event.pressed and event.keycode == KEY_ESCAPE:
 		if phase == Phase.HELP:
