@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+<defs>
+<radialGradient id="dough" cx="42%" cy="42%" r="58%">
+<stop stop-color="#ffe386"/><stop offset=".77" stop-color="#f7b039"/><stop offset=".94" stop-color="#c9671f"/><stop offset="1" stop-color="#8d3916"/>
+</radialGradient>
+<g id="chip">
+<path d="M-8 -3Q-6 -9 0 -8L7 -5L9 1Q7 10 0 9L-7 6Z" fill="#ffdf78"/>
+<path d="M-8 -4L-4 -8L2 -9L8 -4L8 3L3 8L-5 6L-9 2Z" fill="#582519"/>
+<path d="M-7 -3L-4 -7L1 -8L6 -4L4 0L-3 1L-6 1Z" fill="#8d4626"/>
+</g>
+</defs>
+<path d="M0 0H128V128H0Z" fill="url(#dough)"/>
+<circle cx="64" cy="64" r="51" stroke="#e58628" stroke-width="3" fill="none" stroke-dasharray="17 4 8 3 22 10"/>
+<path d="M13 71L25 69L28 58L39 59M41 17L43 29L54 35L48 43M80 16L76 25L80 40L93 49L99 46M110 83L89 78L85 85M43 110L45 90L54 84L50 68" fill="none" stroke="#d98b28" stroke-width="2"/>
+<use href="#chip" x="60" y="23"/><use href="#chip" x="31" y="43"/><use href="#chip" x="94" y="36"/>
+<use href="#chip" x="68" y="63"/><use href="#chip" x="30" y="80"/><use href="#chip" x="100" y="70"/><use href="#chip" x="70" y="101"/>
+<path d="M39 66h4M49 54h4M80 84h5M61 41h3M54 98h3M82 53h4M84 97h3M53 74h4M33 32h3M96 83h3M19 59h3M75 34h3M36 92h3" stroke="#ae541e" stroke-width="3" stroke-linecap="round"/>
+</svg>
