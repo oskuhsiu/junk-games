@@ -133,6 +133,20 @@ func _edges() -> void:
 	check(challenge.ink == 5 and challenge.prints.get_child_count() == 1)
 	await walk(KEY_A, 30)
 	check(challenge.ink == 6 and challenge.prints.get_child_count() == 0)
+	for loop in [[KEY_W, KEY_A, KEY_S, KEY_D], [KEY_D, KEY_W, KEY_A, KEY_S], [KEY_A, KEY_S, KEY_D, KEY_W]]:
+		for i in loop.size():
+			await walk(loop[i], 30)
+			check(challenge.ink == (5 - i if i < 3 else 6))
+		check(mouse.position.distance_to(Vector3(-1, 0, 3)) < 0.001)
+		check(challenge.prints.get_child_count() == 0)
+	for corner in [Vector3(-1.5, 0, 2.5), Vector3(-0.5, 0, 2.5), Vector3(-1.5, 0, 3.5)]:
+		check(mouse.test_move(mouse.transform, corner - mouse.position))
+	tap(KEY_H)
+	game._select_hint(game.Guide.Mode.FULL)
+	check(game.guide.path.back() == MazeLayout.GOAL)
+	toggle()
+	check(game.guide.mode == game.Guide.Mode.FULL)
+	print("PASS three four-step loops, solid posts, ink recharge and guidance")
 	game.new_challenge(Mode.TIMED, true)
 	mouse.position = Vector3(0, 0, -1)
 	await walk(KEY_W, 30)

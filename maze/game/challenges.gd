@@ -43,6 +43,7 @@ func setup(choice: Mode, maze: Board, mouse: CharacterBody3D) -> void:
 				var tooth := Board.sticker(self, preload("res://art/hints/crumb.svg"), 0.10, Board.PAPER)
 				tooth.position = Vector3(5.44, 1.01, -4.2 + i * 0.1)
 		Mode.INK:
+			_move_wall(Vector4i(4, 8, 5, 8), Vector4i(4, 8, 4, 9))
 			for edge in [Vector4i(5, 8, 6, 8), Vector4i(6, 7, 6, 8), Vector4i(4, 7, 5, 7)]:
 				var index := board.layout.walls.keys().find(edge)
 				_opened.append(index)
@@ -51,6 +52,22 @@ func setup(choice: Mode, maze: Board, mouse: CharacterBody3D) -> void:
 				var b := a + (Vector2i.LEFT if edge.x == edge.z else Vector2i.UP)
 				board.layout.openings[a].append(b)
 				board.layout.openings[b].append(a)
+			var posts := StaticBody3D.new()
+			add_child(posts)
+			var post := BoxMesh.new()
+			post.size = Vector3(0.32, 1, 0.32)
+			post.material = board.segments[0].material_override
+			var shape := BoxShape3D.new()
+			shape.size = post.size
+			for offset in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(-0.5, 0.5)]:
+				var column := MeshInstance3D.new()
+				column.mesh = post
+				column.position = Vector3(PAD.x + offset.x, 0.5, PAD.y + offset.y)
+				posts.add_child(column)
+				var collision := CollisionShape3D.new()
+				collision.shape = shape
+				collision.position = column.position
+				posts.add_child(collision)
 			var pad := Board.sticker(self, preload("res://art/challenges/pad.svg"), 0.77, 1)
 			pad.position = Vector3(PAD.x, 0.01, PAD.y)
 			_cell = Vector2i(mouse.position.x, mouse.position.z)
@@ -109,17 +126,20 @@ func _open(index: int, opened: bool) -> void:
 	board.shades[index].visible = not opened
 	board.collisions[index].set_deferred("disabled", opened)
 
-func _build_gate() -> void:
+func _move_wall(original: Vector4i, replacement: Vector4i) -> void:
 	var layout := MazeLayout.new()
 	layout.walls = board.layout.walls.duplicate()
-	layout.walls.erase(Vector4i(6, 4, 7, 4))
-	layout.walls[Vector4i(6, 3, 6, 4)] = true
+	layout.walls.erase(original)
+	layout.walls[replacement] = true
 	layout.marks = board.layout.marks
 	if not layout._measure():
-		push_error("Invalid gate layout")
+		push_error("Disconnected maze after moving wall %s to %s" % [original, replacement])
 		return
 	board.set_layout(layout)
-	gate = layout.walls.keys().find(Vector4i(6, 3, 7, 3))
+
+func _build_gate() -> void:
+	_move_wall(Vector4i(6, 4, 7, 4), Vector4i(6, 3, 6, 4))
+	gate = board.layout.walls.keys().find(Vector4i(6, 3, 7, 3))
 	for i in 3:
 		var bar := Node3D.new()
 		add_child(bar)
