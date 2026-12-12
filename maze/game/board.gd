@@ -24,6 +24,8 @@ const PLAN := """
 const PAPER := 2
 const EYE := 4
 
+var whole := _biscuit(false)
+var bitten := _biscuit(true)
 var cookie := MeshInstance3D.new()
 
 func _ready() -> void:
@@ -59,7 +61,7 @@ func _ready() -> void:
 	_landmark(preload("res://art/stamp.svg"), Vector3.ZERO, Vector3.FORWARD)
 	_landmark(preload("res://art/star.svg"), Vector3(3, 0, -2), Vector3.RIGHT)
 	cookie.position = Vector3(6, 0.45, -4)
-	cookie.mesh = _biscuit()
+	cookie.mesh = whole
 	add_child(cookie)
 
 static func walls() -> Array[Vector4i]:
@@ -109,7 +111,7 @@ func _landmark(texture: Texture2D, center: Vector3, toward_wall: Vector3) -> voi
 	wall_mark.position = center + toward_wall * 0.446 + Vector3.UP * 0.243
 	wall_mark.look_at(wall_mark.position - toward_wall, Vector3.UP, true)
 
-func _biscuit() -> ArrayMesh:
+func _biscuit(bite: bool) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var material := StandardMaterial3D.new()
@@ -117,11 +119,16 @@ func _biscuit() -> ArrayMesh:
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	surface.set_material(material)
+	var rim := PackedVector3Array()
 	for i in range(64):
-		var a := Vector2.from_angle(TAU * i / 64) * (1.0 if i % 2 else 0.96)
-		var b := Vector2.from_angle(TAU * (i + 1) / 64) * (0.96 if i % 2 else 1.0)
-		var p := Vector3(a.x, a.y, 0)
-		var q := Vector3(b.x, b.y, 0)
+		var radius := 1.0 if i % 2 else 0.96
+		if bite and i >= 3 and i <= 13:
+			radius = [0.89, 0.74, 0.70, 0.73, 0.57, 0.55, 0.58, 0.73, 0.70, 0.74, 0.89][i - 3]
+		var point := Vector2.from_angle(TAU * i / 64) * radius
+		rim.append(Vector3(point.x, point.y, 0))
+	for i in range(64):
+		var p := rim[i]
+		var q := rim[(i + 1) % 64]
 		var depth := Vector3.FORWARD * 0.25
 		for point: Vector3 in [Vector3.ZERO, p, q, p, q, q + depth, p, q + depth, p + depth]:
 			surface.set_uv(Vector2(point.x, -point.y) * 0.5 + Vector2.ONE * 0.5)

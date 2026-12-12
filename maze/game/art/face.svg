@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+<g stroke-linejoin="round" stroke-linecap="round" stroke="#3c2c38" stroke-width="4">
+<circle cx="30" cy="39" r="24" fill="#a08da1"/><circle cx="98" cy="39" r="24" fill="#a08da1"/>
+<circle cx="30" cy="39" r="16" fill="#ffa39b" stroke="none"/><circle cx="98" cy="39" r="16" fill="#ffa39b" stroke="none"/>
+<path d="M20 73Q25 29 64 31Q103 29 108 73Q115 97 86 105Q64 118 42 105Q13 97 20 73Z" fill="#89748c"/>
+<path d="M25 70Q30 27 72 35Q96 42 101 63Q99 72 83 72L45 76Q28 77 25 70" stroke="none" fill="#baa4ad"/>
+<path d="M25 84Q31 62 61 79Q92 60 103 83Q106 95 85 101Q64 112 43 101Q24 96 25 84" stroke="none" fill="#fff4dc"/>
+<g fill="#362532" stroke="none">
+<ellipse cx="44" cy="64" rx="6" ry="8"/><ellipse cx="84" cy="64" rx="6" ry="8"/>
+<circle cx="46" cy="61" r="2" fill="white"/><circle cx="86" cy="61" r="2" fill="white"/>
+</g>
+<path d="M53 93Q57 99 64 91Q70 99 75 93M64 91V85M39 83L8 76M39 88L12 94M89 83L120 76M89 88L116 94" stroke-width="3" fill="none"/>
+<path d="M54 82Q53 73 64 73Q75 73 74 82Q64 94 54 82Z" fill="#ff826d"/>
+</g></svg>
