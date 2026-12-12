@@ -143,7 +143,11 @@ internal class AndroidControllerIo(
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             main.post {
                 if (connectedGatt !== gatt) return@post
-                val service = if (status == BluetoothGatt.GATT_SUCCESS) gatt.getService(WireProtocol.serviceUuid) else null
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    publish { onDisconnected() }
+                    return@post
+                }
+                val service = gatt.getService(WireProtocol.serviceUuid)
                 control = service?.getCharacteristic(WireProtocol.controlUuid)
                 hostCommand = service?.getCharacteristic(WireProtocol.hostCommandUuid)
                 hostState = service?.getCharacteristic(WireProtocol.hostStateUuid)
