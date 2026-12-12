@@ -99,7 +99,8 @@ func _draw_path() -> void:
 		_first.append(aroma)
 		return
 	var previous := cell
-	for next in path:
+	for i in path.size():
+		var next := path[i]
 		var end := _center(next)
 		var start := _center(previous)
 		for layer in [BOARD.PAPER, BOARD.EYE]:
@@ -110,6 +111,9 @@ func _draw_path() -> void:
 				_first.append(piece)
 			var follower := piece.duplicate() as Sprite3D
 			follower.position = end
+			if i + 1 < path.size():
+				var outgoing := path[i + 1] - next
+				follower.rotation = Vector3(-PI / 2, atan2(-outgoing.x, -outgoing.y), 0)
 			add_child(follower)
 		previous = next
 	if mode == Mode.SECTION and previous != MazeLayout.GOAL:

@@ -25,6 +25,11 @@ func run() -> void:
 		check(guide.path.back() == test[2])
 		guide.select(Guide.Mode.FULL, mouse.position)
 		check(guide.path.size() == test[3])
+		for i in guide.path.size() - 1:
+			var step := guide.path[i + 1] - guide.path[i]
+			for marker in [1, 3]:
+				var icon := guide.get_child(i * 4 + marker) as Sprite3D
+				check(icon.basis.y.is_equal_approx(Vector3(step.x, 0, step.y)))
 	check(guide.turn(game.eye) == Guide.Turn.BACK)
 	mouse.position.z += 1
 	await physics_frame
