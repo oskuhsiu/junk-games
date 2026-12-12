@@ -199,7 +199,7 @@ internal class ControllerSession(
     }
 
     fun onServicesDiscovered(usable: Boolean, parentSupported: Boolean = false) {
-        if (status != LinkStatus.DISCOVERING) return
+        if (status != LinkStatus.DISCOVERING || parentSetup != null) return
         if (!usable) {
             failConnection()
             return
@@ -210,16 +210,19 @@ internal class ControllerSession(
         val skipParentSetup = parentSetupTimedOutFor == device.code
         if (skipParentSetup) parentSetupTimedOutFor = null
         this.parentSupported = parentSupported && !skipParentSetup
-        parentSetup = if (this.parentSupported) Operation.SUBSCRIBE else null
-        if (!this.parentSupported) mode = ControllerMode.PURE
-        status = LinkStatus.CONNECTED
-        publish()
+        if (this.parentSupported) {
+            parentSetup = Operation.SUBSCRIBE
+        } else {
+            finishParentSetup()
+        }
     }
 
     fun onDisconnected() {
         when (status) {
             LinkStatus.CONNECTED -> scan(reconnect = true)
-            LinkStatus.CONNECTING, LinkStatus.DISCOVERING -> connectionInterrupted()
+            LinkStatus.CONNECTING, LinkStatus.DISCOVERING -> {
+                if (parentSetup != null) scan(reconnect = true) else connectionInterrupted()
+            }
             else -> Unit
         }
     }
@@ -325,7 +328,7 @@ internal class ControllerSession(
             reconnectNewAddress(nowMs)
             return null
         }
-        if (status != LinkStatus.CONNECTED) return null
+        if (status != LinkStatus.CONNECTED && parentSetup == null) return null
         val writing = pending
         val controlFailure = controlFailureBeganMs
         val commandAttempt = commands.firstOrNull()?.firstAttemptMs
@@ -440,19 +443,17 @@ internal class ControllerSession(
         pending = null
         when (operation) {
             Operation.SUBSCRIBE -> {
-                parentSetup = if (success) Operation.READ_STATE else null
-                if (!success) {
+                if (success) {
+                    parentSetup = Operation.READ_STATE
+                } else {
                     parentSupported = false
                     hostState = null
-                    mode = ControllerMode.PURE
-                    publish()
+                    finishParentSetup()
                 }
             }
             Operation.READ_STATE -> {
                 if (success && packet != null) receiveHostState(packet, publishChange = false)
-                parentSetup = null
-                if (!parentAvailable) mode = ControllerMode.PURE
-                publish()
+                finishParentSetup()
             }
             Operation.COMMAND -> if (success) {
                 commands.removeFirst()
@@ -478,6 +479,13 @@ internal class ControllerSession(
                 if (mode == ControllerMode.PARENT) publish()
             }
         }
+    }
+
+    private fun finishParentSetup() {
+        parentSetup = null
+        if (!parentAvailable) mode = ControllerMode.PURE
+        status = LinkStatus.CONNECTED
+        publish()
     }
 
     private fun scan(reconnect: Boolean, delayMs: Long = 0) {

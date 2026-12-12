@@ -808,20 +808,39 @@ class ControllerSessionTest {
     fun slowSubscriptionAndReadUseTheResponseDeadlineAndAcceptAnEarlyNotification() {
         val h = Harness()
         h.connect(parentSupported = true)
+        assertEquals(LinkStatus.DISCOVERING, h.view.status)
+        assertEquals("priority", h.io.calls[h.io.calls.indexOf("discover") + 1])
         h.tick(0)
         h.tick(500)
-        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        assertEquals(LinkStatus.DISCOVERING, h.view.status)
         h.session.onHostStateChanged(hostState(sequence = 11))
         assertFalse(h.view.parentAvailable)
         h.completeSubscription()
         h.tick(512)
         h.tick(700)
+        assertEquals(LinkStatus.DISCOVERING, h.view.status)
         assertEquals(listOf("subscribe", "read"), h.io.gattCalls)
         h.completeStateRead(null, success = false)
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
         assertTrue(h.view.parentAvailable)
         assertEquals(11, h.view.hostState?.sequence)
         h.tick(700)
         assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+        h.complete()
+        h.tick(780)
+        assertEquals(2, h.io.frames.size)
+    }
+
+    @Test
+    fun aDisconnectDuringParentSetupRescansForTheDiscoveredHeadset() {
+        val h = Harness()
+        h.connect(parentSupported = true)
+        h.tick(0)
+        h.session.onDisconnected()
+
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        assertEquals(LinkStatus.CONNECTING, h.view.status)
     }
 
     @Test
@@ -833,6 +852,7 @@ class ControllerSessionTest {
             h.tick(0)
             h.io.rejectWrite = false
             if (!reject) h.completeSubscription(success = false)
+            assertEquals(LinkStatus.CONNECTED, h.view.status)
             h.session.onHostStateChanged(hostState(sequence = 0))
             h.session.setMode(ControllerMode.PARENT)
             h.tick(16)
@@ -856,7 +876,7 @@ class ControllerSessionTest {
         h.completeSubscription()
         h.tick(16)
         h.tick(1_015)
-        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        assertEquals(LinkStatus.DISCOVERING, h.view.status)
         h.tick(1_016)
         assertEquals(LinkStatus.SCANNING, h.view.status)
 
