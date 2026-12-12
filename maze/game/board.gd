@@ -1,28 +1,14 @@
 extends StaticBody3D
 
-const PLAN := """
-+---+---+---+---+---+---+---+---+---+---+---+---+---+
-|                           |                   | G |
-+   +   +---+---+---+---+   +   +---+---+---+   +   +
-|   |                   |   |           |   |   |   |
-+---+---+---+---+---+---+   +---+---+   +   +   +   +
-|       |                             C |       |   |
-+   +   +   +---+   +   +---+---+---+   +---+   +   +
-|   |   |       |   |               |   |       |   |
-+   +   +---+---+   +---+---+---+---+   +---+---+   +
-|   |   |                 B         |               |
-+   +---+   +   +---+---+   +   +   +---+   +---+---+
-|           |           |   |   |   |       |       |
-+---+---+---+---+---+---+   +---+   +   +---+---+   +
-|                           |       |           |   |
-+   +---+---+   +---+   +   +   +---+---+---+   +   +
-|           |   |       |   |   |           |   |   |
-+---+---+---+   +---+---+   +---+---+---+   +   +   +
-| S           A         |                   |       |
-+---+---+---+---+---+---+---+---+---+---+---+---+---+
-"""
 const PAPER := 2
 const EYE := 4
+const MARKS := [preload("res://art/tape.svg"), preload("res://art/stamp.svg"), preload("res://art/star.svg")]
+
+var layout := MazeLayout.tutorial()
+var segments: Array[MeshInstance3D] = []
+var collisions: Array[CollisionShape3D] = []
+var shades: Array[MeshInstance3D] = []
+var signs := Node3D.new()
 
 var whole := _biscuit(false)
 var bitten := _biscuit(true)
@@ -47,33 +33,35 @@ func _ready() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://art/shade.gdshader")
 	shade.material = material
-	for edge in walls():
-		var center := Vector3(edge.x + edge.z - 13, 1, edge.y + edge.w - 9) * 0.5
-		var angle := PI / 2 if edge.x == edge.z else 0.0
-		var segment := _place(wall, center)
-		segment.rotation.y = angle
+	for i in layout.walls.size():
+		segments.append(_place(wall, Vector3.ZERO))
 		var collision := CollisionShape3D.new()
 		collision.shape = shape
-		collision.transform = segment.transform
 		add_child(collision)
-		_place(shade, Vector3(center.x, 0.001, center.z), EYE).rotation.y = angle
-	_landmark(preload("res://art/tape.svg"), Vector3(-3, 0, 4), Vector3.BACK)
-	_landmark(preload("res://art/stamp.svg"), Vector3.ZERO, Vector3.FORWARD)
-	_landmark(preload("res://art/star.svg"), Vector3(3, 0, -2), Vector3.RIGHT)
+		collisions.append(collision)
+		shades.append(_place(shade, Vector3.ZERO, EYE))
+	add_child(signs)
+	set_layout(layout)
 	cookie.position = Vector3(6, 0.45, -4)
 	cookie.mesh = whole
 	add_child(cookie)
 
-static func walls() -> Array[Vector4i]:
-	var edges: Array[Vector4i] = []
-	var lines := PLAN.split("\n", false)
-	for y in range(10):
-		for x in range(14):
-			if x < 13 and lines[y * 2][x * 4 + 1] == "-":
-				edges.append(Vector4i(x, y, x + 1, y))
-			if y < 9 and lines[y * 2 + 1][x * 4] == "|":
-				edges.append(Vector4i(x, y, x, y + 1))
-	return edges
+func set_layout(next: MazeLayout) -> void:
+	layout = next
+	var i := 0
+	for edge in layout.walls:
+		var center := Vector3(edge.x + edge.z - 13, 1, edge.y + edge.w - 9) * 0.5
+		var angle := PI / 2 if edge.x == edge.z else 0.0
+		segments[i].position = center
+		segments[i].rotation.y = angle
+		collisions[i].transform = segments[i].transform
+		shades[i].position = Vector3(center.x, 0.001, center.z)
+		shades[i].rotation.y = angle
+		i += 1
+	for sign_node in signs.get_children():
+		sign_node.free()
+	for mark in MARKS.size():
+		_landmark(MARKS[mark], layout.marks[mark])
 
 func _plane(size: Vector2, texture: Texture2D, repeat: float) -> PlaneMesh:
 	var plane := PlaneMesh.new()
@@ -104,10 +92,26 @@ static func sticker(parent: Node3D, texture: Texture2D, width: float, layers: in
 	parent.add_child(sprite)
 	return sprite
 
-func _landmark(texture: Texture2D, center: Vector3, toward_wall: Vector3) -> void:
-	var floor_mark := sticker(self, texture, 0.68, 1)
+func _landmark(texture: Texture2D, cell: Vector2i) -> void:
+	var center := Vector3(cell.x - 6, 0, cell.y - 4)
+	var floor_mark := sticker(signs, texture, 0.68, 1)
 	floor_mark.position = center + Vector3.UP * 0.006
-	var wall_mark := sticker(self, texture, 0.47, EYE)
+	for direction: Vector2i in MazeLayout.DIRECTIONS:
+		if layout.walls.has(MazeLayout.edge(cell, direction)):
+			_wall_mark(texture, center, direction, 0.47)
+			return
+	for direction: Vector2i in MazeLayout.DIRECTIONS:
+		if cell + direction in layout.marks:
+			continue
+		var side := Vector2i(-direction.y, direction.x)
+		for offset in [side, -side]:
+			if layout.walls.has(MazeLayout.edge(cell + direction, offset)):
+				_wall_mark(texture, center + Vector3(direction.x, 0, direction.y) * 0.74, offset, 0.32)
+				break
+
+func _wall_mark(texture: Texture2D, center: Vector3, side: Vector2i, width: float) -> void:
+	var toward_wall := Vector3(side.x, 0, side.y)
+	var wall_mark := sticker(signs, texture, width, EYE)
 	wall_mark.position = center + toward_wall * 0.446 + Vector3.UP * 0.243
 	wall_mark.look_at(wall_mark.position - toward_wall, Vector3.UP, true)
 

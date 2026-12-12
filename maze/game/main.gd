@@ -1,6 +1,6 @@
 extends Node3D
 
-enum Phase { CHOOSING, PLAYING, PAUSED, WON }
+enum Phase { CHOOSING, PLAYING, PAUSED, WON, RETRY }
 
 @onready var board := $Board
 @onready var mouse: CharacterBody3D = $Mouse
@@ -12,6 +12,9 @@ enum Phase { CHOOSING, PLAYING, PAUSED, WON }
 var controls := preload("res://controls.gd").new()
 var phase := Phase.CHOOSING
 var stride := 0.0
+var repeating := false
+var pending_tier := MazeLayout.Tier.TUTORIAL
+var pending_overhead := true
 
 func _ready() -> void:
 	var body := board.sticker(mouse, preload("res://art/mouse.svg"), 0.72, board.PAPER) as Sprite3D
@@ -23,20 +26,56 @@ func _ready() -> void:
 	hud.start.connect(_start)
 	hud.switch_view.connect(_switch_view)
 	hud.pause.connect(_pause)
-	hud.replay.connect(_choose)
+	hud.replay.connect(_choose.bind(true))
+	hud.home.connect(_choose)
+	hud.shuffle.connect(_shuffle)
+	hud.retry.connect(_retry)
 	_choose()
 
 func _fit_paper() -> void:
 	var size := get_viewport().get_visible_rect().size
 	paper.size = maxf(10.4, 14.4 * size.y / (size.x - 152))
 
-func _choose() -> void:
+func _choose(same := false) -> void:
 	phase = Phase.CHOOSING
+	repeating = same
 	mouse.transform = start
 	board.cookie.mesh = board.whole
-	hud.choose(paper.current)
+	$Sounds.silence()
+	hud.choose(paper.current, board.layout.tier, same)
 
 func _start(overhead: bool) -> void:
+	if repeating:
+		phase = Phase.PLAYING
+		_set_view(overhead)
+	else:
+		new_game(hud.tier(), overhead)
+
+func _shuffle() -> void:
+	new_game(board.layout.tier, paper.current)
+
+func _retry() -> void:
+	new_game(pending_tier, pending_overhead)
+
+func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) -> void:
+	var layout: MazeLayout
+	if tier == MazeLayout.Tier.TUTORIAL:
+		layout = MazeLayout.tutorial()
+	else:
+		layout = MazeLayout.generate(tier, initial_seed, board.layout.walls)
+		if not layout:
+			phase = Phase.RETRY
+			pending_tier = tier
+			pending_overhead = overhead
+			hud.failed()
+			return
+		print("Maze v%d tier %d seed %d attempt %d L/T/B %s" % [MazeLayout.VERSION, tier, initial_seed, layout.attempt, layout.score])
+	$Sounds.silence()
+	hud.clear_crumbs()
+	board.set_layout(layout)
+	start.basis = Basis(Vector3.UP, -PI / 2 if layout.east else 0.0)
+	mouse.transform = start
+	board.cookie.mesh = board.whole
 	phase = Phase.PLAYING
 	_set_view(overhead)
 
@@ -58,6 +97,7 @@ func _switch_view() -> void:
 
 func _stop() -> void:
 	controls.clear()
+	$Sounds.silence()
 	mouse.velocity = Vector3.ZERO
 	stride = 0.0
 
@@ -65,7 +105,7 @@ func _pause() -> void:
 	if phase == Phase.PLAYING:
 		_stop()
 		phase = Phase.PAUSED
-		hud.paused()
+		hud.actions(true, board.layout.tier != MazeLayout.Tier.TUTORIAL)
 	elif phase == Phase.PAUSED:
 		phase = Phase.PLAYING
 		hud.playing(paper.current)
@@ -85,13 +125,19 @@ func _finish(body: Node3D) -> void:
 		if eye.current:
 			board.cookie.scale = Vector3.ONE * 0.094
 		$Sounds.crunch.play()
-		hud.won()
+		hud.actions(false, board.layout.tier != MazeLayout.Tier.TUTORIAL)
+		var camera: Camera3D = get_viewport().get_camera_3d()
+		var bite: Vector3 = board.cookie.to_global(Vector3(0.5, 0.5, 0))
+		hud.scatter(camera.unproject_position(bite))
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo:
 		return
 	if event.pressed and event.keycode == KEY_ESCAPE:
-		_pause()
+		if phase == Phase.RETRY or (phase == Phase.CHOOSING and repeating):
+			_choose()
+		else:
+			_pause()
 	elif phase == Phase.PLAYING:
 		if event.pressed and event.keycode == KEY_C:
 			_switch_view()
@@ -107,5 +153,7 @@ func _physics_process(delta: float) -> void:
 	if stride >= 0.32:
 		stride -= 0.32
 		$Sounds.step.play()
+		if eye.current:
+			$Sounds.rub.play()
 	if eye.current:
 		board.cookie.look_at(eye.global_position, Vector3.UP, true)

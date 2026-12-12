@@ -43,6 +43,7 @@ func run() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	await physics_frame
+	tap(KEY_ENTER)
 	await check_switches()
 	for mode in ["paper", "eye", "both"]:
 		switches = 0
@@ -76,8 +77,7 @@ func run() -> void:
 		tap(KEY_ENTER)
 		await physics_frame
 		check(game.phase == game.Phase.CHOOSING and game.board.cookie.mesh == game.board.whole)
-	if game.get_node("Sounds").crunch.playing:
-		await game.get_node("Sounds").crunch.finished
+	await generated_games()
 	quit()
 
 func check_switches() -> void:
@@ -182,3 +182,71 @@ func check_switches() -> void:
 	await physics_frame
 	check(game.phase == game.Phase.CHOOSING)
 	print("PASS switching, diagonal speed, turning, backing up, pause, focus, wall, false exit, 0.40 clearance")
+
+func generated_games() -> void:
+	tap(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	tap(KEY_RIGHT)
+	tap(KEY_ENTER)
+	tap(KEY_RIGHT)
+	tap(KEY_ENTER)
+	await physics_frame
+	check(game.phase == game.Phase.PLAYING and game.eye.current)
+	check(game.board.layout.tier == MazeLayout.Tier.EASY)
+	tap(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	for i in 3:
+		tap(KEY_RIGHT)
+	tap(KEY_ENTER)
+	check(game.phase == game.Phase.CHOOSING)
+	for tier in [MazeLayout.Tier.STANDARD, MazeLayout.Tier.HARD, MazeLayout.Tier.EASY]:
+		game.new_game(tier, true, 1)
+		var puzzle: MazeLayout = game.board.layout
+		for mode in ["paper", "eye", "both"]:
+			if mode != "paper":
+				tap(KEY_ENTER)
+				await physics_frame
+				check(game.phase == game.Phase.CHOOSING and game.hud.crumbs.get_child_count() == 0)
+				tap(KEY_RIGHT if mode == "eye" else KEY_LEFT)
+				tap(KEY_ENTER)
+			check(game.board.layout == puzzle and game.mouse.transform == game.start)
+			check(game.paper.current == (mode != "eye"))
+			switches = 0
+			var heading := 1 if puzzle.east else 0
+			for i in puzzle.score.x:
+				var next := MazeLayout.DIRECTIONS.find(puzzle.route[i + 1] - puzzle.route[i])
+				if game.eye.current and next != heading:
+					await walk(KEY_RIGHT if (next - heading + 4) % 4 == 1 else KEY_LEFT, 45)
+				heading = next
+				var code: int = [KEY_W, KEY_D, KEY_S, KEY_A][heading] if game.paper.current else KEY_UP
+				key(code, true)
+				for tick in 30:
+					if mode == "both" and tick == 15 and i % 5 == 0:
+						toggle()
+					await physics_frame
+				key(code, false)
+			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
+			check(game.board.cookie.mesh == game.board.bitten and game.hud.crumbs.get_child_count() == 12)
+			print("PASS generated tier ", tier, " seed 1 ", mode, " steps=", puzzle.score.x, " switches=", switches)
+		if game.get_node("Sounds").crunch.playing:
+			await game.get_node("Sounds").crunch.finished
+		var overhead: bool = game.paper.current
+		tap(KEY_RIGHT)
+		tap(KEY_ENTER)
+		await physics_frame
+		check(game.phase == game.Phase.PLAYING and game.paper.current == overhead)
+		check(game.board.layout.tier == tier and game.board.layout.walls != puzzle.walls)
+		check(game.board.layout.puzzle_seed != puzzle.puzzle_seed and game.board.cookie.mesh == game.board.whole)
+		check(game.board.collisions.size() == 140 and game.hud.crumbs.get_child_count() == 0)
+		for i in 140:
+			check(game.board.collisions[i].transform == game.board.segments[i].transform)
+		tap(KEY_ESCAPE)
+		await process_frame
+		await process_frame
+		for i in 3:
+			tap(KEY_RIGHT)
+		tap(KEY_ENTER)
+		check(game.phase == game.Phase.CHOOSING)
+	print("PASS difficulty picker, same puzzle replay, new puzzle and back to cover")
