@@ -3,6 +3,8 @@ extends Node3D
 enum Phase { CHOOSING, PLAYING, PAUSED, WON, RETRY, HELP }
 const Guide := preload("res://guide.gd")
 var guide := Guide.new()
+var challenge := MazeChallenge.new()
+var selected_mode := MazeChallenge.Mode.NONE
 var picker := preload("res://theme_picker.gd").new()
 
 @onready var board := $Board
@@ -29,6 +31,8 @@ func _ready() -> void:
 	_fit_paper()
 	$Goal.body_entered.connect(_finish)
 	add_child(guide)
+	add_child(challenge)
+	hud.adventure.connect(_choose_special)
 	add_child(picker)
 	picker.closed.connect(_close_picker)
 	hud.customize.connect(_open_picker)
@@ -69,15 +73,30 @@ func _fit_paper() -> void:
 
 func _choose(same := false) -> void:
 	phase = Phase.CHOOSING
+	selected_mode = challenge.mode if same else MazeChallenge.Mode.NONE
+	challenge.clear()
 	guide.clear()
 	repeating = same
 	mouse.transform = start
 	board.cookie.mesh = board.whole
 	$Sounds.silence()
-	hud.choose(paper.current, board.layout.tier, same)
+	hud.choose(paper.current, board.layout.tier, same, selected_mode)
+
+func _choose_special(mode: MazeChallenge.Mode) -> void:
+	selected_mode = mode
+	repeating = true
+	hud.choose(paper.current, MazeLayout.Tier.TUTORIAL, true, mode)
+
+func new_challenge(mode: MazeChallenge.Mode, overhead: bool) -> void:
+	new_game(MazeLayout.Tier.TUTORIAL, overhead)
+	challenge.setup(mode, board, mouse)
+	guide.prepare(board.layout)
+	hud.nose.visible = mode != MazeChallenge.Mode.PEEK
 
 func _start(overhead: bool) -> void:
-	if repeating:
+	if selected_mode != MazeChallenge.Mode.NONE:
+		new_challenge(selected_mode, overhead)
+	elif repeating:
 		board.quality.new_game()
 		guide.prepare(board.layout)
 		phase = Phase.PLAYING
@@ -106,6 +125,9 @@ func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) ->
 		print("Maze v%d tier %d seed %d attempt %d L/T/B %s" % [MazeLayout.VERSION, tier, initial_seed, layout.attempt, layout.score])
 	$Sounds.silence()
 	hud.clear_crumbs()
+	challenge.clear()
+	selected_mode = MazeChallenge.Mode.NONE
+	hud.nose.show()
 	board.set_layout(layout)
 	board.quality.new_game()
 	guide.prepare(layout)
@@ -124,12 +146,13 @@ func _set_view(overhead: bool) -> void:
 	else:
 		eye.make_current()
 		board.cookie.scale = Vector3.ONE * 0.18
-		board.cookie.look_at(eye.global_position, Vector3.UP, true)
+		if board.cookie.visible:
+			board.cookie.look_at(eye.global_position, Vector3.UP, true)
 	hud.playing(overhead)
 	_update_hint()
 
 func _help() -> void:
-	if phase == Phase.PLAYING:
+	if phase == Phase.PLAYING and challenge.mode != MazeChallenge.Mode.PEEK:
 		_stop()
 		phase = Phase.HELP
 		hud.show_hints(guide.mode)
@@ -172,9 +195,19 @@ func _notification(what: int) -> void:
 
 func _finish(body: Node3D) -> void:
 	if phase == Phase.PLAYING and body == mouse:
+		if not challenge.take_cookie(mouse):
+			if guide.destination != MazeLayout.START:
+				var full := guide.mode == Guide.Mode.FULL
+				guide.prepare(board.layout, MazeLayout.START, MazeLayout.GOAL)
+				if full:
+					guide.select(Guide.Mode.FULL, mouse.position)
+			return
 		_stop()
 		guide.clear()
 		phase = Phase.WON
+		if challenge.delivered:
+			hud.actions(false, false)
+			return
 		board.cookie.mesh = board.bitten
 		if eye.current:
 			board.cookie.scale = Vector3.ONE * 0.094
@@ -194,7 +227,7 @@ func _input(event: InputEvent) -> void:
 	if event.pressed and event.keycode == KEY_ESCAPE:
 		if phase == Phase.HELP:
 			_select_hint(-1)
-		elif phase == Phase.RETRY or (phase == Phase.CHOOSING and repeating):
+		elif phase == Phase.RETRY or (phase == Phase.CHOOSING and (repeating or hud.specials.visible)):
 			_choose()
 		else:
 			_pause()
@@ -211,6 +244,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var before := mouse.position
 	controls.move(mouse, delta)
+	if challenge.step(delta, mouse):
+		_finish(mouse)
+		return
 	guide.update_cell(mouse.position)
 	_update_hint()
 	stride += before.distance_to(mouse.position)
@@ -219,5 +255,5 @@ func _physics_process(delta: float) -> void:
 		$Sounds.step.play()
 		if eye.current:
 			$Sounds.rub.play()
-	if eye.current:
+	if eye.current and board.cookie.visible:
 		board.cookie.look_at(eye.global_position, Vector3.UP, true)

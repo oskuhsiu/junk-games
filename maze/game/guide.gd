@@ -14,18 +14,20 @@ const ORIGIN := Vector2i(6, 4)
 
 var mode := Mode.OFF
 var cell := MazeLayout.START
+var destination := MazeLayout.GOAL
 var path: Array[Vector2i] = []
 var toward: Dictionary[Vector2i, Vector2i] = {}
 var layout: MazeLayout
 var _first: Array[Sprite3D] = []
 
-func prepare(maze: MazeLayout) -> void:
+func prepare(maze: MazeLayout, target := MazeLayout.GOAL, origin := MazeLayout.START) -> void:
 	clear()
 	layout = maze
-	cell = MazeLayout.START
+	cell = origin
+	destination = target
 	toward.clear()
-	toward[MazeLayout.GOAL] = MazeLayout.GOAL
-	var queue: Array[Vector2i] = [MazeLayout.GOAL]
+	toward[target] = target
+	var queue: Array[Vector2i] = [target]
 	var i := 0
 	while i < queue.size():
 		var current := queue[i]
@@ -48,7 +50,7 @@ func select(request: Mode, position_3d: Vector3) -> void:
 	if mode == Mode.OFF:
 		return
 	var next := cell
-	while next != MazeLayout.GOAL:
+	while next != destination:
 		next = toward[next]
 		path.append(next)
 		if mode == Mode.SCENT or (mode == Mode.SECTION and layout.openings[next].size() >= 3):
@@ -70,7 +72,7 @@ func update_cell(position_3d: Vector3) -> void:
 		elif mode == Mode.SECTION:
 			if path.is_empty() or cell != path[0]:
 				clear()
-			elif path.size() == 1 and cell != MazeLayout.GOAL:
+			elif path.size() == 1 and cell != destination:
 				clear()
 				arrived.emit()
 			else:
@@ -86,7 +88,7 @@ func _center(at: Vector2i) -> Vector3:
 
 func _opening() -> Vector3:
 	if path.is_empty():
-		return _center(MazeLayout.GOAL)
+		return _center(destination)
 	return (_center(cell) + _center(path[0])) * 0.5
 
 func _draw_path() -> void:
@@ -116,7 +118,7 @@ func _draw_path() -> void:
 				follower.rotation = Vector3(-PI / 2, atan2(-outgoing.x, -outgoing.y), 0)
 			add_child(follower)
 		previous = next
-	if mode == Mode.SECTION and previous != MazeLayout.GOAL:
+	if mode == Mode.SECTION and previous != destination:
 		var ring := BOARD.sticker(self, RING, 0.86, 1)
 		ring.position = _center(previous) + Vector3.UP * 0.001
 

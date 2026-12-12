@@ -8,6 +8,7 @@ signal shuffle
 signal home
 signal retry
 signal customize
+signal adventure(mode: MazeChallenge.Mode)
 signal help_requested
 signal hint_selected(mode: int)
 
@@ -40,6 +41,9 @@ var ring := TextureRect.new()
 var hints := HBoxContainer.new()
 var options := HBoxContainer.new()
 var settings := Button.new()
+var bonus := Button.new()
+var specials := GridContainer.new()
+var return_button := Button.new()
 var pause_settings := Button.new()
 var _buttons: Array[Button] = []
 var _ui_level := -1
@@ -94,10 +98,29 @@ func _ready() -> void:
 	front.add_child(options)
 	options.alignment = BoxContainer.ALIGNMENT_CENTER
 	options.add_theme_constant_override("separation", 18)
+	options.add_child(bonus)
+	_style(bonus, Vector2(258, 68))
+	bonus.text = "特別關卡"
+	bonus.pressed.connect(show_specials)
 	options.add_child(settings)
 	_style(settings, Vector2(258, 68))
 	settings.text = "主題與畫質"
 	settings.pressed.connect(customize.emit)
+	front.add_child(specials)
+	specials.columns = 2
+	specials.add_theme_constant_override("h_separation", 22)
+	specials.add_theme_constant_override("v_separation", 22)
+	for mode in range(1, MazeChallenge.TITLES.size()):
+		var option := Button.new()
+		_style(option, Vector2(258, 88))
+		option.text = MazeChallenge.TITLES[mode]
+		option.pressed.connect(adventure.emit.bind(mode))
+		specials.add_child(option)
+	front.add_child(return_button)
+	_style(return_button, Vector2(192, 64))
+	return_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return_button.text = "回封面"
+	return_button.pressed.connect(home.emit)
 	add_child(tools)
 	tools.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	tools.position += Vector2(-16, 18)
@@ -223,12 +246,25 @@ func set_quality(level: int) -> void:
 		if paper:
 			paper.visible = level == 2
 
-func choose(overhead: bool, tier: MazeLayout.Tier, repeating: bool) -> void:
+func show_specials() -> void:
+	title.text = "特別關卡"
+	levels.hide()
+	choices.hide()
+	options.hide()
+	specials.show()
+	return_button.show()
+	specials.get_child(0).grab_focus()
+
+func choose(overhead: bool, tier: MazeLayout.Tier, repeating: bool, mode := MazeChallenge.Mode.NONE) -> void:
 	clear_crumbs()
 	cover.show()
 	menu.hide()
 	tools.hide()
 	title.text = "再玩一次" if repeating else "紙 箱 逃 亡"
+	if mode != MazeChallenge.Mode.NONE:
+		title.text = MazeChallenge.TITLES[mode]
+	specials.hide()
+	return_button.visible = repeating
 	levels.visible = not repeating
 	options.visible = not repeating
 	choices.show()
@@ -244,6 +280,8 @@ func tier() -> MazeLayout.Tier:
 
 func failed() -> void:
 	title.text = "未能出題"
+	return_button.hide()
+	specials.hide()
 	cover.show()
 	levels.hide()
 	options.hide()
