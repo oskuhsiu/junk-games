@@ -208,7 +208,9 @@ func _pause() -> void:
 			_finish(mouse)
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+	if what == NOTIFICATION_PAUSED and phase == Phase.PLAYING:
+		_stop()
+	elif what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if phase == Phase.PLAYING:
 			_pause()
 
