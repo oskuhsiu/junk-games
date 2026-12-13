@@ -128,6 +128,8 @@ func _move_wall(original: Vector4i, replacement: Vector4i) -> void:
 	layout.walls.erase(original)
 	layout.walls[replacement] = true
 	layout.marks = board.layout.marks
+	layout.puzzle_seed = board.layout.puzzle_seed
+	layout.attempt = board.layout.attempt
 	if not layout._measure():
 		push_error("Disconnected maze after moving wall %s to %s" % [original, replacement])
 		return

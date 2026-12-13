@@ -71,7 +71,10 @@ func run() -> void:
 				await tap(game.hud.again)
 				await tap(game.hud.eye_button if mode == "eye" else game.hud.paper_button)
 			check(game.phase == game.Phase.PLAYING and game.mouse.transform == game.start)
-			check(game.board.layout == layout and game.paper.current == (mode != "eye"))
+			if mode != "paper":
+				check(game.board.layout.walls != layout.walls)
+			layout = game.board.layout
+			check(game.paper.current == (mode != "eye") and layout.size == MazeLayout.dimensions(tier, game.record.cleared))
 			var heading := 1 if layout.east else 0
 			var switches := 0
 			for i in layout.score.x:
@@ -122,6 +125,7 @@ func placement() -> void:
 	print("PASS joystick preview, cancel, apply and restore")
 
 func gestures() -> void:
+	game._begin(MazeLayout.tutorial(), true)
 	var mouse: CharacterBody3D = game.mouse
 	var swipe: Vector2 = pad.safe.get_center() - Vector2(200, 0)
 	finger(4, swipe, true)

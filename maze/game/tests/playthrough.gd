@@ -1,14 +1,20 @@
 extends SceneTree
 
-const ROUTE := [KEY_D, KEY_W, KEY_D, KEY_W, KEY_A, KEY_W, KEY_D, KEY_S, KEY_D, KEY_W]
-const DISTANCES := [3, 2, 3, 2, 2, 2, 5, 2, 3, 4]
-const STEERING := [0, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_LEFT, KEY_RIGHT, KEY_RIGHT, KEY_RIGHT, KEY_LEFT, KEY_LEFT]
-
+var record_path := OS.get_temp_dir().path_join("maze-play-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()])
 var game
 var switches := 0
 
 func _initialize() -> void:
 	call_deferred("run")
+
+func start_game() -> void:
+	game = load("res://main.tscn").instantiate()
+	game.record.path = record_path
+	root.add_child(game)
+
+func _finalize() -> void:
+	if FileAccess.file_exists(record_path):
+		DirAccess.remove_absolute(record_path)
 
 func check(condition: bool) -> void:
 	if not condition:
@@ -40,48 +46,14 @@ func walk(code: int, frames: int) -> void:
 	key(code, false)
 
 func run() -> void:
-	game = load("res://main.tscn").instantiate()
-	root.add_child(game)
+	start_game()
 	await physics_frame
-	tap(KEY_ENTER)
 	await check_switches()
-	for mode in ["paper", "eye", "both"]:
-		switches = 0
-		if mode == "eye":
-			tap(KEY_RIGHT)
-		if mode == "both":
-			tap(KEY_LEFT)
-		tap(KEY_ENTER)
-		await physics_frame
-		check(game.phase == game.Phase.PLAYING)
-		check(game.paper.current == (mode != "eye"))
-		check(game.mouse.position.is_equal_approx(Vector3(-6, 0, 4)))
-		for i in ROUTE.size():
-			if not game.paper.current and i > 0:
-				await walk(STEERING[i], 45)
-			var code: int = ROUTE[i] if game.paper.current else KEY_UP
-			key(code, true)
-			for tick in DISTANCES[i] * 30:
-				if mode == "both" and ((i == 0 and tick == 15) or (i == 3 and tick == 59) or (i == 9 and tick == 109)):
-					toggle()
-				await physics_frame
-			key(code, false)
-		check(game.phase == game.Phase.WON)
-		check(game.board.cookie.mesh == game.board.bitten)
-		var held: Transform3D = game.mouse.transform
-		tap(KEY_C)
-		check(game.mouse.transform == held and game.phase == game.Phase.WON)
-		check(game.mouse.position.distance_to(Vector3(6, 0, -4)) <= 0.35)
-		check(switches == (3 if mode == "both" else 0))
-		print("PASS ", mode, " switches=", switches, " goal=", game.mouse.position)
-		tap(KEY_ENTER)
-		await physics_frame
-		check(game.phase == game.Phase.CHOOSING and game.board.cookie.mesh == game.board.whole)
 	await generated_games()
 	quit()
 
 func check_switches() -> void:
-	tap(KEY_ENTER)
+	game._begin(MazeLayout.tutorial(), true)
 	var mouse: CharacterBody3D = game.mouse
 	key(KEY_D, true)
 	for i in 15:
@@ -202,10 +174,10 @@ func generated_games() -> void:
 		tap(KEY_RIGHT)
 	tap(KEY_ENTER)
 	check(game.phase == game.Phase.CHOOSING)
-	for tier in [MazeLayout.Tier.STANDARD, MazeLayout.Tier.HARD, MazeLayout.Tier.EASY]:
-		var puzzle_seed := 4 if tier == MazeLayout.Tier.EASY else 1
-		game.new_game(tier, true, puzzle_seed)
-		var puzzle: MazeLayout = game.board.layout
+	check(game.record.cleared == 0)
+	for tier in MazeLayout.Tier.size():
+		game.new_game(tier, true, 1)
+		var previous: MazeLayout
 		for mode in ["paper", "eye", "both"]:
 			if mode != "paper":
 				tap(KEY_ENTER)
@@ -213,8 +185,12 @@ func generated_games() -> void:
 				check(game.phase == game.Phase.CHOOSING and game.hud.crumbs.get_child_count() == 0)
 				tap(KEY_RIGHT if mode == "eye" else KEY_LEFT)
 				tap(KEY_ENTER)
-			check(game.board.layout == puzzle and game.mouse.transform == game.start)
-			check(game.paper.current == (mode != "eye"))
+			var puzzle: MazeLayout = game.board.layout
+			var cleared: int = game.record.cleared
+			check(puzzle.size == MazeLayout.dimensions(tier, cleared))
+			check(not previous or previous.walls != puzzle.walls)
+			check(game.mouse.transform == game.start and game.paper.current == (mode != "eye"))
+			previous = puzzle
 			switches = 0
 			var heading := 1 if puzzle.east else 0
 			for i in puzzle.score.x:
@@ -230,14 +206,56 @@ func generated_games() -> void:
 					await physics_frame
 				key(code, false)
 			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
+			game._finish(game.mouse)
+			check(game.record.cleared == cleared + int(tier != MazeLayout.Tier.TUTORIAL))
 			check(game.board.cookie.mesh == game.board.bitten and game.hud.crumbs.get_child_count() == 4)
-			print("PASS generated tier ", tier, " seed ", puzzle_seed, " ", mode, " steps=", puzzle.score.x, " switches=", switches)
+			print("PASS generated tier ", tier, " seed ", puzzle.puzzle_seed, " ", mode, " steps=", puzzle.score.x, " switches=", switches)
+	check(game.record.cleared == 9)
+	if game.get_node("Sounds").crunch.playing:
+		await game.get_node("Sounds").crunch.finished
+	print("PASS twelve runs, fresh maps, shared progress and single completion")
+	await persistence()
+
+func persistence() -> void:
+	game.new_game(MazeLayout.Tier.HARD, true, 17)
+	var original: MazeLayout = game.board.layout
+	toggle()
+	tap(KEY_ESCAPE)
+	check(game.board.layout == original and game.record.cleared == 9)
+	game.hud.another.pressed.emit()
+	check(game.board.layout.walls != original.walls and game.eye.current)
+	check(game.hud.crumbs.get_child_count() == 0 and game.record.cleared == 9)
+	check(game.board.collisions.size() == game.board.layout.walls.size())
+	for i in game.board.collisions.size():
+		check(game.board.collisions[i].transform == game.board.segments[i].transform)
+	game.new_game(MazeLayout.Tier.EASY, true, 7)
+	var easy: MazeLayout = game.board.layout
+	game.new_game(MazeLayout.Tier.STANDARD, true, 3)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	start_game()
+	check(game.record.cleared == 9)
+	check(game.hud.progress.text == "第 10 關")
+	check(game.hud.levels.get_child(MazeLayout.Tier.EASY).text == "輕鬆\n19 × 13")
+	game.new_game(MazeLayout.Tier.EASY, false, 7)
+	check(game.board.layout.walls != easy.walls and game.record.cleared == 9)
+	var old: MazeLayout = game.board.layout
+	game._enter(null, false, "tier_1")
+	check(game.phase == game.Phase.RETRY and game.board.layout == old)
+	game.hud.retry_button.pressed.emit()
+	check(game.phase == game.Phase.PLAYING and game.eye.current)
+	check(game.board.layout.size == MazeLayout.dimensions(MazeLayout.Tier.EASY, 9))
+	print("PASS shuffle, abandon, restart, saved progress, interleaved repeat seed and retry")
+	for tier in [MazeLayout.Tier.EASY, MazeLayout.Tier.STANDARD, MazeLayout.Tier.HARD]:
 		for side in [Vector3.LEFT, Vector3.BACK]:
-			tap(KEY_ENTER)
+			var puzzle: MazeLayout
+			for number in range(1, 33):
+				puzzle = MazeLayout.generate(tier, number, [], game.record.cleared)
+				if puzzle.goal + Vector2i(side.x, side.z) in puzzle.openings[puzzle.goal]:
+					break
+			game._begin(puzzle, false)
 			await physics_frame
-			tap(KEY_RIGHT)
-			tap(KEY_ENTER)
-			check(game.eye.current and game.phase == game.Phase.PLAYING)
 			var goal := puzzle.world(puzzle.goal)
 			game.mouse.position = goal + side
 			game.mouse.look_at(goal)
@@ -249,23 +267,5 @@ func generated_games() -> void:
 			await physics_frame
 			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
 		print("PASS west and south goal approaches tier ", tier)
-		if game.get_node("Sounds").crunch.playing:
-			await game.get_node("Sounds").crunch.finished
-		var overhead: bool = game.paper.current
-		tap(KEY_RIGHT)
-		tap(KEY_ENTER)
-		await physics_frame
-		check(game.phase == game.Phase.PLAYING and game.paper.current == overhead)
-		check(game.board.layout.tier == tier and game.board.layout.walls != puzzle.walls)
-		check(game.board.layout.puzzle_seed != puzzle.puzzle_seed and game.board.cookie.mesh == game.board.whole)
-		check(game.board.collisions.size() == game.board.layout.walls.size() and game.hud.crumbs.get_child_count() == 0)
-		for i in game.board.collisions.size():
-			check(game.board.collisions[i].transform == game.board.segments[i].transform)
-		tap(KEY_ESCAPE)
-		await process_frame
-		await process_frame
-		for i in 3:
-			tap(KEY_RIGHT)
-		tap(KEY_ENTER)
-		check(game.phase == game.Phase.CHOOSING)
-	print("PASS difficulty picker, same puzzle replay, new puzzle and back to cover")
+	if game.get_node("Sounds").crunch.playing:
+		await game.get_node("Sounds").crunch.finished

@@ -26,6 +26,7 @@ var choices := HBoxContainer.new()
 var tools := VBoxContainer.new()
 var menu := HBoxContainer.new()
 var title := Label.new()
+var progress := Label.new()
 var paper_button := Button.new()
 var eye_button := Button.new()
 var change := Button.new()
@@ -59,7 +60,7 @@ func _ready() -> void:
 	theme.default_font_size = 28
 	var front := VBoxContainer.new()
 	front.theme = theme
-	front.add_theme_constant_override("separation", 34)
+	front.add_theme_constant_override("separation", 24)
 	cover.add_child(front)
 	front.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	front.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -70,13 +71,17 @@ func _ready() -> void:
 	title.add_theme_color_override("font_shadow_color", Color("09272b"))
 	title.add_theme_constant_override("shadow_offset_y", 6)
 	front.add_child(title)
+	progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	progress.add_theme_font_size_override("font_size", 29)
+	progress.add_theme_color_override("font_color", Color("ffd383"))
+	front.add_child(progress)
 	front.add_child(levels)
 	levels.add_theme_constant_override("separation", 14)
 	for tier in MazeLayout.Tier.size():
 		var button := Button.new()
 		levels.add_child(button)
-		_style(button, Vector2(134, 64))
-		button.text = ["教學", "輕鬆", "標準", "挑戰"][tier]
+		_style(button, Vector2(142, 98))
+		button.add_theme_font_size_override("font_size", 24)
 		button.toggle_mode = true
 		button.button_group = difficulties
 		button.pressed.connect(paper_button.grab_focus)
@@ -248,6 +253,7 @@ func set_quality(level: int) -> void:
 
 func show_specials() -> void:
 	title.text = "特別關卡"
+	progress.hide()
 	levels.hide()
 	choices.hide()
 	options.hide()
@@ -255,22 +261,36 @@ func show_specials() -> void:
 	return_button.show()
 	specials.get_child(0).grab_focus()
 
-func choose(overhead: bool, tier: MazeLayout.Tier, repeating: bool, mode := MazeChallenge.Mode.NONE) -> void:
+func choose(overhead: bool, tier: MazeLayout.Tier, view_only: bool, mode: MazeChallenge.Mode, cleared: int) -> void:
 	clear_crumbs()
 	cover.show()
 	menu.hide()
 	tools.hide()
-	title.text = "再玩一次" if repeating else "紙 箱 逃 亡"
+	var names := ["教學", "輕鬆", "標準", "挑戰"]
+	for i in MazeLayout.Tier.size():
+		var grid := MazeLayout.dimensions(i, cleared)
+		levels.get_child(i).text = "%s\n%d × %d" % [names[i], grid.x, grid.y]
+	title.text = "紙 箱 逃 亡"
+	progress.show()
+	progress.text = "第 %d 關" % (cleared + 1)
 	if mode != MazeChallenge.Mode.NONE:
 		title.text = MazeChallenge.TITLES[mode]
+		progress.hide()
+	elif view_only:
+		title.text = names[tier]
+		if tier == MazeLayout.Tier.TUTORIAL:
+			progress.hide()
+		else:
+			var grid := MazeLayout.dimensions(tier, cleared)
+			progress.text = "第 %d 關　%d × %d" % [cleared + 1, grid.x, grid.y]
 	specials.hide()
-	return_button.visible = repeating
-	levels.visible = not repeating
-	options.visible = not repeating
+	return_button.visible = view_only
+	levels.visible = not view_only
+	options.visible = not view_only
 	choices.show()
 	var selected := levels.get_child(tier) as Button
 	selected.button_pressed = true
-	if repeating:
+	if view_only:
 		(paper_button if overhead else eye_button).grab_focus()
 	else:
 		selected.grab_focus()
@@ -280,6 +300,7 @@ func tier() -> MazeLayout.Tier:
 
 func failed() -> void:
 	title.text = "未能出題"
+	progress.hide()
 	return_button.hide()
 	specials.hide()
 	cover.show()
@@ -308,7 +329,8 @@ func actions(paused: bool, generated: bool) -> void:
 	resume.visible = paused
 	pause_settings.visible = paused
 	again.show()
-	another.visible = generated
+	again.text = "重新開始" if paused else ("下一關" if generated else "再玩一次")
+	another.visible = generated and paused
 	retry_button.hide()
 	(resume if paused else again).grab_focus()
 

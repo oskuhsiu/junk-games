@@ -4,8 +4,7 @@ const Mode := MazeChallenge.Mode
 var challenge: MazeChallenge
 
 func run() -> void:
-	game = load("res://main.tscn").instantiate()
-	root.add_child(game)
+	start_game()
 	await physics_frame
 	challenge = game.challenge
 	game.hud.bonus.grab_focus()
@@ -70,8 +69,10 @@ func run() -> void:
 			if mode == Mode.INK:
 				check(challenge.prints.get_child_count() == (6 if view == 2 else 0))
 			check(game.phase == game.Phase.WON and (switches > 0) == (view == 2))
+			var completed: MazeLayout = game.board.layout
 			game._choose(true)
 			game._start(true)
+			check(game.board.layout.walls != completed.walls and game.record.cleared == 0)
 			await physics_frame
 			check(challenge.mode == mode and game.board.cookie.visible and not challenge.delivered and not challenge.carrying)
 			check(challenge.ink == 0 and challenge.toppings.is_empty() and challenge.gate_open == (mode == Mode.TEAR))

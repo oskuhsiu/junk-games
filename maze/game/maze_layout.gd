@@ -84,7 +84,7 @@ static func stage(level: Tier, cleared: int) -> int:
 static func dimensions(level: Tier, cleared := 0) -> Vector2i:
 	return RULES[level].size + GROWTH[stage(level, cleared)]
 
-static func generate(level: Tier, initial_seed: int, previous: Dictionary = {}, cleared := 0, rules := RULES) -> MazeLayout:
+static func generate(level: Tier, initial_seed: int, recent: Array[int] = [], cleared := 0, rules := RULES) -> MazeLayout:
 	var settings: Dictionary = rules[level]
 	var rank := stage(level, cleared)
 	var grid := dimensions(level, cleared)
@@ -97,12 +97,12 @@ static func generate(level: Tier, initial_seed: int, previous: Dictionary = {}, 
 		if not layout._measure():
 			push_error("Invalid maze v%d seed %d attempt %d" % [VERSION, initial_seed, i])
 			return null
-		if layout.walls != previous and layout.matches(settings, rank):
+		if layout.walls.hash() not in recent and layout.matches(settings, rank):
 			layout._choose_marks()
 			return layout
 	return null
 
-static func variant(initial_seed: int, previous: Dictionary = {}) -> MazeLayout:
+static func variant(initial_seed: int, recent: Array[int] = []) -> MazeLayout:
 	var template := tutorial()
 	for i in LIMIT:
 		var layout := MazeLayout.new()
@@ -111,7 +111,7 @@ static func variant(initial_seed: int, previous: Dictionary = {}) -> MazeLayout:
 		if not layout._measure():
 			push_error("Invalid challenge seed %d" % initial_seed)
 			return null
-		if layout.walls != previous:
+		if layout.walls.hash() not in recent:
 			layout.marks = template.marks
 			return layout
 	return null

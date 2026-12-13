@@ -10,10 +10,9 @@ const CASES := [
 ]
 
 func run() -> void:
-	game = load("res://main.tscn").instantiate()
-	root.add_child(game)
+	start_game()
 	await physics_frame
-	game.new_game(MazeLayout.Tier.TUTORIAL, false)
+	game._begin(MazeLayout.tutorial(), false)
 	var guide: Guide = game.guide
 	var mouse: CharacterBody3D = game.mouse
 	for test in CASES:

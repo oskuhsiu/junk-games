@@ -3,14 +3,13 @@ extends "res://tests/playthrough.gd"
 const Themes := preload("res://themes.gd")
 
 func run() -> void:
-	game = load("res://main.tscn").instantiate()
-	root.add_child(game)
+	start_game()
 	await physics_frame
 	game.hud.settings.pressed.emit()
 	check(game.picker.visible and not game.hud.visible)
 	tap(KEY_ESCAPE)
 	check(not game.picker.visible and game.hud.visible)
-	game.new_game(MazeLayout.Tier.TUTORIAL, false)
+	game._begin(MazeLayout.tutorial(), false)
 	game.mouse.position = Vector3(5, 0, -4)
 	await physics_frame
 	game._help()
@@ -33,8 +32,10 @@ func run() -> void:
 	for level in 3:
 		game.board.quality.configure(Vector3i(level, 1, 0))
 		game.new_game(MazeLayout.Tier.TUTORIAL, true)
-		game.mouse.position = Vector3(6, 0, -3.6)
-		await walk(KEY_W, 4)
+		var layout: MazeLayout = game.board.layout
+		var approach := layout.goal - layout.route[-2]
+		game.mouse.position = layout.world(layout.goal) - Vector3(approach.x, 0, approach.y) * 0.4
+		await walk(KEY_W if approach == Vector2i.UP else KEY_D, 4)
 		check(game.phase == game.Phase.WON and game.board.cookie.mesh == game.board.bitten)
 		check(game.hud.crumbs.get_child_count() == [0, 4, 12][level])
 		if game.get_node("Sounds").crunch.playing:

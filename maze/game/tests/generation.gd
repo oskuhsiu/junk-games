@@ -14,14 +14,14 @@ func _initialize() -> void:
 			return
 	var impossible := MazeLayout.RULES.duplicate(true)
 	impossible[Tier.EASY].steps = Vector2i(200, 210)
-	if MazeLayout.generate(Tier.EASY, 1, {}, 0, impossible) != null:
+	if MazeLayout.generate(Tier.EASY, 1, [], 0, impossible) != null:
 		push_error("Impossible length accepted")
 		quit(1)
 		return
 	var template := MazeLayout.tutorial()
 	var previous := template
 	for number in 1000:
-		var special := MazeLayout.variant(number, previous.walls)
+		var special := MazeLayout.variant(number, [previous.walls.hash()])
 		if not special or special.route != template.route or special.marks != template.marks or special.walls == previous.walls:
 			push_error("Challenge route changed or repeated for seed %d" % number)
 			quit(1)
@@ -68,11 +68,11 @@ func _check_tier(tier: MazeLayout.Tier) -> bool:
 	var example := MazeLayout.generate(tier, 1)
 	if not example or example.score != EXAMPLES[tier] or example.size != FIRST[tier]:
 		return false
-	var replacement := MazeLayout.generate(tier, 1, example.walls)
+	var replacement := MazeLayout.generate(tier, 1, [example.walls.hash()])
 	if not replacement or replacement.walls == example.walls or replacement.attempt <= example.attempt:
 		return false
-	var peak := MazeLayout.generate(tier, 1, {}, 31)
-	var capped := MazeLayout.generate(tier, 1, {}, 1000000)
+	var peak := MazeLayout.generate(tier, 1, [], 31)
+	var capped := MazeLayout.generate(tier, 1, [], 1000000)
 	if not peak or not capped or peak.size != LAST[tier] or peak.walls != capped.walls:
 		return false
 	var stages := CLEARS.size() if tier != Tier.TUTORIAL else 1
@@ -87,9 +87,9 @@ func _check_tier(tier: MazeLayout.Tier) -> bool:
 		var distribution := [[], [], [], [], [], []]
 		for number in range(rank + 1, 1001, stages):
 			var began := Time.get_ticks_usec()
-			var maze := MazeLayout.generate(tier, number, {}, cleared)
+			var maze := MazeLayout.generate(tier, number, [], cleared)
 			var elapsed := Time.get_ticks_usec() - began
-			var copy := MazeLayout.generate(tier, number, {}, cleared)
+			var copy := MazeLayout.generate(tier, number, [], cleared)
 			if not maze or not copy or maze.size != size or not _valid(maze, copy, rank):
 				push_error("Invalid tier %d cleared %d seed %d" % [tier, cleared, number])
 				return false
