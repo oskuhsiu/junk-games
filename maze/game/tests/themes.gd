@@ -26,8 +26,12 @@ func _run() -> void:
 	picker._select(2, 0)
 	picker.cancel()
 	check(board.quality.locks == board.quality.AUTO and board.theme_id == 0, "Cancelled preview")
+	board.set_layout(large_seed)
+	check(board._paper.get_shader_parameter("pattern_seed") == Vector2i(65535, 65535), "Unsigned floor seed")
+	check(board.segments[0].material_override.get_shader_parameter("pattern_seed") == Vector2i(65535, 65535), "Unsigned wall seed")
 	for maze: MazeLayout in [MazeLayout.tutorial(), MazeLayout.generate(MazeLayout.Tier.EASY, 1)]:
 		board.set_layout(maze)
+		check(board._paper.get_shader_parameter("pattern_seed") == Vector2i(maze.puzzle_seed, 0), "Update floor seed")
 		var edges := maze.walls.keys()
 		var marks := board.signs.get_children()
 		for x in [0, 2, 4]:
@@ -44,6 +48,7 @@ func _run() -> void:
 			for level in 3:
 				board.quality.configure(Vector3i.ONE * level)
 				var shader := board.segments[0].material_override as ShaderMaterial
+				check(shader.get_shader_parameter("pattern_seed") == Vector2i(maze.puzzle_seed, 0), "Retain wall seed")
 				var atlas := shader.get_shader_parameter("atlas") as Texture2D
 				check(atlas.get_width() == 512 << level, "Atlas tier %d" % level)
 				check((shader.get_shader_parameter("detail") != null) == (level > 0), "Detail map")

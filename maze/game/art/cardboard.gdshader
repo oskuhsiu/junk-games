@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded;
 
+#include "scuffs.gdshaderinc"
+
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D detail : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform int level;
@@ -10,10 +12,12 @@ varying vec3 normal;
 varying vec3 local;
 varying vec3 side;
 varying float variation;
+varying vec4 pattern;
 
 void vertex() {
 	normal = MODEL_NORMAL_MATRIX * NORMAL;
 	side = NORMAL;
+	pattern = placement(MODEL_MATRIX[3].xz);
 	local = VERTEX;
 	if (NORMAL.y > 0.5) {
 		VERTEX.x *= 1.1;
@@ -36,6 +40,9 @@ void fragment() {
 	vec2 cell = vec2(float(tile % 2), float(tile / 2));
 	uv = (cell + clamp(uv, vec2(0.012), vec2(0.988))) * 0.5;
 	vec3 color = texture(atlas, uv).rgb;
+	if (abs(side.z) > 0.5) {
+		color = scuffed(color, local.xy, pattern, 0.92);
+	}
 	float light = 0.85 + 0.12 * normal.z - 0.06 * normal.x + 0.10 * variation;
 	if (level > 0) {
 		vec3 bump = texture(detail, uv).rgb;

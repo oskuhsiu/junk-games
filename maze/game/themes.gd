@@ -41,3 +41,7 @@ static func faces(layout: MazeLayout, edge: Vector4i) -> Vector2i:
 	var start := origin.x + 2 * origin.y + layout.puzzle_seed + (index >> 1)
 	var directions := Vector2i(1, 3) if vertical else Vector2i(2, 0)
 	return (Vector2i.ONE * (start % 3) + directions) % 3
+
+static func set_details(material: ShaderMaterial, puzzle_seed: int) -> void:
+	material.set_shader_parameter("pattern_seed", Vector2i(puzzle_seed & 0xffff, puzzle_seed >> 16))
+	material.set_shader_parameter("scuffs", preload("res://art/scuffs.svg"))

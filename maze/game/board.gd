@@ -17,6 +17,7 @@ var quality := preload("res://quality.gd").new()
 var _theme: Themes
 var _walls: Dictionary[Vector2i, ShaderMaterial] = {}
 var _trim := StandardMaterial3D.new()
+var _paper := ShaderMaterial.new()
 var _shade := ShaderMaterial.new()
 var _models := []
 var whole: ArrayMesh
@@ -27,7 +28,9 @@ func _ready() -> void:
 	var desk := _plane(Vector2(48, 48), preload("res://art/desk.png"), 4)
 	_place(desk, Vector3.DOWN * 0.08, PAPER)
 	var paper := _plane(Vector2(14, 10), preload("res://art/paper.png"), 3)
-	_place(paper, Vector3.ZERO)
+	_paper.shader = preload("res://art/paper.gdshader")
+	_paper.set_shader_parameter("sheet", preload("res://art/paper.png"))
+	_place(paper, Vector3.ZERO).material_override = _paper
 	_place(paper, Vector3(0.06, -0.04, 0.06), PAPER).rotation.y = -0.018
 	_trim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for angle in [0.0, PI / 2]:
@@ -83,6 +86,8 @@ func set_layout(next: MazeLayout) -> void:
 		shades[i].position = Vector3(center.x, 0.001, center.z)
 		shades[i].rotation.y = angle
 		i += 1
+	for material: ShaderMaterial in _walls.values() + [_paper]:
+		Themes.set_details(material, layout.puzzle_seed)
 	for sign_node in signs.get_children():
 		sign_node.free()
 	for mark in MARKS.size():
