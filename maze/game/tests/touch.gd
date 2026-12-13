@@ -46,11 +46,13 @@ func toggle() -> void:
 
 func run() -> void:
 	game = load("res://main.tscn").instantiate()
+	game.record.path = OS.get_temp_dir().path_join("maze-touch-%d.cfg" % OS.get_process_id())
 	root.add_child(game)
 	if not game.controls.touch:
 		game.controls.enable_touch(game.hud, game.mouse, game.paper)
 		game._fit_paper()
 	pad = game.controls.touch
+	await placement()
 	await tap(game.hud.paper_button)
 	change = game.hud.change.get_global_rect().get_center()
 	check(game.phase == game.Phase.PLAYING and game.paper.current)
@@ -77,7 +79,7 @@ func run() -> void:
 				var next := MazeLayout.DIRECTIONS.find(step)
 				if game.eye.current and heading != next:
 					var direction := 1 if (next - heading + 4) % 4 == 1 else -1
-					var start: Vector2 = pad.aim - Vector2(80, 0)
+					var start: Vector2 = pad.safe.get_center() + Vector2(160, 0)
 					finger(1, start, true)
 					drag(1, start + Vector2(direction * 150, 0))
 					finger(1, start, false)
@@ -98,13 +100,44 @@ func run() -> void:
 		await game.get_node("Sounds").crunch.finished
 	await tap(game.hud.back)
 	check(game.phase == game.Phase.CHOOSING)
+	check(DirAccess.remove_absolute(game.record.path) == OK)
 	quit()
+
+func placement() -> void:
+	check(pad.center.is_equal_approx(pad.pad_center(58)))
+	await tap(game.hud.settings)
+	check(game.picker.visible)
+	await tap(game.picker._height_row.get_child(1))
+	check(game.picker._height.value == 56 and game.record.height == 58)
+	game.picker.cancel()
+	check(pad.center.is_equal_approx(pad.pad_center(58)))
+	await tap(game.hud.settings)
+	game.picker._height.value = 42
+	game.picker._apply(0)
+	check(pad.center.is_equal_approx(pad.pad_center(42)))
+	var saved := preload("res://player_record.gd").new()
+	saved.path = game.record.path
+	saved.read()
+	check(saved.height == 42)
+	print("PASS joystick preview, cancel, apply and restore")
 
 func gestures() -> void:
 	var mouse: CharacterBody3D = game.mouse
+	var swipe: Vector2 = pad.safe.get_center() - Vector2(200, 0)
+	finger(4, swipe, true)
+	drag(4, swipe + Vector2.RIGHT * 48)
+	check(game.controls.intent.is_equal_approx(Vector3.RIGHT))
+	finger(4, swipe, false)
+	toggle()
+	finger(1, swipe, true)
+	drag(1, swipe + Vector2(150, 0))
+	finger(1, swipe, false)
+	check((-mouse.basis.z).is_equal_approx(Vector3.BACK))
+	toggle()
+	mouse.transform = game.start
 	var forward: Vector2 = pad.center + Vector2.UP * 48
 	var east: Vector2 = pad.center + Vector2.RIGHT * 48
-	var turn: Vector2 = pad.aim - Vector2(80, 0)
+	var turn: Vector2 = pad.safe.get_center() + Vector2(160, 0)
 	finger(3, east, true)
 	finger(7, change, true)
 	drag(7, turn)

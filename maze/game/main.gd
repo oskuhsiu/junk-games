@@ -15,6 +15,7 @@ var picker := preload("res://theme_picker.gd").new()
 @onready var hud := $Hud
 
 var controls := preload("res://controls.gd").new()
+var record := preload("res://player_record.gd").new()
 var phase := Phase.CHOOSING
 var stride := 0.0
 var repeating := false
@@ -22,11 +23,15 @@ var pending_tier := MazeLayout.Tier.TUTORIAL
 var pending_overhead := true
 
 func _ready() -> void:
+	record.read()
 	var body := board.sticker(mouse, preload("res://art/mouse.svg"), 0.72, board.PAPER) as Sprite3D
 	body.position = Vector3(0, 0.12, 0.10)
 	body.rotate_y(PI / 2)
 	if OS.has_feature("ios") or DisplayServer.is_touchscreen_available():
 		controls.enable_touch(hud, mouse, paper)
+		controls.touch.height = record.height
+		hud.settings.text = "操作與畫質"
+		hud.pause_settings.text = "操作與畫質"
 	get_viewport().size_changed.connect(_fit_paper)
 	_fit_paper()
 	$Goal.body_entered.connect(_finish)
@@ -58,9 +63,12 @@ func _process(_delta: float) -> void:
 
 func _open_picker() -> void:
 	hud.hide()
-	picker.open(board)
+	picker.open(board, controls.touch, record)
 
 func _close_picker() -> void:
+	if controls.touch:
+		controls.touch.height = record.height
+		_fit_paper()
 	hud.show()
 	(hud.resume if phase == Phase.PAUSED else hud.settings).grab_focus()
 
@@ -90,6 +98,8 @@ func _choose_special(mode: MazeChallenge.Mode) -> void:
 func new_challenge(mode: MazeChallenge.Mode, overhead: bool) -> void:
 	new_game(MazeLayout.Tier.TUTORIAL, overhead)
 	challenge.setup(mode, board, mouse)
+	if controls.touch:
+		controls.touch.begin_round(false)
 	guide.prepare(board.layout)
 	hud.nose.visible = mode != MazeChallenge.Mode.PEEK
 
@@ -99,6 +109,8 @@ func _start(overhead: bool) -> void:
 	elif repeating:
 		board.quality.new_game()
 		guide.prepare(board.layout)
+		if controls.touch:
+			controls.touch.begin_round(board.layout.tier == MazeLayout.Tier.TUTORIAL)
 		phase = Phase.PLAYING
 		_set_view(overhead)
 	else:
@@ -129,6 +141,8 @@ func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) ->
 	selected_mode = MazeChallenge.Mode.NONE
 	hud.nose.show()
 	board.set_layout(layout)
+	if controls.touch:
+		controls.touch.begin_round(tier == MazeLayout.Tier.TUTORIAL)
 	board.quality.new_game()
 	guide.prepare(layout)
 	start.basis = Basis(Vector3.UP, -PI / 2 if layout.east else 0.0)
