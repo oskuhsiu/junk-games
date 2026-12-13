@@ -31,13 +31,13 @@ func _init(input, player: CharacterBody3D, camera: Camera3D, buttons: VBoxContai
 	visible = tools.visible
 	tools.visibility_changed.connect(func(): visible = tools.visible)
 
-func fit_paper() -> void:
+func fit_paper(grid: Vector2i) -> void:
 	var viewport := get_viewport()
 	var screen := viewport.get_visible_rect()
 	safe = screen
 	if OS.has_feature("ios"):
 		safe = viewport.get_screen_transform().affine_inverse() * Rect2(DisplayServer.get_display_safe_area())
-	var cell := minf((safe.size.x - 2 * SIDE) / 14, safe.size.y / 10)
+	var cell := minf((safe.size.x - 2 * SIDE) / (grid.x + 1), safe.size.y / (grid.y + 1))
 	var offset := (safe.get_center() - screen.get_center()) / cell
 	paper.size = screen.size.y / cell
 	paper.h_offset = -offset.x

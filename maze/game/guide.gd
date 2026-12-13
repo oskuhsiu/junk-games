@@ -10,25 +10,24 @@ const PAW := preload("res://art/hints/paw.svg")
 const DASH := preload("res://art/hints/dash.svg")
 const SCENT := preload("res://art/hints/scent.svg")
 const CRUMB := preload("res://art/hints/crumb.svg")
-const ORIGIN := Vector2i(6, 4)
 
 var mode := Mode.OFF
-var cell := MazeLayout.START
-var destination := MazeLayout.GOAL
+var cell: Vector2i
+var destination: Vector2i
 var path: Array[Vector2i] = []
 var toward: Dictionary[Vector2i, Vector2i] = {}
 var layout: MazeLayout
 var _first: Array[Sprite3D] = []
 var _segments: Dictionary[Vector2i, Array] = {}
 
-func prepare(maze: MazeLayout, target := MazeLayout.GOAL, origin := MazeLayout.START) -> void:
+func prepare(maze: MazeLayout, returning := false) -> void:
 	clear()
 	layout = maze
-	cell = origin
-	destination = target
+	cell = maze.goal if returning else maze.start
+	destination = maze.start if returning else maze.goal
 	toward.clear()
-	toward[target] = target
-	var queue: Array[Vector2i] = [target]
+	toward[destination] = destination
+	var queue: Array[Vector2i] = [destination]
 	var i := 0
 	while i < queue.size():
 		var current := queue[i]
@@ -68,7 +67,7 @@ func _trace() -> void:
 	_draw_path()
 
 func update_cell(position_3d: Vector3) -> void:
-	var local := Vector2(position_3d.x, position_3d.z) + Vector2(ORIGIN)
+	var local := Vector2(position_3d.x, position_3d.z) + Vector2(layout.center)
 	var next := Vector2i((local + Vector2.ONE * 0.5).floor())
 	if absf(local.x - cell.x) <= 0.5:
 		next.x = cell.x
@@ -98,8 +97,7 @@ func update_cell(position_3d: Vector3) -> void:
 		_lead(position_3d)
 
 func _center(at: Vector2i) -> Vector3:
-	var point := at - ORIGIN
-	return Vector3(point.x, 0.002, point.y)
+	return layout.world(at) + Vector3.UP * 0.002
 
 func _opening() -> Vector3:
 	if path.is_empty():

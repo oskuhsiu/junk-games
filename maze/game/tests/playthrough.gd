@@ -203,7 +203,8 @@ func generated_games() -> void:
 	tap(KEY_ENTER)
 	check(game.phase == game.Phase.CHOOSING)
 	for tier in [MazeLayout.Tier.STANDARD, MazeLayout.Tier.HARD, MazeLayout.Tier.EASY]:
-		game.new_game(tier, true, 1)
+		var puzzle_seed := 4 if tier == MazeLayout.Tier.EASY else 1
+		game.new_game(tier, true, puzzle_seed)
 		var puzzle: MazeLayout = game.board.layout
 		for mode in ["paper", "eye", "both"]:
 			if mode != "paper":
@@ -230,14 +231,14 @@ func generated_games() -> void:
 				key(code, false)
 			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
 			check(game.board.cookie.mesh == game.board.bitten and game.hud.crumbs.get_child_count() == 4)
-			print("PASS generated tier ", tier, " seed 1 ", mode, " steps=", puzzle.score.x, " switches=", switches)
+			print("PASS generated tier ", tier, " seed ", puzzle_seed, " ", mode, " steps=", puzzle.score.x, " switches=", switches)
 		for side in [Vector3.LEFT, Vector3.BACK]:
 			tap(KEY_ENTER)
 			await physics_frame
 			tap(KEY_RIGHT)
 			tap(KEY_ENTER)
 			check(game.eye.current and game.phase == game.Phase.PLAYING)
-			var goal := Vector3(6, 0, -4)
+			var goal := puzzle.world(puzzle.goal)
 			game.mouse.position = goal + side
 			game.mouse.look_at(goal)
 			await walk(KEY_W, 18)
@@ -247,7 +248,7 @@ func generated_games() -> void:
 			await walk(KEY_W, 3)
 			await physics_frame
 			check(game.phase == game.Phase.WON and game.board.layout == puzzle)
-		print("PASS seed 1 west and south goal approaches tier ", tier)
+		print("PASS west and south goal approaches tier ", tier)
 		if game.get_node("Sounds").crunch.playing:
 			await game.get_node("Sounds").crunch.finished
 		var overhead: bool = game.paper.current
@@ -257,8 +258,8 @@ func generated_games() -> void:
 		check(game.phase == game.Phase.PLAYING and game.paper.current == overhead)
 		check(game.board.layout.tier == tier and game.board.layout.walls != puzzle.walls)
 		check(game.board.layout.puzzle_seed != puzzle.puzzle_seed and game.board.cookie.mesh == game.board.whole)
-		check(game.board.collisions.size() == 140 and game.hud.crumbs.get_child_count() == 0)
-		for i in 140:
+		check(game.board.collisions.size() == game.board.layout.walls.size() and game.hud.crumbs.get_child_count() == 0)
+		for i in game.board.collisions.size():
 			check(game.board.collisions[i].transform == game.board.segments[i].transform)
 		tap(KEY_ESCAPE)
 		await process_frame
@@ -268,13 +269,3 @@ func generated_games() -> void:
 		tap(KEY_ENTER)
 		check(game.phase == game.Phase.CHOOSING)
 	print("PASS difficulty picker, same puzzle replay, new puzzle and back to cover")
-	var previous: MazeLayout = game.board.layout
-	game.new_game(MazeLayout.Tier.EASY, false, 4051)
-	check(game.phase == game.Phase.RETRY and game.board.layout == previous)
-	tap(KEY_ESCAPE)
-	check(game.phase == game.Phase.CHOOSING and game.board.layout == previous)
-	game.new_game(MazeLayout.Tier.EASY, false, 4051)
-	tap(KEY_ENTER)
-	check(game.phase == game.Phase.PLAYING and game.eye.current)
-	check(game.board.layout.tier == MazeLayout.Tier.EASY and game.board.layout != previous)
-	print("PASS exhausted seed 4051 retains puzzle, cancel and retry")

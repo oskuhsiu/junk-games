@@ -19,60 +19,115 @@ var _walls: Dictionary[Vector2i, ShaderMaterial] = {}
 var _trim := StandardMaterial3D.new()
 var _paper := ShaderMaterial.new()
 var _shade := ShaderMaterial.new()
+var _sheet: PlaneMesh
+var _border: Array[MeshInstance3D] = []
+var _sides: Array[ArrayMesh] = []
+var _shape := BoxShape3D.new()
+var _shadow := PlaneMesh.new()
+var _tops := MultiMesh.new()
 var _models := []
 var whole: ArrayMesh
 var bitten: ArrayMesh
 var cookie := MeshInstance3D.new()
 
 func _ready() -> void:
-	var desk := _plane(Vector2(48, 48), preload("res://art/desk.png"), 4)
+	var desk := _plane(Vector2(88, 88), preload("res://art/desk.png"), 4)
 	_place(desk, Vector3.DOWN * 0.08, PAPER)
-	var paper := _plane(Vector2(14, 10), preload("res://art/paper.png"), 3)
+	_sheet = _plane(Vector2(layout.size + Vector2i.ONE), preload("res://art/paper.png"), 3)
 	_paper.shader = preload("res://art/paper.gdshader")
 	_paper.set_shader_parameter("sheet", preload("res://art/paper.png"))
-	_place(paper, Vector3.ZERO).material_override = _paper
-	_place(paper, Vector3(0.06, -0.04, 0.06), PAPER).rotation.y = -0.018
+	_place(_sheet, Vector3.ZERO).material_override = _paper
+	_place(_sheet, Vector3(0.06, -0.04, 0.06), PAPER).rotation.y = -0.018
 	_trim.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for angle in [0.0, PI / 2]:
 		var border := PlaneMesh.new()
-		border.size = Vector2(13.58 if angle == 0 else 9.58, 0.055)
 		border.material = _trim
-		for direction: int in [-1, 1]:
-			var offset := Vector3.BACK * (4.78 if angle == 0 else 6.78) * direction
-			_place(border, offset.rotated(Vector3.UP, angle) + Vector3.UP * 0.002, PAPER).rotation.y = angle
+		for edge in 2:
+			var line := _place(border, Vector3.ZERO, PAPER)
+			line.rotation.y = angle
+			_border.append(line)
 	for level in 3:
 		_models.append([_biscuit(false, level), _biscuit(true, level)])
-	var wall := BoxMesh.new()
-	wall.size = Vector3(1, 1, 0.1)
-	var shape := BoxShape3D.new()
-	shape.size = wall.size
-	var shade := PlaneMesh.new()
-	shade.size = Vector2(1.48, 0.58)
+	_shape.size = Vector3(1, 1, 0.1)
+	var box := BoxMesh.new()
+	box.size = _shape.size
+	var arrays := box.get_mesh_arrays()
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for caps in 4:
+		var visible_faces := PackedInt32Array()
+		for index in indices:
+			var face := normals[index]
+			if absf(face.z) > 0.5 or (face.x < -0.5 and caps & 1) or (face.x > 0.5 and caps & 2):
+				visible_faces.append(index)
+		arrays[Mesh.ARRAY_INDEX] = visible_faces
+		var sides := ArrayMesh.new()
+		sides.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_sides.append(sides)
+	_shadow.size = Vector2(1.48, 0.58)
 	_shade.shader = preload("res://art/shade.gdshader")
-	shade.material = _shade
-	for i in layout.walls.size():
-		segments.append(_place(wall, Vector3.ZERO))
-		var collision := CollisionShape3D.new()
-		collision.shape = shape
-		add_child(collision)
-		collisions.append(collision)
-		shades.append(_place(shade, Vector3.ZERO, EYE))
+	_shadow.material = _shade
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_color = Color(0.185, 0.15, 0.14)
+	var top := PlaneMesh.new()
+	top.size = Vector2(1.1, 0.1)
+	top.material = ink
+	_tops.transform_format = MultiMesh.TRANSFORM_3D
+	_tops.mesh = top
+	var lines := MultiMeshInstance3D.new()
+	lines.multimesh = _tops
+	lines.layers = PAPER
+	add_child(lines)
 	add_child(signs)
 	set_layout(layout)
 	quality.changed.connect(_apply_quality)
 	quality.over_budget.connect(_report_slow)
 	if not set_theme_id(0):
 		push_error("Missing cardboard theme")
-	cookie.position = Vector3(6, 0.45, -4)
 	cookie.mesh = whole
 	add_child(cookie)
 
+func _resize() -> void:
+	_sheet.size = Vector2(layout.size + Vector2i.ONE)
+	_sheet.material.uv1_scale = Vector3(_sheet.size.x / 3.0, _sheet.size.y / 3.0, 1)
+	for i in 4:
+		var axis := i >> 1
+		var line := _border[i]
+		line.mesh.size = Vector2(layout.size[axis] + 0.58, 0.055)
+		var distance := layout.size[1 - axis] * 0.5 + 0.28
+		line.position = line.basis.z * distance * (1 if i % 2 else -1) + Vector3.UP * 0.002
+	var count := layout.walls.size()
+	_tops.instance_count = count
+	while segments.size() > count:
+		segments.pop_back().free()
+		collisions.pop_back().free()
+		shades.pop_back().free()
+	while segments.size() < count:
+		segments.append(_place(_sides[3], Vector3.ZERO, EYE))
+		var collision := CollisionShape3D.new()
+		collision.shape = _shape
+		add_child(collision)
+		collisions.append(collision)
+		shades.append(_place(_shadow, Vector3.ZERO, EYE))
+
 func set_layout(next: MazeLayout) -> void:
 	layout = next
+	_resize()
+	cookie.position = layout.world(layout.goal) + Vector3.UP * 0.45
 	var i := 0
 	for edge in layout.walls:
-		var center := Vector3(edge.x + edge.z - 13, 1, edge.y + edge.w - 9) * 0.5
-		var angle := PI / 2 if edge.x == edge.z else 0.0
+		var center := Vector3(edge.x + edge.z - layout.size.x, 1, edge.y + edge.w - layout.size.y) * 0.5
+		var vertical := edge.x == edge.z
+		var angle := PI / 2 if vertical else 0.0
+		var step := Vector4i(0, -1, 0, -1) if vertical else Vector4i(1, 0, 1, 0)
+		var caps := 3
+		if layout.size != MazeLayout.BASE:
+			if layout.walls.has(edge - step):
+				caps -= 1
+			if layout.walls.has(edge + step):
+				caps -= 2
+		segments[i].mesh = _sides[caps]
 		var faces := Themes.faces(layout, edge)
 		if not _walls.has(faces):
 			var material := ShaderMaterial.new()
@@ -83,6 +138,7 @@ func set_layout(next: MazeLayout) -> void:
 		segments[i].position = center
 		segments[i].rotation.y = angle
 		collisions[i].transform = segments[i].transform
+		_tops.set_instance_transform(i, segments[i].transform)
 		shades[i].position = Vector3(center.x, 0.001, center.z)
 		shades[i].rotation.y = angle
 		i += 1
@@ -92,6 +148,15 @@ func set_layout(next: MazeLayout) -> void:
 		sign_node.free()
 	for mark in MARKS.size():
 		_landmark(MARKS[mark], layout.marks[mark])
+
+func open_wall(index: int, opened: bool) -> void:
+	segments[index].visible = not opened
+	shades[index].visible = not opened
+	collisions[index].set_deferred("disabled", opened)
+	var top := segments[index].transform
+	if opened:
+		top.origin.y = -1.0
+	_tops.set_instance_transform(index, top)
 
 func set_theme_id(id: int) -> bool:
 	if id == theme_id:
@@ -166,7 +231,7 @@ static func sticker(parent: Node3D, texture: Texture2D, width: float, layers: in
 	return sprite
 
 func _landmark(texture: Texture2D, cell: Vector2i) -> void:
-	var center := Vector3(cell.x - 6, 0, cell.y - 4)
+	var center := layout.world(cell)
 	var backing := sticker(signs, preload("res://art/backing.svg"), 0.78, 1)
 	backing.position = center + Vector3.UP * 0.004
 	var floor_mark := sticker(signs, texture, 0.68, 1)

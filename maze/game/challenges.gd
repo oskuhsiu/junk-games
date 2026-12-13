@@ -48,7 +48,7 @@ func setup(choice: Mode, maze: Board, mouse: CharacterBody3D) -> void:
 			for edge in [Vector4i(5, 8, 6, 8), Vector4i(6, 7, 6, 8), Vector4i(4, 7, 5, 7)]:
 				var index := board.layout.walls.keys().find(edge)
 				_opened.append(index)
-				_open(index, true)
+				board.open_wall(index, true)
 				var a := Vector2i(edge.x, edge.y)
 				var b := a + (Vector2i.LEFT if edge.x == edge.z else Vector2i.UP)
 				board.layout.openings[a].append(b)
@@ -98,7 +98,7 @@ func clear() -> void:
 			board.set_peephole(gate, false)
 		Mode.INK:
 			for index in _opened:
-				_open(index, false)
+				board.open_wall(index, false)
 			_opened.clear()
 			ink = 0
 		Mode.CHIPS:
@@ -109,7 +109,7 @@ func clear() -> void:
 		Mode.DELIVERY, Mode.TEAR, Mode.TIMED:
 			if mode != Mode.TIMED:
 				board.quality.changed.disconnect(_sync_parcel)
-			_open(gate, false)
+			board.open_wall(gate, false)
 			_bars.clear()
 			_open_marks.clear()
 			board.cookie.show()
@@ -121,11 +121,6 @@ func clear() -> void:
 	for item in get_children():
 		item.free()
 	mode = Mode.NONE
-
-func _open(index: int, opened: bool) -> void:
-	board.segments[index].visible = not opened
-	board.shades[index].visible = not opened
-	board.collisions[index].set_deferred("disabled", opened)
 
 func _move_wall(original: Vector4i, replacement: Vector4i) -> void:
 	var layout := MazeLayout.new()
@@ -185,7 +180,7 @@ func _build_gate() -> void:
 
 func _set_gate(opened: bool) -> void:
 	gate_open = opened
-	_open(gate, opened)
+	board.open_wall(gate, opened)
 	if mode != Mode.DELIVERY:
 		_notice.visible = mode == Mode.TEAR and not opened
 	for bar in _bars:

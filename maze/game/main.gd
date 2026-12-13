@@ -74,10 +74,11 @@ func _close_picker() -> void:
 
 func _fit_paper() -> void:
 	if controls.touch:
-		controls.touch.fit_paper()
+		controls.touch.fit_paper(board.layout.size)
 		return
 	var size := get_viewport().get_visible_rect().size
-	paper.size = maxf(10.4, 14.4 * size.y / (size.x - 152))
+	var grid: Vector2i = board.layout.size
+	paper.size = maxf(grid.y + 1.4, (grid.x + 1.4) * size.y / (size.x - 152))
 
 func _choose(same := false) -> void:
 	phase = Phase.CHOOSING
@@ -122,12 +123,12 @@ func _shuffle() -> void:
 func _retry() -> void:
 	new_game(pending_tier, pending_overhead)
 
-func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) -> void:
+func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi(), cleared := 0) -> void:
 	var layout: MazeLayout
 	if tier == MazeLayout.Tier.TUTORIAL:
 		layout = MazeLayout.tutorial()
 	else:
-		layout = MazeLayout.generate(tier, initial_seed, board.layout.walls)
+		layout = MazeLayout.generate(tier, initial_seed, board.layout.walls, cleared)
 		if not layout:
 			phase = Phase.RETRY
 			pending_tier = tier
@@ -141,6 +142,9 @@ func new_game(tier: MazeLayout.Tier, overhead: bool, initial_seed := randi()) ->
 	selected_mode = MazeChallenge.Mode.NONE
 	hud.nose.show()
 	board.set_layout(layout)
+	_fit_paper()
+	start.origin = layout.world(layout.start)
+	$Goal.position = layout.world(layout.goal) + Vector3.UP * 0.25
 	if controls.touch:
 		controls.touch.begin_round(tier == MazeLayout.Tier.TUTORIAL)
 	board.quality.new_game()
@@ -210,9 +214,9 @@ func _notification(what: int) -> void:
 func _finish(body: Node3D) -> void:
 	if phase == Phase.PLAYING and body == mouse:
 		if not challenge.take_cookie(mouse):
-			if guide.destination != MazeLayout.START:
+			if guide.destination != board.layout.start:
 				var full := guide.mode == Guide.Mode.FULL
-				guide.prepare(board.layout, MazeLayout.START, MazeLayout.GOAL)
+				guide.prepare(board.layout, true)
 				if full:
 					guide.select(Guide.Mode.FULL, mouse.position)
 			return
