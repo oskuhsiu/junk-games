@@ -40,7 +40,7 @@ func is_player_driving() -> bool:
 func take_over(input_controls: MotionControls) -> void:
 	assert(not is_player_driving())
 	controls = input_controls
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	cab_view = false
 	_build_cab()
 	_restart()

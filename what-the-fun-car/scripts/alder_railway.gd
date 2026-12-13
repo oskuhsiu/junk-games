@@ -585,5 +585,7 @@ func _show_person(id: int, at: Vector3, facing: Vector3) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		_pinch_contacts.clear()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(hud):
 		set_paused(true)

@@ -1239,7 +1239,7 @@ func _leave_local_room() -> void:
 	local_room = null
 	audio.process_mode = Node.PROCESS_MODE_INHERIT
 	car.process_mode = Node.PROCESS_MODE_INHERIT
-	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	hud.process_mode = Node.PROCESS_MODE_INHERIT
 	hud.show()
 	set_process(true)
 	set_physics_process(true)
@@ -1282,7 +1282,7 @@ func _leave_railway() -> void:
 	audio.process_mode = Node.PROCESS_MODE_INHERIT
 	set_process(true)
 	set_process_unhandled_key_input(true)
-	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	hud.process_mode = Node.PROCESS_MODE_INHERIT
 	hud.show()
 	_return_to_garage()
 
@@ -1315,7 +1315,7 @@ func _leave_city_rail() -> void:
 	car.set_physics_process(true)
 	set_physics_process(true)
 	set_process_unhandled_key_input(true)
-	hud.process_mode = Node.PROCESS_MODE_ALWAYS
+	hud.process_mode = Node.PROCESS_MODE_INHERIT
 	hud.show()
 	hud.set_driving_enabled(true)
 	_sync_responder()
@@ -1381,6 +1381,7 @@ func enter_vr_flight(bird_species: int, mode: VrBleProtocol.FlightMode) -> void:
 	_vr_tracking = VrHeadTracking.new()
 	_vr_stereo = VrStereo.new()
 	_vr_stereo.name = "VRStereo"
+	_vr_stereo.add_to_group(&"stereo_view")
 	add_child(_vr_stereo)
 	_apply_vr_optics()
 	_add_vr_lighting()
@@ -3026,6 +3027,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		controls.clear_gamepad()
+		return
 	if what == NOTIFICATION_APPLICATION_RESUMED:
 		if is_instance_valid(hud) and hud.is_vr_overlay():
 			_set_vr_ble_active(true)

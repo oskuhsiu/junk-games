@@ -515,7 +515,6 @@ var _l10n_nodes: Array[Control] = []
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_impact_feedback()
 	_build_telemetry()
 	_build_metro_navigation()
@@ -2865,8 +2864,8 @@ func _update_accelerator_caption() -> void:
 	_accelerator_caption.modulate = Color.WHITE if _gesture.action.is_empty() else GOLD
 
 func _notification(what: int) -> void:
-	var app_left := what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED
-	if is_node_ready() and (app_left or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree())):
+	var paused := what in [NOTIFICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]
+	if is_node_ready() and (paused or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree())):
 		_clear_flight_attack()
 		_gesture.clear()
 		_update_accelerator_caption()

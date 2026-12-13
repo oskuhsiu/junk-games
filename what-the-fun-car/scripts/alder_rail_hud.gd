@@ -109,7 +109,6 @@ var _interface_scale := 1.0
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	process_mode = Node.PROCESS_MODE_ALWAYS
 	_deck = Control.new()
 	_deck.name = "RailDeck"
 	_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -574,6 +573,10 @@ func _contains_touch(button: Button, point: Vector2) -> bool:
 
 func _exit_tree() -> void:
 	_clear_inputs()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED and is_node_ready():
+		_clear_inputs()
 
 func _clear_inputs() -> void:
 	_throttle_captured = false

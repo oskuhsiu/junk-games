@@ -2,10 +2,13 @@ config_version=5
 
 [application]
 config/name="Plane Jump"
-config/version="1.1.0"
+config/version="1.1.1"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://art/flight.png"
+
+[autoload]
+PostureGuard="*res://posture_guard/posture_guard.gd"
 
 [display]
 window/size/viewport_width=1024
@@ -50,6 +53,7 @@ center_view={
 pointing/emulate_mouse_from_touch=true
 pointing/emulate_touch_from_mouse=false
 sensors/enable_gyroscope=true
+sensors/enable_accelerometer=true
 sensors/enable_gravity=true
 
 [physics]

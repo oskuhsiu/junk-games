@@ -200,6 +200,8 @@ Tab moves between menu buttons. Enter activates the focused choice. The left and
 
 ## Gravity alignment
 
+On mobile, holding the screen face up within 20° of horizontal for one second pauses the game and shows **抬頭玩** on black, including during flight. Raise the screen to 30° or more to return to the previous screen. A manual pause stays in effect. Playing with the screen facing down does not trigger the reminder.
+
 Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts. In flight, centring the controls with the screen nearly flat holds that landscape edge for the camera and HUD.
 
 On the road and railway, the scene's downward direction continuously follows Earth's gravity projected onto the display, including during an edge change. Steering is centered on the selected landscape orientation. Calibrate adjusts the steering trim independently. With the tablet flat, the last valid orientation is held until gravity projects onto the display again. Desktop Q/E simulates rotation and the same edge switches. A/D steers independently.
