@@ -14,5 +14,7 @@
 - [Gross Outpost《噁作劇前哨站》](../gross-outpost/README.md) 是獨立的 iPad 體感定點防守遊戲，收錄開源研究、戰鬥動效預演、敵人與 Boss 設計，以及天賦樹草案。
 
 - [Plane Jump](../plane-jump/README.md) 是第三款獨立遊戲。橫持 iPad 在機翼、浮筒與定時板間跑酷，沿 48 個郵站前進，掉落後從記錄點續跑。[關卡與開源研究](../plane-jump/docs/scouting-report.md)
+- [迷宮遊戲 2D／3D 玩法提案與開源調查](maze-2d-3d-scouting-report.md) 收錄四種同局切換玩法與單關試玩設計。
+- [紙箱逃亡雙視角研究](maze-paper-view-research.md) 整理紙上迷宮的第一鼠稱、俯視操作與 Godot 切換實測。
 
 研究資料的查核日期與驗證限制記錄在各文件內。
