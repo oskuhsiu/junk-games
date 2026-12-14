@@ -114,6 +114,8 @@ func _run() -> void:
 		_expect(game.car._paint_color == paints[id], id + " garage reloads paint")
 	game.queue_free()
 	await process_frame
+	OS.delay_msec(120)
+	await process_frame
 	Driver.release()
 	if FileAccess.file_exists(record_path):
 		DirAccess.remove_absolute(record_path)

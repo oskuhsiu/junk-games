@@ -124,7 +124,7 @@ func operate(car: ArcadeCar) -> void:
 	_feedback_remaining = 0.0
 	detail = "Loading cargo" if stage == 0 else "Unloading cargo"
 	action_label = ""
-	play_tool("cargo_latch", 730, 180, 0.17, 0.55)
+	play_tool("cargo_latch")
 
 
 func _advance_transfer(delta: float, car: ArcadeCar) -> void:
@@ -154,7 +154,7 @@ func _advance_transfer(delta: float, car: ArcadeCar) -> void:
 		parcel.reparent(bay, false)
 		parcel.position = Vector3(3.6, 0.8, 0.0)
 		work_done += 1
-	play_tool("dock_plate", 130, 48, 0.30, 0.65)
+	play_tool("dock_plate")
 	stage += 1
 	completed = work_done == _cargo.size()
 	if completed:

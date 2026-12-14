@@ -194,17 +194,17 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			_second_sound = true
 			match _phase:
 				"board", "close doors":
-					play_tool("door_air", 154, 71, 0.24, 0.93)
+					play_tool("door_air")
 				"load freight", "unload freight":
-					play_tool("dock_plate", 130, 48, 0.30, 0.65)
+					play_tool("dock_plate")
 				"winch":
-					play_tool("winch_lock", 550, 86, 0.22, 0.49)
+					play_tool("winch_lock")
 				"unload tow":
-					play_tool("winch_release", 470, 98, 0.24, 0.45)
+					play_tool("winch_release")
 				"post":
-					play_tool("postal_slot", 220, 64, 0.24, 0.78)
+					play_tool("postal_slot")
 				"lift bin":
-					play_tool("bin_compact", 122, 41, 0.43, 0.56)
+					play_tool("bin_compact")
 		var fraction := _elapsed / _duration
 		_move_equipment(car, fraction)
 		if fraction >= 1.0:
@@ -237,7 +237,7 @@ func operate(car: ArcadeCar) -> void:
 		"city_bus":
 			if _door_open:
 				_begin("close doors", 0.48, "Doors closing")
-				play_tool("doors_close", 820, 580, 0.21, 0.07)
+				play_tool("doors_close")
 			elif not _aligned(car, _bays[stage], 1.0, 2.5, 0.92):
 				quality += 1
 				_feedback("Stop parallel with the platform")
@@ -245,7 +245,7 @@ func operate(car: ArcadeCar) -> void:
 				_door_open = true
 				_throttle_held = false
 				_begin("board", 1.5, "Passengers boarding and alighting")
-				play_tool("door_chime", 620, 1000, 0.28, 0.04)
+				play_tool("door_chime")
 		"box_truck":
 			if not _aligned(car, _bays[stage], 2.1, 3.0):
 				for i in range(1, 3):
@@ -256,7 +256,7 @@ func operate(car: ArcadeCar) -> void:
 				_feedback("Stop inside the marked loading bay")
 				return
 			_begin("load freight" if stage == 0 else "unload freight", 1.2, "Moving consignments")
-			play_tool("cargo_latch", 730, 180, 0.17, 0.55)
+			play_tool("cargo_latch")
 		"flatbed_tow":
 			var failure_message := _tow_alignment_failure(car)
 			if not failure_message.is_empty():
@@ -264,7 +264,7 @@ func operate(car: ArcadeCar) -> void:
 				_feedback(failure_message)
 				return
 			_begin("winch" if stage == 0 else "unload tow", 1.65, _tow_operation_message())
-			play_tool("flatbed_winch", 108, 206, 0.48, 0.27, true)
+			play_tool("flatbed_winch")
 		"mail_van":
 			var slot := car.work_tip_world()
 			var along := car.to_local(_items[stage].global_position)
@@ -277,20 +277,20 @@ func operate(car: ArcadeCar) -> void:
 				return
 			_begin("post", 0.65, "Posting " + Yard.MARKS[_post_marks[stage]])
 			_cards[stage].show()
-			play_tool("postal_bell", 870, 1220, 0.19, 0.025)
+			play_tool("postal_bell")
 		"baggage_tug":
 			_operate_cart(car)
 		"refuse_truck":
 			if _can_unload_waste(car):
 				_begin("tip load", 1.18, "Emptying at transfer")
-				play_tool("tip_load", 170, 56, 0.88, 0.62)
+				play_tool("tip_load")
 			elif _collected < 3 and _aligned(car, _bays[_collected], 1.6, 2.6):
 				if _load == 2:
 					quality += 1
 					_feedback("Body full · empty at transfer")
 					return
 				_begin("lift bin", 1.6, "Lift and compact")
-				play_tool("bin_lift", 138, 390, 0.58, 0.22)
+				play_tool("bin_lift")
 			else:
 				_feedback("Stop at the marked bin or transfer hopper")
 
@@ -638,9 +638,9 @@ func _uncouple() -> void:
 
 func _coupling_sound(coupling: bool) -> void:
 	if coupling:
-		play_tool("hitch_lock", 510, 85, 0.16, 0.34)
+		play_tool("hitch_lock")
 	else:
-		play_tool("hitch_release", 240, 64, 0.19, 0.50)
+		play_tool("hitch_release")
 	_echo_player.stream = _tool_player.stream
 	_echo_delay = 0.19
 

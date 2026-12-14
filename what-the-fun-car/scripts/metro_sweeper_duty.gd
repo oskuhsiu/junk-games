@@ -173,7 +173,7 @@ func operate(car: ArcadeCar) -> void:
 	car.set_work_pose(float(_brush_down), 0, _cycle)
 	action_label = "RAISE BRUSH" if _brush_down else "LOWER BRUSH"
 	if _brush_down:
-		play_tool("curb_brush", 83, 116, 0.30, 0.86, true)
+		play_tool("curb_brush")
 	else:
 		stop_tool()
 

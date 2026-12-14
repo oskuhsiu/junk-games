@@ -481,4 +481,6 @@ func _end(code: int) -> void:
 		CircuitDriver.release()
 		game.queue_free()
 		await process_frame
+		OS.delay_msec(120)
+		await process_frame
 	quit(code)

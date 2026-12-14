@@ -123,7 +123,7 @@ func operate(car: ArcadeCar) -> void:
 			_in_contact = false
 			stop_tool()
 			if _tool_down and _vehicle_id == "street_sweeper":
-				play_tool("curb_brush", 83, 116, 0.30, 0.86, true)
+				play_tool("curb_brush")
 			_surface_progress()
 		"snowplow":
 			if _shuttle_running:
@@ -132,7 +132,7 @@ func operate(car: ArcadeCar) -> void:
 			car.set_work_pose(float(_tool_down), 0, _cycle)
 			_in_contact = false
 			drive_factor = 1
-			play_tool("blade_lower" if _tool_down else "blade_lift", 360 if _tool_down else 150, 105 if _tool_down else 540, 0.45)
+			play_tool("blade_lower" if _tool_down else "blade_lift")
 			action_label = "LIFT / TEST" if _tool_down else ""
 			if not _tool_down:
 				detail = "Testing the lane"
@@ -208,7 +208,7 @@ func _advance_surface(delta: float, car: ArcadeCar) -> void:
 		var vibrating := contact and _drum_release > 0 and car.speed_kph > 0.45
 		if vibrating != _in_contact:
 			if vibrating:
-				play_tool("asphalt_drum", 52, 60, 0.42, 0.32, true)
+				play_tool("asphalt_drum")
 			else:
 				stop_tool()
 		_in_contact = vibrating
@@ -263,7 +263,7 @@ func _advance_plow(delta: float, car: ArcadeCar) -> void:
 			work_text = "%d / 2 drifts banked" % work_done
 	if contacting != _in_contact:
 		if contacting:
-			play_tool("blade_scrape", 73, 96, 0.34, 0.91, true)
+			play_tool("blade_scrape")
 		else:
 			stop_tool()
 	_in_contact = contacting
@@ -313,7 +313,7 @@ func _advance_bucket(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	var moving := not is_equal_approx(_boom, previous)
 	if moving != _in_contact:
 		if moving:
-			play_tool("basket_motor", 176, 238, 0.43, 0.10, true)
+			play_tool("basket_motor")
 		else:
 			stop_tool()
 	_in_contact = moving
@@ -329,7 +329,7 @@ func _operate_bucket(car: ArcadeCar) -> void:
 		park_lock = true
 		action_label = "REPAIR LAMP"
 		objective = "Raise the bucket to the marked height"
-		play_tool("basket_deploy", 102, 280, 0.36)
+		play_tool("basket_deploy")
 		return
 	if _repair_done:
 		car.set_work_pose(0)
@@ -337,7 +337,7 @@ func _operate_bucket(car: ArcadeCar) -> void:
 		_repair_done = false
 		park_lock = false
 		stage += 1
-		play_tool("basket_stow", 252, 96, 0.42)
+		play_tool("basket_stow")
 		if stage == site.bays.size():
 			completed = true
 		else:
@@ -356,7 +356,7 @@ func _operate_bucket(car: ArcadeCar) -> void:
 	action_label = "STOW BUCKET"
 	objective = "Stow the bucket before driving"
 	detail = "Lamp restored"
-	play_tool("lamp_chime", 680, 1190, 0.48, 0.025)
+	play_tool("lamp_chime")
 
 
 func _advance_crane(delta: float, car: ArcadeCar, brake_input: float) -> void:
@@ -368,7 +368,7 @@ func _advance_crane(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	_stow_legs = brake_input > 0.5 and _carried < 0
 	action_label = "STOW SUPPORTS" if _stow_legs else ("DROP" if _carried >= 0 else "HOOK")
 	if not _tool_player.playing:
-		play_tool("crane_hydraulics", 114, 166, 0.50, 0.19, true)
+		play_tool("crane_hydraulics")
 	_angle = wrapf(_angle + delta * 0.64, -PI, PI)
 	car.set_work_pose(1.0, _angle)
 	var tip := car.work_tip_world()
@@ -389,7 +389,7 @@ func _operate_crane(car: ArcadeCar) -> void:
 		car.set_work_pose(1.0, _angle)
 		action_label = "HOOK"
 		objective = "Catch a crate under the moving hook"
-		play_tool("crane_hydraulics", 114, 166, 0.50, 0.19, true)
+		play_tool("crane_hydraulics")
 		return
 	if work_done == 2 or _stow_legs:
 		car.set_work_pose(0)
@@ -412,7 +412,7 @@ func _operate_crane(car: ArcadeCar) -> void:
 				nearest = distance
 				_carried = i
 		if _carried >= 0:
-			play_tool("hook_latch", 760, 142, 0.19, 0.47)
+			play_tool("hook_latch")
 			action_label = "DROP"
 			objective = "Land the %s crate in its outline" % ("square" if _carried == 0 else "long")
 		return
@@ -428,7 +428,7 @@ func _operate_crane(car: ArcadeCar) -> void:
 		quality += 1
 		detail = "Missed outline · hook the crate again"
 	_carried = -1
-	play_tool("crate_landing", 146, 46, 0.32, 0.40)
+	play_tool("crate_landing")
 	action_label = "STOW SUPPORTS" if work_done == 2 else "HOOK"
 	objective = "Stow the outriggers" if work_done == 2 else "Catch a crate under the moving hook"
 
@@ -444,7 +444,7 @@ func _advance_mixer(delta: float, car: ArcadeCar) -> void:
 	car.set_work_pose(float(_pouring), 0, _cycle)
 	if not _pouring:
 		if not _in_contact:
-			play_tool("mixer_drum", 58, 78, 0.65, 0.14, true)
+			play_tool("mixer_drum")
 			_in_contact = true
 		return
 	var tip := car.work_tip_world()
@@ -491,7 +491,7 @@ func _operate_mixer(car: ArcadeCar) -> void:
 		car.set_work_pose(1, 0, _cycle)
 		site.concrete_stream.show()
 		action_label = "STOP POUR"
-		play_tool("concrete_flow", 96, 70, 0.46, 0.92, true)
+		play_tool("concrete_flow")
 		return
 	_stop_pour(car)
 	if _fill < _form_limits[stage].x:

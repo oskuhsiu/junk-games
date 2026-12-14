@@ -180,7 +180,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		"excavator":
 			if _load.visible:
 				if _phase_time < 0.42 and _phase_time + delta >= 0.42:
-					play_tool("carriage_swing", 89, 154, 0.37, 0.20, true)
+					play_tool("carriage_swing")
 				_phase_time += delta
 				_swing = -1.5 * (0.5 - 0.5 * cos(_phase_time * 1.8))
 				_pose_loaded_bucket(car)
@@ -209,7 +209,7 @@ func operate(car: ArcadeCar) -> void:
 				var caught := _over_bin(car)
 				park_lock = false
 				_load.hide()
-				play_tool("soil_tipping", 142, 61, 0.46, 0.89)
+				play_tool("soil_tipping")
 				if caught:
 					_bins[stage].show()
 					if relay:
@@ -243,7 +243,7 @@ func operate(car: ArcadeCar) -> void:
 				_pose_loaded_bucket(car)
 				objective = "Tip the loaded bucket over the yellow hopper"
 				action_label = "TIP"
-				play_tool("digging_teeth", 177, 50, 0.43, 0.72)
+				play_tool("digging_teeth")
 			elif relay:
 				quality += 1
 		"forklift":
@@ -334,7 +334,7 @@ func _operate_relay(car: ArcadeCar) -> void:
 				if absf(point.x) > 2.6 or absf(point.z) > 4.0:
 					quality += 1
 					return
-			play_tool("soil_tipping", 142, 61, 0.46, 0.89)
+			play_tool("soil_tipping")
 			if relay_step == RelayStep.LOAD:
 				_bins[0].hide()
 				_load.reparent(car)
@@ -383,7 +383,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 		car.set_work_pose(_fork_height)
 		drive_factor = 0.72
 		set_target(bays[stage * 2 + 1], "Carry %s to its %s shelf" % [["A","B"][stage], ["low","high"][stage]], "LIFT FORKS")
-		play_tool("fork_pickup", 198, 362, 0.23, 0.10)
+		play_tool("fork_pickup")
 		return
 	var rack := _at_rack(car)
 	if _bad_rack >= 0:
@@ -391,7 +391,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 			_bad_rack = -1
 			_fork_height = 0.12
 			set_target(bays[stage * 2 + 1], "Reposition the pallet on the marked shelf", "LIFT FORKS")
-			play_tool("fork_pickup", 198, 362, 0.23, 0.10)
+			play_tool("fork_pickup")
 		return
 	if rack < 0:
 		detail = "Line up at a rack to use the lift"
@@ -402,11 +402,11 @@ func _operate_forks(car: ArcadeCar) -> void:
 		_phase_time = 0.0
 		objective = "Set the pallet down when the forks reach the marked shelf"
 		action_label = "SET DOWN"
-		play_tool("fork_lift_motor", 232, 302, 0.25, 0.09, true)
+		play_tool("fork_lift_motor")
 		return
 	var correct_level := absf(_fork_height - [0.24,0.87][stage]) <= 0.14
 	stop_tool()
-	play_tool("pallet_landing", 99, 39, 0.19, 0.60)
+	play_tool("pallet_landing")
 	if rack != stage or not correct_level:
 		quality += 1.0
 		_lifting = false
@@ -423,7 +423,7 @@ func _operate_forks(car: ArcadeCar) -> void:
 	var shelf := bays[stage * 2 + 1]
 	_load.global_transform = shelf.global_transform.translated_local(WORKS_SCENERY.RACK_DECKS[stage])
 	_withdraw_from = shelf.to_local(car.global_position)
-	play_tool("pallet_seated", 139, 62, 0.27, 0.50)
+	play_tool("pallet_seated")
 	action_label = ""
 	objective = "Select reverse and back the forks clear of the pallet"
 
@@ -493,7 +493,7 @@ func _advance_drill(delta: float, car: ArcadeCar) -> void:
 		return
 	_sound_due -= delta
 	if _sound_due <= 0.0:
-		play_tool("seed_meter", 477, 173, 0.09, 0.48)
+		play_tool("seed_meter")
 		_sound_due = 0.27
 	if in_row:
 		var cell := Vector2i(row, col)
@@ -522,7 +522,7 @@ func _advance_link(delta: float, car: ArcadeCar) -> void:
 	_sound_due -= delta
 	if _sound_due <= 0.0 and _link_seconds < _segment_seconds:
 		var band := roundi(strength * 6.0)
-		play_tool("link_tone_%d" % band, 290 + band * 95, 290 + band * 95, 0.085, 0.025)
+		play_tool("link_tone_%d" % band)
 		_sound_due = 0.18 + 0.66 * (1.0 - strength)
 	if not park_lock:
 		detail = "%d%% signal · %s" % [roundi(strength * 100.0), "ready to raise" if clear else "adjust heading"]
@@ -555,7 +555,7 @@ func _advance_display(delta: float, car: ArcadeCar) -> void:
 	_sound_due -= delta
 	if car.speed_kph > 1.0 and _sound_due <= 0:
 		var band := clampi(int(car.speed_kph / 6.0), 0, 6)
-		play_tool("track_shoe_%d" % band, 74 + 7 * band, 42 + 4 * band, 0.10, 0.73)
+		play_tool("track_shoe_%d" % band)
 		_sound_due = 0.30 - band * 0.034
 	if stage in PHOTO_STAGE:
 		var yaw := bay.global_basis.inverse() * car.global_basis
@@ -572,7 +572,7 @@ func _advance_display(delta: float, car: ArcadeCar) -> void:
 		if _snap_seconds < 0.85:
 			return
 		_pieces[work_done].show()
-		play_tool("press_camera", 530, 110, 0.15, 0.78)
+		play_tool("press_camera")
 		work_done += 1
 		_snap_seconds = 0.0
 	else:
