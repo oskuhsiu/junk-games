@@ -70,6 +70,7 @@ func line(distance: float) -> float:
 func snapshot(car: Car) -> Dictionary:
 	var road: Dictionary = track.surface(car.global_position, car.distance)
 	return {"pose": car.global_transform, "speed": car.speed, "distance": road.distance,
+		"charge": car.energy.charge if car.energy.enabled else 0.0,
 		"lateral": road.lateral, "gear": car.gear, "slip": maxf(car.wheels[2].slip, car.wheels[3].slip)}
 
 

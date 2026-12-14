@@ -9,6 +9,7 @@ var pace: Pace
 var id: int
 var rescue := false
 var action := "race"
+var defending := false
 var _stalled := 0.0
 var _target := INF
 
@@ -33,12 +34,15 @@ func command(states: Array, delta: float) -> Dictionary:
 	var right := width
 	var limit := INF
 	action = "race"
+	defending = false
 	for index in states.size():
 		if index == id or states[index].is_empty():
 			continue
 		var state: Dictionary = states[index]
 		var gap := wrapf(state.distance - metres, -length * 0.5, length * 0.5)
 		var closure: float = speed - state.speed
+		if gap < 0 and gap > -maxf(12.0, speed * 0.8) and closure < 2.0:
+			defending = true
 		if gap < -maxf(15.0, -closure * 2.0) or gap > horizon:
 			continue
 		nearby.append({"gap": gap, "lateral": state.lateral, "closure": closure})
@@ -101,4 +105,8 @@ func command(states: Array, delta: float) -> Dictionary:
 	if limit < 0.1:
 		input.throttle = 0.0
 		input.brake = maxf(input.brake, 0.4)
+	if self_state.charge > 0.0 and action != "merge" and input.throttle > 0.5 and input.brake == 0:
+		input.wing = absf(input.steer) < 0.05
+		var contest := defending or action in ["pass", "alongside"]
+		input.boost = input.wing and action != "follow" and speed > 45.0 and (contest or self_state.charge > 0.48)
 	return input
