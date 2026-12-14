@@ -1,5 +1,6 @@
 extends RacingTrack
 
+const Pit = preload("res://f1/pit_lane.gd")
 const HALF := 8.0
 const EDGE := 21.0
 const TURNS := [
@@ -21,6 +22,7 @@ func _ready() -> void:
 	_build_road()
 	_scenery()
 	_build_start()
+	Pit.build(self)
 
 
 func _build_curve() -> void:
@@ -86,7 +88,10 @@ func surface(point: Vector3, previous: float) -> Dictionary:
 	var height := 0.0
 	var material := "asphalt"
 	var grip := 1.0
-	if edge > 0.0 and edge < 1.6:
+	var at := Pit.offset(distance, track_length)
+	if at > Pit.ENTRY and at < Pit.EXIT and lateral > HALF and lateral < 19.0:
+		material = "pit"
+	elif edge > 0.0 and edge < 1.6:
 		material = "kerb"
 		grip = 0.86
 		height = minf(edge, 1.6 - edge) * 0.085
@@ -118,11 +123,16 @@ func _build_road() -> void:
 		_strip(strips[asphalt], a, b, -HALF, 0, HALF, 0)
 		for side: float in [-1.0, 1.0]:
 			_strip(strips[paint], a, b, side * (HALF - 0.18), 0.008, side * HALF, 0.008)
-			var kerb: Array = strips[red if i % 2 else paint]
-			_strip(kerb, a, b, side * HALF, 0, side * (HALF + 0.8), 0.068)
-			_strip(kerb, a, b, side * (HALF + 0.8), 0.068, side * (HALF + 1.6), 0)
-			_strip(strips[shoulders], a, b, side * (HALF + 1.6), 0, side * (HALF + 7.0), 0)
-			_strip(strips[mint], a, b, side * (HALF + 1.6), 0.008, side * (HALF + 2.4), 0.008)
+			var at := Pit.offset((i + 0.5) * spacing, track_length)
+			if side > 0 and at > Pit.ENTRY and at < Pit.EXIT:
+				_strip(strips[shoulders], a, b, HALF, 0, 19.0, 0)
+				_strip(strips[paint], a, b, 18.8, 0.008, 19.0, 0.008)
+			else:
+				var kerb: Array = strips[red if i % 2 else paint]
+				_strip(kerb, a, b, side * HALF, 0, side * (HALF + 0.8), 0.068)
+				_strip(kerb, a, b, side * (HALF + 0.8), 0.068, side * (HALF + 1.6), 0)
+				_strip(strips[shoulders], a, b, side * (HALF + 1.6), 0, side * (HALF + 7.0), 0)
+				_strip(strips[mint], a, b, side * (HALF + 1.6), 0.008, side * (HALF + 2.4), 0.008)
 			var wall := side * EDGE
 			_strip(strips[dark], a, b, wall, -0.05, wall, 1.45)
 			_strip(strips[paint if i % 6 < 3 else mint], a, b, wall - side * 0.025, 0.8, wall - side * 0.025, 1.35)
