@@ -25,6 +25,8 @@ Choose **F1** in the Garage or press **F1**. **Solo Practice** starts the clock 
 
 Automatic shifting and a 0° steering deadzone are the defaults. Change them during practice in **Pause**. A controller uses the left stick and the right and left triggers. Hold Boost to spend charge, lift or brake to recover it and use Wing on eligible straights. Braking restores corner downforce.
 
+During practice, tap **Pit** or press **I** to cycle through soft, medium, hard or no change. Select before the final turn. Pit assist follows the right-hand lane, observes the 80 km/h limit, stops for 2.8 seconds and merges back onto the straight. The pit readout shows compound, front-left temperature and wear. In-laps and out-laps count without setting a best time.
+
 ### Flight
 
 Tap **Fly** in the Garage, then choose your current vehicle or a **Seagull**, **Pigeon** or **Eagle**. Hold the iPad comfortably in landscape as the flight starts over Port Alder. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level.

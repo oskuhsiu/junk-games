@@ -8,6 +8,7 @@ const Visual = preload("res://f1/visual.gd")
 const Controls = preload("res://f1/input.gd")
 const Records = preload("res://f1/records.gd")
 const Timing = preload("res://f1/timing.gd")
+const PitStop = preload("res://f1/pit_stop.gd")
 const Race = preload("res://f1/race.gd")
 const Pace = preload("res://f1/pace.gd")
 const Traffic = preload("res://f1/traffic.gd")
@@ -30,6 +31,8 @@ var record := ConfigFile.new()
 var save_record := _save_standalone
 var records: Records
 var timers: Array[Timing] = []
+var pits: Array[PitStop] = []
+var pit_button: Button
 var race: Race
 var pace: Pace
 var traffic: Array[Traffic] = []
@@ -71,6 +74,12 @@ func _ready() -> void:
 	hud.button(hud.actions, Hud.local("VIEW", "視角"), change_view)
 	hud.button(hud.actions, Hud.local("RESET", "救援"), request_rescue)
 	hud.button(hud.actions, Hud.local("PAUSE", "暫停"), set_paused.bind(true), true)
+	pit_button = hud.button(hud, "", cycle_pit)
+	pit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	pit_button.offset_left = -338
+	pit_button.offset_right = -22
+	pit_button.offset_top = 80
+	pit_button.offset_bottom = 132
 	Input.joy_connection_changed.connect(controls.gamepad_connection_changed)
 	restart()
 
@@ -97,6 +106,7 @@ func restart(competition := race != null) -> void:
 			world.remove_child(car)
 			car.queue_free()
 	timers.clear()
+	pits.clear()
 	traffic.clear()
 	snapshots.clear()
 	split = ""
@@ -112,7 +122,7 @@ func restart(competition := race != null) -> void:
 			"Expert" if expert else "Club", Records.ENERGY_RULES if energy_mode else Records.RULES_VERSION)
 	else:
 		race = null
-		pace = null
+		pace = Pace.new(track, true)
 		records = Records.new(record, save_record, controls.automatic)
 	cars.clear()
 	views.clear()
@@ -122,6 +132,8 @@ func restart(competition := race != null) -> void:
 	views[0].sync(0)
 	views[0].mirror.move_to_front()
 	hud.modal.move_to_front()
+	pit_button.visible = not race
+	_update_pit()
 	hud.update_car(cars[0], controls.automatic)
 
 
@@ -133,7 +145,8 @@ func _spawn(id: int) -> void:
 		car.freeze = true
 		car.energy.enabled = energy_mode
 		traffic.append(Traffic.new(pace, id))
-		snapshots.append({})
+	snapshots.append({})
+	pits.append(PitStop.new(id, pace))
 	world.add_child(car)
 	car.reset_at(track.grid(id), -10.0 - id * 8.0)
 	cars.append(car)
@@ -146,11 +159,31 @@ func _spawn(id: int) -> void:
 	timers.append(timer)
 
 
+func cycle_pit() -> void:
+	if not paused and pit_button.visible:
+		pits[0].cycle()
+		_update_pit()
+
+
+func _update_pit() -> void:
+	var stop := pits[0]
+	var tyre := cars[0].wheels[0].tyre
+	var status := Hud.local("PIT", "進站")
+	if not stop.compound.is_empty():
+		var names := {"soft": Hud.local("SOFT", "軟"), "medium": Hud.local("MEDIUM", "中"), "hard": Hud.local("HARD", "硬")}
+		status = Hud.local("BOX", "換胎") + "  " + names[stop.compound]
+	if stop.active:
+		status = "80   /   %.1f s" % stop.waiting
+	pit_button.text = "%s    %s  %d°C   %d%%" % [status, tyre.compound[0].to_upper(), roundi(tyre.temperature), roundi(tyre.wear * 100)]
+
+
 func request_rescue() -> void:
 	_rescue_requested = true
 
 
 func rescue(id := 0) -> void:
+	if pits[id].active:
+		return
 	var car := cars[id]
 	var at := car.distance
 	if race:
@@ -249,6 +282,7 @@ func _input(event: InputEvent) -> void:
 					return
 				set_paused(not paused)
 			KEY_T: calibrate()
+			KEY_I: cycle_pit()
 			KEY_C:
 				if not paused:
 					change_view()
@@ -492,9 +526,12 @@ func _physics_process(delta: float) -> void:
 		_race_step(delta)
 	else:
 		elapsed += delta
-		cars[0].drive(player_command(delta))
+		snapshots[0] = pace.snapshot(cars[0])
+		cars[0].drive(pits[0].command(cars[0], snapshots, delta, player_command(delta)))
 		views[0].sync(delta)
 		_practice()
+	if pit_button.visible:
+		_update_pit()
 	if paused or not cars[0].visible:
 		sound.stop()
 	else:
