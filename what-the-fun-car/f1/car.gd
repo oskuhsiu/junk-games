@@ -110,7 +110,8 @@ func drive(input: Dictionary) -> void:
 func _transmission(input: Dictionary) -> float:
 	var road_speed := absf(speed)
 	_shift_time = maxf(0.0, _shift_time - STEP)
-	if input.reverse and road_speed < 0.4:
+	var driven_speed := (wheels[2].omega + wheels[3].omega) * 0.5 * RADIUS
+	if input.reverse and linear_velocity.length() < 0.4:
 		gear = 1 if gear < 0 else -1
 		_shift_time = 0.0
 	if gear > 0 and _shift_time == 0.0:
@@ -121,11 +122,11 @@ func _transmission(input: Dictionary) -> float:
 			elif road_speed < GEARS[gear - 1] * 0.86:
 				request = -1
 		var target := clampi(gear + request, 1, 8)
-		if target != gear and road_speed < GEARS[target]:
+		if target != gear and maxf(road_speed, absf(driven_speed)) < GEARS[target]:
 			gear = target
 			_shift_time = 0.075
 	var limit: float = GEARS[gear] if gear > 0 else 12.0
-	var shaft := (wheels[2].omega + wheels[3].omega) * 0.5 * RADIUS * signf(gear)
+	var shaft := driven_speed * signf(gear)
 	var clutch := clampf(shaft / 12.0, 0.0, 1.0)
 	rpm = clampf(lerpf(3500.0 + 4200.0 * input.throttle, shaft / limit * REDLINE, clutch), 3500.0, REDLINE)
 	engine_load = input.throttle * (0.15 if _shift_time > 0.0 else 1.0)

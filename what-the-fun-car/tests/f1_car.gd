@@ -32,6 +32,24 @@ func _run() -> void:
 	_check(car.wheels[0].force == Vector3.ZERO and car.wheels[1].load > 0.0, "one wheel airborne")
 	car.track.hole = false
 	await physics_frame
+	_start(30.0)
+	car.gear = 2
+	car.wheels[2].omega = 32.0 / Car.RADIUS
+	car.wheels[3].omega = 32.0 / Car.RADIUS
+	_drive(0, 0, 0, -1)
+	_check(car.gear == 2, "reject over-rev from actual rear shaft")
+	await physics_frame
+	_start(0.0)
+	car.linear_velocity = Vector3.RIGHT * 7
+	_drive(0, 0, 0, 0, true)
+	_check(car.gear == 1, "reject reverse in a lateral slide")
+	await physics_frame
+	for request in [1, -1]:
+		_start(25.0)
+		car.gear = 1 if request == 1 else 2
+		_drive(0, 0, 0, request)
+		_check(car.gear == (2 if request == 1 else 1), "manual shift")
+		await physics_frame
 	var tops := []
 	var cornering := []
 	for setting in [1.0, 0.0]:
