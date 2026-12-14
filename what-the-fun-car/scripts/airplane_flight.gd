@@ -619,7 +619,7 @@ func _drive(delta: float) -> void:
 	if vehicle.damage >= 1.0 or vehicle.flight_touched_water:
 		_crash()
 		return
-	vehicle.set_controls(controls.steering, controls.throttle, controls.brake, controls.drive_tier)
+	vehicle.set_controls(controls.steering, controls.throttle, controls.brake, controls.drive_tier, controls.device_active)
 	var profile := vehicle.flight_profile
 	var normal := vehicle.flight_terrain_support
 	var supported := normal.y >= cos(profile.max_slope)

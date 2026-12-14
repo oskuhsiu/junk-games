@@ -112,6 +112,7 @@ var damage := 0.0
 var wreck_corner_direction := Vector3.ZERO
 
 var _steering: float = 0.0
+var _tilt_steering := false
 var _throttle: float = 0.0
 var _brake: float = 0.0
 var _drive_tier := 3
@@ -693,7 +694,8 @@ func advance_flight_visual(delta: float) -> void:
 		_emergency_bodywork.update_beacons(delta)
 
 
-func set_controls(steering: float, throttle: float, brake: float, drive_tier: int = 3) -> void:
+func set_controls(steering: float, throttle: float, brake: float, drive_tier: int = 3, tilt_steering := false) -> void:
+	_tilt_steering = tilt_steering
 	_steering = clampf(steering, -1.0, 1.0)
 	_throttle = clampf(throttle, -1.0, 1.0)
 	_brake = clampf(brake, 0.0, 1.0)
@@ -1006,9 +1008,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			var resistance := drag + braking_deceleration
 			state.apply_central_force(-travel_velocity.normalized() * minf(resistance, speed / delta) * mass)
 		var yaw_limit := lerpf(_maximum_yaw, _drift_yaw, _drift_grip_loss)
-		var gain := lerpf(_parking_steering_gain, _steering_gain, _road_steering_blend(speed))
+		var road_blend := _road_steering_blend(speed)
+		var gain := lerpf(_parking_steering_gain, _steering_gain, road_blend)
+		var response := _steering_response * (lerpf(1.0, 2.5, road_blend) if _tilt_steering else 1.0)
 		var target_yaw := -_steering * minf(absf(forward_speed) * gain, yaw_limit) * signf(forward_speed)
-		state.apply_torque(road_up * (target_yaw - state.angular_velocity.dot(road_up)) * mass * _steering_response)
+		state.apply_torque(road_up * (target_yaw - state.angular_velocity.dot(road_up)) * mass * response)
 	_previous_throttle = _throttle
 	drift_strength = clampf(absf(slip_angle) / 0.65, 0.0, 1.0) * clampf((speed - 4.0) / 8.0, 0.0, 1.0) if grounded else 0.0
 	engine_load = clampf(absf(_throttle) * drive_power * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)

@@ -1,6 +1,7 @@
 class_name MotionControls
 extends RefCounted
 
+const FULL_LOCK_ANGLE := deg_to_rad(60.0)
 const BOTTOM_SWITCH_ANGLE := deg_to_rad(120.0)
 const GRAVITY_ANGLE_PRECISION := 0.0000001
 const GAMEPAD_STICK_DEADZONE := 0.16
@@ -13,8 +14,7 @@ var brake: float = 0.0
 var visual_roll: float = 0.0
 var opposite_bottom := false
 var device_active: bool = false
-var max_steering_angle: float = deg_to_rad(38.0)
-var steering_deadzone: float = deg_to_rad(2.0)
+var steering_deadzone := 0.0
 var steering_sensitivity := 1.0
 
 var _steering_trim := 0.0
@@ -113,7 +113,8 @@ func steering_for_tilt(sensitivity: float, deadzone: float) -> float:
 
 func steering_for_angle(relative: float, sensitivity: float, deadzone: float) -> float:
 	var magnitude := maxf(absf(relative) - deadzone, 0.0)
-	return clampf(signf(relative) * magnitude * sensitivity / (max_steering_angle - deadzone), -1.0, 1.0)
+	var travel := minf(magnitude / (FULL_LOCK_ANGLE - deadzone), 1.0)
+	return signf(relative) * minf(travel * lerpf(1.6 * sensitivity, 1.0, travel), 1.0)
 
 
 func _set_device_angle(angle: float) -> void:

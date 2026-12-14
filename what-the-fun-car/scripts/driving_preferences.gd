@@ -3,7 +3,7 @@ extends RefCounted
 
 const FIELDS := {
 	&"steering_sensitivity": {"default": 100, "min": 50, "max": 150, "step": 10},
-	&"steering_deadzone": {"default": 2, "min": 0, "max": 12, "step": 1},
+	&"steering_deadzone": {"default": 0, "min": 0, "max": 12, "step": 1},
 	&"pedal_height": {"default": 58, "min": 52, "max": 68, "step": 2},
 	&"pedal_size": {"default": 100, "min": 75, "max": 125, "step": 5},
 	&"pedal_opacity": {"default": 75, "min": 35, "max": 100, "step": 5},

@@ -1688,7 +1688,7 @@ func _physics_process(delta: float) -> void:
 	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (working and duty.locked) or (lesson != null and lesson.holds_car):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
-		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if working else 1.0), controls.brake, controls.drive_tier)
+		car.set_controls(controls.steering, controls.throttle * (duty.drive_factor if working else 1.0), controls.brake, controls.drive_tier, controls.device_active)
 	if track is PortAlder:
 		var travelled := Vector2(car.global_position.x - _last_position.x, car.global_position.z - _last_position.z).length()
 		distance_driven += travelled
