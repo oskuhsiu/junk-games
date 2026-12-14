@@ -47,7 +47,6 @@ func _verify_horn_layout() -> bool:
 	_check(game.running and game.free_drive, "Garage starts standard Free Drive")
 	_check_horn("Free Drive pickup", false, false)
 	_return_to_garage()
-	hud._events_button.pressed.emit()
 	hud.vehicle_requested.emit()
 	hud.vehicle_requested.emit()
 	var preferences := DrivingPreferences.new()
@@ -55,7 +54,7 @@ func _verify_horn_layout() -> bool:
 	preferences.values[&"pedal_size"] = 125
 	preferences.values[&"hud_size"] = 1
 	hud.set_preferences(preferences)
-	hud._drive_button.pressed.emit()
+	hud._metro_duty_button.pressed.emit()
 	_check(game.running and game.duty != null and hud._duty_panel.is_visible_in_tree(), "Patrol Car starts Dispatch Duty with the duty panel")
 	_check_horn("Dispatch patrol at minimum pedal height", true, true)
 	_return_to_garage()
@@ -68,7 +67,6 @@ func _verify_horn_layout() -> bool:
 	hud.set_free_drive_damage(0.0)
 	_check_horn("Free Drive patrol after the damage readout clears", true, false)
 	_return_to_garage()
-	hud._events_button.pressed.emit()
 	hud.vehicle_previous_requested.emit()
 	hud.vehicle_previous_requested.emit()
 	return true

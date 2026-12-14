@@ -2,7 +2,7 @@ extends SceneTree
 
 const BoxTruck = preload("res://scripts/metro_box_truck_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
-const Haul = preload("res://scripts/haul_duty.gd")
+const CraneRescue = preload("res://scripts/metro_crane_tow_duty.gd")
 const Patrol = preload("res://scripts/metro_patrol_duty.gd")
 
 var game: RacingGame
@@ -24,13 +24,6 @@ func _run() -> void:
 	_check(game.hud._garage_version.is_visible_in_tree() and game.hud._garage_version.text == "v%s" % ProjectSettings.get_setting("application/config/version"),
 		"The Garage shows the running project version")
 	game._shift_random.seed = 2711
-	var started := 0
-	for id: String in RacingGame.VEHICLE_IDS:
-		if not RacingGame.CALLS.has(id):
-			continue
-		if await _start_shift(id):
-			started += 1
-	_check(started == 20, "All twenty working vehicles can take a generated shift through the Garage")
 	var metro_started := 0
 	for id: String in RacingGame.METRO_JOBS:
 		if await _start_metro_drive(id):
@@ -38,31 +31,17 @@ func _run() -> void:
 	_check(metro_started == 12, "All twelve Metro duty vehicles get their first order in Free Drive")
 	await _freight_shift()
 	await _patrol_shift()
-	await _bus_shift()
+	await _start_metro_drive("city_bus")
+	_check(game.duty == null and game.track.active_service_mode == "bus", "City Bus starts Metro transit")
 	await _start_metro_drive("metro_taxi")
 	_check(game.running and game.duty == null and game.track.active_service_mode == "taxi", "Metro Taxi remains available for regular Free Drive fares")
 	_check(game._record.get_sections().is_empty(), "Generated orders do not enter authored duty records")
 	game.queue_free()
 	await process_frame
+	OS.delay_msec(120)
+	await process_frame
 	print("Dispatch shift: %d checks, %d failures" % [checks, failures])
 	quit(int(failures > 0))
-
-
-func _start_shift(id: String) -> bool:
-	var index := _select_vehicle(id)
-	for step in 3:
-		if game.event_index == RacingGame.DUTY_SHIFT:
-			break
-		_tap(game.hud._event, 0.10)
-	if not _check(game.event_index == RacingGame.DUTY_SHIFT and game.hud._event.text == "Dispatch Shift"
-		and game.hud._drive_button.text.begins_with("START SHIFT"), id + " has a Dispatch Shift Garage entry"):
-		return false
-	_tap(game.hud._drive_button)
-	await _frames(12)
-	return _check(game.running and game.duty != null and game.duty.shift_seed >= 0
-		and game.duty.target_position != Vector3.ZERO and game.car.vehicle_index == index
-		and (game.track is City) == RacingGame.METRO_JOBS.has(id),
-		id + " starts a generated job on its own venue with the selected vehicle")
 
 
 func _select_vehicle(id: String) -> int:
@@ -70,16 +49,12 @@ func _select_vehicle(id: String) -> int:
 		_key(KEY_P)
 	if game._started:
 		_tap(game.hud._pause_garage)
-	if game.free_drive:
-		_tap(game.hud._events_button)
 	var index := RacingGame.VEHICLE_IDS.find(id)
 	for step in posmod(index - game.vehicle_index, RacingGame.VEHICLE_IDS.size()):
 		_tap(game.hud._vehicle)
 	var tag := ""
 	if RacingGame.METRO_JOBS.has(id):
 		tag = "METRO DUTY"
-	elif RacingGame.CALLS.has(id):
-		tag = "COAST DUTY"
 	_check(game.hud._vehicle_duty_label.text == AppLocale.t(tag) and game.hud._vehicle_duty_label.visible == (not tag.is_empty()),
 		id + " shows the supported duty region by the Garage vehicle selector")
 	return index
@@ -95,7 +70,8 @@ func _start_metro_drive(id: String) -> bool:
 		return false
 	if not RacingGame.METRO_JOBS.has(id):
 		return true
-	return _check(game.duty != null and game.duty.get_script() == RacingGame.METRO_JOBS[id] and game.duty.shift_seed >= 0
+	var job: GDScript = CraneRescue if id == "mobile_crane" else RacingGame.METRO_JOBS[id]
+	return _check(game.duty != null and game.duty.get_script() == job and game.duty.shift_seed >= 0
 		and game.hud._duty_panel.is_visible_in_tree() and not game.track.nav_target_name.is_empty(),
 		id + " receives a generated Metro City order with the duty HUD and GPS")
 
@@ -147,30 +123,6 @@ func _freight_shift() -> void:
 			and position.distance_to(car.global_position) < 0.25 and game.lap_time < 1.0,
 			"Dispatch assigns a different pickup without respawning the truck or the city")
 		_check(not city.route_assist_enabled, "New work preserves the driver's GPS preference")
-
-
-func _bus_shift() -> void:
-	if not await _start_shift("city_bus"):
-		return
-	var car := game.car
-	var track := game.track
-	var order := game.duty as Haul
-	for bay in order._bays:
-		await _park(bay)
-		_key(KEY_F)
-		await _frames(95)
-		if not _check(order._door_open and order._phase.is_empty(), "Passengers finish boarding at the generated coastal stop"):
-			return
-		_key(KEY_F)
-		await _frames(60)
-	if not _check(order.completed and game.running and game._shift_jobs_completed == 1 and not game.hud._map.has_stamp,
-		"The coastal bus exchanges passengers and hands off to dispatch without a result overlay"):
-		return
-	var previous_seed := order.shift_seed
-	await _next_order(order)
-	_check(game.duty != order and game.duty.shift_seed % 4 != previous_seed % 4
-		and game.car == car and game.track == track and game.hud._map.has_stamp,
-		"The next coastal bus route uses the same bus and restores the live map marker")
 
 
 func _patrol_shift() -> void:

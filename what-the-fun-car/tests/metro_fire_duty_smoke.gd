@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Driver = preload("res://tools/road_input.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Fires = preload("res://scripts/metro_fire_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
@@ -41,15 +42,14 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("fire_engine"):
 		_tap(hud._vehicle)
-	_check(hud._event.text == "Dock Fire", "Fire Engine still starts with Dock Fire")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Fires.CALL[1], "Garage offers " + Fires.CALL[1])
+	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Fires
-	if not _check(city != null and duty != null and hud._course.text == "Metro City"
-		and hud._event.text == Fires.CALL[1] and hud._drive_button.text.begins_with("TAKE CALL"), "Garage Event offers the City fire call"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	var spawn := _point()
 	_check(game.running and not game.free_drive and duty.work_done == 0 and _navigation_matches(Fires.BAY_NAMES[0], Fires.BAY_A)
@@ -154,10 +154,9 @@ func _run() -> void:
 		and hud._duty_progress.text.contains("偏離耗水") and hud._duty_progress.get_line_count() == 1, "Traditional Chinese readouts fit and localize")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
-	_tap(hud._event, 0.10)
-	_check(not game.track is City and hud._event.text == "碼頭滅火", "The previous Event still returns to Dock Fire")
-	_tap(hud._free_drive_button)
-	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
+	_tap(hud._drive_button)
 	await _frames(18)
 	_check(game.running and game.free_drive and game.track is City and game.duty is Fires and game.duty.shift_seed >= 0
 		and hud._duty_panel.visible and hud._work_button.visible, "Metro Free Drive starts a generated fire call in the fire engine")
@@ -221,7 +220,7 @@ func _drive(points: Array, try_moving_work := -1, reverse := false) -> bool:
 		var aim := curve.sample_baked(minf(offset + 4.2, length), true)
 		var forward := _flatten(-car.global_basis.z)
 		var steering := clampf((forward * direction).angle_to(point.direction_to(aim)) * direction * 3.1, -1.0, 1.0)
-		_clear_inputs()
+		Driver.release()
 		if absf(steering) > 0.001:
 			Input.action_press("steer_right" if steering > 0.0 else "steer_left", absf(steering))
 		braking = braking or remaining <= 0.55
@@ -240,16 +239,11 @@ func _drive(points: Array, try_moving_work := -1, reverse := false) -> bool:
 			_check(not duty.pump_on and duty._remaining[try_moving_work] == Fires.WATER_PER_FIRE, "Work in motion cannot start the pump")
 			try_moving_work = -1
 		if braking and car.grounded and car.speed_kph < 0.25:
-			_clear_inputs()
+			Driver.release()
 			await _frames(6)
 			return not collision and try_moving_work < 0
-	_clear_inputs()
+	Driver.release()
 	return false
-
-
-func _clear_inputs() -> void:
-	for action in RacingGame.DRIVE_ACTIONS:
-		Input.action_release(action)
 
 
 func _point() -> Vector2:
@@ -265,11 +259,10 @@ func _frames(count: int) -> void:
 		await process_frame
 
 
-func _tap(button: Button, relative_x := 0.5) -> void:
-	var rect := button.get_global_rect()
+func _tap(button: Button) -> void:
 	for pressed: bool in [true, false]:
 		var event := InputEventScreenTouch.new()
-		event.position = rect.position + rect.size * Vector2(relative_x, 0.5)
+		event.position = button.get_global_rect().get_center()
 		event.pressed = pressed
 		root.push_input(event, true)
 

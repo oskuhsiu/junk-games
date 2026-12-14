@@ -2,7 +2,6 @@ extends SceneTree
 
 const Crane = preload("res://scripts/metro_mobile_crane_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
-const Civic = preload("res://scripts/civic_duty.gd")
 const RECORD := "dispatch/metro_city/mobile_crane/" + Crane.CALL[0]
 
 var game: RacingGame
@@ -29,16 +28,14 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("mobile_crane"):
 		_tap(hud._vehicle)
-	_check(game.duty is Civic and hud._event.text == "Unloading Day", "Garage retains the Dock crane assignment")
-	_tap(hud._event)
+	_tap(hud._metro_duty_button)
+	await _frames(25)
 	city = game.track as City
 	duty = game.duty as Crane
-	if not _check(city != null and duty != null and hud._course.text == "Metro City" and hud._event.text == Crane.CALL[1] and hud._drive_button.text.begins_with("TAKE JOB"),
-		"Touch selects the separate City job from the ordinary Garage Event picker"):
+	if not _check(game.running and city != null and duty != null and duty.shift_seed == -1,
+		"Touch opens the full terminal swap from the Garage"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
-	await _frames(25)
 	var car := game.car
 	var old := duty._units[0]
 	var replacement := duty._units[1]
@@ -63,17 +60,14 @@ func _run() -> void:
 	await _frames(25)
 	_press(KEY_F)
 	_check(not duty.locked and duty.quality == 0.0 and Crane.PARK_OUTLINE.encloses(car.road_footprint()), "A stationary crane facing against the arrow cannot deploy")
-	var unreachable := Crane.PARK_CENTER + Vector2(0.63, 0.26)
-	car.reset_to(Transform3D(Crane.FACING, Vector3(unreachable.x, 0.76, unreachable.y)))
+	var outside_stop := Crane.PARK_CENTER + Vector2(-2.7, 0.0)
+	car.reset_to(Transform3D(Crane.FACING, Vector3(outside_stop.x, 0.76, outside_stop.y)))
 	await _frames(25)
-	_check(car.grounded and car.linear_velocity.length_squared() <= Crane.PARK_SPEED * Crane.PARK_SPEED
-		and car.global_basis.z.dot(Crane.FACING.z) >= Crane.PARK_ALIGNMENT and Crane.PARK_OUTLINE.encloses(car.road_footprint()),
-		"The reported edge position is grounded, stopped, facing the arrow and entirely inside the bay")
 	_press(KEY_F)
-	_check(not duty.locked and not car.freeze and duty.quality == 0.0 and duty.detail == "Move closer to the center mark",
-		"Parking beyond the hook's reach asks for repositioning before the crane locks")
-	var offset_stop := Crane.PARK_CENTER + Vector2(0.48, 0.0)
-	car.reset_to(Transform3D(Crane.FACING.rotated(Vector3.UP, deg_to_rad(10.2)), Vector3(offset_stop.x, 0.76, offset_stop.y)))
+	_check(not duty.locked and not car.freeze and duty.detail == "Move closer to the center mark",
+		"The crane stays driveable outside the center markings")
+	var offset_stop := Crane.PARK_CENTER + Vector2(1.20, 0.50)
+	car.reset_to(Transform3D(Crane.FACING.rotated(Vector3.UP, deg_to_rad(25.0)), Vector3(offset_stop.x, 0.76, offset_stop.y)))
 	await _frames(25)
 	_check(hud._duty_detail.text == "Ready to set the legs", "The wider outline and direction arrows show readiness at an off-center, angled pose")
 	_tap(hud._work_button)
@@ -95,41 +89,40 @@ func _run() -> void:
 	_check(duty._phase == Crane.Phase.LIFT and supports.size() == 4 and supports.all(func(leg: Node3D) -> bool:
 		return absf(leg.position.x) > absf(original_support.x) and leg.position.y < original_support.y
 	) and _navigation(Crane.UNIT_NAMES[0]), "Four visible legs deploy and the work target switches to the old unit")
-	if not _check(await _slew_to(Crane.STAGING, true, true), "Touch Brake slews the real hook over the replacement without moving the parked crane"):
+	_check(hud._duty_detail.text == "Brake to swing", "The initial pickup names the correct pedal")
+	if not _check(await _slew_to(Crane.BASE, true, true), "Touch Brake slews the real hook over the old unit"):
 		await _finish()
 		return
-	_press(KEY_F)
-	_check(_hanging(replacement) and car.global_transform.is_equal_approx(parked), "Work latches the replacement when its lifting eye is below the real hook")
-	await _slew_to(Crane.BASE, false)
-	_press(KEY_F)
-	await _frames(2)
-	_check(duty.quality == 1.0 and duty._carried == -1 and duty.work_done == 0 and old.global_position == old_origin
-		and replacement.global_position == replacement_origin and hud._duty_detail.text == "Old unit still on the base", "Occupied base rejects one drop and leaves both units accessible")
+	_check(hud._duty_detail.text == "Hook aligned", "Holding the pedal stops the boom on the requested unit")
 	_tap(hud._work_button)
 	await _frames(2)
-	_check(_hanging(old) and _navigation(Crane.RECYCLING_NAME), "Touch Work rehooks the old unit and marks its recycling destination")
+	_check(_hanging(old) and _navigation(Crane.RECYCLING_NAME), "Touch Work hooks the old unit and marks its recycling destination")
 	var lane_target := Crane.PARK_CENTER + Vector2(-0.30, 2.69)
 	if not _check(await _slew_to(lane_target, false), "Keyboard Gas swings the load over the actual open passenger lane"):
 		await _finish()
 		return
 	_press(KEY_F)
 	await _frames(2)
-	_check(duty.quality == 2.0 and duty._carried == -1 and old.global_position == old_origin
+	_check(duty.quality == 1.0 and not duty._carrying and old.global_position == old_origin
 		and hud._duty_detail.text == "Passenger drop-off lane is open" and _lane_is_clear(), "Lane refusal increments once and returns the unit to dry ground, leaving the lane open")
 	_press(KEY_F)
-	_check(duty._carried == -1 and duty.quality == 2.0, "Work cannot latch a unit with the hook away from the lifting points")
-	await _slew_to(Crane.BASE, true)
+	_check(not duty._carrying and duty.quality == 1.0, "Work cannot latch a unit with the hook away from the lifting points")
+	await _slew_to(Crane.STAGING, false)
 	_press(KEY_F)
-	var off_grid := Vector2(-40.25, -370.87)
-	await _slew_to(off_grid, true)
+	_check(not duty._carrying and replacement.global_position == replacement_origin and duty.quality == 1.0,
+		"The crane cannot pick up the replacement ahead of the old unit")
+	await _slew_to(Crane.BASE, false)
+	_press(KEY_F)
+	await _slew_to(Crane.STAGING, true)
 	_press(KEY_F)
 	await _frames(2)
-	_check(duty.quality == 3.0 and duty._carried == -1 and old.global_position == old_origin
+	_check(duty.quality == 2.0 and not duty._carrying and old.global_position == old_origin
 		and hud._duty_detail.text == "Outside the drop outline", "Off-grid refusal increments once and permits another pickup")
 	await _slew_to(Crane.BASE, false)
 	_press(KEY_F)
 	_check(_hanging(old), "Real hook can retrieve the original unit after each rejected drop")
 	await _slew_to(Crane.RECYCLING, true, false, true)
+	_check(hud._duty_detail.text == "Drop aligned", "The recycling pad signals a safe drop")
 	_tap(hud._work_button)
 	await _frames(2)
 	_check(duty.work_done == 1 and _point(old.global_position) == Crane.RECYCLING and old.global_position.y > Crane.APRON_HEIGHT
@@ -149,13 +142,13 @@ func _run() -> void:
 	await _frames(28)
 	_check(game.finished and duty.completed and not duty.locked and supports[0].position == original_support
 		and car._fleet_bodywork.body.to_local(car.work_tip_world()).distance_to(stowed_tip) < 0.06 and hud._result_title.text == "DUTY LOG"
-		and hud._result_splits[0].text == "Units placed  ·  2/2" and hud._result_splits[1].text == "Lift faults  ·  3"
-		and game._record.get_value(RECORD, "quality", -1) == 3, "Stowed crane opens the ordinary Duty Log and saves all three faults")
+		and hud._result_splits[0].text == "Units placed  ·  2/2" and hud._result_splits[1].text == "Lift faults  ·  2"
+		and game._record.get_value(RECORD, "quality", -1) == 2, "Stowed crane opens the Duty Log and saves both faults")
 	var finished := duty
 	_tap(hud._retry_button)
 	await _frames(25)
 	duty = game.duty as Crane
-	_check(not is_instance_valid(finished) and game.running and duty.work_done == 0 and duty.quality == 0.0 and duty._carried == -1
+	_check(not is_instance_valid(finished) and game.running and duty.work_done == 0 and duty.quality == 0.0 and not duty._carrying
 		and duty._units[0].global_position == old_origin and duty._units[1].global_position == replacement_origin
 		and not game.car.freeze and game.car.global_position.distance_to(spawn) < 0.08 and game.car._fleet_bodywork.supports[0].position == original_support
 		and _navigation(Crane.PARK_NAME), "Touch Retry restores equipment, crane pose, driving, navigation and fault count")
@@ -164,12 +157,59 @@ func _run() -> void:
 	await _frames(2)
 	_check(hud._duty_objective.text == "依箭頭方向停車" and hud._work_button.text.begins_with("展開支腿") and hud._duty_progress.text.contains("吊掛失誤"),
 		"Localized work and result terms appear in the duty HUD")
-	_press(KEY_P)
-	_tap(hud._pause_garage)
-	hud._event.grab_focus()
-	_press(KEY_LEFT)
-	_check(game.duty is Civic and not game.track is City, "Keyboard Event selection returns to the original Dock crane assignment")
+	car.reset_to(Transform3D(Crane.FACING, Vector3(Crane.PARK_CENTER.x, 0.76, Crane.PARK_CENTER.y)))
+	await _frames(25)
+	_press(KEY_F)
+	await _frames(40)
+	_check(hud._duty_detail.text == "踩煞車轉動吊臂", "The next pedal is identified in Traditional Chinese")
+	_press(KEY_R)
+	await _frames(25)
+	for seed_value in Crane.UNIT_ASSIGNMENTS.size():
+		var offset := Vector2(2.3 if seed_value & 1 else -2.3, 1.1 if seed_value & 2 else -1.1)
+		var center := Crane.PARK_CENTER + offset
+		var facing := Crane.FACING.rotated(Vector3.UP, deg_to_rad(37.0 * signf(offset.x)))
+		game.car.reset_to(Transform3D(facing, Vector3(center.x, 0.76, center.y)))
+		await _frames(30)
+		_verify_order(city, game.car, seed_value)
 	await _finish()
+
+
+func _verify_order(track: City, car: ArcadeCar, seed_value: int) -> void:
+	var order := Crane.new()
+	order.shift_seed = seed_value
+	track.add_child(order)
+	order.setup("mobile_crane", track)
+	var parked := car.global_transform
+	var stowed := car.work_tip_world()
+	order.operate(car)
+	for frame in 40:
+		order.advance(1.0 / 60.0, car, 0.0)
+	_check(order.locked and order._phase == Crane.Phase.LIFT, "Order %d deploys at an angled edge stop" % seed_value)
+	for index in order._units.size():
+		for lifting: bool in [true, false]:
+			var cue := "Hook aligned" if lifting else "Drop aligned"
+			var target := order.target_position
+			order.advance(1.0 / 60.0, car, 0.0)
+			var hint := order.detail
+			_check(hint in [cue, "Gas to swing", "Brake to swing"], "Order %d identifies the needed pedal" % seed_value)
+			order.throttle_input = float(hint == "Gas to swing")
+			var brake := float(hint == "Brake to swing")
+			for frame in 260:
+				order.advance(1.0 / 60.0, car, brake)
+			order.throttle_input = 0.0
+			var tip := car.work_tip_world()
+			_check(order.detail == cue and _point(tip).distance_to(_point(target)) < 0.05,
+				"Order %d stays aligned while the indicated pedal is held" % seed_value)
+			order.operate(car)
+			_check(order._carrying == lifting and order.work_done == index + int(not lifting),
+				"Order %d only advances on Work" % seed_value)
+	order.operate(car)
+	for frame in 36:
+		order.advance(1.0 / 60.0, car, 0.0)
+	_check(order.completed and not order.locked and order.quality == 0.0 and car.global_transform == parked
+		and car.work_tip_world().distance_to(stowed) < 0.02, "Order %d stows without moving the truck" % seed_value)
+	order.stop_tool()
+	order.queue_free()
 
 
 func _park() -> bool:
@@ -181,7 +221,7 @@ func _park() -> bool:
 		var remaining := Crane.PARK_CENTER.x - car.global_position.x
 		var speed := car.speed_kph / 3.6
 		collided = collided or car.obstacle_contact
-		if not moving_refused and Crane.PARK_OUTLINE.encloses(car.road_footprint()) and speed > 0.4:
+		if not moving_refused and Crane.PARK_OUTLINE.encloses(car.road_footprint()) and speed > Crane.PARK_SPEED_KPH / 3.6:
 			_press(KEY_F)
 			moving_refused = not duty.locked and duty.detail == "Stop before setting the legs"
 		braking = braking or remaining <= speed * speed / 22.0 + 0.09
@@ -213,7 +253,9 @@ func _slew_to(target: Vector2, increase: bool, touch := false, keep_clear := fal
 		if keep_clear:
 			var load := Rect2(point - Crane.UNIT_SIZE * 0.5, Crane.UNIT_SIZE)
 			clear = clear and not Crane.PASSENGER_LANE.intersects(load)
-		if point.distance_to(target) < 0.28:
+		if point.distance_to(target) < 0.75:
+			if touch:
+				await _frames(45)
 			break
 		await process_frame
 	if touch:
@@ -221,8 +263,8 @@ func _slew_to(target: Vector2, increase: bool, touch := false, keep_clear := fal
 	else:
 		_key(key, false)
 	var tip := _point(game.car.work_tip_world())
-	print("SLEW ", tip, " toward ", target, " angle ", duty._angle, " clear ", clear)
-	return _check(tip.distance_to(target) < 0.28 and clear, "Physical hook reaches %s with requested lane clearance" % target)
+	print("SLEW ", tip, " toward ", target, " clear ", clear)
+	return _check(tip.distance_to(target) < 0.75 and clear, "Physical hook reaches %s with requested lane clearance" % target)
 
 
 func _lane_is_clear() -> bool:
@@ -292,7 +334,7 @@ func _check(condition: bool, label: String) -> bool:
 
 
 func _finish() -> void:
-	for action in RacingGame.DRIVE_ACTIONS:
+	for action: String in ["accelerate", "brake"]:
 		Input.action_release(action)
 	game.queue_free()
 	await process_frame

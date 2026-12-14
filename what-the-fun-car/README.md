@@ -1,6 +1,6 @@
 # What the Fun Car
 
-**What the Fun Car** is a Godot 4.7 game for iPad and desktop. Fly over Port Alder, explore its streets by car, operate a passenger train, race the postcard circuits or take an emergency call at Breakwater Bay. [Railway atlas and illustrated report](docs/alder-vale-railway.html) · [Port Alder island map](docs/port-alder.html) · [Coast Dispatch](docs/coast-dispatch.html) · [Postcard Rally](docs/postcard-rally.html)
+**What the Fun Car** is a Godot 4.7 game for iPad and desktop. Fly over Port Alder, explore its streets by car, operate a passenger train, race at Atlas Circuit in F1 or take a work order in Metro City. [Railway atlas and illustrated report](docs/alder-vale-railway.html) · [Port Alder island map](docs/port-alder.html) · [Metro City assignments](#metro-city-assignments)
 
 ## Run
 
@@ -102,9 +102,9 @@ Tap the minimap or press **M** to open the full network map. The dashed line mar
 
 ### Road driving
 
-Choose a vehicle in the Garage, press **Free Drive**, then pick a map. **Pause → Change Map** lets you start a drive somewhere else with the same vehicle. The map arrow follows your heading and the odometer shows how far you have driven since your last restart.
+Choose a vehicle in the Garage. Press **Drive** to explore the displayed map or **Change Map** to pick a different one. **Pause → Change Map** lets you start a drive somewhere else with the same vehicle. The map arrow follows your heading and the odometer shows how far you have driven since your last restart.
 
-From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pickup**. It starts in olive with a grey replacement door. **Paint** changes the painted panels while the primer door, scratches and dried mud keep their colours.
+From **Rally Pickup**, tap the left arrow on **Car** three times to select **Offroad Pickup**. It starts in olive with a grey replacement door. **Paint** changes the painted panels while the primer door, scratches and dried mud keep their colours.
 
 - **Port Alder** has a town, an orchard and a working airfield. From Market Street's first major junction, turn left to cross the orchard hill or right for Cannery Row's dry creek bed. Follow the southern coast road to a fork where a paved switchback and a steeper gravel climb meet at the lookout.
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
@@ -113,9 +113,9 @@ From **Rally Pickup**, tap the left arrow on **Car** once to select **Offroad Pi
 - **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. **Panorama** at Metro Plaza opens Photo Mode.
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Follow the road arrows into the yellow bay on your right and stop facing the direction of travel. Passengers get off before the waiting queue boards. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
-  - The Garage marks **Metro Duty** and **Coast Duty** beside the vehicle picker. Choose a **Metro Duty** vehicle and enter Metro City to receive a work order. Follow Route Assist and use the work button above **GO** at the marked site. After a short wait, dispatch sends another order while you stay in the same vehicle and city.
+  - For a continuous shift, choose a vehicle marked **Metro Duty** in the Garage and enter Metro City with **Drive** or **Change Map**. Follow Route Assist and use the work button above **GO** at the marked site. After a short wait, dispatch sends another order while you stay in the same vehicle and city.
   - With the **Patrol Car**, stop in the marked response bay and choose **Deploy Officers**. Wait for the witness to board, then drive to the police station and choose **Hand Off Witness** in the marked bay.
-  - **Route Assist** shows road arrows, a minimap path and turn prompts. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle.
+  - Cars without a job start without a destination. **Route Assist** shows road arrows, a minimap path and turn prompts when you select one. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle. Cycle past the final landmark to clear it.
   - At 30% damage or more, choose **Repair GPS** or press **J** for directions to a reachable shop. You can also drive directly to Midtown Repair or West End Repair with lighter damage. Stop with the whole vehicle in the marked bay and choose **Repair** or press **F**. Press it again to cancel a repair in progress.
   - At 70% damage or more, choose **Call Crane** or press **K** to have your vehicle carried to a repair bay. The crane can pick up a vehicle with a disabled engine. Choose **Repair** after unloading to continue the same drive.
   - Park in the **Metro Driver Entry** bay at Central Terminal and choose **Drive Metro** or press **F**. Serve five elevated stations from West End to East Shore. Use **Switch Ends** at a terminus to drive back. **Pause → Return to Road** brings you back to the parked car while the train resumes automatic service.
@@ -129,7 +129,7 @@ On Port Alder, aircraft start on the runway. Use the pedals and steering to taxi
 
 All 803 loose objects on Port Alder can move or break. A light tap can tip a folding sign or roll a tire. A harder hit folds a cone flat, breaks the sign apart, tears the tire, scatters the fruit and slats of a crate, or crushes a drum. A heavier vehicle delivers a stronger hit at the same closing speed.
 
-Trees in all three Free Drive maps topple in the direction of a hard hit. Try a row of fruit trees in Port Alder, tall spruces in Pine Pass or saguaros in Copper Basin. Larger trees take more force. Fallen trunks stay where they land and can still block your wheels.
+Trees in Port Alder, Copper Basin and Pine Pass topple in the direction of a hard hit. Try a row of fruit trees in Port Alder, tall spruces in Pine Pass or saguaros in Copper Basin. Larger trees take more force. Fallen trunks stay where they land and can still block your wheels.
 
 Buildings crack where you hit them. Harder impacts can bring down part of a wall or collapse the building and leave a passage through the rubble. Try the sage-green farmhouse northeast of the Alder Orchards barn. Approach its front door from the west at about 65 km/h. A Family Sedan cracks the wall and stops. A Concrete Mixer can break through. The ruins and fallen trees stay in place for the rest of the drive.
 
@@ -137,61 +137,40 @@ At low speed, a fruit crate knocks, an oil drum rings and the two faces of a fol
 
 Passing the Market Square direction sign in Port Alder plays the Alder Market Radio jingle and shows a lost-and-found notice once per drive. The notice also appears with audio muted.
 
-Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Explore**. **Events** returns to the racing garage.
+Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Drive**.
 
 In Port Alder, stop a damaged Family Sedan fully inside the painted **Repair Bay** by Market Square. Press **F** or tap **Repair** to fix partial damage in three seconds. **Pause** holds the repair and **Cancel** lets you continue driving. Repairs keep the current map and odometer.
 
 For a tight turn, slow to about 10 km/h and apply full steering. The pickup follows a 7.85 m diameter circle at its body centre. The fire engine needs 11.44 m. The same maneuver works in reverse. From 12.6 to 36 km/h each car blends into its normal road steering. [Five-car turning measurements](docs/port-alder.html#steering)
 
-Select any of the 20 working vehicles in the Garage. **Take Call** starts an emergency assignment. **Take Job** starts work such as a bus route, a dock delivery, a crane lift or a broadcast link. Follow the diamond on the map and use the work button above GO for the action shown. The Duty Log records work completed, elapsed time and the job's quality measure. Lower penalties win, with elapsed time breaking ties. **Retry** starts the same assignment and **Change Event** returns to the Garage. [Vehicle and assignment guide](docs/FLEET.md)
+### Metro City assignments
 
-Choose **Dispatch Shift** under **Event** for any working vehicle and press **Start Shift**. Work orders vary the stops, cargo or equipment called for by the selected vehicle. Finish an order and keep driving while dispatch prepares the next one. Each shift keeps the same vehicle and map. Choose **Pause → Change Event** to leave the shift.
+Select a vehicle marked **Metro Duty** and tap the job title below the car selector to start a single assignment. Use the work button above **GO** or press **F**. The Duty Log ranks completed jobs by penalties and then time. **Retry** repeats the assignment and **Garage** returns to vehicle selection.
 
-With **Flatbed Tow** selected, advance **Event** from **Roadside Recovery** to **Metro Roadside Tow** and choose **Take Job**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist through Midtown Repair's entrance to the unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
+With **Flatbed Tow** selected, choose **Metro Roadside Tow**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist through Midtown Repair's entrance to the unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
 
-With **Excavator** selected, choose **Midtown Drain Work** from **Event**. Park between the alignment marks facing each blockage, dig and tip the scoop into its yellow hopper. Use **Stow** and **Hand Over** after both blockages are cleared.
+With **Excavator** selected, choose **Midtown Drain Work** in the Garage. Park between the alignment marks facing each blockage, dig and tip the scoop into its yellow hopper. Use **Stow** and **Hand Over** after both blockages are cleared.
 
-With **Parade Tank** selected, choose **North Ring Range** from **Event**. Aim at the two marked empty practice buildings and use **Fire** or press **F**. Land two hits on each building, then park in the marked bay and use **Hand Over**.
+With **Parade Tank** selected, choose **North Ring Range** in the Garage. Aim at the two marked empty practice buildings and use **Fire** or press **F**. Land two hits on each building, then park in the marked bay and use **Hand Over**.
 
-With **Fire Engine** selected, choose **Alley Fires** from **Event**. Stop in either marked Market Passage bay, aim the engine toward its fire and toggle the pump with **F**. Water drains while the pump runs. Refill if needed at Passage Refill, then hand over after both fires are out.
+With **Fire Engine** selected, choose **Alley Fires** in the Garage. Stop in either marked Market Passage bay, aim the engine toward its fire and toggle the pump with **F**. Water drains while the pump runs. Refill if needed at Passage Refill, then hand over after both fires are out.
 
-With **Ambulance** selected, choose **Old Town Transfer** from **Event**. Pull up in the marked area beside the patient tent and use **Pick Up**. Drive after the stretcher is aboard. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop in the marked area at Metro Hospital and use **Hand Off** to roll the stretcher to the clinic. The Duty Log ranks smoother rides first and uses time to break ties.
+With **Ambulance** selected, choose **Old Town Transfer** in the Garage. Pull up in the marked area beside the patient tent and use **Pick Up**. Drive after the stretcher is aboard. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop in the marked area at Metro Hospital and use **Hand Off** to roll the stretcher to the clinic. The Duty Log ranks smoother rides first and uses time to break ties.
 
-With **Street Sweeper** selected, choose **Market Cleanup** from **Event**. Lower the right brush with **F** and follow both marked curb strips. Raise the brush and wait at **Pause Work** while pedestrians cross. Return along the marked streets to finish any litter left behind before handing over.
+With **Street Sweeper** selected, choose **Market Cleanup** in the Garage. Lower the right brush with **F** and follow both marked curb strips. Raise the brush and wait at **Pause Work** while pedestrians cross. Return along the marked streets to finish any litter left behind before handing over.
 
-With **Refuse Truck** selected, choose **Night Market Collection** from **Event**. Stop aligned at each marked bin and use the work button to load it. The truck holds two bins. Unload at the transfer station before collecting the third, then return to unload it and complete the job.
+With **Refuse Truck** selected, choose **Night Market Collection** in the Garage. Stop aligned at each marked bin and use the work button to load it. The truck holds two bins. Unload at the transfer station before collecting the third, then return to unload it and complete the job.
 
-With **Bucket Truck** selected, choose **Evening Light Repair** from **Event**. Park in each marked bay and deploy the bucket. Use **GO** to raise it and **BRAKE** to lower it. Match the indicated height, use **Repair**, and stow the bucket before moving on.
+With **Bucket Truck** selected, choose **Evening Light Repair** in the Garage. Park in each marked bay and deploy the bucket. Use **GO** to raise it and **BRAKE** to lower it. Match the indicated height, use **Repair**, and stow the bucket before moving on.
 
-With **Forklift** selected, choose **Harbor Pallet Storage** from **Event**. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
+With **Forklift** selected, choose **Harbor Pallet Storage** in the Garage. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
 
-With **Mobile Crane** selected, choose **Terminal Equipment Swap** from **Event**. Line up with the bay’s center marks and stop at its line before deploying the supports. Use **GO** and **BRAKE** to slew, then use **Work** to lift or release the equipment when aligned. Move the old unit to recycling before seating its replacement, keep the passenger lane clear, and stow the supports to finish.
+With **Mobile Crane** selected, choose **Crane Rescue** or **Equipment Lift**. In Metro City Free Drive the crane starts with a rescue, then alternates between the two jobs.
 
-With **Box Truck** selected, choose **Exhibition Deliveries** from **Event**. Pull up beside the cargo platform in Harbor Freight Yard and stop. Choose **Load Cargo** to bring all three crates aboard. At each of the three off-street receiving bays, stop beside the platform and use **Deliver Cargo** to unload its crate. Deliver the artifacts to the Arts District, the display stands to Financial Core and the packing material to Transit Quarter in that order. The Duty Log records cargo damage from impacts during the delivery.
+- **Crane Rescue** starts ahead of a disabled coupe. Reverse into the marked area, stop with the coupe behind the crane and choose **Lift Car**. Follow the repair route. Park far enough inside the marked bay for both vehicles to fit and choose **Unload**.
+- **Equipment Lift** starts at Central Terminal. Stop in the marked bay facing the arrows and deploy the supports. Hold the indicated pedal to swing. The arm adjusts its reach and stops on the target. Lift the old unit, lower it onto the recycling pad, then put the replacement on the base. Stow the supports to finish.
 
-| Dispatch | Assignment |
-| --- | --- |
-| Patrol Car · Parade Escort | Lead the fish float through three junctions. Slow below 18 km/h at each line and wait for the float. Driving more than 27 m ahead accrues convoy delay. |
-| Fire Engine · Dock Fire | Stop inside each of two marked bays, point the cab at the burning cargo and switch the pump on. An active pump locks the truck. Switch it off to realign. Spray that misses the fire adds waste time. |
-| Ambulance · Smooth Transfer | Stop at the medical tent to pick up the patient, drive through both guide markers, then stop at Bayside Clinic and hand off. A hard brake or a side impact with the patient on board adds a rough event. |
-
-For a circuit drive, choose a course and vehicle, select **Time Trial** or **Stamp Run** under **Event**, and press **Drive**. The Passenger Van, Family SUV, City Hatch and Family Sedan also offer road trials for parking, crest and hairpin driving, a tight U-turn or measured braking.
-
-Use **Rivals** to add up to three computer cars and **Pace** to select Club or Expert. **Time Trial** runs one lap and **3-Lap Time Trial** runs three. **Reverse Time Trial** runs Breakwater Bay in the opposite direction. In a stock solo Time Trial, the ghost selector cycles through **Off**, **Previous** and **Best**. **Replay Best Lap** on the result lets you pause or scrub the saved lap.
-
-**Coast & Canyon Cup** runs Breakwater Bay followed by Red Mesa and saves your progress when you continue to the second stage. **Hot Seat** gives each player a timed lap with the same setup. On desktop, select **Local Private Race** with the Rally Pickup at Breakwater Bay to host or join a two-player race from two copies running on the same computer.
-
-With the Rally Pickup at Breakwater Bay, use **Event** to find **Drift Challenge**, **Pier Jump**, **Rail Crossing**, **Coastal Time Trial** and **Seeded Postcard**. In a debug build, **Postcard Editor** lets you place three gates, save a draft and try it on the circuit. The Rally Pickup also offers **First Driving Lesson**. Choose the Comet GT for **Flag Return** or the City Hatch for **Signal Crossing**.
-
-Switch **Items** on for a Tailwind race. Drive through a gold gate to collect a ticket, then tap the button above GO or press **F**. Forward drive increases by 35% for two seconds. Braking ends it early. Every racer can collect one ticket per gate and hold one at a time. Records distinguish the course, vehicle, item rules, rival count and pace.
-
-| Selection | Options |
-| --- | --- |
-| Course | Breakwater Bay · 1,102 m coastal circuit. Red Mesa · 974 m canyon circuit. |
-| Vehicle | 20 work vehicles, four civilian road cars, Rally Pickup, Offroad Pickup, Comet GT, Alder Vale Locomotive and four aircraft. |
-| Event | Time Trial records the driving time. Stamp Run adds five seconds for each of three missed gates. |
-
-Each course, car and event combination keeps its own local best. In Stamp Run the official time includes penalties. Subsequently crossing a sector displays its driving-time difference against the corresponding sector of the stored best. The old rolling-lap record remains in its original `circuit_01` section. The new standing-start sessions use separate entries.
+With **Box Truck** selected, choose **Exhibition Deliveries** in the Garage. Pull up beside the cargo platform in Harbor Freight Yard and stop. Choose **Load Cargo** to bring all three crates aboard. At each of the three off-street receiving bays, stop beside the platform and use **Deliver Cargo** to unload its crate. Deliver the artifacts to the Arts District, the display stands to Financial Core and the packing material to Transit Quarter in that order. The Duty Log records cargo damage from impacts during the delivery.
 
 | Action | iPad | Desktop |
 | --- | --- | --- |
@@ -207,7 +186,7 @@ Each course, car and event combination keeps its own local best. In Stamp Run th
 | Inspect the parked vehicle | Inspect in the Garage, then drag horizontally. Reset View restores the opening angle | Drag with the left mouse button |
 | Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
 | Toggle emergency siren | Siren | H |
-| Operate equipment, hand off cargo or use a Tailwind ticket | Context button above GO | F |
+| Operate equipment or hand off cargo | Context button above GO | F |
 | Horn | Horn icon beside BRAKE | B |
 | Toggle Metro City GPS | GPS button | N |
 | Cycle bus route / taxi fare / landmark | Button below GPS | L |
@@ -221,7 +200,7 @@ In a debug build, select the Rally Pickup and open **Inspect → Paint Pack → 
 
 The horn sounds different for passenger cars, light utility vehicles, heavy work vehicles, aircraft and the locomotive. It also works during vehicle flight. On the railway, **HORN** sits above **BRAKE**, and both **B** and **H** sound it.
 
-Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. To drift on the road, build up speed, steer into the turn, then tap and release the brake while holding the accelerator. Counter-steer as the rear steps out and return the wheel toward centre as the tires regain grip. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into races, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
+Tab moves between menu buttons. Enter activates the focused choice. The left and right arrows cycle a focused selector. To drift on the road, build up speed, steer into the turn, then tap and release the brake while holding the accelerator. Counter-steer as the rear steps out and return the wheel toward centre as the tires regain grip. Holding the brake stops the car even with the accelerator pressed. Paint and body kit choices are saved per vehicle and carry into Metro duties, Free Drive and flight. Sirens start on emergency dispatch, stop during work or handoff, and can be switched on manually while test-driving a responder.
 
 ## Gravity alignment
 
@@ -282,15 +261,7 @@ godot --headless --path . --editor --import --quit
 godot --headless --path . --script res://tests/motion_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_shift_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/haul_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/civic_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/works_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/road_trial_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/opponent_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/tailwind_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/reverse_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/free_drive_maps_smoke.gd
@@ -305,7 +276,10 @@ godot --headless --fixed-fps 60 --path . --script res://tests/alder_rail_bridge_
 godot --headless --path . --script res://tests/rail_service_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_rail_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_repair_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_transit_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recovery_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_duty_smoke.gd
@@ -333,9 +307,7 @@ To capture the driver's view at both ends of the orchard road and at the summit,
 godot --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd -- --route=orchard --pictures="$PWD/build/orchard"
 ```
 
-Normal play saves `circuit_record.cfg` under Godot’s per-application user-data directory. The runtime checks and capture tool write separate records under `build/`.
-
-The race smoke checks complete sessions, penalty scoring, ordered sector progression, pause momentum and a fresh reload of the isolated records. The dispatch smoke drives three calls and checks early actions, reversing, siren and pump state, retries and quality-ranked records. `tools/capture_preview.gd` uses the same driving inputs to capture both courses under `build/postcard-preview/`.
+Normal play saves `circuit_record.cfg` under Godot’s per-application user-data directory. The runtime checks use isolated records.
 
 ### Motion traces
 

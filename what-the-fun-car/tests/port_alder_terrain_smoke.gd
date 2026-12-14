@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Layout = preload("res://scripts/port_alder_layout.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 
 var game: RacingGame
 var failures := 0
@@ -276,7 +276,7 @@ func _mapped(points: Array) -> bool:
 			for index in range(1, street.size()):
 				var nearest_point := Geometry2D.get_closest_point_to_segment(point, street[index - 1], street[index])
 				nearest = minf(nearest, nearest_point.distance_to(point))
-		if not _check(map.open_area and nearest < 2.0, "minimap includes road at %s (distance %.1f m)" % [point, nearest]):
+		if not _check(nearest < 2.0, "minimap includes road at %s (distance %.1f m)" % [point, nearest]):
 			return false
 	return true
 

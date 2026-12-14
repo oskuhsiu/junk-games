@@ -28,10 +28,10 @@ func _run() -> void:
 	record_before = FileAccess.get_file_as_string(game.record_path)
 	root.add_child(game)
 	await _frames(2)
-	_check(not game.free_drive and not game.running, "Original Garage opens")
+	_check(game.free_drive and not game.running, "Original Garage opens")
 	game.hud.free_drive_requested.emit()
 	await _frames(45)
-	_check(game.free_drive and game.running and game.duty == null and game.gates == null, "Garage enters the drivable open town")
+	_check(game.free_drive and game.running and game.duty == null, "Garage enters the drivable open town")
 	game.car.collision_event.connect(_collision)
 	_verify_density()
 	_verify_fixed_clearance()
@@ -40,14 +40,12 @@ func _run() -> void:
 	await _verify_props()
 	await _verify_pause_and_recovery()
 	await _verify_vehicle_selection()
-	scenario = "Event return"
+	scenario = "Garage return"
 	game.hud.pause_requested.emit()
 	game.hud.selection_requested.emit()
-	game.hud.events_requested.emit()
 	await _frames(2)
-	_check(not game.free_drive and not game.running and not game.finished, "Events returns to the normal Garage")
-	_check(game.course_index == 0 and game.event_index == 0 and game.vehicle_index == 0, "Previous race selection is restored")
-	_check(is_equal_approx(game.best_lap, 84.25), "Existing race record remains available")
+	_check(game.free_drive and not game.running and not game.finished, "Pause returns to the Garage")
+	_check(game.vehicle_index == 0, "Previous vehicle selection is restored")
 	_check(FileAccess.get_file_as_string(game.record_path) == record_before, "Free driving leaves race records byte-for-byte intact")
 	var report := FileAccess.open("res://build/port-alder-smoke.json", FileAccess.WRITE)
 	assert(report != null)
@@ -320,7 +318,7 @@ func _verify_pause_and_recovery() -> void:
 	await _place(Vector3(1000.0, -9.0, 1000.0), 0.0, 3)
 	await _frames(60)
 	_check(game.running and game.free_drive and game.car.global_position.distance_to(Layout.SPAWN) < 3.0 and game.car.grounded, "Ocean fall restores a drivable town spawn", {"position": str(game.car.global_position)})
-	_check(not game.finished and game.completed_laps == 0 and game.splits.is_empty() and game.stamps == 0, "Exploration produces no race completion or split")
+	_check(not game.finished and game.lap_time == 0.0, "Exploration produces no race completion or split")
 
 
 func _verify_vehicle_selection() -> void:
@@ -341,14 +339,14 @@ func _verify_vehicle_selection() -> void:
 		await _frames(45)
 		Input.action_release("accelerate")
 		_check(not game.car.reverse_gear and (stopped - game.car.global_position).dot(backward) > 0.3, "Forward pedal drives the stopped vehicle forward")
-		if RacingGame.CALLS.has(RacingGame.VEHICLE_IDS[vehicle]):
+		if RaceAudio.SIRENS.has(RacingGame.VEHICLE_IDS[vehicle]):
 			game.hud.siren_requested.emit()
 			_check(game.siren_on and game.audio._siren.playing, "Responder siren operates during exploration")
 			game.hud.siren_requested.emit()
 			_check(not game.siren_on and not game.audio._siren.playing, "Responder siren switches off")
 		game.hud.pause_requested.emit()
 		game.hud.selection_requested.emit()
-		_check(game.free_drive and not game.running, "Change Event opens the town Garage")
+		_check(game.free_drive and not game.running, "Pause opens the town Garage")
 		game.hud.vehicle_requested.emit()
 		_check(game.vehicle_index == (vehicle + 1) % RacingGame.VEHICLE_IDS.size() and game.free_drive, "Town Garage changes the selected vehicle")
 		game.hud.start_requested.emit()

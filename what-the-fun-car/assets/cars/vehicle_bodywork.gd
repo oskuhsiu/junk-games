@@ -954,17 +954,23 @@ func _crane() -> void:
 	linkage = _joint(joint, "Jib", Vector3(0, 0.70, 0))
 	_piece(linkage, Vector3(0, 0, 1.15), Vector3(0.40, 0.36, 2.36), _amber)
 	tool = _joint(linkage, "Extension", Vector3(0, 0, 1.42))
-	_crane_extension = _piece(tool, Vector3(0, 0, 0.56), Vector3(0.25, 0.23, 1.16), _steel)
-	work_tip = _joint(tool, "Hook", Vector3(0, 0, 1.10))
-	_crane_cable = _piece(work_tip, Vector3(0, -0.38, 0), Vector3(0.032, 0.79, 0.032), _trim)
-	_crane_hook = _piece(work_tip, Vector3(0, -0.83, 0), Vector3(0.17, 0.11, 0.10), _amber)
-	var hook_end := _joint(work_tip, "HookPoint", Vector3(0, -0.87, 0))
-	work_tip = hook_end
+	_crane_extension = _piece(tool, Vector3.ZERO, Vector3(0.25, 0.23, 1.16), _steel)
+	var pulley := _joint(tool, "Hook", Vector3.ZERO)
+	_crane_cable = _piece(pulley, Vector3.ZERO, Vector3(0.032, 0.79, 0.032), _trim)
+	_crane_hook = _piece(pulley, Vector3.ZERO, Vector3(0.17, 0.11, 0.10), _amber)
+	work_tip = _joint(pulley, "HookPoint", Vector3.ZERO)
 	set_work_pose(0)
 
 
+func _set_outriggers(deployment: float) -> void:
+	linkage.position.y = 0.70 - deployment * 0.39
+	for support: Node3D in supports:
+		support.position.x = signf(support.position.x) * (0.98 + deployment * 0.55)
+		support.position.y = 0.83 - deployment * 0.56
+
+
 func reach_with_crane(target: Vector3, outriggers: float) -> void:
-	set_work_pose(outriggers)
+	_set_outriggers(outriggers)
 	var tip := target
 	tip.y = maxf(3.5, target.y + 0.72)
 	var reach := tip - joint.position - linkage.position
@@ -1087,14 +1093,19 @@ func set_work_pose(deployment: float, swing: float = 0.0, cycle: float = 0.0) ->
 			linkage.rotation.x = deployment * 2.90
 			tool.rotation.x = -joint.rotation.x - linkage.rotation.x
 		Kind.MOBILE_CRANE:
+			_set_outriggers(deployment)
 			joint.rotation.y = swing
-			linkage.position.y = 0.70 - deployment * 0.39
 			linkage.rotation.x = -0.18 - deployment * 0.49
 			tool.position.z = 1.42 + deployment * 0.92
-			work_tip.get_parent_node_3d().rotation.x = -linkage.rotation.x
-			for support: Node3D in supports:
-				support.position.x = signf(support.position.x) * (0.98 + deployment * 0.55)
-				support.position.y = 0.83 - deployment * 0.56
+			_crane_extension.position.z = 0.56
+			_crane_extension.scale.z = 1.0
+			var pulley := work_tip.get_parent_node_3d()
+			pulley.position.z = 1.10
+			pulley.rotation.x = -linkage.rotation.x
+			_crane_cable.position.y = -0.38
+			_crane_cable.scale.y = 1.0
+			_crane_hook.position.y = -0.83
+			work_tip.position.y = -0.87
 		Kind.CONCRETE_MIXER:
 			tool.rotation.y = cycle * TAU
 			linkage.rotation.y = swing

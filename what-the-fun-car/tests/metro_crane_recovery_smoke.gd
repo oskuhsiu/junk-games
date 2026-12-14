@@ -244,9 +244,8 @@ func _verify_cleanup() -> void:
 	rescue = game._metro_crane
 	_press(KEY_P)
 	_tap(hud._pause_garage)
-	_tap(hud._events_button)
 	await _frames(20)
-	_check(not game.free_drive and not is_instance_valid(rescue) and game._metro_crane == null and hud._metro_crane_stage.is_empty(),
+	_check(hud._overlay_kind == "start" and not is_instance_valid(rescue) and game._metro_crane == null and hud._metro_crane_stage.is_empty(),
 		"Leaving Metro City from pause removes a pending rescue")
 	game._cycle_vehicle(1)
 	_tap(hud._free_drive_button)

@@ -18,6 +18,7 @@ const HOSPITAL_NAME := "Metro Hospital"
 const ROUTE_DIRECTIONS := "Short · Market Passage\nWide · Arts Diagonal via Foundry"
 const BAY_SIZE := Vector2(5.4, 13.2)
 const PARK_SPEED := 1.5 / 3.6
+const SCENE_RADIUS := 12.0
 const STRETCHER_SPEED := 4.2
 const HARD_BRAKE_INPUT := 0.72
 const BRAKE_RELEASE_INPUT := 0.35
@@ -33,6 +34,7 @@ var _pickup_approach := PICKUP_APPROACH
 var _transfer_directions := ROUTE_DIRECTIONS
 var _route_signs: Node3D
 var _warning_remaining := 0.0
+var _hard_brake_held := false
 var _rough_merge_remaining := 0.0
 var _stretcher_path := Curve3D.new()
 var _stretcher_start := Basis.IDENTITY

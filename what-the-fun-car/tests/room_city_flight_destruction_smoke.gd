@@ -9,7 +9,7 @@ const DestructibleProp = preload("res://scripts/destructible_prop.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const STARTS := [Flight.AIR_START, Vector3(0, 48, 82), Vector3(60, 88, 205)]
 const MAP_BUTTONS := ["FlightMapPortAlder", "FlightMapSunlitRoom", "FlightMapMetroCity"]
-const GARAGE_LIGHT := Color("c9e4f4")
+const PORT_ALDER_LIGHT := Color("c9e4f4")
 
 var game: RacingGame
 var flight: Flight
@@ -42,14 +42,13 @@ func _run() -> void:
 
 
 func _picker() -> bool:
-	_check(game.hud.selected_flight_map == DrivingHud.Destination.PORT_ALDER, "Events Garage defaults to Port Alder")
+	_check(game.hud.selected_flight_map == DrivingHud.Destination.PORT_ALDER, "Garage defaults to Port Alder")
 	game.hud._free_drive_button.pressed.emit()
 	_tap(game.hud._pages["free_drive_select"].get_node("SunlitRoom"))
 	_check(game.free_drive and game.hud.selected_flight_map == DrivingHud.Destination.SUNLIT_ROOM, "Choosing Sunlit Room for Free Drive sets the flight map")
 	game.toggle_pause()
 	game.hud.selection_requested.emit()
-	game.hud.events_requested.emit()
-	_check(not game.free_drive and game.hud.selected_flight_map == DrivingHud.Destination.PORT_ALDER, "Returning to Events recalls its Port Alder default")
+	_check(game.hud.selected_flight_map == DrivingHud.Destination.SUNLIT_ROOM, "Garage keeps the selected flight map")
 	_tap(game.hud._fly_button)
 	var page := game.hud._pages["flight_select"]
 	var buttons: Array[Button] = []
@@ -71,7 +70,9 @@ func _picker() -> bool:
 		_check(normal.bg_color == Color("dfd3b5") and button.get_theme_color("font_color") == DrivingHud.INK, "%s uses parchment and ink when unselected" % button.name)
 		_check(pressed.bg_color == DrivingHud.INK and hover_pressed.bg_color == DrivingHud.INK.lightened(0.11) and button.get_theme_color("font_pressed_color") == DrivingHud.GOLD and button.get_theme_color("font_hover_pressed_color") == DrivingHud.GOLD, "%s uses ink and gold when selected and hovered" % button.name)
 	_check((buttons[3].get_theme_stylebox("normal") as StyleBoxFlat).bg_color == DrivingHud.GOLD, "Vehicle launch keeps its distinct gold fill")
-	_check(buttons[0].button_pressed and root.gui_get_focus_owner() == buttons[3], "Port Alder is highlighted and vehicle launch has focus")
+	_check(buttons[1].button_pressed and root.gui_get_focus_owner() == buttons[3], "Sunlit Room is highlighted and vehicle launch has focus")
+	_tap(buttons[0])
+	buttons[3].grab_focus()
 	_press_key(KEY_UP)
 	_check(root.gui_get_focus_owner() == buttons[0], "Up moves from vehicle launch to the selected map")
 	_press_key(KEY_RIGHT)
@@ -99,7 +100,7 @@ func _launches() -> bool:
 			_check(flight.world.for_flight and flight.world.for_vehicle_flight == (not bird) and (flight.bird != null) == bird, context + " starts in the selected mode")
 			_check(not flight.crashed and is_equal_approx(flight.airspeed, expected_speed) and flight.plane.position.z < STARTS[index].z, context + " clears the launch corridor at its configured airspeed")
 			_check(_stamp_matches(index) and (flight.landmarks == null) == indoor, context + " shows the destination stamp and appropriate landmarks")
-			var flight_light := [GARAGE_LIGHT, Color("f2d8b4"), Color("d8e8f2")][index] as Color
+			var flight_light := [PORT_ALDER_LIGHT, Color("f2d8b4"), Color("d8e8f2")][index] as Color
 			_check(game._environment.ambient_light_color == flight_light, context + " uses the map lighting")
 			if indoor:
 				var ceiling := _ray(flight.plane.position, flight.plane.position + Vector3.UP * 60.0, 1)
@@ -354,7 +355,7 @@ func _garage() -> void:
 	_tap(game.hud._pages["flight_pause"].get_node("Garage"))
 	flight = null
 	await _frames(2)
-	_check(game.flight == null and game.camera.is_current() and game._environment.ambient_light_color == GARAGE_LIGHT, "Flight Garage restores the Events camera and lighting")
+	_check(game.flight == null and game.camera.is_current() and game.track is Room and game._environment.ambient_light_color == Color("f2d8b4"), "Flight Garage restores the Sunlit Room camera and lighting")
 
 
 func _restart() -> void:

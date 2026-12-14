@@ -155,7 +155,6 @@ var _exterior: Node3D
 var _exterior_fitted := false
 var _road_grip := 9.0
 var _sliding_grip := 1.15
-var lateral_grip_multiplier := 1.0
 var forward_drive_scale := 1.0
 var braking: bool:
 	get: return _brake > 0.0
@@ -653,28 +652,6 @@ func set_flight_drive_paused(value: bool) -> void:
 	set_physics_process(not value)
 
 
-func create_ghost_visual() -> Node3D:
-	var ghost := Node3D.new()
-	ghost.name = "LapGhost"
-	var material := StandardMaterial3D.new()
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(0.34, 0.92, 1.0, 0.32)
-	for source: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var part: Node3D = source
-		while part != self and part.visible:
-			part = part.get_parent_node_3d()
-		if part != self or source.mesh == null:
-			continue
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = source.mesh
-		mesh.material_override = material
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mesh.transform = global_transform.affine_inverse() * source.global_transform
-		ghost.add_child(mesh)
-	return ghost
-
-
 func set_exterior(fitted: bool) -> void:
 	_exterior_fitted = fitted
 	if model == null:
@@ -726,6 +703,14 @@ func set_paint(color: Color) -> void:
 func set_work_pose(deployment: float, swing: float = 0.0, cycle: float = 0.0) -> void:
 	if _fleet_bodywork != null:
 		_fleet_bodywork.set_work_pose(clampf(deployment, 0.0, 1.0), swing, cycle)
+
+
+func crane_pivot_world() -> Vector3:
+	return (_fleet_bodywork as VEHICLE_BODYWORK).joint.global_position
+
+
+func reach_with_crane(target: Vector3, outriggers: float) -> void:
+	(_fleet_bodywork as VEHICLE_BODYWORK).reach_with_crane(_fleet_bodywork.body.to_local(target), outriggers)
 
 
 func work_tip_world() -> Vector3:
@@ -986,7 +971,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, recovery * delta)
 		if speed < 5.0:
 			_drift_grip_loss = move_toward(_drift_grip_loss, 0.0, 3.0 * delta)
-		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss) * lateral_grip_multiplier
+		var grip := lerpf(_road_grip, _sliding_grip, _drift_grip_loss)
 		var axle_slip := lateral_speed + state.angular_velocity.dot(road_up) * _grip_axle_z * (1.0 - _road_steering_blend(speed))
 		var lateral_acceleration := clampf(-axle_slip * grip, -22.0, 22.0)
 		state.apply_central_force(right * lateral_acceleration * mass)

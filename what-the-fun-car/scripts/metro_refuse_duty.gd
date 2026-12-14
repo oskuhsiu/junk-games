@@ -17,6 +17,8 @@ const TRANSFER_BAY_SIZE := Vector2(2.9, 7.2)
 const PARK_ALIGNMENT := cos(deg_to_rad(40.0))
 const TRANSFER_COLOR := Color("66e1d3")
 
+var _waste: Array[Node3D] = []
+var _collected := 0
 var _collection_route: Array = COLLECTION_ROUTES[0]
 
 
@@ -33,8 +35,8 @@ static func _stop_pose(index: int, along := 0.0, height := 0.01) -> Transform3D:
 	return Transform3D(Basis.looking_at(Vector3(direction.x, 0, direction.y)), Vector3(point.x, height, point.y))
 
 
-func _refuse_bays() -> Array[Node3D]:
-	var bays: Array[Node3D] = []
+func setup(vehicle_id: String, track: RacingTrack) -> void:
+	super.setup(vehicle_id, track)
 	if shift_seed >= 0:
 		_collection_route = COLLECTION_ROUTES[shift_seed % COLLECTION_ROUTES.size()]
 	for index: int in _collection_route:
@@ -43,13 +45,25 @@ func _refuse_bays() -> Array[Node3D]:
 		var bay := make_bay_at(_stop_pose(index), AppLocale.t(STOPS[index][3]), size)
 		var direction := City.Guidance.add_work_direction(bay, [1.65, -1.65], TRANSFER_COLOR if transfer else LINE_COLOR)
 		direction.scale.x = 0.85
-		bays.append(bay)
-	return bays
+		_bays.append(bay)
+	for i in TRANSFER:
+		_items.append(Yard.refuse_bin(_bays[i], i))
+	Yard.hopper(_bays[TRANSFER])
+	for i in TRANSFER:
+		var bale := BAY_PARTS.block(_bays[TRANSFER], Vector3.ZERO, Vector3(0.79, 0.54, 0.66), Yard.COLORS[i])
+		bale.hide()
+		_waste.append(bale)
+	_show_order()
 
 
-func _aligned(car: ArcadeCar, bay: Node3D, _width: float, _length: float, _heading: float = 0.65) -> bool:
+func _aligned(car: ArcadeCar, bay: Node3D) -> bool:
 	var half_size := (TRANSFER_BAY_SIZE if bay == _bays[TRANSFER] else BIN_BAY_SIZE) * 0.5
-	return car.grounded and car.speed_kph < 1.0 and super._aligned(car, bay, half_size.x, half_size.y, PARK_ALIGNMENT)
+	var local := bay.to_local(car.global_position)
+	return car.grounded and car.speed_kph < 1.0 and absf(local.x) <= half_size.x and absf(local.z) <= half_size.y and car.global_basis.z.dot(bay.global_basis.z) >= PARK_ALIGNMENT
+
+
+func _can_unload_waste(car: ArcadeCar) -> bool:
+	return _load > 0 and _aligned(car, _bays[TRANSFER])
 
 
 func _idle_detail(distance: int) -> String:
@@ -90,3 +104,54 @@ func _show_order() -> void:
 		var point := _bays[index].global_position
 		remaining.append({"pos": Vector2(point.x, point.z), "color": TRANSFER_COLOR if index == TRANSFER else LINE_COLOR, "kind": "duty_stop"})
 	city.set_activity_destination(Vector2(target_position.x, target_position.z), caption, TRANSFER_COLOR if active == TRANSFER else LINE_COLOR, remaining)
+
+
+func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	if not completed and _phase.is_empty():
+		action_label = "UNLOAD WASTE" if _load == 2 or _collected == TRANSFER or _can_unload_waste(car) else "LIFT BIN"
+	super.advance(delta, car, brake_input)
+
+
+func operate(car: ArcadeCar) -> void:
+	if completed or not _phase.is_empty():
+		return
+	if _can_unload_waste(car):
+		_begin("tip load", 1.18, "Emptying at transfer")
+		play_tool("tip_load", 170, 56, 0.88, 0.62)
+	elif _collected < TRANSFER and _aligned(car, _bays[_collected]):
+		if _load == 2:
+			quality += 1
+			_feedback("Body full · empty at transfer")
+			return
+		_begin("lift bin", 1.6, "Lift and compact")
+		play_tool("bin_lift", 138, 390, 0.58, 0.22)
+	else:
+		_feedback("Stop at the marked bin or transfer hopper")
+
+
+func _move_equipment(car: ArcadeCar, t: float, stroke: float) -> void:
+	car.set_work_pose(stroke, 0, t)
+	if _phase == "lift bin":
+		var spot := _bays[_collected].to_global(Vector3(1.50, 0, 2.9))
+		var up := sin(PI * smoothstep(0.19, 0.87, t))
+		_items[_collected].global_position = spot.lerp(car.work_tip_world(), stroke) + Vector3.UP * 1.65 * up
+		_items[_collected].rotation.x = -2.2 * up
+	else:
+		var throw_progress := smoothstep(0.18, 0.93, t)
+		for i in range(_collected - _load, _collected):
+			var bale := _waste[i]
+			bale.visible = t > 0.18
+			var landing := _bays[TRANSFER].to_global(Vector3(3.4, 0.96, 1.22 + i * 0.90))
+			bale.global_position = car.work_tip_world().lerp(landing, throw_progress) + Vector3.UP * sin(PI * throw_progress) * 1.6
+
+
+func _finish_operation(_car: ArcadeCar) -> void:
+	if _phase == "lift bin":
+		_collected += 1
+		_load += 1
+	else:
+		work_done += _load
+		_load = 0
+	drive_factor = 1.0 - 0.17 * _load
+	stage += 1
+	_show_order()

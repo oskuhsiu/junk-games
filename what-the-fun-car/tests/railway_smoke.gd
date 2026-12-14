@@ -317,8 +317,7 @@ func _verify_game() -> void:
 	root.add_child(game)
 	await _frames(2)
 	game.hud.vehicle_requested.emit()
-	game.hud.course_requested.emit()
-	var selection := Vector3i(game.course_index, game.vehicle_index, game.event_index)
+	var selection := Vector2i(game.hud.selected_free_drive_map, game.vehicle_index)
 	var course_fog: float = game._environment.fog_density
 	var course_shadow: float = game._sun.directional_shadow_max_distance
 	var railway_button: Button = game.hud._railway_button
@@ -347,8 +346,8 @@ func _verify_game() -> void:
 	_verify_camera(rail)
 	rail.hud.garage_requested.emit()
 	await _frames(3)
-	_check(game.railway == null and not game.running and not game.free_drive, "Garage action exits the railway to road event selection")
-	_check(Vector3i(game.course_index, game.vehicle_index, game.event_index) == selection, "Returning preserves the selected road car, course and event")
+	_check(game.railway == null and not game.running and game.free_drive, "Garage action exits the railway to road selection")
+	_check(Vector2i(game.hud.selected_free_drive_map, game.vehicle_index) == selection, "Returning preserves the selected road car and map")
 	_check(is_equal_approx(game._environment.fog_density, course_fog) and is_equal_approx(game._sun.directional_shadow_max_distance, course_shadow), "Garage restores the selected course lighting")
 
 	scenario = "Garage train choices"

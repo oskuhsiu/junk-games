@@ -54,7 +54,7 @@ func _run() -> void:
 	game.record_path = record_path
 	root.add_child(game)
 	await process_frame
-	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_race, _verify_aircraft, _verify_trial]:
+	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_aircraft]:
 		if await scenario.call() != true:
 			_check(false, "Scenario did not complete: " + scenario.get_method())
 			break
@@ -71,16 +71,13 @@ func _run() -> void:
 
 func _verify_picker_and_port() -> bool:
 	await _frames(4)
-	_check(not game.free_drive and not game.running and game.hud._overlay_kind == "start", "The game opens in the Events Garage")
+	_check(game.free_drive and not game.running and game.hud._overlay_kind == "start", "The game opens in the Garage")
 	_check(game.audio.score._garage.playing and game.audio.score._garage.bus == &"Music", "The original Garage score plays on Music")
-	game.hud.course_requested.emit()
-	game.hud.event_requested.emit()
-	_check(game.course_index == 1 and game.event_index == 1 and game.gates != null and is_equal_approx(game.best_lap, RACE_BEST), "Red Mesa Stamp Run and its saved time are available")
 	var original_track := game.track
 	var picker := await _open_picker()
 	if picker == null:
 		return false
-	_check(not game.free_drive and game.track == original_track and game.gates != null, "Opening the picker leaves the event course and gates loaded")
+	_check(game.free_drive and game.track == original_track, "Opening the picker leaves the current map loaded")
 	var choices: Array[Button] = []
 	for node_name: String in ["PortAlder", "CopperBasin", "PinePass", "SunlitRoom", "MetroCity", "AlderValeRailway", "Garage"]:
 		var choice := picker.get_node_or_null(NodePath(node_name)) as Button
@@ -98,16 +95,16 @@ func _verify_picker_and_port() -> bool:
 	await _key(KEY_TAB)
 	_check(root.gui_get_focus_owner() in choices and root.gui_get_focus_owner() != focused, "Tab moves keyboard focus through the picker")
 	await _key(KEY_ESCAPE)
-	_check(game.hud._overlay_kind == "start" and game.track == original_track and not game.running, "Escape returns to the unchanged Events Garage")
+	_check(game.hud._overlay_kind == "start" and game.track == original_track and not game.running, "Escape returns to the unchanged Garage")
 	picker = await _open_picker()
 	if picker == null:
 		return false
 	await _touch(choices.back())
-	_check(game.hud._overlay_kind == "start" and not game.free_drive and game.track == original_track, "A touch on the Garage button returns to the event Garage")
+	_check(game.hud._overlay_kind == "start" and game.free_drive and game.track == original_track, "A touch on the Garage button returns to the Garage")
 	game.hud.free_drive_requested.emit()
 	await _frames(35)
 	_check(game.free_drive and game.running and _point(game.car.position).distance_to(_point(TownLayout.SPAWN)) < 1.5, "The existing Free Drive signal still starts default Port Alder")
-	if not await _return_to_events():
+	if not await _return_to_garage():
 		return false
 	picker = await _open_picker()
 	if picker == null or not await _choose(picker, "PortAlder"):
@@ -236,7 +233,7 @@ func _verify_new_destinations() -> bool:
 		_check(game.hud._lap.text == map.district, "%s shows its starting district" % destination, {"district": game.hud._lap.text})
 		var bounds: Rect2 = game.hud._map.course_bounds
 		var lines: Array = game.hud._map.street_lines
-		_check(game.hud._map.open_area and lines != previous_lines and bounds.has_point(map.spawn) and lines.size() >= 2, "%s draws its own route network within its bounds" % destination, {"bounds": str(bounds), "lines": lines.size()})
+		_check(lines != previous_lines and bounds.has_point(map.spawn) and lines.size() >= 2, "%s draws its own route network within its bounds" % destination, {"bounds": str(bounds), "lines": lines.size()})
 		previous_lines = lines.duplicate()
 		var first := game.car.position
 		var marker: Vector2 = game.hud._map.car_position
@@ -244,7 +241,7 @@ func _verify_new_destinations() -> bool:
 		var travelled := _point(game.car.position).distance_to(_point(first))
 		_check(first.z - game.car.position.z > 17.0 and absf(game.car.position.x - first.x) < 3.0 and game.car.grounded, "%s supports live straight-road driving from spawn" % destination, {"distance_m": travelled, "position": str(game.car.position)})
 		_check(absf(game.distance_driven - travelled) < 3.0 and game.hud._time.text == "%.2f KM" % (game.distance_driven / 1000.0) and game.hud._map.car_position.distance_to(_point(game.car.position)) < 2.0 and game.hud._map.car_position.distance_to(marker) > 17.0 and game.hud._map.heading.dot(Vector2.UP) > 0.95, "%s updates distance, minimap marker and heading while driving" % destination, {"distance_m": game.distance_driven, "hud": game.hud._time.text})
-		_check(game.lap_time == 0.0 and game.completed_laps == 0 and game.splits.is_empty(), "%s driving does not advance event scoring" % destination)
+		_check(game.lap_time == 0.0, "%s driving does not advance event scoring" % destination)
 		var shoulder: Vector2 = map.spawn + Vector2(13, -5)
 		await _place(shoulder)
 		first = game.car.position
@@ -258,7 +255,7 @@ func _verify_new_destinations() -> bool:
 		_check(game.hud._lap.text == map.next_district, "%s updates its district label across the map" % destination, {"district": game.hud._lap.text})
 		if not await _verify_impact_and_restart(destination, map):
 			return false
-	return await _return_to_events()
+	return await _return_to_garage()
 
 
 func _verify_impact_and_restart(destination: String, map: Dictionary) -> bool:
@@ -315,7 +312,7 @@ func _verify_alder_vale() -> bool:
 		var before := crossing.to_local(game.car.global_position)
 		var map := game.hud._map
 		_check(RacingGame.VEHICLE_IDS[game.car.vehicle_index] == vehicle and game.car.grounded and _point(spawn).distance_to(_point(game.car.global_position)) < 1.0 and before.x < -30.0 and absf(before.z) < 2.5, vehicle + " starts grounded on its Orchard Lane approach", {"spawn_in_crossing": str(before)})
-		_check(map.open_area and map.course_bounds.has_point(_point(spawn)) and game.hud._lap.text == "ORCHARD LANE" and game.hud._speed_group.is_visible_in_tree() and map.is_visible_in_tree(), "The road HUD shows the crossing and map from spawn")
+		_check(map.course_bounds.has_point(_point(spawn)) and game.hud._lap.text == "ORCHARD LANE" and game.hud._speed_group.is_visible_in_tree() and map.is_visible_in_tree(), "The road HUD shows the crossing and map from spawn")
 		if vehicle == "city_hatch":
 			await physics_frame
 			var connector: Array = map.streets.back()
@@ -375,9 +372,9 @@ func _verify_alder_vale() -> bool:
 			await _verify_alder_garage_title()
 			if not _press(game.hud._drive_button, "Explore Alder Vale again"):
 				return false
-		if not await _return_to_events():
+		if not await _return_to_garage():
 			return false
-	_check(game.hud._start_line_one.get_theme_font_size("font_size") == 103, "Events restores the full-size English Garage title")
+	_check(game.hud._start_line_one.get_theme_font_size("font_size") == 92, "The Garage retains the fitted Alder Vale title")
 	await _select_vehicle(original_vehicle)
 	return true
 
@@ -419,24 +416,12 @@ func _verify_car_damage(destination: String, runup: Vector2, wall: StringName) -
 	_check(not impacts.is_empty() and game.car.damage > 0.0 and game.hud._best.visible, "%s car takes damage from a native fixed-object impact" % destination, {"damage": game.car.damage, "target": wall, "impacts": impacts, "position": str(game.car.position)})
 
 
-func _verify_race() -> bool:
-	if not _check(game.course_index == 1 and game.event_index == 1 and game.gates != null and is_equal_approx(game.best_lap, RACE_BEST), "Map changes return to Red Mesa Stamp Run with its saved time and gates"):
-		return false
-	if not _press(game.hud._drive_button, "Drive"):
-		return false
-	await _accelerate(65)
-	_check(game.running and game.lap_time > 0.5 and game.car.speed_kph > 2.0 and game.hud._map.route_line.size() > 2 and not game.hud._map.open_area, "The Stamp Run begins timed driving with the event minimap")
-	game.hud.selection_requested.emit()
-	await process_frame
-	return true
-
-
 func _verify_aircraft() -> bool:
 	await _select_vehicle("airfield_plane")
 	if not _check(game.car.is_aircraft, "Garage selects the aircraft used for road taxiing"):
 		return false
 	for destination: String in ["PortAlder", "CopperBasin", "PinePass"]:
-		var change_map := game.free_drive
+		var change_map := game.running
 		if change_map and not await _pause():
 			return false
 		var picker := await _open_picker(change_map)
@@ -453,36 +438,11 @@ func _verify_aircraft() -> bool:
 		await _accelerate(150)
 		var distance := (game.car.global_position - before).dot(expected_heading)
 		_check(distance > 12.0 and game.car.grounded and game.flight == null, "%s aircraft taxis on live ground physics" % destination, {"distance_m": distance})
-	return await _return_to_events()
+	return await _return_to_garage()
 
 
-func _verify_trial() -> bool:
-	await _select_vehicle("passenger_van")
-	game.hud.event_previous_requested.emit()
-	_check(game.event_index == 0 and game.course_index == 1, "Events preserves the prior race course after the vehicle and map changes")
-	game.hud.event_previous_requested.emit()
-	if not _check(game.trial != null and game.event_index == RacingGame.ROAD_TRIAL and game.hud._menu_best.text.contains(TRIAL_BEST), "The Harbor Slalom Road Trial and its record are available"):
-		return false
-	var picker := await _open_picker()
-	if picker == null or not await _choose(picker, "PinePass") or not await _return_to_events():
-		return false
-	_check(game.course_index == 1 and game.event_index == 0, "Events restores the saved race selection after a Road Trial detour")
-	game.hud.event_previous_requested.emit()
-	_check(game.trial != null and game.trial.stage == 0 and game.hud._menu_best.text.contains(TRIAL_BEST), "The Road Trial can be reopened with the same record")
-	if not _press(game.hud._drive_button, "Test Drive"):
-		return false
-	await _accelerate(65)
-	_check(game.running and game.lap_time > 0.5 and game.car.speed_kph > 2.0 and game.hud._map.duty_marker and not game.hud._map.open_area, "Road Trial begins a timed drive with the event minimap")
-	return true
-
-
-func _return_to_events() -> bool:
-	if not await _pause() or not _open_destination_garage():
-		return false
-	if not _press(game.hud._events_button, "Events"):
-		return false
-	await process_frame
-	return _check(game.hud._overlay_kind == "start" and not game.free_drive and not game.running and not game.hud._map.open_area and game.track.curve != null, "Events returns to the normal Events Garage and circuit minimap")
+func _return_to_garage() -> bool:
+	return await _pause() and _open_destination_garage()
 
 
 func _open_destination_garage() -> bool:
@@ -492,10 +452,10 @@ func _open_destination_garage() -> bool:
 
 
 func _open_picker(from_pause := false) -> Control:
-	var entry := game.hud._course if game.free_drive else game.hud._free_drive_button
+	var entry := game.hud._free_drive_button
 	if from_pause:
 		entry = _button_with_text(game.hud._pages["pause"], "CHANGE MAP")
-	var context := "Pause" if from_pause else ("Destination Garage" if game.free_drive else "Events Garage")
+	var context := "Pause" if from_pause else "Garage"
 	if not _press(entry, "Picker entry in " + context):
 		return null
 	await process_frame
@@ -509,7 +469,7 @@ func _choose(picker: Control, destination: String) -> bool:
 	if not _press(picker.get_node_or_null(NodePath(destination)) as Button, destination):
 		return false
 	await _frames(35)
-	return _check(game.free_drive and game.running and game.hud._overlay_kind == "hidden" and game.gates == null and game.duty == null and game.trial == null, "%s starts Free Drive with no event systems" % destination)
+	return _check(game.free_drive and game.running and game.hud._overlay_kind == "hidden" and game.duty == null and game.destination_trial == null, "%s starts Free Drive with no event systems" % destination)
 
 
 func _pause() -> bool:

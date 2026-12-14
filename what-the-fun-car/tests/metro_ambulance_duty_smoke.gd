@@ -3,7 +3,7 @@ extends SceneTree
 const City = preload("res://scripts/metro_city.gd")
 const Ambulance = preload("res://scripts/metro_ambulance_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RECORD := "dispatch/metro_city/ambulance/" + Ambulance.CALL[0]
 const PULL_IN := [Vector2(-322, 157.6), Vector2(-316, 158.2), Vector2(-311, 161.0), Vector2(-306, 166.2), Vector2(-303.4, 168.8)]
 const PULL_OUT := [Vector2(-294, 169.0), Vector2(-291, 168.3), Vector2(-286, 163.0), Vector2(-281, 158.3), Vector2(-270, 157.6)]
@@ -45,15 +45,14 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("ambulance"):
 		_tap(hud._vehicle)
-	_check(hud._vehicle.text == "Ambulance" and hud._event.text == "Smooth Transfer", "Garage keeps the coastal ambulance call")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Ambulance.CALL[1], "Garage offers " + Ambulance.CALL[1])
+	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Ambulance
-	if not _check(city != null and duty != null and hud._course.text == "Metro City" and hud._event.text == Ambulance.CALL[1]
-		and hud._drive_button.text.begins_with("TAKE CALL"), "Garage Event offers the Metro ambulance call"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	_check(_pickup_ready(), "Taking the City call marks the pickup and shows the waiting patient")
 	var bay_half := Vector2(Ambulance.BAY_SIZE.y, Ambulance.BAY_SIZE.x) * 0.5
@@ -137,10 +136,9 @@ func _run() -> void:
 	_check(hud._duty_objective.text == "接送病患" and hud._duty_progress.text.contains("不平穩次數"), "Traditional Chinese pickup and quality are readable")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
-	_tap(hud._event, 0.10)
-	_check(not game.track is City and hud._event.text == "平穩接送", "Previous Event still returns to Smooth Transfer")
-	_tap(hud._free_drive_button)
-	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
+	_tap(hud._drive_button)
 	await _frames(15)
 	_check(game.running and game.free_drive and game.track is City and game.duty is Ambulance and game.duty.shift_seed >= 0
 		and hud._duty_panel.visible and hud._work_button.visible, "Metro Free Drive starts a generated transfer in the ambulance")
@@ -342,11 +340,10 @@ func _frames(count: int) -> void:
 		await process_frame
 
 
-func _tap(button: Button, relative_x := 0.5) -> void:
-	var rect := button.get_global_rect()
+func _tap(button: Button) -> void:
 	for pressed: bool in [true, false]:
 		var event := InputEventScreenTouch.new()
-		event.position = rect.position + rect.size * Vector2(relative_x, 0.5)
+		event.position = button.get_global_rect().get_center()
 		event.pressed = pressed
 		root.push_input(event, true)
 

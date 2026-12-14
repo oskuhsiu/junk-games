@@ -1,37 +1,17 @@
+@abstract
 extends "res://scripts/dispatch_duty.gd"
 
 const BAY_PARTS = preload("res://assets/cars/rally_bodywork.gd")
 const LINE_COLOR := Color("ffd681")
 
-var work_text := ""
-var metric_unit := ""
-var metric_seconds := false
 var _tool_player := AudioStreamPlayer.new()
 var _tool_samples: Dictionary[String, AudioStreamWAV] = {}
 
 
-func setup(vehicle_id: String, track: RacingTrack) -> void:
-	_vehicle_id = vehicle_id
+func setup(_vehicle_id: String, track: RacingTrack) -> void:
 	_track = track
-	wants_siren = false
 	add_child(_tool_player)
 	_tool_player.volume_db = -12.0
-
-
-func describe_work() -> String:
-	return work_text
-
-
-func quality_scale() -> float:
-	return 10.0 if metric_seconds else 1.0
-
-
-func describe_quality(value: float) -> String:
-	return ("%.1f s %s" if metric_seconds else "%d %s") % [value, metric_unit]
-
-
-func make_bay(distance: float, caption: String, lateral: float = 0.0, size: Vector2 = Vector2(5, 8)) -> Node3D:
-	return make_bay_at(_track.sample_transform(distance).translated_local(Vector3.RIGHT * lateral), caption, size)
 
 
 func make_bay_at(pose: Transform3D, caption: String, size: Vector2) -> Node3D:

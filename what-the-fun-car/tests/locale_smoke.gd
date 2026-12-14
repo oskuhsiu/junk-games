@@ -248,9 +248,8 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 	var hud := game.hud
 	var modes := {"rally_pickup_v1": "free", "patrol_car": "free", "metro_bus": "bus", "city_bus": "bus", "metro_taxi": "taxi"}
 	for vehicle: String in modes:
-		game.vehicle_index = RacingGame.VEHICLE_IDS.find(vehicle)
-		game._enter_grid()
-		if game.free_drive:
+		game._cycle_vehicle(RacingGame.VEHICLE_IDS.find(vehicle) - game.vehicle_index)
+		if game.track is City:
 			hud._drive_button.pressed.emit()
 		else:
 			hud._free_drive_button.pressed.emit()
@@ -380,7 +379,7 @@ func _check_metro_map_details(hud: DrivingHud, zh: bool, context: String) -> voi
 	var choice := hud._destination_buttons[DrivingHud.Destination.METRO_CITY]
 	_check(details.text == expected and choice.accessibility_description == expected and details.get_visible_line_count() == 2 and not details.get_rect().intersects(hud._map_picker_back.get_rect()), "Localized Metro map description fits the picker", {"case": context})
 	hud._map_picker_back.pressed.emit()
-	_check(hud._event_detail.text == expected and hud._event_detail.get_visible_line_count() == 2 and not hud._event_detail.get_rect().intersects(hud._menu_best.get_rect()), "Localized Metro map description fits the Garage", {"case": context})
+	_check(hud._map_detail.text == expected and hud._map_detail.get_visible_line_count() == 2 and not hud._map_detail.get_rect().intersects(hud._menu_best.get_rect()), "Localized Metro map description fits the Garage", {"case": context})
 
 
 func _check_metro_geometry(hud: DrivingHud, active_preferences: DrivingPreferences, context: String) -> void:

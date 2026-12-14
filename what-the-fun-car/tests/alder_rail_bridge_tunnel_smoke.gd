@@ -2,8 +2,7 @@ extends SceneTree
 
 const RoadDrive := preload("res://scripts/alder_rail_drive.gd")
 const RoadLayout := preload("res://scripts/alder_rail_road.gd")
-const Driver := preload("res://tools/circuit_driver.gd")
-const Steering := preload("res://scripts/circuit_opponent.gd")
+const Driver := preload("res://tools/road_input.gd")
 
 var game: RacingGame
 var road: RoadDrive
@@ -37,6 +36,8 @@ func _run() -> void:
 		game.queue_free()
 		await process_frame
 		DirAccess.remove_absolute(game_record_path())
+	OS.delay_msec(120)
+	await process_frame
 	print("Alder Vale bridge and tunnel: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -73,7 +74,7 @@ func _verify_map_and_surfaces() -> void:
 	var features := road.landscape.road
 	var minimap := game.hud._map
 	var mapped := minimap.streets.find(features.map_line)
-	_check(minimap.open_area and mapped >= 0 and minimap.street_lines[mapped].size() == features.path.get_baked_points().size(), "Minimap draws the complete connection between Orchard Lane and Sunbrook Road")
+	_check(mapped >= 0 and minimap.street_lines[mapped].size() == features.path.get_baked_points().size(), "Minimap draws the complete connection between Orchard Lane and Sunbrook Road")
 	var approaches_join := true
 	for entry: Array in [[features.map_line[0], 1], [features.map_line[-1], 2]]:
 		var lane: Array = minimap.streets[entry[1]]
@@ -112,7 +113,9 @@ func _drive_route(label: String, direction: float) -> void:
 		var center := route.sample_baked(offset)
 		var speed := game.car.speed_kph / 3.6
 		var aim := route.sample_baked(clampf(offset + direction * (4.5 + speed * 0.50), 0.0, length))
-		var steering := Steering.pursuit_steering(game.car, aim, speed)
+		var displacement := (aim - position).slide(Vector3.UP)
+		var curvature := 2.0 * displacement.dot(game.car.global_basis.x) / maxf(displacement.length_squared(), 1.0)
+		var steering := clampf(curvature * maxf(speed, 4.0) / 1.05, -1.0, 1.0)
 		Input.action_press("accelerate_max", clampf((target_speed - speed) * 0.7, 0.0, 1.0))
 		Input.action_press("brake", clampf((speed - target_speed) * 0.3, 0.0, 0.7))
 		Input.action_press("steer_right", maxf(steering, 0.0))

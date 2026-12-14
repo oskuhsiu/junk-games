@@ -4,7 +4,7 @@ const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const TankDuty = preload("res://scripts/metro_tank_duty.gd")
 const Building = preload("res://scripts/breakable_building.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 
 var game: RacingGame
 var city: City
@@ -30,15 +30,14 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("parade_tank"):
 		_tap(hud._vehicle)
-	_check(hud._vehicle.text == "Parade Tank" and hud._event.text == "Heritage Display", "Garage still offers the coastal Parade Tank duty")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == TankDuty.CALL[1], "Garage offers " + TankDuty.CALL[1])
+	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as TankDuty
-	if not _check(city != null and duty != null and hud._course.text == "Metro City"
-		and hud._event.text == TankDuty.CALL[1] and hud._drive_button.text.begins_with("TAKE JOB"), "Garage Event offers the tank range in Metro City"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	var a := duty._targets[0]
 	var b := duty._targets[1]
@@ -137,7 +136,6 @@ func _drive(points: PackedVector2Array, reverse := false) -> bool:
 		var heading := _point(-car.global_basis.z) * direction
 		var steering := clampf(heading.angle_to(point.direction_to(aim)) * direction * 3.4, -1.0, 1.0)
 		Driver.release()
-		Input.action_release("reverse")
 		if absf(steering) > 0.001:
 			Input.action_press("steer_right" if steering > 0.0 else "steer_left", absf(steering))
 		var remaining := length - offset
@@ -155,7 +153,6 @@ func _drive(points: PackedVector2Array, reverse := false) -> bool:
 			Driver.release()
 			return true
 	Driver.release()
-	Input.action_release("reverse")
 	return false
 
 

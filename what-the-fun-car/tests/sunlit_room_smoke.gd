@@ -81,7 +81,7 @@ func _verify_picker_and_entry() -> bool:
 	_check(game.track.name == "SunlitRoom" and game.track.find_child("SunlitRoomTerrain", false, false) is MeshInstance3D, "Sunlit Room loads terrain mesh")
 	_check(game.car.position.distance_to(SunlitRoom.SPAWN) < 1.5 and game.car.grounded, "Sunlit Room starts at grounded spawn")
 	_check(game.hud._lap.text == "BLOCK CANYON", "Starts in Block Canyon district", {"district": game.hud._lap.text})
-	_check(game.hud._map.open_area and game.hud._map.street_lines.size() == 4, "Minimap draws all 4 room route lines")
+	_check(game.hud._map.street_lines.size() == 4, "Minimap draws all 4 room route lines")
 	await _capture("01-spawn-block-canyon")
 	var start_pos := game.car.position
 	await _accelerate(110)

@@ -1,0 +1,169 @@
+extends "res://scripts/fleet_duty.gd"
+
+const City = preload("res://scripts/metro_city.gd")
+const Tow = preload("res://scripts/metro_tow_duty.gd")
+const Yard = preload("res://scripts/haul_yard.gd")
+const CALL := ["metro_crane_rescue_v1", "Crane Rescue", "Lift the disabled coupe and tow it to a repair bay."]
+const CARRY_POSE := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.28, 5.4))
+const LIFT_EYE := Vector3.UP * 1.48
+const TRANSFER_SECONDS := 2.7
+
+var _pickup: Node3D
+var _bay: Node3D
+var _station: Dictionary
+var _unload_bay := City.CityLayout.REPAIR_BAY
+var _coupe: Node3D
+var _sling := Node3D.new()
+var _roadside := StaticBody3D.new()
+var _crane: ArcadeCar
+var _stowed_hook: Vector3
+var _ground_pose: Transform3D
+var _elapsed := 0.0
+
+
+static func spawn_transform() -> Transform3D:
+	return Tow.spawn_transform()
+
+
+func setup(vehicle_id: String, track: RacingTrack) -> void:
+	super.setup(vehicle_id, track)
+	var location: Array = Tow.SHIFT_RECOVERIES[maxi(shift_seed, 0) % Tow.SHIFT_RECOVERIES.size()]
+	var point: Vector2 = location[0]
+	var direction: Vector2 = location[1]
+	var facing := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
+	_pickup = make_bay_at(Transform3D(facing, Vector3(point.x, 0.0, point.y)), "", Vector2(5.0, 8.0))
+	City.Guidance.add_work_direction(_pickup, [2.7, -2.7], LINE_COLOR)
+	_station = City.CityLayout.REPAIR_STATIONS[location[2]]
+	_unload_bay.position += _station.entrance
+	var center := _unload_bay.get_center()
+	_bay = make_bay_at(Transform3D(Basis(Vector3.UP, PI), Vector3(center.x, 0.13, center.y)), "", _unload_bay.size)
+	City.Guidance.add_work_direction(_bay, [8.0, 3.5, -3.0], LINE_COLOR)
+	_bay.hide()
+
+	_coupe = BAY_PARTS.comet(Yard.RED)
+	add_child(_coupe)
+	_ground_pose = _pickup.global_transform * Transform3D(CARRY_POSE.basis, Vector3(0.0, 0.04, 6.4))
+	_coupe.global_transform = _ground_pose
+	_coupe.add_child(_sling)
+	var straps := BAY_PARTS.material(LINE_COLOR)
+	for x: float in [-0.78, 0.78]:
+		for z: float in [-0.98, 0.98]:
+			BAY_PARTS.rail(_sling, Vector3(x, 0.38, z), LIFT_EYE, 0.046, straps)
+	_sling.hide()
+	_coupe.add_child(_roadside)
+	_roadside.collision_mask = 0
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Tow.COUPE_SIZE
+	collider.shape = shape
+	collider.position = Tow.COUPE_CENTER
+	_roadside.add_child(collider)
+	set_target(_pickup, "Back up to the disabled coupe" if shift_seed < 0 else "Park ahead of the disabled coupe", "LIFT CAR")
+	(track as City).set_activity_destination(point, "Disabled coupe", LINE_COLOR)
+
+
+func describe_work() -> String:
+	return "Delivered  ·  %d/1" % work_done
+
+
+func describe_quality(value: float) -> String:
+	return "Lift faults  ·  %d" % roundi(value)
+
+
+func is_in_unload_bay(position: Vector3) -> bool:
+	return stage == 1 and _unload_bay.has_point(Vector2(position.x, position.z))
+
+
+func _parking_issue(car: ArcadeCar) -> String:
+	if stage == 0:
+		var gap := car.to_local(_coupe.global_position)
+		if gap.z < 4.8 or gap.length() > 9.0 or absf(gap.x) > 4.0:
+			return "Park ahead of the disabled coupe"
+	else:
+		if not _unload_bay.encloses(car.road_footprint()):
+			return "Stop in the marked bay"
+		var drop := car.global_transform * CARRY_POSE * AABB(Tow.COUPE_CENTER - Tow.COUPE_SIZE * 0.5, Tow.COUPE_SIZE)
+		if not _unload_bay.encloses(Rect2(drop.position.x, drop.position.z, drop.size.x, drop.size.z)):
+			return "Leave room behind the crane"
+	if not car.grounded or car.linear_velocity.length() * 3.6 >= 1.0:
+		return "Stop before setting the legs" if stage == 0 else "Stop before unloading"
+	return ""
+
+
+func operate(car: ArcadeCar) -> void:
+	if completed or park_lock:
+		return
+	detail = _parking_issue(car)
+	if not detail.is_empty():
+		quality += 1.0
+		return
+	park_lock = true
+	action_label = ""
+	_elapsed = 0.0
+	if stage == 0:
+		_crane = car
+		_stowed_hook = car.to_local(car.work_tip_world())
+		_roadside.queue_free()
+		objective = "LIFTING VEHICLE"
+	else:
+		_coupe.reparent(self)
+		_ground_pose = car.global_transform * CARRY_POSE
+		_ground_pose.origin.y = _bay.global_position.y
+		objective = "UNLOADING VEHICLE"
+	play_tool("hoist", 104, 210, TRANSFER_SECONDS, 0.22)
+
+
+func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
+	if completed:
+		return
+	if not park_lock:
+		if stage == 1:
+			car.reach_with_crane(_coupe.to_global(LIFT_EYE), 0.0)
+		if car.global_position.distance_squared_to(target_position) > 18.0 * 18.0:
+			detail = ""
+		else:
+			detail = _parking_issue(car)
+			if detail.is_empty():
+				detail = "Hook aligned" if stage == 0 else "Ready to unload the coupe"
+		return
+
+	_elapsed = minf(_elapsed + delta, TRANSFER_SECONDS)
+	var t := _elapsed / TRANSFER_SECONDS
+	if stage == 1:
+		t = 1.0 - t
+	var latch := smoothstep(0.0, 0.32, t)
+	var lift := smoothstep(0.32, 0.72, t)
+	var swing := smoothstep(0.64, 1.0, t)
+	var carried := car.global_transform * CARRY_POSE
+	var lifted := _ground_pose
+	lifted.origin.y = lerpf(_ground_pose.origin.y, carried.origin.y, lift)
+	_coupe.global_transform = lifted.interpolate_with(carried, swing)
+	_sling.visible = latch == 1.0
+	var hook := _stowed_hook.slerp(car.to_local(_coupe.to_global(LIFT_EYE)), latch)
+	car.reach_with_crane(car.to_global(hook), latch * (1.0 - swing))
+	if _elapsed < TRANSFER_SECONDS:
+		return
+
+	park_lock = false
+	stage += 1
+	play_tool("hook_latch", 760, 142, 0.19, 0.47)
+	if stage == 1:
+		_coupe.reparent(car)
+		_pickup.hide()
+		_bay.show()
+		drive_factor = 0.73
+		set_target(_bay, "Tow the coupe to the repair bay", "UNLOAD")
+		(_track as City).set_activity_destination(_unload_bay.get_center(), _station.name, LINE_COLOR)
+	else:
+		car.set_work_pose(0.0)
+		_crane = null
+		drive_factor = 1.0
+		work_done = 1
+		completed = true
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_crane):
+		_crane.set_work_pose(0.0)
+		if _coupe.get_parent() == _crane:
+			_coupe.queue_free()

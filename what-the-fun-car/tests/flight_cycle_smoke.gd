@@ -2,7 +2,7 @@ extends SceneTree
 
 const Flight = preload("res://scripts/airplane_flight.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const BirdVisual = preload("res://assets/birds/bird_visual.gd")
 const AIRCRAFT := "airfield_plane"
 const PICKUP := "rally_pickup_v1"

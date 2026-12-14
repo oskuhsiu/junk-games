@@ -68,7 +68,7 @@ func _run() -> void:
 
 
 func _verify_picker_and_entry() -> bool:
-	game.hud._free_drive_button.pressed.emit()
+	game.hud.open_free_drive_maps()
 	await process_frame
 	var picker := game.hud._pages.get("free_drive_select") as Control
 	if not _check(picker != null and picker.is_visible_in_tree(), "Free Drive picker opens"):
@@ -89,7 +89,7 @@ func _verify_picker_and_entry() -> bool:
 	_check(game.track.name == "MetroCity" and game.track.find_child("MetroCityTerrain", false, false) is MeshInstance3D, "Metro City loads terrain mesh")
 	_check(game.car.position.distance_to(CityLayout.SPAWN) < 1.5 and game.car.grounded, "Metro City starts at grounded avenue spawn")
 	_check(game.hud._lap.text == AppLocale.t("MIDTOWN STRIP"), "Starts in Midtown Strip district", {"district": game.hud._lap.text})
-	_check(game.hud._map.open_area and game.hud._map.street_lines.size() >= 20, "Minimap draws full avenue and alley network", {"lines": game.hud._map.street_lines.size()})
+	_check(game.hud._map.street_lines.size() >= 20, "Minimap draws full avenue and alley network", {"lines": game.hud._map.street_lines.size()})
 	var building_count := game.track.get_node("CityBuildings").get_child_count()
 	_check(building_count >= 90, "City is densely packed with collidable buildings", {"buildings": building_count})
 	await _capture("01-midtown-avenue-spawn")
@@ -185,6 +185,8 @@ func _verify_pause_map_entry() -> bool:
 func _verify_expanded_streets() -> bool:
 	var city := game.track as MetroCity
 	var hud := game.hud
+	_check(city.nav_target_name.is_empty() and hud._map.nav_path.is_empty(), "Returning to Metro City starts without a route")
+	_tap(hud._metro_mode_button)
 	var midtown: Dictionary = Roads.landmarks()[0]
 	var chevrons := city.guidance.get_node("RouteChevrons") as MultiMeshInstance3D
 	for connection in [

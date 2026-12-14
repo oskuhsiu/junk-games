@@ -58,7 +58,7 @@ func _press(page: Control, caption: String) -> void:
 
 
 func _launch(caption: String) -> void:
-	(game.hud._course if game.free_drive else game.hud._free_drive_button).pressed.emit()
+	game.hud._free_drive_button.pressed.emit()
 	_press(game.hud._pages["free_drive_select"], caption)
 	await _frames(190)
 	_check(game.running and game.car.grounded and game.lap_time > 0.0, "pickup starts from Garage after countdown")
@@ -109,7 +109,8 @@ func _ascent() -> void:
 	_press(game.hud._pages["result"], "EXPLORE MAP")
 	game.hud.pause_requested.emit()
 	_press(game.hud._pages["pause"], "GARAGE")
-	game.hud.vehicle_previous_requested.emit()
+	for step in posmod(game.vehicle_index - ArcadeCar.OFFROAD_PICKUP, RacingGame.VEHICLE_IDS.size()):
+		game.hud.vehicle_previous_requested.emit()
 	await _launch("RIDGE ASCENT")
 	_check(game.vehicle_index == ArcadeCar.OFFROAD_PICKUP and is_equal_approx(game.best_lap, 63.2), "other pickup retains its own versioned route record")
 
@@ -220,6 +221,6 @@ func _relaunch(section: String, best: float, caption: String) -> void:
 	game.queue_free()
 	await process_frame
 	await _load_game()
-	_check(is_equal_approx(float(game._record.get_value(section, "best_seconds", 0.0)), best) and game.best_lap == 91.5 and game._paint_indices[0] == 2, "fresh game restores independent challenge, circuit and pickup records")
+	_check(is_equal_approx(float(game._record.get_value(section, "best_seconds", 0.0)), best) and game._record.get_value(race_section, "best_lap_seconds") == 91.5 and game._paint_indices[0] == 2, "fresh game restores independent challenge, circuit and pickup records")
 	await _launch(caption)
 	_check(is_equal_approx(game.best_lap, best) and game.destination_trial.stage == 0, "fresh challenge loads its best and zero gates")

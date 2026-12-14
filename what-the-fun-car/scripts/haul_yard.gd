@@ -11,7 +11,6 @@ const RED := Color("db6748")
 const TEAL := Color("438f96")
 const GOLD := Color("e6af58")
 const STEEL := Color("849da0")
-const MARKS := ["SUN", "WAVE", "PEAK"]
 const COLORS := [GOLD, TEAL, RED]
 
 
@@ -40,25 +39,6 @@ static func mark(parent: Node3D, index: int, pos: Vector3, size: float) -> void:
 				slope.rotation.z = side * 0.68
 
 
-static func passenger(parent: Node3D, pos: Vector3, coat: Color) -> Node3D:
-	var person := group(parent, pos)
-	for side: float in [-1.0, 1.0]:
-		Parts.block(person, Vector3(side * 0.12, 0.28, 0), Vector3(0.14, 0.56, 0.17), INK)
-	Parts.block(person, Vector3(0, 0.82, 0), Vector3(0.48, 0.59, 0.27), coat)
-	Parts.cylinder(person, Vector3(0, 1.30, 0), 0.17, 0.31, IVORY, 12)
-	Parts.cylinder(person, Vector3(0, 1.47, 0), 0.19, 0.09, INK, 12)
-	return person
-
-
-static func platform(bay: Node3D) -> void:
-	Parts.block(bay, Vector3(3.15, 0.11, 0), Vector3(2.5, 0.22, 8), STEEL)
-	Parts.block(bay, Vector3(2.03, 0.23, 0), Vector3(0.18, 0.035, 7.9), GOLD)
-	for z: float in [-2.4, 2.4]:
-		Parts.block(bay, Vector3(3.9, 1.35, z), Vector3(0.12, 2.4, 0.12), TEAL)
-	Parts.block(bay, Vector3(3.3, 2.58, 0), Vector3(2.1, 0.15, 5.6), TEAL)
-	Parts.block(bay, Vector3(3.8, 0.65, 0), Vector3(0.65, 0.17, 2.9), IVORY)
-
-
 static func dock(bay: Node3D, index: int) -> void:
 	Parts.block(bay, DOCK_CENTER, DOCK_SIZE, STEEL)
 	Parts.block(bay, Vector3(4.65, 1.52, -1.2), Vector3(0.17, 2.2, 0.17), INK)
@@ -73,39 +53,6 @@ static func parcel(parent: Node3D, pos: Vector3, index: int) -> Node3D:
 		Parts.block(item, Vector3(x, 0.51, 0), Vector3(0.055, 0.97, 0.96), IVORY)
 	mark(item, index, Vector3(0, 0.50, 0.47), 0.63)
 	return item
-
-
-static func mailbox(bay: Node3D, index: int) -> Node3D:
-	var box := group(bay, Vector3(2.35, 0, 0))
-	Parts.block(box, Vector3(0, 0.54, 0), Vector3(0.22, 1.08, 0.20), INK)
-	Parts.block(box, Vector3(0, 1.32, 0), Vector3(0.87, 0.88, 0.63), COLORS[index])
-	Parts.block(box, Vector3(-0.447, 1.48, 0), Vector3(0.045, 0.13, 0.47), INK)
-	Parts.block(box, Vector3(0, 1.81, 0), Vector3(0.99, 0.14, 0.74), INK)
-	mark(box, index, Vector3(0, 1.34, 0.33), 0.70)
-	return box
-
-
-static func postcard(parent: Node3D, index: int) -> Node3D:
-	var item := group(parent, Vector3.ZERO)
-	Parts.block(item, Vector3.ZERO, Vector3(0.59, 0.36, 0.05), IVORY)
-	mark(item, index, Vector3(0, 0, 0.035), 0.47)
-	item.hide()
-	return item
-
-
-static func cart(parent: Node3D, pos: Vector3, number: int = -1) -> Node3D:
-	var wagon := group(parent, pos)
-	Parts.block(wagon, Vector3(0, 0.38, 0), Vector3(1.55, 0.22, 2.25), TEAL)
-	Parts.block(wagon, Vector3(0, 0.35, -1.46), Vector3(0.15, 0.14, 0.72), INK)
-	for x: float in [-0.75, 0.75]:
-		for z: float in [-0.73, 0.73]:
-			Parts.cylinder(wagon, Vector3(x, 0.24, z), 0.24, 0.18, INK, 12).rotation.z = PI / 2
-	if number < 0:
-		return wagon
-	for z: float in [-0.58, 0.42]:
-		Parts.block(wagon, Vector3(-0.14, 0.80, z), Vector3(0.97, 0.64, 0.69), COLORS[number])
-		Parts.block(wagon, Vector3(-0.14, 1.14, z), Vector3(0.31, 0.07, 0.12), IVORY)
-	return wagon
 
 
 static func refuse_bin(bay: Node3D, index: int) -> Node3D:

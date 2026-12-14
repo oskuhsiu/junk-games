@@ -25,7 +25,7 @@ func _run() -> void:
 	game.hud.preferences_applied.emit(preferences)
 	for vehicle: String in ["city_bus", "mobile_crane", "flatbed_tow"]:
 		game._cycle_vehicle(RacingGame.VEHICLE_IDS.find(vehicle) - game.vehicle_index)
-		if game.free_drive:
+		if game.track is City:
 			_tap(game.hud._drive_button)
 		else:
 			_tap(game.hud._free_drive_button)

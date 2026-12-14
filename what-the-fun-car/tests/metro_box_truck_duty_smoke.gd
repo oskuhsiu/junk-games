@@ -2,9 +2,8 @@ extends SceneTree
 
 const BoxTruck = preload("res://scripts/metro_box_truck_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
-const Haul = preload("res://scripts/haul_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RECORD := "dispatch/metro_city/box_truck/" + BoxTruck.CALL[0]
 
 var game: RacingGame
@@ -33,16 +32,14 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("box_truck"):
 		_tap(hud._vehicle)
-	_check(game.duty is Haul and hud._vehicle.text == "Box Truck" and hud._event.text == "Dock Manifest",
-		"The Box Truck keeps its original Dock assignment")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == BoxTruck.CALL[1], "Garage offers " + BoxTruck.CALL[1])
+	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as BoxTruck
-	if not _check(city != null and duty != null and hud._course.text == "Metro City" and hud._event.text == BoxTruck.CALL[1]
-		and hud._drive_button.text.begins_with("TAKE JOB"), "Touch Event offers the separate City exhibition job"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	_check(_load_ready() and _sites_off_road(), "The job opens at Harborfront and marks four freight bays outside road lanes")
 	_check(hud._duty_progress.get_line_count() == 1, "Delivery count and cargo rating fit together above the clock")
@@ -107,11 +104,9 @@ func _run() -> void:
 		"Traditional Chinese HUD and road signs identify the shipment")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
-	hud._event.grab_focus()
-	_press(KEY_LEFT)
-	_check(game.duty is Haul and not game.track is City, "Keyboard Event selection returns to the original Dock assignment")
-	_tap(hud._free_drive_button)
-	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
+	_tap(hud._drive_button)
 	await _frames(15)
 	duty = game.duty as BoxTruck
 	city = game.track as City
@@ -291,8 +286,7 @@ func _drive(waypoints: Array, check_moving := false, reverse := false) -> bool:
 		var speed := car.speed_kph / 3.6
 		var requested := 3.2 if reverse else (7.4 if remaining > 12.0 else 2.6)
 		braking = braking or remaining <= 0.38
-		for action in RacingGame.DRIVE_ACTIONS:
-			Input.action_release(action)
+		Driver.release()
 		Input.action_press("steer_right", maxf(steering, 0.0))
 		Input.action_press("steer_left", maxf(-steering, 0.0))
 		if braking:
@@ -309,8 +303,7 @@ func _drive(waypoints: Array, check_moving := false, reverse := false) -> bool:
 		if braking and car.grounded and car.speed_kph < 0.25:
 			parked = point.distance_to(path[-1]) < 1.0 and not check_moving
 			break
-	for action in RacingGame.DRIVE_ACTIONS:
-		Input.action_release(action)
+	Driver.release()
 	return parked
 
 

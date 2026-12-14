@@ -674,7 +674,7 @@ func _verify_gameplay() -> bool:
 	prefs.values[&"hud_size"] = 1
 	hud.preferences_applied.emit(prefs)
 	_check(_navigation_hidden(), "GPS is hidden in the starting Garage")
-	hud._free_drive_button.pressed.emit()
+	hud.open_free_drive_maps()
 	hud._destination_buttons[DrivingHud.Destination.METRO_CITY].pressed.emit()
 	await _frames(3)
 	var city := game.track as City
@@ -687,7 +687,15 @@ func _verify_gameplay() -> bool:
 	var chevrons := guidance.get_node("RouteChevrons") as MultiMeshInstance3D
 	var marker := guidance.get_node("DestinationMarker") as Node3D
 	_check(city.route_assist_enabled and hud._metro_gps_button.text == _shortcut("GPS ON", "N") and hud._metro_mode_button.text == _shortcut("DEST", "L"), "Metro City starts with Route Assist ON and both shortcuts")
-	_check(hud._metro_nav_panel.is_visible_in_tree() and hud._metro_gps_button.is_visible_in_tree() and hud._metro_mode_button.is_visible_in_tree(), "Starting GPS banner and both utility buttons are visible")
+	_check(_no_destination(city), "Free driving starts with destination controls and no guidance")
+	game.car.damage = RacingGame.REPAIR_NAVIGATION_DAMAGE
+	_press_key(KEY_J)
+	_check(city.repair_navigation_active and marker.visible and hud._metro_nav_panel.visible, "Repair GPS works without a landmark")
+	_press_key(KEY_J)
+	_check(_no_destination(city), "Cancelling repair GPS returns to free driving without a destination")
+	game.car.damage = 0.0
+	_tap(hud._metro_mode_button)
+	_check(hud._metro_nav_panel.is_visible_in_tree(), "Tapping DEST starts landmark guidance")
 	_check(hud._metro_target_label.text == LANDMARK_NAMES[0] and hud._metro_turn_icon.texture == hud._metro_turn_icons["left"] and hud._metro_turn_text.text.begins_with("TURN LEFT") and hud._metro_turn_text.text.ends_with(" m"), "Banner shows the initial maneuver, metres and landmark")
 	_check(hud._map.nav_path.size() > 1 and hud._map.poi_markers.size() == 8 and hud._map.nav_color == city.nav_color, "Minimap shows the route and eight landmark markers")
 	_check(chevrons.is_visible_in_tree() and chevrons.multimesh.visible_instance_count > 0 and chevrons.multimesh.instance_count == 36 and guidance.find_children("*", "MultiMeshInstance3D", true, false).size() == 1, "Road uses one visible chevron batch with capacity 36")
@@ -705,15 +713,15 @@ func _verify_gameplay() -> bool:
 	_check(not city.route_assist_enabled, "Touch GPS switch disables guidance")
 	_tap(hud._metro_gps_button)
 	_check(city.route_assist_enabled, "Touch GPS switch restores guidance")
-	for i in range(1, LANDMARK_NAMES.size() + 1):
+	for index in range(1, LANDMARK_NAMES.size()):
 		var previous: PackedVector2Array = city.active_route.polyline
-		if i == 1:
-			_tap(hud._metro_mode_button)
-		else:
-			_press_key(KEY_L)
-		var index := i % LANDMARK_NAMES.size()
+		_press_key(KEY_L)
 		_check(city.free_landmark_index == index and city.nav_target_name == LANDMARK_NAMES[index] and hud._metro_target_label.text == LANDMARK_NAMES[index], "Destination control selects " + LANDMARK_NAMES[index])
 		_check(city.active_route.valid and city.active_route.polyline != previous and hud._map.nav_path[-1] == city.active_route.polyline[-1], "Destination control recalculates immediately for " + LANDMARK_NAMES[index])
+	_press_key(KEY_L)
+	_check(_no_destination(city), "Cycling past the last landmark clears guidance")
+	_press_key(KEY_L)
+	_check(city.nav_target_name == LANDMARK_NAMES[0], "L starts again at the first landmark")
 	await _verify_motion(city)
 	await _verify_pause_and_restart(city)
 	return await _verify_other_modes(city)
@@ -840,8 +848,8 @@ func _verify_pause_and_restart(city: City) -> void:
 	_press_key(KEY_N)
 	city.set_activity_destination(Vector2(-60, 760), "Service target", Color.SEA_GREEN)
 	_press_key(KEY_R)
-	_check(city.route_assist_enabled and city.free_landmark_index == 0 and city.nav_target_name == LANDMARK_NAMES[0] and not city.nav_arrived and city.guidance._phase == 0.0, "Restart resets GPS, waypoint, arrival and animation state")
-	_check(hud._metro_mode_button.text == _shortcut("DEST", "L") and hud._map.nav_path.size() > 1 and hud._metro_nav_panel.visible and city.guidance.get_node("RouteChevrons").visible, "Restart rebuilds all guidance layers at the spawn")
+	_check(city.route_assist_enabled and not city.nav_arrived and city.guidance._phase == 0.0, "Restart resets GPS, arrival and animation state")
+	_check(_no_destination(city), "Restart clears activity and previously selected landmark guidance")
 
 
 func _verify_activity_destination(city: City, bus: bool) -> void:
@@ -1104,7 +1112,7 @@ func _verify_taxi_gameplay(city: City) -> bool:
 	if not completed:
 		return false
 	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
+	hud.selection_requested.emit()
 	var lens := (game.car._fleet_bodywork as ArcadeCar.VEHICLE_BODYWORK).taxi_sign_lens
 	_check(hud._overlay_kind == "start" and _navigation_hidden() and hud._metro_service_status.is_empty() and not taxi_root.is_visible_in_tree() \
 		and service.active_fare == null and service.hailers.size() == 5 and lens.albedo_color == Color("ffe4a0"), "Returning to Garage while occupied clears Taxi Service and restores the Vacant roof sign")
@@ -1269,7 +1277,7 @@ func _drive_taxi_to_pickup(city: City, hailer: TaxiService.TaxiHailer, honk := f
 func _verify_other_modes(city: City) -> bool:
 	var hud := game.hud
 	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
+	hud.selection_requested.emit()
 	_check(hud._overlay_kind == "start" and _navigation_hidden() and not city.guidance.get_node("RouteChevrons").visible, "Returning to Garage clears Metro navigation")
 	hud.vehicle_previous_requested.emit()
 	_check(game.vehicle_index == 33 and _garage_metro_navigation_cleared(city), "Selecting Metro Bus in the Garage keeps service guidance inactive")
@@ -1281,21 +1289,20 @@ func _verify_other_modes(city: City) -> bool:
 		Input.action_release("brake")
 		return false
 	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
+	hud.selection_requested.emit()
 	_check(_garage_metro_navigation_cleared(city), "Returning from Bus Service clears the route, stop highlights and all Metro controls in the Garage")
 	hud.vehicle_requested.emit()
 	hud._drive_button.pressed.emit()
-	_check(game.vehicle_index == 0 and city.active_service_mode == "free" and city.nav_target_pos == Roads.landmarks()[0].pos \
-		and not city.nav_bus_only and hud._metro_service_status.is_empty() and not hud._metro_fare_pop.visible \
-		and hud._map.poi_markers.all(func(marker: Dictionary) -> bool: return marker.kind in ["destination", "landmark"]), "Switching from a bus to the pickup only restores landmark guidance")
+	_check(game.vehicle_index == 0 and city.active_service_mode == "free" and _no_destination(city) \
+		and not city.nav_bus_only and hud._metro_service_status.is_empty() and not hud._metro_fare_pop.visible, "Switching from a bus to the pickup clears all guidance")
 	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
+	hud.selection_requested.emit()
 	hud.vehicle_previous_requested.emit()
 	hud._drive_button.pressed.emit()
 	_check(city.active_service_mode == "bus" and city.bus_service.active_route().code == "M1" and hud._metro_service_fare.text == "$0" \
 		and city.guidance._bus_visuals.midtown_plaza.highlight.visible, "Selecting Metro Bus again starts fresh bus service")
 	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
+	hud.selection_requested.emit()
 	hud.vehicle_previous_requested.emit()
 	hud._drive_button.pressed.emit()
 	await _verify_activity_destination(city, false)
@@ -1319,7 +1326,7 @@ func _verify_other_modes(city: City) -> bool:
 	if not _check(city != null and city.active_service_mode == "bus" and hud._metro_service_fare.text == "$0", "Changing back to Metro City starts fresh City Bus service"):
 		return false
 	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
+	hud.selection_requested.emit()
 	_check(_garage_metro_navigation_cleared(city), "Returning City Bus to Garage removes ground and minimap guidance before flight")
 	hud._fly_button.pressed.emit()
 	hud._vehicle_flight_button.pressed.emit()
@@ -1328,20 +1335,12 @@ func _verify_other_modes(city: City) -> bool:
 	_check(world != null and world.for_flight and world.guidance == null and world.bus_service == null and world.active_service_mode == "free" and _navigation_hidden(), "Metro City Flight keeps transit state, queue actors and navigation inactive even with a bus")
 	_press_key(KEY_P)
 	hud.flight_garage_requested.emit()
-	hud.course_requested.emit()
+	hud.open_free_drive_maps()
 	hud._destination_buttons[DrivingHud.Destination.PORT_ALDER].pressed.emit()
 	await _frames(2)
 	_press_key(KEY_N)
 	_press_key(KEY_L)
 	_check(game.running and game.free_drive and hud.selected_free_drive_map == DrivingHud.Destination.PORT_ALDER and _navigation_hidden(), "Port Alder Free Drive has no Metro controls, path or shortcuts")
-	_press_key(KEY_P)
-	hud._pause_garage.pressed.emit()
-	hud._events_button.pressed.emit()
-	hud._drive_button.pressed.emit()
-	await _frames(2)
-	_press_key(KEY_N)
-	_press_key(KEY_L)
-	_check(game.running and not game.free_drive and not hud._map.open_area and _navigation_hidden(), "Events racing has no Metro navigation state")
 	return true
 
 
@@ -1372,6 +1371,14 @@ func _verify_city_bus_driving(city: City) -> bool:
 		return false
 	Input.action_release("brake")
 	return true
+
+
+func _no_destination(city: City) -> bool:
+	var hud := game.hud
+	return city.nav_target_name.is_empty() and city.active_route.is_empty() and not hud._metro_navigation.has_target \
+		and hud._metro_mode_button.is_visible_in_tree() and hud._metro_gps_button.is_visible_in_tree() \
+		and not hud._metro_nav_panel.visible and hud._map.nav_path.is_empty() and hud._map.poi_markers.is_empty() \
+		and not city.guidance.get_node("RouteChevrons").visible and not city.guidance.get_node("DestinationMarker").visible
 
 
 func _navigation_hidden() -> bool:

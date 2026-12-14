@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Driver = preload("res://tools/road_input.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Tow = preload("res://scripts/metro_tow_duty.gd")
 
@@ -27,15 +28,14 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("flatbed_tow"):
 		_tap(hud._vehicle)
-	_check(hud._vehicle.text == "Flatbed Tow" and hud._event.text == "Roadside Recovery", "Garage offers the existing Flatbed call")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Tow.CALL[1], "Garage offers " + Tow.CALL[1])
+	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Tow
-	if not _check(city != null and duty != null and not game.free_drive and hud._course.text == "Metro City"
-		and hud._event.text == Tow.CALL[1] and hud._drive_button.text.begins_with("TAKE JOB"), "Garage Event picker offers the City call"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	var coupe := duty._items[0]
 	var roadside := coupe.global_transform
@@ -121,10 +121,9 @@ func _run() -> void:
 		and game.lap_time < 1.0 and game.car.damage == 0.0 and _navigation_matches("Disabled coupe", pickup), "Retry resets coupe, bay, truck, clock and guidance")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
-	_tap(hud._event, 0.10)
-	_check(not game.track is City and not game.duty is Tow and hud._event.text == "Roadside Recovery", "Change Event returns to the two distinct Flatbed calls")
-	_tap(hud._free_drive_button)
-	_tap(hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
+	_tap(hud._drive_button)
 	await _frames(15)
 	duty = game.duty as Tow
 	city = game.track as City
@@ -158,7 +157,7 @@ func _drive(points: PackedVector2Array, reverse := false, check_moving := false)
 		var car := game.car
 		var forward := Vector2(-car.global_basis.z.x, -car.global_basis.z.z)
 		var steering := clampf((forward * direction).angle_to(point.direction_to(aim)) * direction * 3.1, -1.0, 1.0)
-		_clear_inputs()
+		Driver.release()
 		if absf(steering) > 0.001:
 			Input.action_press("steer_right" if steering > 0.0 else "steer_left", absf(steering))
 		braking = braking or remaining <= 0.55
@@ -177,10 +176,10 @@ func _drive(points: PackedVector2Array, reverse := false, check_moving := false)
 			_check(duty._phase.is_empty() and duty._load == 0 and duty.detail == "Stop before operating the winch", "Moving truck near the aligned pickup cannot winch")
 			check_moving = false
 		if braking and car.grounded and car.speed_kph < 0.25:
-			_clear_inputs()
+			Driver.release()
 			await _frames(6)
 			return not collision and not check_moving
-	_clear_inputs()
+	Driver.release()
 	return false
 
 
@@ -188,21 +187,15 @@ func _point() -> Vector2:
 	return Vector2(game.car.global_position.x, game.car.global_position.z)
 
 
-func _clear_inputs() -> void:
-	for action in RacingGame.DRIVE_ACTIONS:
-		Input.action_release(action)
-
-
 func _frames(count: int) -> void:
 	for frame in count:
 		await process_frame
 
 
-func _tap(button: Button, relative_x := 0.5) -> void:
-	var rect := button.get_global_rect()
+func _tap(button: Button) -> void:
 	for pressed: bool in [true, false]:
 		var event := InputEventScreenTouch.new()
-		event.position = rect.position + rect.size * Vector2(relative_x, 0.5)
+		event.position = button.get_global_rect().get_center()
 		event.pressed = pressed
 		root.push_input(event, true)
 

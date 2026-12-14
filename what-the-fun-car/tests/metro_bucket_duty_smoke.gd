@@ -1,10 +1,9 @@
 extends SceneTree
 
 const BucketDuty = preload("res://scripts/metro_bucket_duty.gd")
-const CivicDuty = preload("res://scripts/civic_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RECORD := "dispatch/metro_city/bucket_truck/" + BucketDuty.CALL[0]
 
 var game: RacingGame
@@ -31,16 +30,14 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("bucket_truck"):
 		_tap(hud._vehicle)
-	_check(game.duty is CivicDuty and not game.duty is BucketDuty and hud._event.text == "Light the Night Road",
-		"The original Bucket Truck shift is still the default")
-	_click(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == BucketDuty.CALL[1], "Garage offers " + BucketDuty.CALL[1])
+	_tap(hud._metro_duty_button)
 	duty = game.duty as BucketDuty
 	city = game.track as City
-	if not _check(city != null and duty != null and hud._course.text == "Metro City" and hud._event.text == BucketDuty.CALL[1]
-		and hud._drive_button.text.begins_with("TAKE JOB"), "The Garage Event control offers the City shift"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	var spawn := game.car.global_position
 	var stowed_height := game.car.work_tip_world().y
@@ -151,10 +148,13 @@ func _run() -> void:
 	_check(hud._metro_target_label.text == "舊城街口" and hud._work_button.text.begins_with("展開高空斗")
 		and hud._duty_progress.text.contains("高度失誤"), "The City location, work action and metric localize together")
 	hud.pause_requested.emit()
-	hud.selection_requested.emit()
-	_tap(hud._event)
+	_tap(hud._pause_garage)
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
+	hud.open_free_drive_maps()
+	_click(hud._destination_buttons[DrivingHud.Destination.PORT_ALDER])
 	await _frames(2)
-	_check(not game.track is City and game.camera.environment == null and game._sun.light_energy > 0.70, "Leaving the City shift restores the course environment")
+	_check(not game.track is City and game.camera.environment == null and game._sun.light_energy > 0.70, "Driving in Port Alder after the City shift restores daylight")
 	await _finish()
 
 

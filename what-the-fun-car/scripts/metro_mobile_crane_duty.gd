@@ -9,14 +9,16 @@ const FACING := Basis(Vector3.UP, -PI * 0.5)
 const PARK_CENTER := Vector2(-39.0, -368.35)
 const PARK_SIZE := Vector2(7.8, 3.6)
 const PARK_OUTLINE := Rect2(PARK_CENTER - PARK_SIZE * 0.5, PARK_SIZE)
-const PARK_STOP_SIZE := Vector2(1.20, 0.56)
+const PARK_STOP_SIZE := Vector2(4.8, 2.4)
 const PARK_STOP := Rect2(PARK_CENTER - PARK_STOP_SIZE * 0.5, PARK_STOP_SIZE)
-const PARK_SPEED := 0.278
-const PARK_ALIGNMENT := cos(deg_to_rad(14.0))
+const PARK_SPEED_KPH := 2.5
+const PARK_ALIGNMENT := cos(deg_to_rad(40.0))
 const SLOT_SIZE := Vector2(1.78, 1.74)
 const UNIT_SIZE := Vector2(0.86, 0.66)
 const LIFT_EYE := 1.11
 const SLEW_SPEED := 0.90
+const EXTENSION_SPEED := 4.0
+const ALIGN_RADIUS := 0.85
 const LEG_TRAVEL_SECONDS := 0.55
 const BASE := Vector2(-37.46, -370.32)
 const STAGING := Vector2(-39.30, -371.04)
@@ -33,8 +35,9 @@ enum Phase { PARK, DEPLOY, LIFT, STOW }
 
 var _phase := Phase.PARK
 var _legs := 0.0
-var _angle := 0.0
-var _carried := -1
+var _stowed_hook: Vector3
+var _last_hook: Vector3
+var _carrying := false
 var _fault := ""
 var _parking: Node3D
 var _base: Node3D
@@ -135,7 +138,10 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		Phase.DEPLOY, Phase.STOW:
 			var deploying := _phase == Phase.DEPLOY
 			_legs = move_toward(_legs, 1.0 if deploying else 0.0, delta / LEG_TRAVEL_SECONDS)
-			car.set_work_pose(_legs, _angle * _legs)
+			if deploying or _legs == 0.0:
+				car.set_work_pose(_legs)
+			else:
+				car.reach_with_crane(_stowed_hook.lerp(_last_hook, _legs), _legs)
 			if deploying and _legs == 1.0:
 				_phase = Phase.LIFT
 				_show_pickup(0)
@@ -145,27 +151,37 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		Phase.LIFT:
 			if work_done == _units.size():
 				return
+			var pivot := car.crane_pivot_world()
+			var arm := _planar(car.work_tip_world() - pivot)
+			var target := _planar(target_position - pivot)
+			var remaining := target.angle_to(arm)
 			var swing := brake_input - throttle_input
 			if not is_zero_approx(swing):
-				_angle = wrapf(_angle + SLEW_SPEED * swing * delta, -PI, PI)
-				car.set_work_pose(1.0, _angle)
+				_fault = ""
+				var step := SLEW_SPEED * swing * delta
+				arm = arm.rotated(-remaining if absf(remaining) <= absf(step) else -step)
+			var reach := move_toward(arm.length(), target.length(), delta * EXTENSION_SPEED)
+			var point := _planar(pivot) + arm.normalized() * reach
+			car.reach_with_crane(_world_point(point, 3.0), 1.0)
 			var tip := car.work_tip_world()
-			if _carried >= 0:
-				_units[_carried].global_position = tip - Vector3.UP * LIFT_EYE
-			if not _fault.is_empty():
+			if _carrying:
+				_units[work_done].global_position = tip - Vector3.UP * LIFT_EYE
+			if _aligned(tip):
+				detail = "Drop aligned" if _carrying else "Hook aligned"
+			elif not _fault.is_empty():
 				detail = _fault
-			elif _carried < 0 and _pickup_at(tip) >= 0:
-				detail = "Hook aligned"
-			elif _carried >= 0 and _drop_fault(_carried, tip).is_empty():
-				detail = "Drop aligned"
 			else:
-				detail = "Gas / Brake to swing"
+				detail = "Brake to swing" if remaining > 0.0 else "Gas to swing"
+
+
+func _aligned(tip: Vector3) -> bool:
+	return _planar(tip).distance_to(_planar(target_position)) <= ALIGN_RADIUS and tip.y >= target_position.y + LIFT_EYE
 
 
 func _parking_issue(car: ArcadeCar) -> String:
-	if not car.grounded or car.linear_velocity.length_squared() > PARK_SPEED * PARK_SPEED:
+	if not car.grounded or car.linear_velocity.length() * 3.6 > PARK_SPEED_KPH:
 		return "Stop before setting the legs"
-	if not PARK_OUTLINE.encloses(car.road_footprint()) or car.global_basis.z.dot(FACING.z) < PARK_ALIGNMENT:
+	if not PARK_OUTLINE.has_point(_planar(car.global_position)) or car.global_basis.z.dot(FACING.z) < PARK_ALIGNMENT:
 		return "Center the crane on the arrow"
 	if not PARK_STOP.has_point(_planar(car.global_position)):
 		return "Move closer to the center mark"
@@ -180,67 +196,45 @@ func operate(car: ArcadeCar) -> void:
 				return
 			park_lock = true
 			_phase = Phase.DEPLOY
-			_angle = 1.15
+			_stowed_hook = car.work_tip_world()
 			objective = "Setting the legs"
 			action_label = ""
 			play_tool("set_legs", 114, 166, LEG_TRAVEL_SECONDS, 0.19)
 		Phase.LIFT:
 			if work_done == _units.size():
 				_phase = Phase.STOW
+				_last_hook = car.work_tip_world()
 				objective = "Stowing the legs"
 				action_label = ""
 				play_tool("stow_legs", 166, 114, LEG_TRAVEL_SECONDS, 0.19)
-			elif _carried < 0:
-				_hook(car.work_tip_world())
-			else:
+			elif _carrying:
 				_drop(car.work_tip_world())
-
-
-func _pickup_at(tip: Vector3) -> int:
-	for index in range(work_done, _units.size()):
-		var point := _units[index].global_position
-		var hook_area := Rect2(_planar(point) - UNIT_SIZE * 0.5, UNIT_SIZE)
-		if hook_area.grow(0.18).has_point(_planar(tip)) and tip.y >= point.y + LIFT_EYE:
-			return index
-	return -1
+			elif _aligned(car.work_tip_world()):
+				_hook(car.work_tip_world())
 
 
 func _hook(tip: Vector3) -> void:
-	var index := _pickup_at(tip)
-	if index < 0:
-		return
-	_carried = index
-	_units[index].global_position = tip - Vector3.UP * LIFT_EYE
+	_carrying = true
+	_units[work_done].global_position = tip - Vector3.UP * LIFT_EYE
 	_fault = ""
-	detail = "Gas / Brake to swing"
-	if _unit_kinds[index] == 0:
+	detail = ""
+	if _unit_kinds[work_done] == 0:
 		_set_city_target(_recycling, RECYCLING_NAME, "Lower the old unit on the recycling pad", "LOWER UNIT")
 	else:
 		_set_city_target(_base, BASE_NAME, "Lower the replacement on the base", "LOWER UNIT")
 	play_tool("hook_latch", 760, 142, 0.19, 0.47)
 
 
-func _drop_fault(index: int, tip: Vector3) -> String:
-	var point := _planar(tip)
-	var footprint := Rect2(point - UNIT_SIZE * 0.5, UNIT_SIZE)
-	var old_unit: bool = _unit_kinds[index] == 0
-	var slot := _recycling_point if old_unit else _base_point
-	var outline := Rect2(slot - SLOT_SIZE * 0.5, SLOT_SIZE)
-	if PASSENGER_LANE.intersects(footprint):
-		return "Passenger drop-off lane is open"
-	if not old_unit and _unit_kinds.size() == 2 and work_done == 0 and outline.intersects(footprint):
-		return "Old unit still on the base"
-	return "" if outline.encloses(footprint) else "Outside the drop outline"
-
-
 func _drop(tip: Vector3) -> void:
-	var index := _carried
-	_carried = -1
-	_fault = _drop_fault(index, tip)
+	_carrying = false
+	var footprint := Rect2(_planar(tip) - UNIT_SIZE * 0.5, UNIT_SIZE)
+	if PASSENGER_LANE.intersects(footprint):
+		_fault = "Passenger drop-off lane is open"
+	elif not _aligned(tip):
+		_fault = "Outside the drop outline"
 	if _fault.is_empty():
-		var old_unit: bool = _unit_kinds[index] == 0
-		var slot := _recycling_point if old_unit else _base_point
-		_units[index].global_position = _world_point(slot, APRON_HEIGHT + (0.08 if old_unit else 0.24))
+		var old_unit: bool = _unit_kinds[work_done] == 0
+		_units[work_done].global_position = target_position + Vector3.UP * (0.08 if old_unit else 0.24)
 		work_done += 1
 		stage += 1
 		play_tool("unit_landing", 146, 46, 0.32, 0.40)
@@ -251,7 +245,7 @@ func _drop(tip: Vector3) -> void:
 			_show_pickup(work_done)
 		return
 	quality += 1.0
-	_units[index].global_position = _resting[_unit_kinds[index]]
+	_units[work_done].global_position = _resting[_unit_kinds[work_done]]
 	_show_pickup(work_done)
 	detail = _fault
 	play_tool("missed_lift", 212, 86, 0.24, 0.25)
@@ -266,6 +260,9 @@ func _show_pickup(index: int) -> void:
 
 func _set_city_target(marker: Node3D, label: String, instruction: String, action: String) -> void:
 	set_target(marker, instruction, action)
+	for sign: Label3D in _signs:
+		sign.no_depth_test = sign.get_parent() == marker
+		sign.visible = sign.get_parent() == self or sign.get_parent() == marker
 	var other: Array[Dictionary] = []
 	for point: Vector2 in [_base_point, _recycling_point]:
 		if point != _planar(target_position):

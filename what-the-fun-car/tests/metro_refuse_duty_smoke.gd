@@ -2,9 +2,8 @@ extends SceneTree
 
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const Haul = preload("res://scripts/haul_duty.gd")
 const Refuse = preload("res://scripts/metro_refuse_duty.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RECORD := "dispatch/metro_city/refuse_truck/" + Refuse.CALL[0]
 
 var game: RacingGame
@@ -31,15 +30,14 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("refuse_truck"):
 		_tap(hud._vehicle)
-	_check(game.duty is Haul and not game.duty is Refuse and hud._event.text == "Alley Collection", "Garage preserves the original Refuse Truck duty")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Refuse.CALL[1], "Garage offers " + Refuse.CALL[1])
+	_tap(hud._metro_duty_button)
 	duty = game.duty as Refuse
 	city = game.track as City
-	if not _check(duty != null and city != null and hud._event.text == Refuse.CALL[1] and hud._course.text == "Metro City"
-		and hud._drive_button.text.begins_with("TAKE JOB"), "Garage Event offers the night market job"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	await _check_shift()
 	await _finish()
@@ -166,7 +164,6 @@ func _drive_to(index: int, waypoints: Array = [], reverse := false, check_moving
 		var target_speed := 4.5 if remaining > 4.0 else 1.6
 		stopping = stopping or remaining <= 0.48
 		Driver.release()
-		Input.action_release("reverse")
 		Input.action_press("steer_right", maxf(steering, 0.0))
 		Input.action_press("steer_left", maxf(-steering, 0.0))
 		if stopping or speed > target_speed + 0.25:
@@ -181,14 +178,12 @@ func _drive_to(index: int, waypoints: Array = [], reverse := false, check_moving
 			check_moving = false
 		if stopping and car.grounded and car.speed_kph < 0.25:
 			Driver.release()
-			Input.action_release("reverse")
 			await _frames(6)
 			var local := bay.to_local(car.global_position)
 			var heading := car.global_basis.z.dot(bay.global_basis.z)
 			print("Stop %d: local %s, heading %.3f, collision %s" % [index + 1, local, heading, collided])
 			return not collided and not check_moving and absf(local.x) < 1.0 and absf(local.z) < 1.75 and heading > 0.94
 	Driver.release()
-	Input.action_release("reverse")
 	print("Stop %d: stalled at %s" % [index + 1, _point()])
 	return false
 
@@ -254,7 +249,6 @@ func _check(condition: bool, label: String) -> bool:
 
 func _finish() -> void:
 	Driver.release()
-	Input.action_release("reverse")
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(120)

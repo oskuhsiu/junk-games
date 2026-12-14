@@ -3,7 +3,7 @@ extends SceneTree
 const City = preload("res://scripts/metro_city.gd")
 const Excavation = preload("res://scripts/metro_excavator_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 
 var game: RacingGame
 var city: City
@@ -29,21 +29,15 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("excavator"):
 		_tap(hud._vehicle)
-	_check(hud._event.text == "Drain Clearance", "Selecting Excavator still offers Drain Clearance first")
-	_tap(hud._event)
-	_check(hud._event.text == "Drain & Deliver", "The existing Drain & Deliver call is still next")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Excavation.CALL[1], "Garage offers " + Excavation.CALL[1])
+	_check(hud._metro_duty_button.get_minimum_size().x <= hud._metro_duty_button.size.x, "The City call title fits the Garage button")
+	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Excavation
-	if not _check(city != null and duty != null and hud._course.text == "Metro City"
-		and hud._event.text == Excavation.CALL[1] and hud._drive_button.text.begins_with("TAKE JOB"), "Garage Event offers a separate Metro City excavator call"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	var event_font := hud._event.get_theme_font("font")
-	var title_width := event_font.get_string_size(hud._event.text, HORIZONTAL_ALIGNMENT_CENTER, -1, hud._event.get_theme_font_size("font_size")).x
-	var left_arrow := hud._event.get_child(0) as Label
-	_check(title_width < hud._event.size.x - 2.0 * left_arrow.get_rect().end.x, "The City call title fits between the Event arrows")
-	_tap(hud._drive_button)
 	await _frames(25)
 	var spawn := game.car.global_position
 	var stowed_arm := _arm_pose()

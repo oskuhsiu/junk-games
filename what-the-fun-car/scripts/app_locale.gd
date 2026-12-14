@@ -19,38 +19,18 @@ const METRO_STOP_ZH := {
 }
 
 const EXACT_ZH := {
-	"POSTCARD RALLY": "明信片拉力賽",
 	"WHAT THE": "這是什麼",
 	"FUN CAR": "好玩小車",
-	"COURSE": "賽道",
 	"CAR": "車輛",
-	"EVENT": "賽事",
 	"ROUTE": "路線",
 	"MAP": "地圖",
 	"DRIVE  ››": "出發  ››",
-	"RACE  ››": "開賽  ››",
-	"EXPLORE  ››": "探索  ››",
-	"ROOM  ››": "對戰房  ››",
-	"TEST DRIVE  ››": "試駕  ››",
-	"TAKE CALL  ››": "出勤  ››",
-	"TAKE JOB  ››": "接單  ››",
-	"Dispatch Shift": "隨機勤務",
 	"METRO DUTY": "都會勤務",
-	"COAST DUTY": "海岸勤務",
-	"Stay on duty as new work orders come in.": "完成一單後，繼續接收新的勤務。",
 	"SHIFT": "值勤",
-	"START SHIFT  ››": "開始值勤  ››",
 	"Waiting for dispatch": "等候派單",
 	"Completed jobs": "已完成勤務",
 	"NEW WORK ORDER": "新勤務已派發",
-	"Pull the cart train inside %s": "將整列行李拖車開進%s",
-	"Gate crew accepting baggage": "登機門正在接收行李",
-	"Gate 4": "4 號登機門",
-	"Gate 5": "5 號登機門",
-	"Gate 6": "6 號登機門",
-	"Gate 7": "7 號登機門",
 	"FREE DRIVE": "自由駕駛",
-	"EVENTS": "賽事模式",
 	"ALDER VALE RAILWAY": "阿爾德谷鐵路",
 	"Alder Vale Railway": "阿爾德谷鐵路",
 	"ORCHARD LANE": "果園巷",
@@ -133,19 +113,10 @@ const EXACT_ZH := {
 	"CALIBRATE": "校正",
 	"PAINT": "塗裝",
 	"BODY KIT": "外觀套件",
-	"CHANGE EVENT": "切換賽事",
 	"CHANGE MAP": "切換地圖",
 	"CENTRE CONTROLS": "校正操控",
 	"FINISH": "完賽",
 	"RETRY": "再試一次",
-	"REMATCH": "再戰一局",
-	"NEXT STAGE": "下一賽段",
-	"START CUP": "開始盃賽",
-	"START CUP OVER": "重開盃賽",
-	"START LESSON": "開始駕訓",
-	"REPLAY BEST LAP": "重播最佳單圈",
-	"REPLAY UNAVAILABLE": "尚無重播",
-	"PLAY": "播放",
 	"PAUSE": "暫停",
 	"RESULT": "成績",
 	"TIME UP": "時間到",
@@ -225,28 +196,8 @@ const EXACT_ZH := {
 	"WINCH": "啟動絞盤",
 	"UNLOAD": "卸車",
 	"SHIFT COMPLETE": "勤務完成",
-	"COAST & CANYON CUP": "海岸峽谷盃",
-	"CUP TOTAL": "盃賽總計",
-	"STAGE 1": "第 1 賽段",
-	"STAGE 2": "第 2 賽段",
-	"HOT SEAT": "雙人輪流",
-	"PASS IT": "換手駕駛",
-	"PLAYER A": "玩家 A",
-	"PLAYER B": "玩家 B",
-	"RETRY A": "重跑玩家 A",
-	"START PLAYER B": "換玩家 B 出發",
-	"TIE": "平手",
-	"A WINS": "玩家 A 獲勝",
-	"B WINS": "玩家 B 獲勝",
-	"LESSON COMPLETE": "駕訓完成",
-	"PRACTISE AGAIN": "再次練習",
-	"RETRY STEP": "重試此步驟",
 	"FIRST": "緊急",
-	"RESPONSE": "出勤",
 	"FLEET": "車隊",
-	"DISPATCH": "派遣",
-	"ROAD": "道路",
-	"TRIAL": "考驗",
 	"DRIFT!": "甩尾！",
 	"BRAKE": "煞車",
 	"GO": "油門",
@@ -268,26 +219,6 @@ const EXACT_ZH := {
 	"MIDTOWN REPAIR": "市中心維修站",
 	"WEST END REPAIR": "西區維修站",
 	"REPAIRED": "修復完成",
-	"TUNE   STOCK": "調校  原廠",
-	"TUNE   GRIP": "調校  抓地",
-	"STOCK TUNE": "原廠調校",
-	"GRIP TUNE": "抓地調校",
-	"ITEMS   ON": "道具  開啟",
-	"ITEMS   OFF": "道具  關閉",
-	"TAILWIND ACTIVE": "順風加速中",
-	"NO TAILWIND": "尚無順風",
-	"USE TAILWIND": "使用順風",
-	"USE TAILWIND  /  F": "使用順風 / F",
-	"PACE   CLUB": "難度  俱樂部",
-	"PACE   EXPERT": "難度  專家",
-	"GHOST  OFF": "影子車  關",
-	"GHOST   OFF": "影子車  關",
-	"GHOST  PREVIOUS": "影子車  上次",
-	"GHOST   PREVIOUS": "影子車  上次",
-	"GHOST  BEST": "影子車  最佳",
-	"GHOST   BEST": "影子車  最佳",
-	"GHOST  UNAVAILABLE": "無影子車紀錄",
-	"GHOST   UNAVAILABLE": "無影子車紀錄",
 	"TILT BACK TO CLIMB   ·   FORWARD TO DIVE   ·   LEAN TO TURN": "後仰爬升  ·  前傾俯衝  ·  側傾轉彎",
 	"W / S   CLIMB & DIVE     ·     A / D   TURN": "W / S 爬升俯衝  ·  A / D 轉彎",
 	"TILT TO STEER   ·   SLIDE GO UP FOR SPEED, DOWN TO REVERSE": "傾斜轉向  ·  上滑油門加速、下滑倒車",
@@ -297,10 +228,6 @@ const EXACT_ZH := {
 	"BOOST TAKE OFF": "加速起飛",
 	"DROP BOMB": "投彈",
 	"CANNON": "機砲",
-	"FELL OFF COURSE": "駛離賽道",
-	"MISSED THE GATE": "錯過檢查門",
-	"RAIL CROSSING  /  PREPARE TO STOP": "前方平交道  /  準備停車",
-	"TRAIN CROSSING  /  WAIT": "列車通過中  /  請稍候",
 	"CROSSING CLEAR": "平交道已淨空",
 	"Steering sensitivity": "轉向靈敏度",
 	"Steering dead zone": "轉向死區",
@@ -322,10 +249,6 @@ const EXACT_ZH := {
 	"Standard": "標準",
 	"Large": "大尺寸",
 	"Auto": "系統",
-	"Breakwater Bay": "防波堤海灣",
-	"BREAKWATER BAY": "防波堤海灣",
-	"Red Mesa": "紅岩台地",
-	"RED MESA": "紅岩台地",
 	"Port Alder": "阿爾德港",
 	"PORT ALDER": "阿爾德港",
 	"Copper Basin": "紅銅盆地",
@@ -440,43 +363,6 @@ const EXACT_ZH := {
 	"PIGEON": "鴿子",
 	"Eagle": "老鷹",
 	"EAGLE": "老鷹",
-	"Time Trial": "計時賽",
-	"Stamp Run": "集章挑戰",
-	"Dispatch Duty": "勤務派遣",
-	"Road Trial": "道路考驗",
-	"Reverse Time Trial": "逆向計時賽",
-	"3-Lap Time Trial": "三圈計時賽",
-	"Circuit Race": "巡迴賽",
-	"3-Lap Circuit Race": "三圈巡迴賽",
-	"Drift Challenge": "甩尾挑戰",
-	"Signal Practice": "號誌練習",
-	"Rail Crossing": "平交道考驗",
-	"Coastal Fog": "海岸濃霧",
-	"Coast & Canyon Cup": "海岸峽谷盃",
-	"Hot Seat": "雙人輪流",
-	"First Driving Lesson": "新手駕訓課",
-	"Local Race": "雙人連線賽",
-	"Postcard Editor": "明信片編輯器",
-	"Seeded Postcard": "序號明信片",
-	"Steer through all three stamp gates. +5 s per miss.": "穿過全部三個集章門，漏門加罰 5 秒。",
-	"One timed lap across three sectors.": "三個計時區段的一圈競速。",
-	"Stop at the flashing lights. Cross once the gates rise.": "閃燈時停車等候，遮斷桿升起後再通過。",
-	"Two circuits. One lap each.": "兩條賽道，各跑一圈。",
-	"One lap each. Pass the controls between turns.": "每人一圈，輪流交接操作。",
-	"Two desktop windows. One lap. Both drivers ready to start.": "雙視窗區域連線，一圈競速，雙方就緒後開賽。",
-	"Tap the brake into a turn. Score on the road for 45 seconds.": "入彎輕點煞車甩尾，限時 45 秒累積分數。",
-	"Cross the stop line on green, then park in the teal box across the junction.": "綠燈時通過停止線，再停進路口對面的青色格內。",
-	"Cross the stop line on green": "綠燈時通過停止線",
-	"Stop in the teal box": "停進青色方格內",
-	"Hold the iPad level with both hands.": "雙手將裝置保持水平。",
-	"Centre the steering.": "將方向回正置中。",
-	"Hold GO to reach 20 km/h.": "按住油門加速到 20 km/h。",
-	"Hold GO (W) to reach 20 km/h.": "按住油門（W）加速到 20 km/h。",
-	"Hold GO, then add BRAKE to stop.": "按住油門後再按煞車停下。",
-	"Hold GO (W), then add BRAKE (Space) to stop.": "按住油門（W），再按煞車（空白鍵）停下。",
-	"Release both pedals.": "放開油門與煞車。",
-	"Press GO again and steer through the gate.": "再次踩油門並轉向穿過閘門。",
-	"Press GO (W) again. Steer through the gate with A/D.": "再次按住油門（W），用 A/D 轉向穿過閘門。",
 	"Rally Pickup": "拉力皮卡",
 	"Comet GT": "彗星 GT",
 	"Patrol Car": "警車",
@@ -624,11 +510,6 @@ const EXACT_ZH := {
 	"FULL": "座位已滿",
 	"TILT TO LOOK   ·   POINTS SET YOUR ROUTE": "傾斜檢視風景  ·  按道岔切換路線",
 	"A / D   LOOK   ·   F   SWITCH POINTS": "A / D 轉頭看風景  ·  F 切換道岔",
-	"POSTCARD EDITOR": "明信片編輯器",
-	"SEEDED POSTCARD": "序號明信片",
-	"CLEAR": "清除",
-	"SAVE DRAFT": "儲存草稿",
-	"TEST LAP  ›": "試跑一圈  ›",
 	"LEFT": "左側",
 	"CENTRE": "中央",
 	"RIGHT": "右側",
@@ -638,16 +519,7 @@ const EXACT_ZH := {
 	"MUTE SIREN": "靜音警笛",
 	"PAINT PACK": "塗裝包",
 	"CHOOSE JSON": "選擇 JSON",
-	"Host room": "建立房間",
-	"Join room": "加入房間",
-	"Ready": "準備完成",
-	"Race again": "再跑一局",
 	"Garage": "車庫",
-	"Local private race · Breakwater Bay": "區域雙人賽 · 防波堤海灣",
-	"Local Private Race": "雙人連線賽",
-	"Coastal Time Trial": "海岸計時賽",
-	"Parade Escort": "遊行前導",
-	"Dock Fire": "碼頭滅火",
 	"Alley Fires": "巷弄滅火",
 	"Put out both Old Town fires. Refill midway along Market Passage.": "撲滅舊城兩個火點，可在市場巷中段補水。",
 	"Fire Bay A": "消防作業格 A",
@@ -667,7 +539,6 @@ const EXACT_ZH := {
 	"Stop the pump and aim at the fire": "關閉水泵，對準火點",
 	"Stop in the refill bay": "停入補水格",
 	"Water on target": "水柱對準火點",
-	"Smooth Transfer": "平穩接送",
 	"Old Town Transfer": "舊城轉送",
 	"Pick up the patient and drive to Metro Hospital. Choose the tight shortcut or the wide streets.": "接到病患後送往大都會醫院，可走窄巷捷徑或寬敞街道。",
 	"Follow the route to Metro Hospital": "沿導航前往大都會醫院",
@@ -818,11 +689,18 @@ const EXACT_ZH := {
 	"DROP": "放下吊物",
 	"POUR": "澆灌",
 	"STOP POUR": "停止澆灌",
-	"Gas / Brake to swing": "用油門與煞車轉動吊臂",
+	"Gas to swing": "踩油門轉動吊臂",
+	"Brake to swing": "踩煞車轉動吊臂",
+	"Equipment Lift": "設備吊裝",
+	"CRANE RESCUE": "拖吊救援",
+	"Lift the disabled coupe and tow it to a repair bay.": "吊起故障跑車並拖至維修站。",
+	"Park ahead of the disabled coupe": "在故障跑車前方停妥",
+	"LIFT CAR": "吊起車輛",
+	"Tow the coupe to the repair bay": "將跑車拖至維修格",
+	"Leave room behind the crane": "在吊車後方留出卸車空間",
 	"Hook aligned": "吊鉤已對正",
 	"Drop aligned": "設備已對正格位",
 	"Passenger drop-off lane is open": "接送車道仍開放通行",
-	"Old unit still on the base": "舊設備仍在基座上",
 	"Outside the drop outline": "超出卸載標線",
 	"Retract the outriggers": "收妥支腿",
 	"Stowing the legs": "正在收起支腿",
@@ -853,7 +731,6 @@ const EXACT_ZH := {
 	"Exhibition Service Dock": "展場卸貨區",
 	"Terminal Freight Yard": "轉運站貨運場",
 	"Apron Reverse": "停機坪倒車",
-	"Drain & Deliver": "疏通與清運",
 }
 
 
@@ -930,8 +807,6 @@ static func t(source: String, stop_names := false) -> String:
 	if source.begins_with("BODY KIT  /  "):
 		var suffix := source.substr(13)
 		return "套件  /  " + ("已安裝" if suffix == "FITTED" else "原廠")
-	if source.begins_with("RIVALS   "):
-		return "對手  " + source.substr(9)
 	if source.begins_with("DAMAGE   "):
 		return "損傷  " + source.substr(9)
 	if source.begins_with("CANCEL  "):
@@ -942,10 +817,6 @@ static func t(source: String, stop_names := false) -> String:
 		return "最佳  " + t(source.substr(7))
 	if source.begins_with("NEW BEST   "):
 		return "新紀錄  " + t(source.substr(11))
-	if source.begins_with("CUP BEST   "):
-		return "盃賽最佳  " + source.substr(11)
-	if source.begins_with("NEW CUP BEST   "):
-		return "盃賽新紀錄  " + source.substr(15)
 	if source.begins_with("ELAPSED  "):
 		return "時間  " + source.substr(9)
 	if source.begins_with("SIREN VOLUME  "):
@@ -954,22 +825,10 @@ static func t(source: String, stop_names := false) -> String:
 		return source.replace("SIREN ON", "警笛 開").replace("MUTED", "靜音")
 	if source.begins_with("SIREN OFF"):
 		return source.replace("SIREN OFF", "警笛 關").replace("MUTED", "靜音")
-	if source.begins_with("WEATHER   ‹   "):
-		return "天氣  ‹  " + ("微霧" if "FOG" in source else "晴朗") + "  ›"
 	if source.begins_with("SECTOR ") or source.begins_with("LAP "):
-		return source.replace("SECTOR ", "區段 ").replace("LAP ", "第 ").replace("STAMPS ", "集章 ")
+		return source.replace("SECTOR ", "區段 ").replace("LAP ", "第 ")
 	if source.begins_with("GATE "):
 		return source.replace("GATE ", "閘門 ")
-	if source.begins_with("PLACE   "):
-		return "名次  " + source.substr(8)
-	if source.begins_with("STAMPS   "):
-		return "集章  " + source.substr(9)
-	if source.begins_with("STAMP ") and source.ends_with("COLLECTED"):
-		return source.replace("STAMP ", "集章 ").replace("COLLECTED", "已收集")
-	if source.begins_with("MISSED STAMP"):
-		return "錯過集章  /  +5 秒"
-	if source.ends_with(" FINISHED"):
-		return t(source.substr(0, source.length() - 9)) + " 已完賽"
 	var shortcut := source.right(6)
 	if shortcut in ["  /  F", "  /  G", "  /  R", "  /  N", "  /  L", "  /  J", "  /  K"]:
 		return t(source.substr(0, source.length() - 6), stop_names) + shortcut

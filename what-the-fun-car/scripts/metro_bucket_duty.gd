@@ -1,5 +1,6 @@
-extends "res://scripts/civic_duty.gd"
+extends "res://scripts/fleet_duty.gd"
 
+const Worksite = preload("res://scripts/civic_worksite.gd")
 const City = preload("res://scripts/metro_city.gd")
 const CALL := ["metro_lamp_repair_v1", "Evening Light Repair", "Repair the Old Town and Transit Quarter lamps. Match each height and stow before driving."]
 const LAMP_NAMES := ["Old Town Corner", "Transit Crosswalk"]
@@ -12,6 +13,10 @@ const BAY_POSES := [
 	Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-349.4, 0.0, -346.2)),
 ]
 
+var site := Worksite.new()
+var _boom := 0.0
+var _boom_moving := false
+var _repair_done := false
 var _lamp_order: Array = [0, 1]
 
 
@@ -19,7 +24,12 @@ static func spawn_transform() -> Transform3D:
 	return BAY_POSES[0].translated(Vector3(0.0, 0.76, 18.0))
 
 
-func _setup_bucket_site() -> void:
+func setup(vehicle_id: String, track: RacingTrack) -> void:
+	super.setup(vehicle_id, track)
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		tree_exiting.connect(camera.set_environment.bind(camera.environment), CONNECT_ONE_SHOT)
+		camera.environment = site.evening_environment(get_world_3d().environment)
 	var city := _track as City
 	if shift_seed >= 0:
 		_lamp_order = LAMP_ASSIGNMENTS[shift_seed % LAMP_ASSIGNMENTS.size()]
@@ -34,6 +44,7 @@ func _setup_bucket_site() -> void:
 			site.light_lamp(site.lamps.size() - 1)
 			site.lamps.pop_back()
 			site.glows.pop_back()
+	_show_bucket_target()
 
 
 func _show_bucket_target() -> void:
@@ -66,7 +77,9 @@ func describe_quality(value: float) -> String:
 	return "Height errors  ·  %d" % roundi(value)
 
 
-func _advance_bucket(delta: float, car: ArcadeCar, brake_input: float) -> void:
+func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	if completed or _repair_done:
+		return
 	if not park_lock:
 		var offset := car.global_position - target_position
 		if Vector2(offset.x, offset.z).length_squared() <= PARKING_HINT_RADIUS * PARKING_HINT_RADIUS:
@@ -75,25 +88,57 @@ func _advance_bucket(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		else:
 			detail = AppLocale.t("Lamp height") + "  %.1f m" % _bucket_target_height()
 		return
-	var previous_boom := _boom
-	super._advance_bucket(delta, car, brake_input)
-	if _repair_done:
-		return
+	var previous := _boom
+	_boom = clampf(_boom + (throttle_input - brake_input) * delta * 0.32, 0, 1)
+	car.set_work_pose(_boom)
+	var moving := not is_equal_approx(_boom, previous)
+	if moving != _boom_moving:
+		if moving:
+			play_tool("basket_motor", 176, 238, 0.43, 0.10, true)
+		else:
+			stop_tool()
+	_boom_moving = moving
 	var height := car.work_tip_world().y - site.bays[stage].global_position.y
 	detail = AppLocale.t("Gas up / Brake down") + "  ·  %.1f / %.1f m" % [height, _bucket_target_height()]
-	if not is_equal_approx(_boom, previous_boom):
+	if moving:
 		objective = "Raise the bucket to the marked height"
 
 
-func _operate_bucket(car: ArcadeCar) -> void:
+func operate(car: ArcadeCar) -> void:
+	if completed:
+		return
 	if not park_lock:
 		var issue := _bucket_parking_issue(car)
 		if not issue.is_empty():
 			detail = issue
 			return
-	var previous_quality := quality
-	var previous_detail := detail
-	super._operate_bucket(car)
-	if quality > previous_quality:
+		park_lock = true
+		action_label = "REPAIR LAMP"
+		objective = "Raise the bucket to the marked height"
+		play_tool("basket_deploy", 102, 280, 0.36)
+		return
+	if _repair_done:
+		car.set_work_pose(0)
+		_boom = 0
+		_repair_done = false
+		park_lock = false
+		stage += 1
+		play_tool("basket_stow", 252, 96, 0.42)
+		if stage == site.bays.size():
+			completed = true
+		else:
+			_show_bucket_target()
+		return
+	var height := car.work_tip_world().y - site.bays[stage].global_position.y
+	if absf(height - _bucket_target_height()) > 0.26:
+		quality += 1
 		objective = "Wrong height. Adjust and retry"
-		detail = previous_detail
+		return
+	site.light_lamp(stage)
+	work_done += 1
+	_repair_done = true
+	_boom_moving = false
+	action_label = "STOW BUCKET"
+	objective = "Stow the bucket before driving"
+	detail = "Lamp restored"
+	play_tool("lamp_chime", 680, 1190, 0.48, 0.025)

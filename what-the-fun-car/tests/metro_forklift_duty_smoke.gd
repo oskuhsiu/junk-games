@@ -1,9 +1,8 @@
 extends SceneTree
 
 const ForkliftDuty = preload("res://scripts/metro_forklift_duty.gd")
-const WorksDuty = preload("res://scripts/works_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RECORD := "dispatch/metro_city/forklift/" + ForkliftDuty.CALL[0]
 const PARK_OFFSET := 1.23
 
@@ -31,15 +30,14 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("forklift"):
 		_tap(hud._vehicle)
-	_check(game.duty is WorksDuty and hud._event.text == "Shelf Restock", "The original Shelf Restock garage event is still available")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == ForkliftDuty.CALL[1], "Garage offers " + ForkliftDuty.CALL[1])
+	_tap(hud._metro_duty_button)
 	duty = game.duty as ForkliftDuty
 	city = game.track as City
-	if not _check(duty != null and city != null and hud._event.text == ForkliftDuty.CALL[1] and hud._course.text == "Metro City",
-		"Touch Garage Event selects Harbor Pallet Storage"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(25)
 	var car := game.car
 	var spawn := car.global_position
@@ -223,15 +221,13 @@ func _run() -> void:
 		"The work, shelf and mistake labels fit the localized HUD")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
-	hud._event.grab_focus()
-	_press(KEY_LEFT)
-	_check(game.duty is WorksDuty and not game.track is City, "The keyboard Event selector returns to the original shift")
-	_press(KEY_RIGHT)
-	hud._drive_button.grab_focus()
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
+	hud._metro_duty_button.grab_focus()
 	_press(KEY_ENTER)
 	await _frames(25)
-	_check(game.running and game.duty is ForkliftDuty and game.car.global_position.distance_to(spawn) < 0.1,
-		"The keyboard Event selector and Enter start the Harborfront job")
+	_check(game.running and not game.free_drive and game.duty is ForkliftDuty and game.duty.shift_seed == -1 and game.car.global_position.distance_to(spawn) < 0.1,
+		"Enter starts the focused Harborfront job")
 	await _finish()
 
 
@@ -292,7 +288,6 @@ func _drive(target: Vector2, waypoints: Array[Vector2] = [], reversing := false,
 		var speed_limit := 0.86 if remaining < 3.2 else 2.6
 		stopping = stopping or remaining < 0.10
 		Driver.release()
-		Input.action_release("reverse")
 		Input.action_press("steer_right", maxf(steer, 0.0))
 		Input.action_press("steer_left", maxf(-steer, 0.0))
 		if stopping or speed > speed_limit + 0.19:
@@ -309,7 +304,6 @@ func _drive(target: Vector2, waypoints: Array[Vector2] = [], reversing := false,
 		if stopping and car.speed_kph < 0.12:
 			break
 	Driver.release()
-	Input.action_release("reverse")
 	await _frames(5)
 	var final_position := _point(car.global_position)
 	var facing := _point(-car.global_basis.z)
@@ -391,7 +385,6 @@ func _check(condition: bool, label: String) -> bool:
 
 func _finish() -> void:
 	Driver.release()
-	Input.action_release("reverse")
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(120)

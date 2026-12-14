@@ -108,7 +108,6 @@ func _props() -> bool:
 		else:
 			game.hud.pause_requested.emit()
 			game.hud.selection_requested.emit()
-			game.hud.events_requested.emit()
 			game.hud.free_drive_requested.emit()
 			_watch_car()
 		await _frames(40)
@@ -215,13 +214,6 @@ func _sedan() -> bool:
 	game.hud.start_requested.emit()
 	await _frames(35)
 	_check(game.free_drive and game.car.damage == 0.0 and game.car._damage_body.scale.is_equal_approx(original_scale) and absf(await _acceleration_sample() - healthy) < 0.25, "Town Garage restores a disabled sedan")
-	await _disable_sedan(house)
-	game.hud.pause_requested.emit()
-	game.hud.selection_requested.emit()
-	game.hud.events_requested.emit()
-	game.hud.start_requested.emit()
-	await _frames(35)
-	_check(not game.free_drive and game.running and game.car.damage == 0.0 and game.car._damage_body.scale.is_equal_approx(original_scale), "Time Trial starts with a healthy sedan")
 	return true
 
 
@@ -269,7 +261,6 @@ func _mixer() -> bool:
 			"garage":
 				game.hud.pause_requested.emit()
 				game.hud.selection_requested.emit()
-				game.hud.events_requested.emit()
 				game.hud.free_drive_requested.emit()
 				await _frames(40)
 				_watch_car()

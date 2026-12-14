@@ -127,6 +127,12 @@ func operate(car: ArcadeCar) -> void:
 	_show_work(position)
 
 
+func _stop_pump() -> void:
+	pump_on = false
+	action_label = "PUMP ON"
+	_world.stop_stream()
+
+
 func _show_work(position: Vector3) -> void:
 	if work_done == _fire_total:
 		_guide_to(_bays[_last_cleared], BAY_NAMES[_last_cleared])

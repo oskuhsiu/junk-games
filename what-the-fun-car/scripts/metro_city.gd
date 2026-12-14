@@ -34,7 +34,7 @@ var bus_service: Transit.BusService
 var taxi_service: Transit.TaxiService
 var active_service_mode := "free"
 var route_assist_enabled := true
-var free_landmark_index := 0
+var free_landmark_index := -1
 var active_route: Dictionary
 var nav_target_name := ""
 var nav_target_pos := Vector2.ZERO
@@ -45,7 +45,6 @@ var nav_mode_button_label := "DEST"
 var repair_navigation_active := false
 var bucket_lamp_work := false
 var bucket_lamps: Array[MeshInstance3D] = []
-var _nav_landmark_active := false
 var _activity_destination := false
 var _activity_area := Rect2()
 var _activity_surface_height := 0.0
@@ -230,6 +229,7 @@ func update_city(player_pos: Vector3, delta: float) -> void:
 func configure_vehicle(vehicle_id: String) -> void:
 	if for_flight:
 		return
+	_clear_navigation_target()
 	active_service_mode = "free"
 	match vehicle_id:
 		"metro_bus", "city_bus":
@@ -245,8 +245,9 @@ func _sync_vehicle_navigation() -> void:
 			_sync_bus_navigation(bus_service.destination_counts())
 		"taxi":
 			_sync_taxi_navigation()
-		_:
-			_select_free_waypoint()
+		"free":
+			if free_landmark_index >= 0:
+				_select_free_waypoint()
 
 
 func step_service(car: ArcadeCar, delta: float) -> Dictionary:
@@ -435,7 +436,10 @@ func toggle_route_assist() -> bool:
 func cycle_free_waypoint() -> Dictionary:
 	if for_flight:
 		return {}
-	free_landmark_index = (free_landmark_index + 1) % Roads.landmarks().size()
+	free_landmark_index += 1
+	if free_landmark_index == Roads.landmarks().size():
+		_clear_navigation_target()
+		return {}
 	return _select_free_waypoint()
 
 
@@ -453,12 +457,7 @@ func set_activity_destination(pos: Vector2, label: String, color: Color, other_m
 
 func clear_activity_destination(resume_service := true) -> void:
 	if _activity_destination:
-		repair_navigation_active = false
-		_activity_before_repair = {}
-		_activity_destination = false
-		_clear_navigation_target()
-		if resume_service:
-			_sync_vehicle_navigation()
+		_clear_navigation_target(resume_service)
 
 
 func _set_navigation_target(pos: Vector2, label: String, color: Color, bus_only := false) -> void:
@@ -467,30 +466,36 @@ func _set_navigation_target(pos: Vector2, label: String, color: Color, bus_only 
 	nav_color = color
 	nav_bus_only = bus_only
 	nav_arrived = false
-	_nav_landmark_active = false
 	_nav_recalc_remaining = 0.0
 	active_route.clear()
 	_nav_poi_markers = [{"pos": pos, "color": color, "kind": "destination"}]
 
 
-func _clear_navigation_target() -> void:
+func _clear_navigation_target(resume_service := false) -> void:
+	repair_navigation_active = false
+	_activity_before_repair = {}
+	_activity_destination = false
 	nav_target_name = ""
 	nav_target_pos = Vector2.ZERO
 	nav_color = FREE_ROUTE_COLOR
 	nav_bus_only = false
 	nav_arrived = false
 	nav_mode_button_label = "DEST"
-	_nav_landmark_active = false
 	_activity_area = Rect2()
 	_activity_surface_height = 0.0
 	_nav_recalc_remaining = 0.0
 	active_route.clear()
 	_nav_poi_markers.clear()
+	if resume_service:
+		_sync_vehicle_navigation()
+	else:
+		free_landmark_index = -1
 
 
 func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Dictionary:
 	var enabled := not for_flight and (route_assist_enabled or repair_navigation_active)
 	var has_target := not for_flight and not nav_target_name.is_empty()
+	var landmark_active := free_landmark_index >= 0 and not _activity_destination
 	var just_arrived := false
 	var maneuver: Dictionary
 	var on_activity_site := false
@@ -505,14 +510,14 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 			maneuver = Roads.analyze_maneuver({"polyline": site_path}, point, forward)
 		else:
 			maneuver = _road_maneuver(point, forward, delta)
-		if _nav_landmark_active and not nav_arrived and point.distance_to(nav_target_pos) <= LANDMARK_ARRIVAL_RADIUS:
+		if landmark_active and not nav_arrived and point.distance_to(nav_target_pos) <= LANDMARK_ARRIVAL_RADIUS:
 			nav_arrived = true
 			just_arrived = true
 	var route_visible := enabled and has_target
 	var polyline: PackedVector2Array = maneuver.trimmed_polyline if route_visible else PackedVector2Array()
 	if guidance != null:
 		guidance.set_route_visual(polyline, nav_color, route_visible, _activity_surface_height if on_activity_site else 0.0)
-		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and (_nav_landmark_active or _activity_destination))
+		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and (landmark_active or _activity_destination))
 		guidance.step_guidance(delta)
 	return {
 		"enabled": enabled, "has_target": has_target, "target_name": nav_target_name,
@@ -522,7 +527,7 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 		"polyline": polyline, "color": nav_color, "poi_markers": _nav_poi_markers if route_visible else [],
 		"just_arrived": just_arrived, "mode_button_label": "" if _activity_destination else nav_mode_button_label,
 		"repair_active": repair_navigation_active,
-		"stop_names": _nav_landmark_active or (active_service_mode == "bus" and not _activity_destination),
+		"stop_names": landmark_active or (active_service_mode == "bus" and not _activity_destination),
 	}
 
 
@@ -551,7 +556,6 @@ func _select_free_waypoint() -> Dictionary:
 	var target := landmarks[free_landmark_index]
 	nav_mode_button_label = "DEST"
 	_set_navigation_target(target.pos, target.name, FREE_ROUTE_COLOR)
-	_nav_landmark_active = true
 	for index in landmarks.size():
 		if index != free_landmark_index:
 			_nav_poi_markers.append({"pos": landmarks[index].pos, "color": Color("a6d7c4"), "kind": "landmark"})
@@ -565,12 +569,9 @@ func reset_road_props() -> void:
 		elevated_rail.reset_automatic()
 	if guidance != null:
 		active_service_mode = "free"
-		_activity_destination = false
-		repair_navigation_active = false
 		_clear_navigation_target()
 		guidance.reset_guidance()
 		route_assist_enabled = true
-		free_landmark_index = 0
 		bus_service.reset(Roads.bus_stop_anchors())
 		taxi_service.reset(Roads.taxi_poi_anchors())
 		_taxi_pos = Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)

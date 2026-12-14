@@ -1,10 +1,9 @@
 extends SceneTree
 
 const City = preload("res://scripts/metro_city.gd")
-const Civic = preload("res://scripts/civic_duty.gd")
 const Sweeper = preload("res://scripts/metro_sweeper_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const Driver = preload("res://tools/circuit_driver.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RECORD := "dispatch/metro_city/street_sweeper/" + Sweeper.CALL[0]
 const BRUSH_LANE := Sweeper.CURB_OFFSET - 0.87
 
@@ -31,14 +30,13 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("street_sweeper"):
 		_tap(hud._vehicle)
-	_check(game.duty is Civic and hud._event.text == "After the Parade", "Street Sweeper still opens on the original Civic duty")
-	_tap(hud._event)
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Sweeper.CALL[1], "Garage offers " + Sweeper.CALL[1])
+	_tap(hud._metro_duty_button)
 	duty = game.duty as Sweeper
-	if not _check(duty != null and game.track is City and hud._event.text == Sweeper.CALL[1] and hud._course.text == "Metro City"
-		and hud._drive_button.text.begins_with("TAKE JOB"), "The Garage offers Market Cleanup as a Metro City job"):
+	if not _check(game.running and not game.free_drive and game.track is City and duty != null and duty.shift_seed == -1,
+		"Tapping the job starts a single Metro City assignment"):
 		await _finish()
 		return
-	_tap(hud._drive_button)
 	await _frames(28)
 	_check(game.running and hud._duty_objective.text == Sweeper.CURB_NAMES[0] and hud._duty_progress.text.begins_with("0/16 cleaned")
 		and hud._duty_progress.get_line_count() == 1 and hud._work_button.text.begins_with("LOWER BRUSH")
@@ -90,6 +88,9 @@ func _run() -> void:
 		"Stopping outside the crossing with the brush up lets pedestrians finish with zero incidents")
 	_key(KEY_F)
 	_check(await _drive_along(1, 8, 4) and game.finished and _result(0), "A compliant retry finishes with zero paused entries")
+	_tap(hud._result_return)
+	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
+		"Returning to the Garage keeps Metro City selected for Free Drive")
 	await _finish()
 
 

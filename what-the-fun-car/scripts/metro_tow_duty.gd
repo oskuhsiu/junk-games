@@ -18,6 +18,9 @@ const WINCH_HALF_WIDTH := 1.6
 const WINCH_REACH := 4.5
 const BED_ALIGNMENT := cos(deg_to_rad(30.0))
 
+var _tow_car: ArcadeCar
+var _unloaded_com := Vector3.ZERO
+var _unloaded_mode := RigidBody3D.CENTER_OF_MASS_MODE_AUTO
 var _roadside_collision: StaticBody3D
 var _pickup_pose := Transform3D(Basis(Vector3.UP, PI), PICKUP)
 var _station := STATION
@@ -37,6 +40,13 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		_station = Layout.REPAIR_STATIONS[location[2]]
 		_unload_bay.position = _station.entrance + Layout.REPAIR_BAY.position
 	super.setup(vehicle_id, track)
+	_setup_flatbed()
+	var coupe := BAY_PARTS.comet(Yard.RED)
+	_bays[0].add_child(coupe)
+	coupe.position = Vector3(0, 0.04, 4.55)
+	coupe.rotation.y = PI
+	_items.append(coupe)
+	_show_tow_order()
 	_roadside_collision = StaticBody3D.new()
 	_roadside_collision.collision_mask = 0
 	_items[0].add_child(_roadside_collision)
@@ -59,7 +69,17 @@ func _setup_flatbed() -> void:
 	bay.hide()
 
 
+func describe_work() -> String:
+	return "%d/1 vehicle" % work_done
+
+
+func describe_quality(value: float) -> String:
+	return "1 recovery fault" if value == 1 else "%d recovery faults" % value
+
+
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	if _load == 1 and _phase.is_empty():
+		_items[0].global_transform = _bed_pose(car)
 	super.advance(delta, car, brake_input)
 	if stage == 1 and _phase.is_empty() and _unload_bay.grow(3.0).has_point(Vector2(car.global_position.x, car.global_position.z)):
 		var issue := _tow_alignment_failure(car)
@@ -67,8 +87,17 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 
 
 func operate(car: ArcadeCar) -> void:
-	super.operate(car)
-	if _phase == "winch" and _roadside_collision != null:
+	if completed or not _phase.is_empty():
+		return
+	var issue := _tow_alignment_failure(car)
+	if not issue.is_empty():
+		quality += 1
+		_feedback(issue)
+		return
+	var message := "Winch running" if stage == 0 else "Unloading coupe for handoff"
+	_begin("winch" if stage == 0 else "unload tow", 1.65, message)
+	play_tool("flatbed_winch", 108, 206, 0.48, 0.27, true)
+	if stage == 0:
 		_items[0].remove_child(_roadside_collision)
 		_roadside_collision.queue_free()
 		_roadside_collision = null
@@ -96,8 +125,40 @@ func _tow_alignment_failure(car: ArcadeCar) -> String:
 	return "" if apron.encloses(car.road_footprint().merge(coupe)) else "Leave room behind the truck"
 
 
-func _tow_operation_message() -> String:
-	return "Winch running" if stage == 0 else "Unloading coupe for handoff"
+func _bed_pose(car: ArcadeCar) -> Transform3D:
+	return car.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.34, 0.90))
+
+
+func _tow_drop_pose(car: ArcadeCar) -> Transform3D:
+	var rear := car.to_global(Vector3(0, 0, 4.95))
+	rear.y = _bays[1].global_position.y + 0.04
+	return Transform3D(Basis(Vector3.UP, car.global_rotation.y + PI), rear)
+
+
+func _move_equipment(car: ArcadeCar, t: float, stroke: float) -> void:
+	car.set_work_pose(stroke)
+	var parked := _bays[0].global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.04, 4.55)) if stage == 0 else _tow_drop_pose(car)
+	var p := smoothstep(0.16, 0.83, t)
+	_items[0].global_transform = parked.interpolate_with(_bed_pose(car), p if stage == 0 else 1.0 - p)
+
+
+func _finish_operation(car: ArcadeCar) -> void:
+	stage += 1
+	if stage == 1:
+		_tow_car = car
+		_unloaded_mode = car.center_of_mass_mode
+		_unloaded_com = car.center_of_mass
+		car.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+		car.center_of_mass = _unloaded_com + Vector3(0, 0, 0.48)
+		_load = 1
+		drive_factor = 0.73
+		_show_tow_order()
+	else:
+		_restore_tow()
+		work_done = 1
+		completed = true
+		action_label = ""
+		objective = "Shift complete"
 
 
 func _show_tow_order() -> void:
@@ -109,3 +170,17 @@ func _show_tow_order() -> void:
 		_bays[1].show()
 		set_target(_bays[1], "Unload at Midtown Repair" if shift_seed < 0 else "Unload the coupe", "UNLOAD")
 		city.set_activity_destination(_unload_bay.get_center(), _station.name, LINE_COLOR)
+
+
+func _restore_tow() -> void:
+	if is_instance_valid(_tow_car):
+		_tow_car.center_of_mass = _unloaded_com
+		_tow_car.center_of_mass_mode = _unloaded_mode
+	_tow_car = null
+	_load = 0
+	drive_factor = 1
+
+
+func _exit_tree() -> void:
+	if _tow_car != null:
+		_restore_tow()
