@@ -84,7 +84,7 @@ func _run() -> void:
 	_check(car.distance > track.entries[2] + 90 and worst < Track.HALF, "hairpin")
 	car.queue_free()
 	await physics_frame
-	car = _spawn(20, 6.9, 19)
+	car = _spawn(450, 6.9, 19)
 	var rise := 0.0
 	var gap := INF
 	for frame in 60:
