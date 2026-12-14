@@ -6,14 +6,18 @@ const MOTOR := 120000.0
 
 var enabled := true
 var charge := INITIAL
+var wing_ready := false
+var boost_ready := false
+var recovering := false
 var wing_open := false
 var deploying := false
 var recovered := 0.0
 var deployed := 0.0
 
 
-func boost(throttle: float, speed: float, dt: float) -> float:
-	deploying = enabled and speed > 8 and throttle > 0.0 and charge > 0
+func boost(requested: bool, throttle: float, speed: float, dt: float) -> float:
+	boost_ready = enabled and speed > 8 and throttle > 0.0 and charge > 0
+	deploying = requested and boost_ready
 	if not deploying:
 		return 0.0
 	var power := minf(MOTOR, 0.42 * speed * speed * speed) * throttle

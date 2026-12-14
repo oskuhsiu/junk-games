@@ -12,6 +12,7 @@ var compound := ""
 var active := false
 var waiting := 0.0
 var serviced := false
+var servicing := false
 var stops := 0
 var _planned_lap := 0
 
@@ -51,6 +52,7 @@ func plan(car, laps: Array[Dictionary], required: int, states: Array) -> void:
 
 
 func command(car, states: Array, delta: float, driver: Dictionary) -> Dictionary:
+	servicing = false
 	var state: Dictionary = states[id]
 	var at := Pit.offset(state.distance, pace.track.track_length)
 	if not active and at >= Pit.ENTRY and at < -300 and car.gear > 0 and not compound.is_empty():
@@ -93,6 +95,7 @@ func command(car, states: Array, delta: float, driver: Dictionary) -> Dictionary
 					compound = ""
 					return driver
 				waiting = maxf(0.0, waiting - delta)
+				servicing = waiting > 0.0
 				if waiting == 0:
 					car.fit_tyres(compound, 55.0)
 					serviced = true

@@ -77,7 +77,8 @@ func _ready() -> void:
 	hud.button(hud.actions, Hud.local("PAUSE", "暫停"), set_paused.bind(true), true)
 	pit_button = hud.button(hud, "", cycle_pit)
 	pit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	pit_button.offset_left = -338
+	pit_button.offset_left = -398
+	pit_button.add_theme_font_size_override("font_size", 20)
 	pit_button.offset_right = -22
 	pit_button.offset_top = 80
 	pit_button.offset_bottom = 132
@@ -170,15 +171,7 @@ func cycle_pit() -> void:
 
 
 func _update_pit() -> void:
-	var stop := pits[0]
-	var tyre := cars[0].wheels[0].tyre
-	var status := Hud.local("PIT", "進站")
-	if not stop.compound.is_empty():
-		var names := {"soft": Hud.local("SOFT", "軟"), "medium": Hud.local("MEDIUM", "中"), "hard": Hud.local("HARD", "硬")}
-		status = Hud.local("BOX", "換胎") + "  " + names[stop.compound]
-	if stop.active:
-		status = "80   /   %.1f s" % stop.waiting
-	pit_button.text = "%s    %s  %d°C   %d%%" % [status, tyre.compound[0].to_upper(), roundi(tyre.temperature), roundi(tyre.wear * 100)]
+	hud.update_pit(pit_button, pits[0], cars[0], elapsed)
 
 
 func request_rescue() -> void:
@@ -310,6 +303,8 @@ func summary(page := 0) -> void:
 	screen = "summary"
 	var laps := timers[0].laps
 	var title := Hud.local("PRACTICE", "練習") + "    /    %d" % laps.size()
+	if laps.is_empty():
+		title = Hud.local("NO LAPS COMPLETED", "尚未完成一圈")
 	for i in range(page * 5, mini(laps.size(), (page + 1) * 5)):
 		var lap := laps[i]
 		title += "\n%02d    %s    %s" % [i + 1, clock(lap.time), "" if lap.valid else Hud.local("INVALID", "無效")]

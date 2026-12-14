@@ -1,6 +1,12 @@
 extends MotionControls
 
 var automatic := true
+var boost_held: bool:
+	get:
+		return _pressed.get(KEY_B, false) or _contacts.values().has("boost")
+var wing_held: bool:
+	get:
+		return _pressed.get(KEY_F, false) or _contacts.values().has("wing")
 var areas: Dictionary[String, Rect2] = {}
 var _contacts: Dictionary[int, String] = {}
 var _pressed: Dictionary[int, bool] = {}
@@ -79,8 +85,7 @@ func command(delta: float) -> Dictionary:
 	brake = maxf(_key_brake, maxf(_gamepad_brake, _travel.brake))
 	var result := {"steer": steering, "throttle": throttle, "brake": brake, "shift": _shift,
 		"reverse": _reverse, "automatic": automatic,
-		"boost": _pressed.get(KEY_B, false) or _contacts.values().has("boost"),
-		"wing": _pressed.get(KEY_F, false) or _contacts.values().has("wing")}
+		"boost": boost_held, "wing": wing_held}
 	_shift = 0
 	_reverse = false
 	return result
