@@ -88,33 +88,14 @@ func _ready() -> void:
 	market_radio.stream = _render_cue(MARKET_IDENT_NOTES)
 	market_radio.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(market_radio)
-	_engine = _loop(preload("res://assets/audio/engine.ogg"))
-	_skid = _loop(preload("res://assets/audio/skid.ogg"))
-	var noise := AudioStreamWAV.new()
-	noise.format = AudioStreamWAV.FORMAT_16_BITS
-	noise.mix_rate = 22050
-	noise.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	noise.loop_end = 22050
-	var samples := PackedByteArray()
-	samples.resize(44100)
-	var curb_samples := PackedByteArray()
-	curb_samples.resize(44100)
-	var random := RandomNumberGenerator.new()
-	random.seed = 36
-	var value: float = 0.0
-	for index in range(22050):
-		value = lerpf(value, random.randf_range(-1.0, 1.0), 0.18)
-		samples.encode_s16(index * 2, int(value * 15000.0))
-		var pulse := pow(0.5 + 0.5 * cos(TAU * 18.0 * index / noise.mix_rate), 3.0)
-		curb_samples.encode_s16(index * 2, int(value * pulse * 19000.0))
-	noise.data = samples
-	_wind_stream = noise
-	_wind = _loop(noise)
+	_engine = loop(self, preload("res://assets/audio/engine.ogg"))
+	_skid = loop(self, preload("res://assets/audio/skid.ogg"))
+	var noise := road_noise()
+	_wind_stream = noise[0]
+	_wind = loop(self, _wind_stream)
 	_road_effect = AudioStreamPlayer.new()
 	add_child(_road_effect)
-	var curb_noise := noise.duplicate() as AudioStreamWAV
-	curb_noise.data = curb_samples
-	_curb = _loop(curb_noise)
+	_curb = loop(self, noise[1])
 	for index in 4:
 		var impact := AudioStreamPlayer.new()
 		add_child(impact)
@@ -182,11 +163,35 @@ func _ready() -> void:
 		_cues[cue] = player
 
 
-func _loop(stream: AudioStream) -> AudioStreamPlayer:
+static func road_noise() -> Array[AudioStreamWAV]:
+	var noise := AudioStreamWAV.new()
+	noise.format = AudioStreamWAV.FORMAT_16_BITS
+	noise.mix_rate = 22050
+	noise.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	noise.loop_end = 22050
+	var samples := PackedByteArray()
+	samples.resize(44100)
+	var curb_samples := PackedByteArray()
+	curb_samples.resize(44100)
+	var random := RandomNumberGenerator.new()
+	random.seed = 36
+	var value: float = 0.0
+	for index in range(22050):
+		value = lerpf(value, random.randf_range(-1.0, 1.0), 0.18)
+		samples.encode_s16(index * 2, int(value * 15000.0))
+		var pulse := pow(0.5 + 0.5 * cos(TAU * 18.0 * index / noise.mix_rate), 3.0)
+		curb_samples.encode_s16(index * 2, int(value * pulse * 19000.0))
+	noise.data = samples
+	var curb_noise := noise.duplicate() as AudioStreamWAV
+	curb_noise.data = curb_samples
+	return [noise, curb_noise]
+
+
+static func loop(parent: Node, stream: AudioStream) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
 	player.volume_db = SILENT_DB
-	add_child(player)
+	parent.add_child(player)
 	player.finished.connect(player.play)
 	return player
 
@@ -286,13 +291,13 @@ func update_car(speed_kph: float, load: float, drift: float, active: bool, delta
 	var engine_target := -24.0 + load * 9.0 + speed * 4.0 if motorized else SILENT_DB
 	var skid_target := -30.0 + drift * 19.0 if drift > 0.08 and speed_kph > 15.0 else SILENT_DB
 	var curb_target := lerpf(-46.0, -17.0, roughness) if roughness > 0.0 else SILENT_DB
-	_mix_loop(_engine, engine_target, pitch, amount)
-	_mix_loop(_skid, skid_target, 0.9 + speed * 0.3, amount)
-	_mix_loop(_wind, wind_target, wind_pitch, amount)
-	_mix_loop(_curb, curb_target, 0.75 + speed * 0.8, amount)
+	mix_loop(_engine, engine_target, pitch, amount)
+	mix_loop(_skid, skid_target, 0.9 + speed * 0.3, amount)
+	mix_loop(_wind, wind_target, wind_pitch, amount)
+	mix_loop(_curb, curb_target, 0.75 + speed * 0.8, amount)
 
 
-func _mix_loop(player: AudioStreamPlayer, target_db: float, pitch: float, amount: float) -> void:
+static func mix_loop(player: AudioStreamPlayer, target_db: float, pitch: float, amount: float) -> void:
 	player.pitch_scale = lerpf(player.pitch_scale, pitch, amount)
 	player.volume_db = lerpf(player.volume_db, target_db, amount)
 	if target_db > SILENT_DB and not player.playing:
