@@ -713,6 +713,10 @@ func reach_with_crane(target: Vector3, outriggers: float) -> void:
 	(_fleet_bodywork as VEHICLE_BODYWORK).reach_with_crane(_fleet_bodywork.body.to_local(target), outriggers)
 
 
+func reach_with_excavator(target: Vector3, curl: float, deployment := 1.0) -> void:
+	(_fleet_bodywork as VEHICLE_BODYWORK).reach_with_excavator(_fleet_bodywork.body.to_local(target), curl, deployment)
+
+
 func work_tip_world() -> Vector3:
 	if _fleet_bodywork != null and _fleet_bodywork.work_tip != null:
 		return _fleet_bodywork.work_tip.global_position

@@ -113,10 +113,9 @@ From **Rally Pickup**, tap the left arrow on **Car** three times to select **Off
 - **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. **Panorama** at Metro Plaza opens Photo Mode.
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Follow the road arrows into the yellow bay on your right and stop facing the direction of travel. Passengers get off before the waiting queue boards. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
-  - For a continuous shift, choose a vehicle marked **Metro Duty** in the Garage and enter Metro City with **Drive** or **Change Map**. Follow Route Assist and use the work button above **GO** at the marked site. After a short wait, dispatch sends another order while you stay in the same vehicle and city.
-  - With the **Patrol Car**, stop in the marked response bay and choose **Deploy Officers**. Wait for the witness to board, then drive to the police station and choose **Hand Off Witness** in the marked bay.
+  - For a continuous shift, choose a vehicle marked **Metro Duty** in the Garage and enter Metro City with **Drive** or **Change Map**. Dispatch rotates through four variations of each assignment. After a short wait, the next order arrives while you stay in the same vehicle and city. Finish without penalties to build a **Clean** streak. A penalty resets the streak at handover. Restarting or leaving the shift clears it.
   - Cars without a job start without a destination. **Route Assist** shows road arrows, a minimap path and turn prompts when you select one. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle. Cycle past the final landmark to clear it.
-  - At 30% damage or more, choose **Repair GPS** or press **J** for directions to a reachable shop. You can also drive directly to Midtown Repair or West End Repair with lighter damage. Stop with the whole vehicle in the marked bay and choose **Repair** or press **F**. Press it again to cancel a repair in progress.
+  - At 30% damage or more, choose **Repair GPS** or press **J** for directions to a reachable shop. Dispatch keeps your next stop on file until you finish the repair or cancel the detour. You can also drive directly to Midtown Repair or West End Repair with lighter damage. Stop with the whole vehicle in the marked bay and choose **Repair** or press **F**. Press it again to cancel a repair in progress.
   - At 70% damage or more, choose **Call Crane** or press **K** to have your vehicle carried to a repair bay. The crane can pick up a vehicle with a disabled engine. Choose **Repair** after unloading to continue the same drive.
   - Park in the **Metro Driver Entry** bay at Central Terminal and choose **Drive Metro** or press **F**. Serve five elevated stations from West End to East Shore. Use **Switch Ends** at a terminus to drive back. **Pause → Return to Road** brings you back to the parked car while the train resumes automatic service.
 - **Alder Vale Railway** starts on Orchard Lane. Follow the road over Orchard Gully Bridge and through Apple Mill Tunnel to the Sunbrook Road crossing. At either crossing, wait behind the stop line while the lights flash or the gates are down. Use **Pause → Restart** to return to Orchard Lane with the same vehicle.
@@ -147,21 +146,23 @@ For a tight turn, slow to about 10 km/h and apply full steering. The pickup foll
 
 Select a vehicle marked **Metro Duty** and tap the job title below the car selector to start a single assignment. Use the work button above **GO** or press **F**. The Duty Log ranks completed jobs by penalties and then time. **Retry** repeats the assignment and **Garage** returns to vehicle selection.
 
+With **Patrol Car** selected, choose **Metro Witness Escort**. Stop in the marked response bay and choose **Deploy Officers**. Once the witness is aboard, follow the traffic lights on the way to the police station. The HUD counts down to green and shows how long it lasts. Crossing the stop line on red adds one penalty. Park at the station and choose **Hand Off Witness**.
+
 With **Flatbed Tow** selected, choose **Metro Roadside Tow**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist through Midtown Repair's entrance to the unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
 
-With **Excavator** selected, choose **Midtown Drain Work** in the Garage. Park between the alignment marks facing each blockage, dig and tip the scoop into its yellow hopper. Use **Stow** and **Hand Over** after both blockages are cleared.
+With **Excavator** selected, choose **Midtown Drain Work**. Park facing the arrows and choose **Dig**. Hold **GO** to swing right at A or **Brake** to swing left at B. The bucket holds over the yellow hopper. Choose **Tip** to empty it. If you spill, dig again at the same spot. Finish with **Stow** and **Hand Over**.
 
 With **Parade Tank** selected, choose **North Ring Range** in the Garage. Aim at the two marked empty practice buildings and use **Fire** or press **F**. Land two hits on each building, then park in the marked bay and use **Hand Over**.
 
-With **Fire Engine** selected, choose **Alley Fires** in the Garage. Stop in either marked Market Passage bay, aim the engine toward its fire and toggle the pump with **F**. Water drains while the pump runs. Refill if needed at Passage Refill, then hand over after both fires are out.
+With **Fire Engine** selected, choose **Alley Fires**. Face the arrows in either bay, release the pedals and start the pump. At A the hose aims at the crates. At B tap **Brake** for the left cart and **GO** for the right, in either order. The stream holds its aim and pauses between carts. Shut off the pump to reposition if you miss. Refill at Passage Refill if needed, then hand over at the last bay.
 
 With **Ambulance** selected, choose **Old Town Transfer** in the Garage. Pull up in the marked area beside the patient tent and use **Pick Up**. Drive after the stretcher is aboard. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop in the marked area at Metro Hospital and use **Hand Off** to roll the stretcher to the clinic. The Duty Log ranks smoother rides first and uses time to break ties.
 
-With **Street Sweeper** selected, choose **Market Cleanup** in the Garage. Lower the right brush with **F** and follow both marked curb strips. Raise the brush and wait at **Pause Work** while pedestrians cross. Return along the marked streets to finish any litter left behind before handing over.
+With **Street Sweeper** selected, choose **Market Cleanup**. When the right brush lines up with the curb strip, lower it with **F**. Follow the strip and raise the brush between curbs. Running it off the strip adds empty brush time. Raise it and wait at **Pause Work** while pedestrians cross. Return for any litter left behind.
 
-With **Refuse Truck** selected, choose **Night Market Collection** in the Garage. Stop aligned at each marked bin and use the work button to load it. The truck holds two bins. Unload at the transfer station before collecting the third, then return to unload it and complete the job.
+With **Refuse Truck** selected, choose **Night Market Collection**. Collect the three bins in any order. Unload one or two bins at a time at the transfer station. The truck accelerates more slowly when loaded. Tap **Next Stop** below GPS or press **L** to choose a bin or head to the station early. You can also work at any remaining bin without switching GPS.
 
-With **Bucket Truck** selected, choose **Evening Light Repair** in the Garage. Park in each marked bay and deploy the bucket. Use **GO** to raise it and **BRAKE** to lower it. Match the indicated height, use **Repair**, and stow the bucket before moving on.
+With **Bucket Truck** selected, choose **Evening Light Repair**. Park in each marked bay and deploy the bucket. Hold **GO** to raise it or **Brake** to lower it. The basket stops at lamp height. Release and press again to adjust, or choose **Repair** and stow the bucket before moving on.
 
 With **Forklift** selected, choose **Harbor Pallet Storage** in the Garage. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
 
@@ -170,7 +171,7 @@ With **Mobile Crane** selected, choose **Crane Rescue** or **Equipment Lift**. I
 - **Crane Rescue** starts ahead of a disabled coupe. Reverse into the marked area, stop with the coupe behind the crane and choose **Lift Car**. Follow the repair route. Park far enough inside the marked bay for both vehicles to fit and choose **Unload**.
 - **Equipment Lift** starts at Central Terminal. Stop in the marked bay facing the arrows and deploy the supports. Hold the indicated pedal to swing. The arm adjusts its reach and stops on the target. Lift the old unit, lower it onto the recycling pad, then put the replacement on the base. Stow the supports to finish.
 
-With **Box Truck** selected, choose **Exhibition Deliveries** in the Garage. Pull up beside the cargo platform in Harbor Freight Yard and stop. Choose **Load Cargo** to bring all three crates aboard. At each of the three off-street receiving bays, stop beside the platform and use **Deliver Cargo** to unload its crate. Deliver the artifacts to the Arts District, the display stands to Financial Core and the packing material to Transit Quarter in that order. The Duty Log records cargo damage from impacts during the delivery.
+With **Box Truck** selected, choose **Exhibition Deliveries**. Choose **Load Cargo** at Harbor Freight Yard. Deliver the artifacts to the Arts District, the display stands to Financial Core and the packing material to Transit Quarter in any order. Tap **Next Stop** or press **L** to change the route. At any pending dock, stop beside the platform and choose **Deliver Cargo**. Each delivery lightens the truck. The Duty Log records cargo damage from impacts.
 
 | Action | iPad | Desktop |
 | --- | --- | --- |
@@ -189,7 +190,7 @@ With **Box Truck** selected, choose **Exhibition Deliveries** in the Garage. Pul
 | Operate equipment or hand off cargo | Context button above GO | F |
 | Horn | Horn icon beside BRAKE | B |
 | Toggle Metro City GPS | GPS button | N |
-| Cycle bus route / taxi fare / landmark | Button below GPS | L |
+| Cycle work stop / bus route / taxi fare / landmark | Button below GPS | L |
 | Siren level / mute | Pause → Siren Volume / Mute Siren | Same pause controls |
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |

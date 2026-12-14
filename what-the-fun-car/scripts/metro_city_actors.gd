@@ -579,16 +579,15 @@ func reset_actors() -> void:
 		_place_pedestrian(ped, 0.0, Vector3(9999.0, 0.0, 9999.0))
 
 
+func signal_phase(group: int, axis: int) -> float:
+	return fposmod(elapsed + (HALF_CYCLE if group != axis else 0.0), CYCLE_SECONDS)
+
+
 func signal_state(group: int, axis: int) -> SignalColor:
-	var phase := fposmod(elapsed + (HALF_CYCLE if group == 1 else 0.0), CYCLE_SECONDS)
-	var first_window := phase < HALF_CYCLE
-	var local_t := phase if first_window else (phase - HALF_CYCLE)
-	var active := (axis == 0 and first_window) or (axis == 1 and not first_window)
-	if not active:
-		return SignalColor.RED
-	if local_t < GREEN_SECONDS:
+	var phase := signal_phase(group, axis)
+	if phase < GREEN_SECONDS:
 		return SignalColor.GREEN
-	if local_t < GREEN_SECONDS + AMBER_SECONDS:
+	if phase < GREEN_SECONDS + AMBER_SECONDS:
 		return SignalColor.AMBER
 	return SignalColor.RED
 
@@ -1359,15 +1358,7 @@ func _signal_speed_limit(pos: Vector3, fwd: Vector3, half_len: float, cruise: fl
 		if point.distance_squared_to(center) > 6400.0:
 			continue
 		for approach: Dictionary in intersection.approaches:
-			var outward: Vector2 = approach.dir
-			if heading.dot(-outward) < 0.88:
-				continue
-			var relative: Vector2 = point - (approach.stop_pos as Vector2)
-			var across := Vector2(outward.y, -outward.x)
-			var lateral := relative.dot(across)
-			if lateral < -0.8 or lateral > float(approach.half_width) + 0.8:
-				continue
-			var dist_to_line := relative.dot(outward) - half_len
+			var dist_to_line := Roads.stop_line_distance(approach, point, heading) - half_len
 			if dist_to_line < -0.4 or dist_to_line > 30.0:
 				continue
 			if signal_state(intersection.signal_group, approach.axis) == SignalColor.GREEN:

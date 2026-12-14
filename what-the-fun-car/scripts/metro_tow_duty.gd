@@ -60,7 +60,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 
 func _setup_flatbed() -> void:
 	var facing_south := Basis(Vector3.UP, PI)
-	_bays.append(make_bay_at(_pickup_pose, "DISABLED COUPE", Vector2(3.7, 10.0)))
+	_bays.append(make_bay_at(_pickup_pose, AppLocale.t("DISABLED COUPE"), Vector2(3.7, 10.0)))
 	var center := _unload_bay.get_center()
 	var bay := make_bay_at(Transform3D(facing_south, Vector3(center.x, 0.12, center.y)), AppLocale.t("UNLOAD"), _unload_bay.size)
 	_bays.append(bay)
@@ -70,18 +70,23 @@ func _setup_flatbed() -> void:
 
 
 func describe_work() -> String:
-	return "%d/1 vehicle" % work_done
+	return AppLocale.t("%d/1 vehicle") % work_done
 
 
 func describe_quality(value: float) -> String:
-	return "1 recovery fault" if value == 1 else "%d recovery faults" % value
+	return AppLocale.t("%d recovery fault" if value == 1 else "%d recovery faults") % roundi(value)
 
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if _load == 1 and _phase.is_empty():
 		_items[0].global_transform = _bed_pose(car)
 	super.advance(delta, car, brake_input)
-	if stage == 1 and _phase.is_empty() and _unload_bay.grow(3.0).has_point(Vector2(car.global_position.x, car.global_position.z)):
+	if not _phase.is_empty() or completed:
+		return
+	if stage == 0 and car.global_position.distance_squared_to(target_position) < 9.0 * 9.0:
+		var issue := _tow_alignment_failure(car)
+		detail = "Ready to winch" if issue.is_empty() else issue
+	elif stage == 1 and _unload_bay.grow(3.0).has_point(Vector2(car.global_position.x, car.global_position.z)):
 		var issue := _tow_alignment_failure(car)
 		detail = "Ready to unload the coupe" if issue.is_empty() else issue
 
@@ -167,6 +172,8 @@ func _show_tow_order() -> void:
 		set_target(_bays[0], "Back up to the disabled coupe", "WINCH")
 		city.set_activity_destination(Vector2(_pickup_pose.origin.x, _pickup_pose.origin.z), "Disabled coupe", LINE_COLOR)
 	else:
+		_bays[0].get_node("BaySign").hide()
+		_bays[0].get_node("WorkDirection").hide()
 		_bays[1].show()
 		set_target(_bays[1], "Unload at Midtown Repair" if shift_seed < 0 else "Unload the coupe", "UNLOAD")
 		city.set_activity_destination(_unload_bay.get_center(), _station.name, LINE_COLOR)

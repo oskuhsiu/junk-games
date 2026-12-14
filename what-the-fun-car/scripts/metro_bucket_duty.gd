@@ -8,6 +8,7 @@ const LAMP_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
 const BAY_SIZE := Vector2(4.8, 10.4)
 const PARK_SPEED := 1.0 / 3.6
 const PARKING_HINT_RADIUS := 8.0
+const REPAIR_TOLERANCE := 0.26
 const BAY_POSES := [
 	Transform3D(Basis.IDENTITY, Vector3(-433.2, 0.0, 128.4)),
 	Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-349.4, 0.0, -346.2)),
@@ -16,6 +17,7 @@ const BAY_POSES := [
 var site := Worksite.new()
 var _boom := 0.0
 var _boom_moving := false
+var _held_direction := 0.0
 var _repair_done := false
 var _lamp_order: Array = [0, 1]
 
@@ -88,9 +90,21 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		else:
 			detail = AppLocale.t("Lamp height") + "  %.1f m" % _bucket_target_height()
 		return
+	var input := throttle_input - brake_input
 	var previous := _boom
-	_boom = clampf(_boom + (throttle_input - brake_input) * delta * 0.32, 0, 1)
-	car.set_work_pose(_boom)
+	var target := _bucket_target_height()
+	var height := car.work_tip_world().y - site.bays[stage].global_position.y
+	if signf(input) != _held_direction:
+		_held_direction = 0.0
+		var before := height
+		_boom = clampf(_boom + input * delta * 0.32, 0, 1)
+		car.set_work_pose(_boom)
+		height = car.work_tip_world().y - site.bays[stage].global_position.y
+		if (before < target and height >= target) or (before > target and height <= target):
+			_boom = lerpf(previous, _boom, inverse_lerp(before, height, target))
+			car.set_work_pose(_boom)
+			height = target
+			_held_direction = signf(input)
 	var moving := not is_equal_approx(_boom, previous)
 	if moving != _boom_moving:
 		if moving:
@@ -98,10 +112,11 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		else:
 			stop_tool()
 	_boom_moving = moving
-	var height := car.work_tip_world().y - site.bays[stage].global_position.y
-	detail = AppLocale.t("Gas up / Brake down") + "  ·  %.1f / %.1f m" % [height, _bucket_target_height()]
-	if moving:
-		objective = "Raise the bucket to the marked height"
+	detail = AppLocale.t("Gas up / Brake down") + "  ·  %.2f / %.2f m" % [height, target]
+	if absf(height - target) <= REPAIR_TOLERANCE:
+		objective = "Ready to repair"
+	elif moving:
+		objective = "Raise the bucket to the marked height" if height < target else "Lower the bucket to the marked height"
 
 
 func operate(car: ArcadeCar) -> void:
@@ -113,6 +128,8 @@ func operate(car: ArcadeCar) -> void:
 			detail = issue
 			return
 		park_lock = true
+		_held_direction = 0.0
+		site.bays[stage].get_node("BaySign").hide()
 		action_label = "REPAIR LAMP"
 		objective = "Raise the bucket to the marked height"
 		play_tool("basket_deploy", 102, 280, 0.36)
@@ -130,7 +147,7 @@ func operate(car: ArcadeCar) -> void:
 			_show_bucket_target()
 		return
 	var height := car.work_tip_world().y - site.bays[stage].global_position.y
-	if absf(height - _bucket_target_height()) > 0.26:
+	if absf(height - _bucket_target_height()) > REPAIR_TOLERANCE:
 		quality += 1
 		objective = "Wrong height. Adjust and retry"
 		return

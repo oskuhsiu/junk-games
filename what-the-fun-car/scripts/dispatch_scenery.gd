@@ -7,8 +7,8 @@ const MINT := Color("#8dead2")
 const RED := Color("#d53428")
 const GOLD := Color("#ffc04b")
 const CORAL := Color("#ef7256")
-const TARGET_OFFSET := Vector3(0, 1.35, -7.0)
-const FIRE_AIM_TOLERANCE := 1.25
+const TARGET_OFFSET := Vector3(0, 1.35, -8.5)
+const CART_SPACING := 1.65
 const FLAME_HEIGHTS := [1.6, 2.1, 1.4]
 
 var _flames: Array[Node3D] = []
@@ -26,7 +26,11 @@ func setup_fire_sites(poses: Array[Transform3D]) -> void:
 	for index in poses.size():
 		var station := _node(self, Vector3.ZERO)
 		station.global_transform = poses[index]
-		_build_fire(station, index)
+		if index == 0:
+			_build_fire(station, 0.0)
+		else:
+			_build_fire(station, -CART_SPACING)
+			_build_fire(station, CART_SPACING)
 	_build_stream()
 
 
@@ -45,31 +49,28 @@ func set_fire(index: int, remaining: float) -> void:
 
 
 func stop_stream() -> void:
-	for droplet in _water:
-		droplet.hide()
+	for segment in _water:
+		segment.hide()
 
 
-func spray_from(car: ArcadeCar, fire_index: int, assist_angle: float, max_distance: float) -> bool:
-	var forward := -car.global_basis.z
-	var origin := car.global_position + forward * 2.35 + Vector3.UP * 1.15
-	var target := _fire_positions[fire_index] - origin
-	var flat_forward := Vector2(forward.x, forward.z).normalized()
-	var flat_target := Vector2(target.x, target.z)
-	if not flat_target.is_zero_approx() and absf(flat_forward.angle_to(flat_target)) <= assist_angle:
-		flat_forward = flat_target.normalized()
-	var aim := Vector3(flat_forward.x, target.y / maxf(flat_target.length(), 0.1), flat_forward.y).normalized()
-	var across := aim.cross(Vector3.UP)
-	var droplet_basis := Basis.looking_at(aim, Vector3.UP)
-	var hit_distance := target.dot(aim)
-	var spray_distance := clampf(hit_distance, 0.5, max_distance) if hit_distance > 0.0 and target.slide(aim).length() < FIRE_AIM_TOLERANCE else max_distance
+func spray_from(car: ArcadeCar, fire_index: int, sweep: float, aligned: bool) -> void:
+	var target := _fire_positions[0] if fire_index == 0 else _fire_positions[1].lerp(_fire_positions[2], sweep)
+	var origin := car.to_global(Vector3(0.46, 2.02, -0.42))
+	var stream := target - origin if aligned else -car.global_basis.z * 11.0 + Vector3.DOWN * 1.5
+	var across := stream.cross(Vector3.UP).normalized()
+	var start := origin
 	for index in _water.size():
-		var droplet := _water[index]
-		var offset := (float(index) + fposmod(_elapsed * 18.0, 1.0)) / _water.size() * spray_distance
-		var drift := sin(index * 2.4 + _elapsed * 18.0) * offset * 0.021
-		droplet.show()
-		droplet.global_transform = Transform3D(droplet_basis.scaled_local(Vector3(0.17 + offset * 0.018, 0.16, spray_distance * 0.13)), origin + aim * offset + across * drift)
-	return hit_distance <= max_distance and flat_forward.dot(flat_target) > 0.0 \
-		and absf(flat_forward.cross(flat_target)) <= FIRE_AIM_TOLERANCE
+		var segment := _water[index]
+		var progress := float(index + 1) / _water.size()
+		var wave := sin(progress * 15.0 - _elapsed * 16.0)
+		var arc := progress * (1.0 - progress)
+		var end := origin + stream * progress + (Vector3.UP * 3.2 + across * wave * 0.22) * arc
+		var width := 0.15 + progress * (0.12 + wave * 0.025)
+		var orientation := Basis(Quaternion(Vector3.UP, start.direction_to(end)))
+		var size := Vector3(width, start.distance_to(end) + 0.035, width)
+		segment.global_transform = Transform3D(orientation.scaled_local(size), (start + end) * 0.5)
+		segment.show()
+		start = end
 
 
 func _process(delta: float) -> void:
@@ -95,13 +96,13 @@ func _process(delta: float) -> void:
 				tongue.scale = Vector3.ONE * (0.44 + rise * 0.50) * strength
 
 
-func _build_fire(station: Node3D, index: int) -> void:
-	_fire_positions.append(station.to_global(TARGET_OFFSET))
-	var base := _node(station, Vector3(0, 0, TARGET_OFFSET.z))
+func _build_fire(station: Node3D, lateral: float) -> void:
+	_fire_positions.append(station.to_global(TARGET_OFFSET + Vector3.RIGHT * lateral))
+	var base := _node(station, Vector3(lateral, 0, TARGET_OFFSET.z))
 	var wood := Color("#91654f")
 	var crate := Color("#ac7d5c")
 	_part(base, "box", Vector3(0, 0.20, 0), Vector3(2.02, 0.37, 1.44), INK)
-	if index == 0:
+	if lateral == 0.0:
 		for x: float in [-0.50, 0.50]:
 			_part(base, "box", Vector3(x, 0.64, 0), Vector3(0.91, 0.75, 1.18), crate)
 			for rail_x: float in [-0.34, 0.34]:
@@ -109,7 +110,7 @@ func _build_fire(station: Node3D, index: int) -> void:
 			var brace := _part(base, "box", Vector3(x, 0.66, 0.65), Vector3(0.12, 1.03, 0.08), wood)
 			brace.rotation.z = 0.76
 	else:
-		_part(base, "box", Vector3(0, 0.56, 0), Vector3(1.86, 0.41, 1.28), TEAL)
+		_part(base, "box", Vector3(0, 0.56, 0), Vector3(1.86, 0.41, 1.28), TEAL if lateral < 0.0 else GOLD)
 		for x: float in [-0.83, 0.83]:
 			for z: float in [-0.54, 0.54]:
 				var wheel := _part(base, "cylinder", Vector3(x, 0.24, z), Vector3(0.43, 0.2, 0.43), INK)
@@ -117,6 +118,8 @@ func _build_fire(station: Node3D, index: int) -> void:
 			_part(base, "cylinder", Vector3(x * 0.56, 0.92, 0), Vector3(0.63, 0.56, 0.63), wood)
 		_part(base, "box", Vector3(0, 0.57, -0.79), Vector3(0.16, 0.16, 0.95), INK)
 	for side: float in [-1.0, 1.0]:
+		if side * lateral < 0.0:
+			continue
 		_part(base, "box", Vector3(side * 2.25, 0.04, 0.0), Vector3(0.30, 0.03, 3.35), RED)
 		for index_mark in 3:
 			var hazard_stripe := _part(base, "box", Vector3(side * 2.25, 0.063, index_mark * 0.90 - 0.92), Vector3(0.37, 0.025, 0.26), GOLD)
@@ -135,9 +138,8 @@ func _build_fire(station: Node3D, index: int) -> void:
 
 
 func _build_stream() -> void:
-	for index in 10:
-		var color := Color("#bffaff") if index % 3 == 0 else Color("#37cfff")
-		_water.append(_part(self, "sphere", Vector3.ZERO, Vector3.ONE, color, true))
+	for index in 14:
+		_water.append(_part(self, "cylinder", Vector3.ZERO, Vector3.ONE, Color("#52ddff"), true))
 	stop_stream()
 
 

@@ -3,7 +3,7 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const CALL := ["metro_witness_escort_v1", "Metro Witness Escort", "Respond to a call, escort the witness, and hand them over at the station."]
+const CALL := ["metro_witness_escort_v2", "Metro Witness Escort", "Pick up the witness. Obey the lights on the way back to the station."]
 const CALL_SITES := [
 	[Vector2(-180.4, 416.0), Vector2.LEFT, "Old Town Alleys"],
 	[Vector2(106.3447, 431.4509), Vector2(0.962309, -0.271957), "Midtown Strip"],
@@ -31,6 +31,8 @@ var _elapsed := 0.0
 var _walk_time := 0.0
 var _walk_from := Vector3.ZERO
 var _walk_to := Vector3.ZERO
+var _red_stop := Vector2.INF
+var _warning := 0.0
 
 
 static func spawn_transform() -> Transform3D:
@@ -110,7 +112,8 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		Phase.RESPONSE:
 			_advance_response(car)
 		Phase.TRANSPORT:
-			detail = "Ready to hand off the witness" if _parked(car) else "Stop in the marked bay"
+			_warning = maxf(0.0, _warning - delta)
+			detail = _escort_detail(car)
 		Phase.HANDOFF:
 			var progress := clampf(_elapsed / _walk_time, 0.0, 1.0)
 			_walk(_witness, _walk_from, _walk_to, progress)
@@ -121,6 +124,43 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 				completed = true
 				objective = "Witness handed over"
 				detail = ""
+
+
+func _escort_detail(car: ArcadeCar) -> String:
+	if _parked(car):
+		return "Ready to hand off the witness"
+	if _warning > 0.0:
+		return "Red light crossed"
+	if car.global_position.distance_squared_to(_station_bay.global_position) < 18.0 * 18.0:
+		return "Stop in the marked bay"
+	var point := Vector2(car.global_position.x, car.global_position.z)
+	var heading := -Vector2(car.global_basis.z.x, car.global_basis.z.z)
+	var actors := (_track as City).actors
+	for intersection in Roads.signal_intersections():
+		if point.distance_squared_to(intersection.pos) > 80.0 * 80.0:
+			continue
+		for approach: Dictionary in intersection.approaches:
+			var distance := Roads.stop_line_distance(approach, point, heading)
+			if distance < -3.0 or distance > 50.0:
+				continue
+			var color := actors.signal_state(intersection.signal_group, approach.axis)
+			if distance < 0.0:
+				if _red_stop == approach.stop_pos and color == City.CityActors.SignalColor.RED:
+					quality += 1.0
+					_warning = 2.0
+					_red_stop = Vector2.INF
+					return "Red light crossed"
+				continue
+			var phase := actors.signal_phase(intersection.signal_group, approach.axis)
+			if color == City.CityActors.SignalColor.RED:
+				_red_stop = approach.stop_pos
+				return AppLocale.t("Red · green in %d s") % ceili(City.CityActors.CYCLE_SECONDS - phase)
+			_red_stop = Vector2.INF
+			if color == City.CityActors.SignalColor.AMBER:
+				return "Amber · slow down"
+			return AppLocale.t("Green · %d s left") % ceili(City.CityActors.GREEN_SECONDS - phase)
+	_red_stop = Vector2.INF
+	return "Obey the traffic lights"
 
 
 func _advance_response(car: ArcadeCar) -> void:
@@ -155,7 +195,7 @@ func _advance_response(car: ArcadeCar) -> void:
 		_call_bay.hide()
 		_station_bay.show()
 		_guide_to(_station_bay, STATION_NAME, "Drive to the police station", "HAND OFF WITNESS", STATION_COLOR)
-		detail = "Stop in the marked bay"
+		detail = "Obey the traffic lights"
 
 
 func _walk(figure: Dictionary, from: Vector3, to: Vector3, progress: float) -> void:
@@ -201,5 +241,5 @@ func describe_work() -> String:
 	return "Witness aboard" if stage >= Phase.TRANSPORT else "Awaiting witness"
 
 
-func describe_quality(_value: float) -> String:
-	return ""
+func describe_quality(value: float) -> String:
+	return "Red lights run  ·  %d" % roundi(value) if stage >= Phase.TRANSPORT else ""

@@ -81,13 +81,12 @@ func _run() -> void:
 	_check(game.running and duty.stage == 0 and duty.work_done == 0 and _visible_trail(0) == 8 and _visible_trail(1) == 8 and not duty._brush_down
 		and is_zero_approx(duty.quality) and duty._pause_entries == 0 and duty._crossing_elapsed < 0 and not duty._crossing_sign.visible
 		and is_equal_approx(duty._walkers[0].node.position.x, Sweeper.CROSSING_SIDEWALK), "Duty Log Retry restores both trails, the brush, counters and pedestrians")
-	_tap(hud._work_button)
-	_check(await _drive_along(0, 8, 4) and duty.work_done == 8, "Retry can clear the first curb directly from its normal spawn")
-	_key(KEY_F)
+	_check(await _drive_along(0, 8, 4, true) and duty.work_done == 8 and duty.quality == 0.0,
+		"Following the brush cue clears the first curb without empty time between pieces of litter")
 	_check(await _drive_along(1, -17, 7) and duty._paused and await _wait_until_clear() and duty._pause_entries == 0,
 		"Stopping outside the crossing with the brush up lets pedestrians finish with zero incidents")
-	_key(KEY_F)
-	_check(await _drive_along(1, 8, 4) and game.finished and _result(0), "A compliant retry finishes with zero paused entries")
+	_check(await _drive_along(1, 8, 4, true) and game.finished and _result(0) and hud._result_penalty.text == "Clean job",
+		"A clean pass after the pedestrians have crossed earns the clean finish")
 	_tap(hud._result_return)
 	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
 		"Returning to the Garage keeps Metro City selected for Free Drive")
@@ -168,7 +167,7 @@ func _return_to_curb() -> bool:
 	return false
 
 
-func _drive_along(curb: int, until: float, speed: float) -> bool:
+func _drive_along(curb: int, until: float, speed: float, follow_cue := false) -> bool:
 	var frame := Sweeper._street_pose(curb, 0, 0, 0)
 	var inverse := frame.affine_inverse()
 	var direction := signf(game.car.global_basis.z.dot(frame.basis.z))
@@ -176,6 +175,10 @@ func _drive_along(curb: int, until: float, speed: float) -> bool:
 	var stopping := false
 	for i in 2100:
 		var car := game.car
+		if follow_cue and not duty._brush_down and duty.detail.ends_with("Lower the brush now") and duty.stage == curb:
+			_key(KEY_F)
+		if follow_cue and duty._brush_down and duty.stage != curb:
+			_key(KEY_F)
 		if game.finished:
 			Driver.release()
 			return true

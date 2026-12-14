@@ -67,6 +67,7 @@ func _run() -> void:
 		return
 	game.car.reset_to(duty._pickup_pose.translated_local(Vector3(0, 0.76, -3.5)))
 	await _frames(25)
+	_check(hud._duty_detail.text == "Ready to winch", "The driver sees alignment before committing to the winch")
 	_tap(hud._work_button)
 	if not _check(duty._phase == "winch" and duty.locked and game.car.freeze, "Work starts the physical winch with the truck aligned 3.5 m short of center"):
 		await _finish()

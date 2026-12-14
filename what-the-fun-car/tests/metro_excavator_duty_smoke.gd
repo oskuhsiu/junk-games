@@ -57,21 +57,26 @@ func _run() -> void:
 	await _frames(25)
 	_press(KEY_F)
 	_check(game.car.grounded and _blockage_intact(0), "A parked excavator pointing away cannot scoop")
-	for offset: Vector3 in [Vector3(0.0, 0.76, -0.90), Vector3(0.78, 0.76, 0.55), Vector3(0.85, 0.76, 0.55), Vector3(0.85, 0.76, -0.55)]:
+	for offset: Vector3 in [Vector3(0.0, 0.76, -1.5), Vector3(1.40, 0.76, 0.55), Vector3(-1.40, 0.76, 0.55), Vector3(0.0, 0.76, 2.0)]:
 		game.car.reset_to(duty.bays[0].global_transform.translated_local(offset))
 		await _frames(25)
 		_press(KEY_F)
 		_check(game.car.grounded and _blockage_intact(0) and not game.car.freeze and hud._duty_detail.text == "Stop in the marked bay",
-			"Dig rejects the unreachable stopped pose at %s and leaves the vehicle free to align" % offset)
-	game.car.reset_to(duty.bays[0].global_transform.translated_local(Vector3(0.64, 0.76, 0.55)).rotated_local(Vector3.UP, deg_to_rad(9.5)))
+			"Dig outside the parking marks at %s leaves the vehicle free to align" % offset)
+	for offset: Vector3 in [Vector3(0.0, 0.76, -0.90), Vector3(0.78, 0.76, 0.55), Vector3(0.85, 0.76, 0.55), Vector3(0.85, 0.76, -0.55)]:
+		game.car.reset_to(duty.bays[0].global_transform.translated_local(offset))
+		await _frames(25)
+		_check(_blockage_intact(0) and hud._duty_detail.text == "Ready to dig", "Off-center parking at %s allows digging" % offset)
+	game.car.reset_to(duty.bays[0].global_transform.translated_local(Vector3(1.28, 0.76, -1.38)).rotated_local(Vector3.UP, deg_to_rad(39.0)))
 	await _frames(25)
 	_check(hud._duty_detail.text == "Ready to dig", "The approach arrow leads to an off-center, angled pose with a ready cue")
 	_tap(hud._work_button)
-	for frame in 240:
-		if duty._over_bin(game.car):
-			break
-		await process_frame
+	await _frames(55)
+	_key(KEY_W, true)
+	await _frames(148)
+	_key(KEY_W, false)
 	_press(KEY_F)
+	await _frames(36)
 	_check(duty.work_done == 1 and duty._bins[0].visible, "An off-center scoop reaches the hopper and clears the blockage")
 	_press(KEY_R)
 	await _frames(25)
@@ -83,6 +88,11 @@ func _run() -> void:
 			await _finish()
 			return
 		_tap(hud._work_button)
+		_press(KEY_F)
+		await _frames(22)
+		_check(game.car.freeze and duty.work_done == index and duty._load.visible and game.car.work_tip_world().distance_to(duty._pieces[index].global_position) < 0.08,
+			"The bucket reaches the actual soil and repeated work cannot skip digging")
+		await _frames(32)
 		var hopper := duty._bins[index].get_parent_node_3d()
 		if not _check(duty._load.visible and not duty._pieces[index].visible and duty.park_lock and game.car.freeze
 			and duty.work_done == index and hud._work_button.text.begins_with("TIP"), "Scooping with the work button loads the actual bucket but gives no clearance credit yet"):
@@ -90,21 +100,43 @@ func _run() -> void:
 			return
 		if index == 0:
 			_press(KEY_F)
-			_check(_blockage_intact(0) and duty.quality == 1.0 and not game.car.freeze, "Tipping away from the hopper spills and restores the blockage")
+			await _frames(36)
+			_check(_blockage_intact(0) and duty.quality == 1.0 and not game.car.freeze and hud._duty_detail.text == "Spill · dig again", "Tipping away from the hopper spills and restores the blockage")
 			_check(hud._duty_progress.get_line_count() == 1, "The progress and spill count fit on one line beside the clock")
 			_press(KEY_F)
-		await _frames(10)
+			await _frames(55)
+		var raised := game.car.work_tip_world()
+		await _frames(60)
+		_check(game.car.work_tip_world().distance_to(raised) < 0.03 and not duty._over_bin(game.car)
+			and hud._duty_detail.text == ("GO to swing right" if index == 0 else "BRAKE to swing left"),
+			"The loaded bucket waits for the indicated pedal")
 		_check(_navigation_matches("Yellow Hopper", hopper.global_position) and duty._load.global_position.distance_to(game.car.work_tip_world()) < 0.035,
 			"Hopper guidance moves to the actual receptacle while the scoop rides the bucket")
-		for frame in 240:
-			if duty._over_bin(game.car):
-				break
-			await process_frame
+		if index == 0:
+			_key(KEY_SPACE, true)
+			await _frames(13)
+			_key(KEY_SPACE, false)
+			_check(game.car.work_tip_world().x < raised.x - 0.25 and duty.work_done == 0, "The opposite pedal moves away and allows correction")
+			_key(KEY_W, true)
+		else:
+			_brake_touch(true)
+		await _frames(120)
+		if index == 0:
+			_key(KEY_W, false)
+		else:
+			_brake_touch(false)
+		await _frames(20)
 		var tip := hopper.to_local(game.car.work_tip_world())
-		if not _check(duty._over_bin(game.car), "The swinging bucket reaches the yellow hopper (%s)" % tip):
+		if not _check(duty._over_bin(game.car) and _point(tip).length() < 0.04 and hud._duty_detail.text == "Hopper aligned · tip now",
+			"The indicated pedal holds the bucket over the hopper through release (%s)" % tip):
 			await _finish()
 			return
 		_press(KEY_F)
+		_press(KEY_F)
+		await _frames(17)
+		_check(duty._load.visible and duty._load.global_position.y < raised.y - 0.20 and duty.work_done == index and game.car.freeze,
+			"Soil falls from the tipped bucket before work is credited")
+		await _frames(19)
 		_check(duty.work_done == index + 1 and duty._bins[index].visible and not duty._pieces[index].visible
 			and not duty._load.visible and not game.finished, "A scoop tipped into the hopper clears exactly one blockage")
 		if index == 0:
@@ -123,7 +155,7 @@ func _run() -> void:
 	_tap(hud._work_button)
 	_check(game.finished and hud._overlay_kind == "result" and hud._result_title.text == "DUTY LOG"
 		and hud._result_splits[0].text == "Cleared  ·  2/2" and hud._result_splits[1].text == "Spills  ·  1"
-		and game._record.has_section("dispatch/metro_city/excavator/metro_excavation_v1"), "Handover opens the City call's own Duty Log and saves the result")
+		and game._record.has_section("dispatch/metro_city/excavator/" + Excavation.CALL[0]), "Handover opens the City call's own Duty Log and saves the result")
 	var finished_duty := duty
 	_tap(hud._retry_button)
 	await _frames(25)
@@ -132,12 +164,60 @@ func _run() -> void:
 		and _blockage_intact(0) and _blockage_intact(1) and game.car.global_position.distance_to(spawn) < 0.1
 		and _arm_pose().is_equal_approx(stowed_arm) and game.lap_time < 1.0
 		and _navigation_matches(Excavation.BAY_NAMES[0], duty.bays[0].global_position), "Retry restores the excavator, both blockages, empty hoppers, clock and first marker")
+	for seed_value in Excavation.WORK_ASSIGNMENTS.size():
+		await _verify_order(seed_value)
+	_press(KEY_R)
+	await _frames(25)
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
 	await _frames(2)
 	_check(hud._metro_target_label.text == "市中心排水溝 A" and hud._work_button.text.begins_with("挖取")
 		and hud._duty_progress.text.contains("已清除  ·  0/2") and hud._duty_progress.text.contains("灑落  ·  0"), "City duty instructions, progress and navigation localize together")
+	duty = game.duty as Excavation
+	game.car.reset_to(duty.bays[0].global_transform.translated_local(Vector3(0.0, 0.76, -1.38)))
+	await _frames(25)
+	_press(KEY_F)
+	await _frames(55)
+	_check(hud._duty_detail.text == "踩油門向右轉" and hud._metro_target_label.text == "黃色料斗"
+		and hud._work_button.text.begins_with("卸料") and game.car.work_tip_world().is_finite(),
+		"At the nearest dig position the lifted bucket and localized swing cue are ready")
 	await _finish()
+
+
+func _verify_order(seed_value: int) -> void:
+	var order := Excavation.new()
+	order.shift_seed = seed_value
+	city.add_child(order)
+	order.setup("excavator", city)
+	for index in order.bays.size():
+		var side := -1.0 if (seed_value + index) % 2 == 0 else 1.0
+		var offset := Vector3(1.28 * side, 0.76, -1.38 if seed_value < 2 else 1.88)
+		game.car.reset_to(order.bays[index].global_transform.translated_local(offset).rotated_local(Vector3.UP, deg_to_rad(39.0 * side)))
+		await _frames(25)
+		var parked := game.car.global_transform
+		order.operate(game.car)
+		for frame in 55:
+			order.advance(1.0 / 60.0, game.car, 0.0)
+		var site: int = Excavation.WORK_ASSIGNMENTS[seed_value][index]
+		_check(order.locked and order.detail == ("GO to swing right" if site == 0 else "BRAKE to swing left"),
+			"Shift %d names the pedal at angled stop %s" % [seed_value, offset])
+		order.throttle_input = float(site == 0)
+		for frame in 140:
+			order.advance(1.0 / 60.0, game.car, float(site == 1))
+		order.throttle_input = 0.0
+		_check(order._over_bin(game.car) and _point(game.car.work_tip_world()).distance_to(_point(order.target_position)) < 0.04,
+			"Shift %d centers the load without repositioning the excavator" % seed_value)
+		order.operate(game.car)
+		for frame in 36:
+			order.advance(1.0 / 60.0, game.car, 0.0)
+		_check(game.car.global_transform == parked and order.work_done == index + 1, "Shift %d clears the chosen blockage" % seed_value)
+	order.operate(game.car)
+	for frame in 45:
+		order.advance(1.0 / 60.0, game.car, 0.0)
+	order.operate(game.car)
+	_check(order.completed and order.quality == 0.0 and not order.locked, "Shift %d permits handover from the same parking pose" % seed_value)
+	order.stop_tool()
+	order.queue_free()
 
 
 func _blockage_intact(index: int) -> bool:
@@ -145,9 +225,9 @@ func _blockage_intact(index: int) -> bool:
 
 
 func _arm_pose() -> Vector3:
-	var bucket := game.car._fleet_bodywork.work_tip.get_parent_node_3d()
-	var boom := bucket.get_parent_node_3d()
-	return Vector3(bucket.rotation.x, boom.rotation.x, boom.get_parent_node_3d().rotation.y)
+	var dipper := game.car._fleet_bodywork.work_tip.get_parent_node_3d().get_parent_node_3d()
+	var boom := dipper.get_parent_node_3d()
+	return Vector3(dipper.rotation.x, boom.rotation.x, boom.get_parent_node_3d().rotation.y)
 
 
 func _navigation_matches(caption: String, target: Vector3) -> bool:
@@ -180,7 +260,7 @@ func _drive_to(target: Vector3, check_moving: bool) -> bool:
 			Input.action_press("brake", 0.2)
 		await process_frame
 		collision = collision or car.obstacle_contact
-		if check_moving and remaining < 1.1 and car.speed_kph > 1.0:
+		if check_moving and remaining < 1.1 and car.speed_kph > 2.5:
 			_press(KEY_F)
 			_check(_blockage_intact(0), "An aligned bucket cannot take soil while the excavator is still moving")
 			check_moving = false
@@ -209,13 +289,27 @@ func _tap(button: Button) -> void:
 		root.push_input(event, true)
 
 
+func _brake_touch(pressed: bool) -> void:
+	var pedal := game.hud._brake
+	var event := InputEventScreenTouch.new()
+	event.position = pedal.get_global_transform_with_canvas() * (pedal.texture_normal.get_size() * 0.5)
+	event.index = 5
+	event.pressed = pressed
+	root.push_input(event, true)
+
+
+func _key(key: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
 func _press(key: Key) -> void:
-	for pressed: bool in [true, false]:
-		var event := InputEventKey.new()
-		event.keycode = key
-		event.physical_keycode = key
-		event.pressed = pressed
-		root.push_input(event, true)
+	_key(key, true)
+	_key(key, false)
 
 
 func _check(condition: bool, label: String) -> bool:

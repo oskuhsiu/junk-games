@@ -60,52 +60,52 @@ func _check_shift() -> void:
 	var directions := duty.find_children("WorkDirection", "Node3D", true, false)
 	_check(directions.size() == Refuse.STOPS.size() and directions.all(func(marking: Node3D) -> bool:
 		return marking.is_visible_in_tree() and marking.get_child_count() == 2), "Every lift and transfer bay has two visible approach arrows")
-	_press_work()
-	_check(not duty.locked and duty._collected == 0 and duty.quality == 0, "Work away from a stop leaves the equipment and counters idle")
+	_press(KEY_F)
+	_check(not duty.locked and duty._collected.is_empty() and duty.quality == 0, "Work away from a stop leaves the equipment and counters idle")
 	if not _check(await _drive_to(0, [], false, true), "Drive from the normal spawn and park at the first bin"):
 		return
 	var bay := duty._bays[0].global_transform
 	game.car.reset_to(bay.translated_local(Vector3(-1.7, 0.76, 2.3)))
 	await _frames(25)
 	_tap(hud._work_button)
-	_check(game.car.grounded and not duty.locked and duty._collected == 0, "Work rejects a stopped truck beyond the side of the bay")
+	_check(game.car.grounded and not duty.locked and duty._collected.is_empty(), "Work rejects a stopped truck beyond the side of the bay")
 	game.car.reset_to(bay.translated_local(Vector3(0, 0.76, 0)).rotated_local(Vector3.UP, PI))
 	await _frames(25)
 	_tap(hud._work_button)
-	_check(game.car.grounded and not duty.locked and duty._collected == 0, "Work rejects the opposite direction inside the bay")
+	_check(game.car.grounded and not duty.locked and duty._collected.is_empty(), "Work rejects the opposite direction inside the bay")
 	game.car.reset_to(bay.translated_local(Vector3(-0.35, 0.76, 3.10)).rotated_local(Vector3.UP, deg_to_rad(31.0)))
 	await _frames(25)
 	var bin_position := duty._items[0].global_position
 	var retracted_tip := game.car.work_tip_world()
-	_press_work()
+	_press(KEY_F)
 	await _frames(45)
 	_check(duty.locked and duty.detail == "Lift and compact" and duty._items[0].global_position.y > bin_position.y + 1.05
 		and game.car.work_tip_world().distance_to(retracted_tip) > 0.35 and duty._tool_samples.has("bin_compact"),
 		"F visibly lifts the bin and operates the compactor from the edge of the marked bay")
 	await _frames(65)
-	_check(duty._collected == 1 and not duty._items[0].visible and _has_progress(1, 0) and _navigation(1, [1, 2, 3]),
+	_check(duty._collected == [0] and not duty._items[0].visible and _has_progress(1, 0) and _navigation(1, [1, 2, 3]),
 		"The lifted bin counts once and Route Assist moves to bin two")
 	_tap(hud._work_button)
-	_check(not duty.locked and duty._collected == 1 and _has_progress(1, 0), "Work at a collected bin does not count it again")
+	_check(not duty.locked and duty._collected == [0] and _has_progress(1, 0), "Work at a collected bin does not count it again")
 	if not _check(await _drive_to(1), "The loaded truck drives and parks at the second bin"):
 		return
 	_tap(hud._work_button)
 	await _frames(110)
-	_check(duty._collected == 2 and _has_progress(2, 0) and _navigation(3, [2, 3]) and hud._work_button.text.begins_with("UNLOAD"),
+	_check(duty._collected == [0, 1] and _has_progress(2, 0) and _navigation(3, [2, 3]) and not hud._metro_mode_button.visible and hud._work_button.text.begins_with("UNLOAD"),
 		"Touch work fills the two-bin body and makes the transfer station active")
 	var corner := [Vector2(-302.9, 278.0), Vector2(-301.0, 292.0), Vector2(-298.7, 300.0), Vector2(-294.6, 305.8), Vector2(-288.5, 310.0)]
 	if not _check(await _drive_to(2, corner), "Drive the loaded truck around the Lantern Street turn to the third bin"):
 		return
 	bin_position = duty._items[2].global_position
-	_press_work()
+	_press(KEY_F)
 	await _frames(22)
-	_check(duty.quality == 1 and duty._collected == 2 and duty._items[2].visible and duty._items[2].global_position == bin_position
+	_check(duty.quality == 1 and duty._collected == [0, 1] and duty._items[2].visible and duty._items[2].global_position == bin_position
 		and hud._duty_detail.text.ends_with("Body full · empty at transfer") and _has_progress(2, 0) and _navigation(3, [2, 3]),
 		"One full-load attempt shows the transfer hint and leaves the third bin in place")
 	var crooked_street := [Vector2(-236.7, 315.6), Vector2(-202.4, 319.3), Vector2(-195.0, 319.8), Vector2(-188.9, 318.0)]
 	if not _check(await _drive_to(3, crooked_street), "Drive the full truck into the marked transfer bay"):
 		return
-	_press_work()
+	_press(KEY_F)
 	await _frames(40)
 	_check(duty.locked and duty._waste[0].visible and duty._waste[1].visible and duty.work_done == 0 and not game.finished,
 		"The transfer visibly tips the waste while completion waits for unload")
@@ -118,7 +118,7 @@ func _check_shift() -> void:
 		return
 	_tap(hud._work_button)
 	await _frames(110)
-	_check(duty._collected == 3 and not duty._items[2].visible and _has_progress(1, 2) and _navigation(3, [3]) and not game.finished,
+	_check(duty._collected == [0, 1, 2] and not duty._items[2].visible and _has_progress(1, 2) and _navigation(3, [3]) and not game.finished,
 		"Collecting the final bin still requires delivery at the station")
 	if not _check(await _drive_to(3, crooked_street), "Return to the station with the last bin"):
 		return
@@ -131,12 +131,55 @@ func _check_shift() -> void:
 	await _frames(25)
 	duty = game.duty as Refuse
 	city = game.track as City
-	_check(game.running and not game.finished and duty.stage == 0 and duty.quality == 0 and duty._collected == 0 and not duty.locked
+	_check(game.running and not game.finished and duty.stage == 0 and duty.quality == 0 and duty._collected.is_empty() and not duty.locked
 		and _has_progress(0, 0) and _navigation(0, [0, 1, 2, 3]) and _point().distance_to(_xz(Refuse.spawn_transform().origin)) < 0.15,
 		"Duty Log Retry resets the truck, counters, route and spawn")
 	for index in Refuse.TRANSFER:
 		_check(duty._items[index].visible and duty._items[index].position.is_equal_approx(Vector3(1.5, 0, 2.9)) and not duty._waste[index].visible,
 			"Retry restores bin %d and clears the transfer hopper" % [index + 1])
+
+	_tap(hud._metro_mode_button)
+	_check(_navigation(1, [0, 1, 2, 3]) and _has_progress(0, 0) and duty.stage == 0,
+		"Next Stop selects the second bin without collecting it")
+	_press(KEY_L)
+	_press(KEY_L)
+	_check(_navigation(0, [0, 1, 2, 3]), "An empty truck cycles past the transfer station")
+	await _park_at(2)
+	_check(hud._duty_objective.text == "Market Bin 3" and hud._duty_detail.text.ends_with("Ready to lift")
+		and city.nav_target_pos == _bay_point(0), "The HUD identifies the parked bin while the GPS keeps its selection")
+	_press(KEY_F)
+	await _frames(30)
+	_press(KEY_L)
+	_check(duty.locked and _navigation(2, [0, 1, 2, 3]) and not hud._metro_mode_button.visible,
+		"An off-route lift targets the actual bin and locks navigation during work")
+	await _frames(80)
+	_check(duty._collected == [2] and duty.drive_factor < 1.0 and not duty._items[2].visible
+		and duty._bays[2].get_node("BaySign").text == "Bin collected" and _navigation(0, [0, 1, 3]),
+		"Only the third bin leaves the map and its sign marks the collection")
+	_press(KEY_F)
+	_check(not duty.locked and _has_progress(1, 0) and duty.detail == "Bin collected", "Repeating the off-route lift leaves the partial load unchanged")
+	_press(KEY_L)
+	_press(KEY_L)
+	_check(_navigation(3, [0, 1, 3]) and hud._work_button.text.begins_with("UNLOAD"), "A partial load enables a transfer waypoint")
+	_press(KEY_L)
+	await _park_at(3)
+	_check(hud._duty_objective.text == "Transfer Station" and hud._work_button.text.begins_with("UNLOAD"),
+		"Parking at the transfer station offers an early unload without selecting it")
+	_tap(hud._work_button)
+	await _frames(83)
+	_check(_has_progress(0, 1) and duty.drive_factor == 1.0 and duty._waste[2].visible
+		and not duty._waste[0].visible and _navigation(0, [0, 1, 3]), "Early transfer tips just the collected bin and restores full acceleration")
+	for index: int in [1, 0, 3]:
+		await _park_at(index)
+		_press(KEY_F)
+		await _frames(110)
+	_check(game.finished and duty._collected == [2, 1, 0] and duty.work_done == 3 and not duty.can_cycle_stop()
+		and game._record.get_value(RECORD, "quality", -1) == 0, "A clean reverse-order route completes after final transfer and beats the earlier record")
+
+
+func _park_at(index: int) -> void:
+	game.car.reset_to(duty._bays[index].global_transform.translated_local(Vector3(0, 0.76, 0)))
+	await _frames(25)
 
 
 func _drive_to(index: int, waypoints: Array = [], reverse := false, check_moving := false) -> bool:
@@ -173,8 +216,8 @@ func _drive_to(index: int, waypoints: Array = [], reverse := false, check_moving
 		await process_frame
 		collided = collided or car.obstacle_contact
 		if check_moving and remaining < 1.4 and car.speed_kph > 1.0:
-			_press_work()
-			_check(not duty.locked and duty._collected == 0 and duty.quality == 0, "Moving work inside the first bay does not lift the bin")
+			_press(KEY_F)
+			_check(not duty.locked and duty._collected.is_empty() and duty.quality == 0, "Moving work inside the first bay does not lift the bin")
 			check_moving = false
 		if stopping and car.grounded and car.speed_kph < 0.25:
 			Driver.release()
@@ -217,11 +260,11 @@ func _xz(point: Vector3) -> Vector2:
 	return Vector2(point.x, point.z)
 
 
-func _press_work() -> void:
+func _press(key: Key) -> void:
 	for pressed: bool in [true, false]:
 		var event := InputEventKey.new()
-		event.keycode = KEY_F
-		event.physical_keycode = KEY_F
+		event.keycode = key
+		event.physical_keycode = key
 		event.pressed = pressed
 		root.push_input(event, true)
 

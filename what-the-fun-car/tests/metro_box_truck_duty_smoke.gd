@@ -41,7 +41,8 @@ func _run() -> void:
 		await _finish()
 		return
 	await _frames(25)
-	_check(_load_ready() and _sites_off_road(), "The job opens at Harborfront and marks four freight bays outside road lanes")
+	_check(_load_ready() and _sites_off_road() and not hud._metro_mode_button.visible and hud._map.poi_markers.size() == 4,
+		"The job opens at Harborfront and marks four freight bays outside road lanes")
 	_check(hud._duty_progress.get_line_count() == 1, "Delivery count and cargo rating fit together above the clock")
 	_tap(hud._work_button)
 	_check(duty.stage == 0 and hud._duty_detail.text == "Pull up beside the freight dock", "Work at the approach explains how to reach the load position")
@@ -66,20 +67,36 @@ func _run() -> void:
 		"Touch Work loads all three original crates and sets the Arts District target")
 	_press(KEY_F)
 	_check(_all_aboard() and duty.work_done == 0, "A second Work press at Harborfront adds no cargo")
-	await _park_at(2)
-	_press(KEY_F)
-	_check(_all_aboard() and duty.work_done == 0 and duty.quality == 0.0 and _navigation(1)
-		and hud._duty_detail.text == "Arts District · Go there first",
-		"Early Financial Core delivery preserves all cargo and points back to the Arts District")
+	var loaded_factor := duty.drive_factor
+	_press(KEY_L)
+	_check(_navigation(2) and _all_aboard() and duty.drive_factor == loaded_factor and loaded_factor < 1.0 and hud._map.poi_markers.size() == 3
+		and hud._metro_mode_button.is_visible_in_tree() and hud._metro_mode_button.text.begins_with("NEXT STOP"),
+		"L selects Financial Core without moving cargo or changing the load")
+	_tap(hud._metro_mode_button)
+	_check(_navigation(3) and duty.work_done == 0, "Touch selects the third delivery")
 	_check(await _strike_barrier(), "A %.1f m/s physical collision reports one cargo fault and the truck can drive away" % _impact_speed)
-	for index in range(1, BoxTruck.SITES.size()):
+	for index: int in [2, 3, 1]:
+		await _frames(ceili(BoxTruck.FEEDBACK_SECONDS * 60))
 		await _park_at(index, 0.0, 4.4)
+		var before := duty.work_done
+		var factor := duty.drive_factor
+		_check(hud._duty_objective.text == BoxTruck.SITES[index].cargo and hud._duty_detail.text == "Ready to unload",
+			"The parked dock identifies its own cargo even off the GPS route")
 		_press(KEY_F)
 		await _frames(33)
-		_check(duty.work_done == index - 1 and original_cargo[index - 1].visible and game.car.freeze
-			and hud._duty_detail.text == "Unloading cargo", "The same crate comes out of the truck before delivery is credited")
+		_press(KEY_L)
+		_check(duty.work_done == before and original_cargo[index - 1].visible and game.car.freeze and _navigation(index)
+			and not hud._metro_mode_button.visible and hud._duty_detail.text == "Unloading cargo",
+			"The GPS stays at the unloading dock until the original crate is delivered")
 		await _frames(55)
-		_check(_delivered(index), "Damage still permits the %s delivery" % BoxTruck.SITES[index].district)
+		_check(duty.work_done == before + 1 and duty.drive_factor > factor and original_cargo[index - 1].get_parent() == duty._bays[index]
+			and duty._signs[index].text == "Cargo received", "Delivery leaves the correct crate and a receipt at %s" % BoxTruck.SITES[index].district)
+		if not duty.completed:
+			_press(KEY_F)
+			_check(not duty.locked and duty.work_done == before + 1 and _navigation(1) and hud._duty_detail.text == "Cargo received"
+				and hud._map.poi_markers.size() == 3 - duty.work_done and hud._metro_mode_button.visible == (duty.work_done == 1),
+				"A duplicate visit cannot unload another crate and completed stops leave the map")
+	_check(duty.drive_factor == 1.0 and not duty.can_cycle_stop(), "The empty truck regains full acceleration")
 	_check(_result(1, "Cargo damage  ·  1"), "Duty Log reports all three stops and saves the damaged run")
 	var previous_duty := duty
 	var damaged_time := game.lap_time

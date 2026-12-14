@@ -79,6 +79,12 @@ func _run() -> void:
 	_check(duty.quality == 1.0 and duty.work_done == 0 and _lamps(false, false) and duty.locked
 		and hud._duty_objective.text == "Wrong height. Adjust and retry", "One wrong-height work press leaves the lamp dark and allows adjustment")
 	_key(KEY_W, true)
+	await _frames(105)
+	_check(absf(game.car.work_tip_world().y - heights[0]) < 0.05 and hud._duty_objective.text == "Ready to repair"
+		and not duty._boom_moving, "Holding GO stops the basket at the lamp and confirms the repair window")
+	_key(KEY_W, false)
+	await _frames(3)
+	_key(KEY_W, true)
 	for frame in 190:
 		if game.car.work_tip_world().y > heights[0] + 0.48:
 			break
@@ -91,7 +97,7 @@ func _run() -> void:
 	_touch(_pedal_center(brake), false, 7)
 	print("First lift | raised %.3f m | lowered %.3f m | target %.3f m | %s" % [raised, game.car.work_tip_world().y, heights[0], hud._duty_detail.text])
 	_check(raised > heights[0] + 0.4 and absf(game.car.work_tip_world().y - heights[0]) < 0.14
-		and hud._duty_detail.text.ends_with("%.1f / %.1f m" % [game.car.work_tip_world().y, heights[0]])
+		and hud._duty_detail.text.ends_with("%.2f / %.2f m" % [game.car.work_tip_world().y, heights[0]])
 		and game.car.global_position.is_equal_approx(parked) and is_zero_approx(game.car.speed_kph),
 		"Keyboard accelerator raises and touch brake lowers the actual basket while the truck stays parked")
 	_tap(hud._work_button)
@@ -117,6 +123,12 @@ func _run() -> void:
 	_tap(hud._work_button)
 	await _frames(2)
 	var gas := hud._accelerator
+	_touch(_pedal_center(gas), true, 3)
+	await _frames(150)
+	_check(absf(game.car.work_tip_world().y - heights[1]) < 0.05 and hud._duty_objective.text == "Ready to repair",
+		"Touch GO holds the second lamp height, too")
+	_touch(_pedal_center(gas), false, 3)
+	await _frames(3)
 	_touch(_pedal_center(gas), true, 3)
 	await _reach_height(heights[1] + 0.38, true)
 	_touch(_pedal_center(gas), false, 3)

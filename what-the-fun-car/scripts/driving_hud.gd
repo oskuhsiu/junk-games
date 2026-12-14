@@ -254,6 +254,7 @@ var _duty_objective: Label
 var _duty_detail: Label
 var _duty_progress: Label
 var _duty_clock: Label
+var _clean_streak: Label
 var _selector_mouse_press: Button
 var _start_line_one: Label
 var _start_line_two: Label
@@ -494,7 +495,9 @@ func _build_telemetry() -> void:
 	_duty_progress = _label(_duty_panel, "", Rect2(14, 109, 297, 30), 16, INK)
 	_duty_progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rule(_duty_panel, 141, INK, 14, 297, 1)
-	_duty_clock = _label(_duty_panel, "ELAPSED  0:00.00", Rect2(14, 146, 297, 25), 18, INK, true)
+	_duty_clock = _label(_duty_panel, "ELAPSED  0:00.00", Rect2(14, 146, 165, 25), 18, INK, true)
+	_clean_streak = _label(_duty_panel, "", Rect2(181, 146, 130, 25), 18, Color("226358"), true)
+	_clean_streak.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 
 	_map = CourseMap.new()
@@ -1662,7 +1665,10 @@ func _refresh_metro_navigation() -> void:
 		var turn: String = _metro_navigation.next_turn
 		_metro_turn_icon.texture = _metro_turn_icons[turn]
 		_metro_turn_icon.self_modulate = _map.nav_color
-		_metro_turn_text.text = "%s  %d m" % [AppLocale.t(METRO_TURNS[turn][0]), roundi(_metro_navigation.turn_dist_m)]
+		if _metro_duty and turn == "arrive" and _metro_navigation.turn_dist_m < 0.5:
+			_metro_turn_text.text = AppLocale.t("ARRIVED")
+		else:
+			_metro_turn_text.text = "%s  %d m" % [AppLocale.t(METRO_TURNS[turn][0]), roundi(_metro_navigation.turn_dist_m)]
 		var target: String = _metro_navigation.target_name
 		var caption := "%s  ·  %d m" % [target, roundi(_metro_navigation.remaining_m)] if not _metro_service_status.is_empty() else target
 		_set_text(_metro_target_label, caption, _metro_navigation.stop_names)
@@ -1832,6 +1838,7 @@ func _sync_wreck_reset() -> void:
 func set_duty_hud(metro := false) -> void:
 	_duty = true
 	_metro_duty = metro
+	set_clean_streak(0)
 	_timing.hide()
 	_duty_panel.show()
 	_layout_pedals()
@@ -1847,12 +1854,16 @@ func set_duty_progress(objective: String, detail: String, work_label: String, qu
 	_map.queue_redraw()
 	_sync_responder_buttons()
 
-func set_duty_result(title: String, elapsed: float, work_label: String, quality_label: String, best_summary: String, new_best: bool) -> void:
+func set_clean_streak(streak: int) -> void:
+	_set_text(_clean_streak, "CLEAN ×%d" % streak if streak > 0 else "")
+
+
+func set_duty_result(title: String, elapsed: float, work_label: String, quality_label: String, best_summary: String, new_best: bool, clean: bool) -> void:
 	_set_text(_result_heading, title.to_upper())
 	_result_title.add_theme_font_size_override("font_size", 76 if AppLocale.is_zh() else 97)
 	_set_text(_result_title, "DUTY LOG")
 	_result_time.text = format_time(elapsed)
-	_set_text(_result_penalty, "")
+	_set_text(_result_penalty, "Clean job" if clean else "")
 	_set_text(_result_best, ("NEW BEST   " if new_best else "") + best_summary)
 	_set_text(_result_splits[0], work_label)
 	_set_text(_result_splits[1], quality_label)

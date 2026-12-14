@@ -23,7 +23,9 @@ func make_bay_at(pose: Transform3D, caption: String, size: Vector2) -> Node3D:
 		BAY_PARTS.block(bay, Vector3(0, 0.045, side * size.y * 0.5), Vector3(size.x, 0.035, 0.14), LINE_COLOR)
 	if not caption.is_empty():
 		var sign := Label3D.new()
+		sign.name = "BaySign"
 		sign.text = caption
+		sign.font = AppLocale.body_font()
 		sign.pixel_size = 0.019
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sign.modulate = Color("fff0cc")
@@ -37,6 +39,14 @@ func set_target(station: Node3D, instruction: String, action: String = "") -> vo
 	target_position = station.global_position
 	objective = instruction
 	action_label = action
+
+
+func can_cycle_stop() -> bool:
+	return false
+
+
+func cycle_stop() -> void:
+	assert(false, "This assignment has a fixed destination")
 
 
 func play_tool(key: String, from_hz: float, to_hz: float, seconds: float, noise: float = 0.15, looping: bool = false) -> void:

@@ -132,6 +132,7 @@ var _wheel_trip := 0.0
 var _crane_extension: MeshInstance3D
 var _crane_cable: MeshInstance3D
 var _crane_hook: MeshInstance3D
+var _scoop: Node3D
 
 
 func _build_vehicle(index: int, radius: float) -> void:
@@ -1033,10 +1034,32 @@ func _excavator() -> void:
 	PARTS.rail(linkage, Vector3(0, 1.16, 0.90), Vector3(0, 1.28, 1.24), 0.21, _amber)
 	tool = _joint(linkage, "Dipper", Vector3(0, 1.28, 1.24))
 	PARTS.rail(tool, Vector3.ZERO, Vector3(0, -1.25, 0.26), 0.21, _amber)
-	_piece(tool, Vector3(0, -1.33, 0.28), Vector3(0.60, 0.28, 0.56), _steel)
+	_scoop = _joint(tool, "Bucket", Vector3(0, -1.33, 0.28))
+	_piece(_scoop, Vector3.ZERO, Vector3(0.60, 0.28, 0.56), _steel)
 	for side: float in [-1.0, 1.0]:
-		_piece(tool, Vector3(side * 0.28, -1.21, 0.28), Vector3(0.068, 0.28, 0.56), _steel)
-	work_tip = _joint(tool, "BucketTeeth", Vector3(0, -1.47, 0.56))
+		_piece(_scoop, Vector3(side * 0.28, 0.12, 0), Vector3(0.068, 0.28, 0.56), _steel)
+	work_tip = _joint(_scoop, "BucketLoad", Vector3.UP * 0.20)
+
+
+func reach_with_excavator(target: Vector3, curl: float, deployment: float) -> void:
+	var offset := target - joint.position
+	var radius := Vector2(offset.x, offset.z).length()
+	var yaw := atan2(offset.x, offset.z) - asin(linkage.position.x / radius)
+	var depth := sqrt(radius * radius - linkage.position.x * linkage.position.x)
+	var wrist := Vector2(depth - linkage.position.z, offset.y - linkage.position.y) - Vector2(sin(curl), cos(curl)) * work_tip.position.y
+	var boom := Vector2(tool.position.z, tool.position.y)
+	var dipper := Vector2(_scoop.position.z, _scoop.position.y)
+	var extension := maxf(1.0, wrist.length() / ((boom.length() + dipper.length()) * 0.96))
+	var distance := wrist.length() / extension
+	var bend := acos((distance * distance - boom.length_squared() - dipper.length_squared()) / (2.0 * boom.length() * dipper.length()))
+	var rise := wrist.angle() + atan2(dipper.length() * sin(bend), boom.length() + dipper.length() * cos(bend))
+	joint.rotation.y = lerp_angle(0.0, yaw, deployment)
+	linkage.rotation.x = (boom.angle() - rise) * deployment
+	tool.rotation.x = (dipper.angle() - boom.angle() + bend) * deployment
+	_scoop.rotation.x = curl * deployment - linkage.rotation.x - tool.rotation.x
+	var scale_factor := lerpf(1.0, extension, deployment)
+	linkage.scale = Vector3(1.0, scale_factor, scale_factor)
+	_scoop.scale = linkage.scale.inverse()
 
 
 func _forklift() -> void:
@@ -1112,8 +1135,11 @@ func set_work_pose(deployment: float, swing: float = 0.0, cycle: float = 0.0) ->
 			linkage.rotation.x = -deployment * 0.28
 		Kind.EXCAVATOR:
 			joint.rotation.y = swing
-			linkage.rotation.x = deployment * 0.47
-			tool.rotation.x = -cycle * 0.92
+			linkage.rotation.x = 0.0
+			tool.rotation.x = 0.0
+			_scoop.rotation.x = 0.0
+			linkage.scale = Vector3.ONE
+			_scoop.scale = Vector3.ONE
 		Kind.FORKLIFT:
 			joint.position.y = 0.15 + deployment * 2.42
 		Kind.FARM_TRACTOR:

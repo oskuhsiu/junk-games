@@ -213,10 +213,12 @@ func request_repair_navigation(car_pos: Vector3) -> void:
 
 
 func dismiss_repair_navigation(resume_service: bool) -> void:
+	repair_navigation_active = false
 	if _activity_before_repair.is_empty():
 		clear_activity_destination(resume_service)
 		return
 	var previous := _activity_before_repair
+	_activity_before_repair = {}
 	set_activity_destination(previous.pos, previous.name, previous.color, previous.markers, previous.area, previous.height)
 
 
@@ -446,8 +448,10 @@ func cycle_free_waypoint() -> Dictionary:
 func set_activity_destination(pos: Vector2, label: String, color: Color, other_markers: Array[Dictionary] = [], local_area := Rect2(), surface_height := 0.0) -> void:
 	if for_flight:
 		return
-	repair_navigation_active = false
-	_activity_before_repair = {}
+	if repair_navigation_active:
+		_activity_before_repair = {"pos": pos, "name": label, "color": color,
+			"markers": other_markers, "area": local_area, "height": surface_height}
+		return
 	_activity_destination = true
 	_activity_area = local_area
 	_activity_surface_height = surface_height
@@ -456,7 +460,9 @@ func set_activity_destination(pos: Vector2, label: String, color: Color, other_m
 
 
 func clear_activity_destination(resume_service := true) -> void:
-	if _activity_destination:
+	if repair_navigation_active:
+		_activity_before_repair = {}
+	elif _activity_destination:
 		_clear_navigation_target(resume_service)
 
 

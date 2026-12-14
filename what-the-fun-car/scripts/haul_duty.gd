@@ -23,7 +23,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	if _phase.is_empty():
 		_hint_time = maxf(0.0, _hint_time - delta)
 		if _hint_time == 0:
-			detail = _idle_detail(roundi(car.global_position.distance_to(target_position)))
+			detail = AppLocale.t("%d m to marker") % roundi(car.global_position.distance_to(target_position))
 		return
 	_elapsed = minf(_elapsed + delta, _duration)
 	var sound_at := 0.82 if _phase == "winch" or _phase == "unload tow" else 0.45
@@ -43,10 +43,6 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		park_lock = false
 		_finish_operation(car)
 		_phase = ""
-
-
-func _idle_detail(distance: int) -> String:
-	return "%d m to marker" % distance
 
 
 func _feedback(message: String) -> void:

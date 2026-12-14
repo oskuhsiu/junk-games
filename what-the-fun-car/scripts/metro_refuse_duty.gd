@@ -2,7 +2,7 @@ extends "res://scripts/haul_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const CALL := ["night_market_collection_v1", "Night Market Collection", "Collect the three night market bins. The truck holds two, so unload at the transfer station along the way."]
+const CALL := ["night_market_collection_v2", "Night Market Collection", "Collect the three night market bins in any order. The truck holds two, so unload at the transfer station along the way."]
 const STOPS := [
 	["old_market", "market_lane_t", 42.0, "Market Bin 1"],
 	["market_lane_t", "old_south_w", 39.0, "Market Bin 2"],
@@ -18,7 +18,9 @@ const PARK_ALIGNMENT := cos(deg_to_rad(40.0))
 const TRANSFER_COLOR := Color("66e1d3")
 
 var _waste: Array[Node3D] = []
-var _collected := 0
+var _collected: Array[int] = []
+var _choices: Array[int] = []
+var _active := 0
 var _collection_route: Array = COLLECTION_ROUTES[0]
 
 
@@ -62,12 +64,27 @@ func _aligned(car: ArcadeCar, bay: Node3D) -> bool:
 	return car.grounded and car.speed_kph < 1.0 and absf(local.x) <= half_size.x and absf(local.z) <= half_size.y and car.global_basis.z.dot(bay.global_basis.z) >= PARK_ALIGNMENT
 
 
-func _can_unload_waste(car: ArcadeCar) -> bool:
-	return _load > 0 and _aligned(car, _bays[TRANSFER])
+func _parked_stop(car: ArcadeCar) -> int:
+	for index in _bays.size():
+		if _aligned(car, _bays[index]):
+			return index
+	return -1
 
 
-func _idle_detail(distance: int) -> String:
-	return AppLocale.t("%d m to marker") % distance
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED:
+		for index in _bays.size():
+			var sign := _bays[index].get_node("BaySign") as Label3D
+			sign.text = AppLocale.t("Bin collected" if index in _collected else STOPS[_collection_route[index]][3])
+
+
+func can_cycle_stop() -> bool:
+	return not locked and _choices.size() > 1
+
+
+func cycle_stop() -> void:
+	if can_cycle_stop():
+		_show_stop(_choices[(_choices.find(_active) + 1) % _choices.size()])
 
 
 func describe_detail() -> String:
@@ -84,61 +101,83 @@ func describe_quality(value: float) -> String:
 
 
 func _show_order() -> void:
-	for index in _collected:
-		_items[index].hide()
-	var city := _track as City
+	_choices.clear()
 	completed = work_done == TRANSFER
 	if completed:
 		objective = "Shift complete"
 		action_label = ""
-		city.clear_activity_destination(false)
+		(_track as City).clear_activity_destination(false)
 		return
-	var active := TRANSFER if _load == 2 or _collected == TRANSFER else _collected
+	if _load < 2:
+		for index in TRANSFER:
+			if index not in _collected:
+				_choices.append(index)
+	if _load > 0:
+		_choices.append(TRANSFER)
+	_show_stop(_choices[0])
+
+
+func _show_stop(active: int) -> void:
+	_active = active
 	var caption: String = STOPS[_collection_route[active]][3]
-	var action := "UNLOAD WASTE" if active == TRANSFER else "LIFT BIN"
-	set_target(_bays[active], caption, action)
+	set_target(_bays[active], caption, "UNLOAD WASTE" if active == TRANSFER else "LIFT BIN")
+	detail = ""
+	_hint_time = 0.0
 	var remaining: Array[Dictionary] = []
-	for index in range(_collected, STOPS.size()):
-		if index == active:
+	for index in STOPS.size():
+		if index == active or index in _collected:
 			continue
 		var point := _bays[index].global_position
 		remaining.append({"pos": Vector2(point.x, point.z), "color": TRANSFER_COLOR if index == TRANSFER else LINE_COLOR, "kind": "duty_stop"})
-	city.set_activity_destination(Vector2(target_position.x, target_position.z), caption, TRANSFER_COLOR if active == TRANSFER else LINE_COLOR, remaining)
+	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, TRANSFER_COLOR if active == TRANSFER else LINE_COLOR, remaining)
 
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
-	if not completed and _phase.is_empty():
-		action_label = "UNLOAD WASTE" if _load == 2 or _collected == TRANSFER or _can_unload_waste(car) else "LIFT BIN"
 	super.advance(delta, car, brake_input)
+	if completed or locked:
+		return
+	var parked := _parked_stop(car)
+	var index := parked if parked in _choices else _active
+	objective = STOPS[_collection_route[index]][3]
+	action_label = "UNLOAD WASTE" if index == TRANSFER else "LIFT BIN"
+	if parked in _choices and _hint_time == 0.0:
+		detail = "Ready to unload" if parked == TRANSFER else "Ready to lift"
 
 
 func operate(car: ArcadeCar) -> void:
-	if completed or not _phase.is_empty():
+	if completed or locked:
 		return
-	if _can_unload_waste(car):
-		_begin("tip load", 1.18, "Emptying at transfer")
-		play_tool("tip_load", 170, 56, 0.88, 0.62)
-	elif _collected < TRANSFER and _aligned(car, _bays[_collected]):
-		if _load == 2:
+	var parked := _parked_stop(car)
+	if parked not in _choices:
+		if parked in _collected:
+			_feedback("Bin collected")
+		elif parked >= 0 and _load == 2:
 			quality += 1
 			_feedback("Body full · empty at transfer")
-			return
+		else:
+			_feedback("Stop at the marked bin or transfer hopper")
+		return
+	if parked != _active:
+		_show_stop(parked)
+	if parked == TRANSFER:
+		_begin("tip load", 1.18, "Emptying at transfer")
+		play_tool("tip_load", 170, 56, 0.88, 0.62)
+	else:
 		_begin("lift bin", 1.6, "Lift and compact")
 		play_tool("bin_lift", 138, 390, 0.58, 0.22)
-	else:
-		_feedback("Stop at the marked bin or transfer hopper")
 
 
 func _move_equipment(car: ArcadeCar, t: float, stroke: float) -> void:
 	car.set_work_pose(stroke, 0, t)
 	if _phase == "lift bin":
-		var spot := _bays[_collected].to_global(Vector3(1.50, 0, 2.9))
+		var spot := _bays[_active].to_global(Vector3(1.50, 0, 2.9))
 		var up := sin(PI * smoothstep(0.19, 0.87, t))
-		_items[_collected].global_position = spot.lerp(car.work_tip_world(), stroke) + Vector3.UP * 1.65 * up
-		_items[_collected].rotation.x = -2.2 * up
+		_items[_active].global_position = spot.lerp(car.work_tip_world(), stroke) + Vector3.UP * 1.65 * up
+		_items[_active].rotation.x = -2.2 * up
 	else:
 		var throw_progress := smoothstep(0.18, 0.93, t)
-		for i in range(_collected - _load, _collected):
+		for index in range(work_done, _collected.size()):
+			var i := _collected[index]
 			var bale := _waste[i]
 			bale.visible = t > 0.18
 			var landing := _bays[TRANSFER].to_global(Vector3(3.4, 0.96, 1.22 + i * 0.90))
@@ -147,7 +186,12 @@ func _move_equipment(car: ArcadeCar, t: float, stroke: float) -> void:
 
 func _finish_operation(_car: ArcadeCar) -> void:
 	if _phase == "lift bin":
-		_collected += 1
+		_collected.append(_active)
+		_items[_active].hide()
+		_bays[_active].get_node("WorkDirection").hide()
+		var sign := _bays[_active].get_node("BaySign") as Label3D
+		sign.text = AppLocale.t("Bin collected")
+		sign.modulate = TRANSFER_COLOR
 		_load += 1
 	else:
 		work_done += _load

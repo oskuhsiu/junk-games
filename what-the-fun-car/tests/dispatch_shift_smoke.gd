@@ -81,6 +81,7 @@ func _freight_shift() -> void:
 		return
 	var car := game.car
 	var city := game.track as City
+	var pickups := [game.duty.target_position]
 	for job_number in 3:
 		var order := game.duty as BoxTruck
 		var pickup := order.target_position
@@ -91,6 +92,8 @@ func _freight_shift() -> void:
 			await _park(order._bays[index], 5.0)
 			_tap(game.hud._work_button)
 			await _frames(131 if index == 0 else 85)
+			if job_number == 2 and index == 0:
+				order.register_impact(4.0)
 			if not _check(order.stage == index + 1, "Freight work advances after the crate transfer at stop %d" % index):
 				return
 		if not _check(order.completed and game.running and not game.finished and not car.freeze
@@ -98,6 +101,9 @@ func _freight_shift() -> void:
 			and city.nav_target_name.is_empty(),
 			"Completion leaves the driving session active while dispatch prepares another order"):
 			return
+		var streak := job_number + 1 if job_number < 2 else 0
+		_check(game._clean_streak == streak and game.hud._clean_streak.text == (AppLocale.t("CLEAN ×%d" % streak) if streak else ""),
+			"Clean deliveries build a streak and a damaged one breaks it")
 		var clock := game.lap_time
 		var parked := car.global_position
 		Input.action_press("reverse")
@@ -118,6 +124,8 @@ func _freight_shift() -> void:
 		var previous_seed := order.shift_seed
 		await _next_order(order)
 		Input.action_release("brake")
+		_check(game.duty.target_position not in pickups, "All four freight pickup sites appear before any repeats")
+		pickups.append(game.duty.target_position)
 		_check(game.duty != order and game.duty.shift_seed % 4 != previous_seed % 4
 			and game.duty.target_position != pickup and game.car == car and game.track == city
 			and position.distance_to(car.global_position) < 0.25 and game.lap_time < 1.0,
@@ -129,9 +137,10 @@ func _patrol_shift() -> void:
 	if not await _start_metro_drive("patrol_car"):
 		return
 	var car := game.car
-	var city := game.track
+	var city := game.track as City
 	for number in range(1, 3):
 		var order := game.duty as Patrol
+		_check(game._clean_streak == 0 and game.hud._clean_streak.text.is_empty(), "A new shift or a red-light fault resets the streak")
 		_tap(game.hud._work_button)
 		if not _check(order.stage == Patrol.Phase.CALL_SITE and not order.locked, "Police Work does not deploy from another location"):
 			return
@@ -140,6 +149,8 @@ func _patrol_shift() -> void:
 		if not _check(order.stage == Patrol.Phase.RESPONSE and order.locked and order._officers[0].node.visible,
 			"Police Work deploys officers from the enlarged edge of the marked response bay"):
 			return
+		if number == 1:
+			_take_repair_detour(city)
 		var saw_flash := false
 		for frame in 360:
 			if order.stage != Patrol.Phase.RESPONSE:
@@ -149,6 +160,26 @@ func _patrol_shift() -> void:
 		if not _check(saw_flash and order.stage == Patrol.Phase.TRANSPORT and not order.locked and not order._witness.node.visible
 			and order._station_bay.visible, "The patrol response plays, the witness boards, and parking at the station is marked"):
 			return
+		if number == 1:
+			_check(city.repair_navigation_active, "Boarding does not cancel a repair detour")
+			_key(KEY_J)
+			_check(city.nav_target_name == Patrol.STATION_NAME, "Canceling the detour after boarding restores station guidance")
+		game.car.reset_to(Transform3D(Basis.IDENTITY, Vector3(-56.5, 0.76, -33.0)))
+		city.actors.elapsed = 12.0
+		await _frames(25)
+		_check(order.detail == AppLocale.t("Red · green in %d s") % 10 and order.quality == 0, "The red countdown uses the actual inbound signal")
+		if number == 2:
+			city.actors.elapsed = 20.0
+			await _frames(132)
+			_check(order.detail == AppLocale.t("Green · %d s left") % 8, "A stopped escort sees the light turn green")
+		Input.action_press("accelerate")
+		for frame in 240:
+			await process_frame
+			if car.position.z < -48.0:
+				break
+		Input.action_release("accelerate")
+		_check(car.position.z < -48.0 and order.quality == (1.0 if number == 1 else 0.0),
+			"Driving over the same line counts one red-light fault or none after waiting")
 		await _park(order._station_bay, 7.0)
 		_tap(game.hud._work_button)
 		for frame in 300:
@@ -158,11 +189,28 @@ func _patrol_shift() -> void:
 		if not _check(order.completed and game._shift_jobs_completed == number and game.running and not game.finished,
 			"Handing off the witness completes exactly one Free Drive patrol order"):
 			return
+		_check(game._clean_streak == number - 1, "Only the signal-compliant escort earns a clean job")
 		var previous_seed := order.shift_seed
+		if number == 2:
+			_take_repair_detour(city)
 		await _next_order(order)
+		if number == 2:
+			_check(city.repair_navigation_active, "Dispatch does not cancel a repair detour between orders")
+			_key(KEY_J)
+			_check(city.nav_target_pos == Vector2(game.duty.target_position.x, game.duty.target_position.z),
+				"Canceling the detour picks up the newly assigned stop")
 		if not _check(game.duty != order and game.duty.shift_seed % 4 != previous_seed % 4 and game.car == car and game.track == city,
 			"A new patrol call arrives in the same car and city"):
 			return
+
+
+func _take_repair_detour(city: City) -> void:
+	var wall := city.get_node("RepairStations/" + City.CityLayout.REPAIR_STATIONS[0].id + "/BackWall") as StaticBody3D
+	var car := game.car
+	var impact_speed := 4.0 + car.mass * 0.0009 + 0.4 * ArcadeCar.CRUSH_SPEED_RANGE
+	car.resolve_free_drive_impact(car.mass * impact_speed, wall, Vector3.FORWARD)
+	_key(KEY_J)
+	_check(city.repair_navigation_active, "J marks a repair station for the damaged patrol car")
 
 
 func _park(bay: Node3D, distance_behind := 0.0) -> void:

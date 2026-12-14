@@ -3,7 +3,7 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Worksite = preload("res://scripts/civic_worksite.gd")
-const CALL := ["market_cleanup_v1", "Market Cleanup", "Clear both market curbs with the right brush. Raise it and wait when pedestrians cross."]
+const CALL := ["market_cleanup_v2", "Market Cleanup", "Clear both market curbs with the right brush. Raise it and wait when pedestrians cross."]
 const CURBS := [["old_market", "market_lane_t", 29.0], ["market_lane_t", "old_south_w", 35.0]]
 const CURB_NAMES := ["Market Curb 1", "Market Curb 2"]
 const CURB_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
@@ -26,7 +26,7 @@ const CLEAR_COLOR := Color("adffe2")
 
 var _litter: Array[Node3D] = []
 var _litter_curbs := PackedInt32Array()
-var _work_directions: Dictionary[int, Node3D] = {}
+var _work_bays: Dictionary[int, Node3D] = {}
 var _walkers: Array[Dictionary] = []
 var _crossing: Node3D
 var _crossing_sign: Label3D
@@ -62,7 +62,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		var direction := City.Guidance.add_work_direction(bay, [7.4, 3.8, -3.8], LINE_COLOR)
 		direction.position.x = -BRUSH_LANE_OFFSET
 		direction.scale.x = 0.55
-		_work_directions[index] = direction
+		_work_bays[index] = bay
 		for step in PATCHES_PER_CURB:
 			var z := 5.25 - step * 1.5
 			var patch := site.group(bay, Vector3(sin(step * 2.4) * 0.09, 0.071, z))
@@ -120,12 +120,25 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			_crossing_sign.modulate = CLEAR_COLOR
 			_update_work_directions()
 	var tip := car.work_tip_world()
+	var strip := -1
+	for curb: int in _work_bays:
+		var brush := _work_bays[curb].to_local(tip)
+		var reach := BRUSH_RADIUS + LITTER_RADIUS
+		if car.grounded and absf(brush.z) <= 7.5 and brush.x >= -reach - ROAD_SIDE_COLLECTION_MARGIN and brush.x <= reach:
+			strip = curb
+			break
 	var brush_area := Rect2(Vector2(tip.x, tip.z) - Vector2.ONE * BRUSH_RADIUS, Vector2.ONE * BRUSH_RADIUS * 2.0)
 	var in_pause_area := _paused and car.grounded and (_pause_area.intersects(car.road_footprint()) or _pause_area.intersects(brush_area))
 	if not in_pause_area:
 		_incident_in_area = false
 	if _paused:
 		detail = "Pedestrians crossing · Raise brush and wait" if _brush_down else "Pedestrians crossing · Wait here"
+	elif strip == stage:
+		detail = "Brush on line" if _brush_down else "Lower the brush now"
+		if _crossing_elapsed >= 0.0 and stage == 1 and not _brush_down:
+			detail = "Crossing clear · Lower the brush now"
+	elif strip >= 0 and _brush_down:
+		detail = "RAISE BRUSH"
 	elif _crossing_elapsed >= 0.0 and stage == 1:
 		detail = "Crossing clear · Sweep the remaining litter"
 	else:
@@ -158,10 +171,10 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			patch.hide()
 			work_done += 1
 			cleaned = true
-	if not cleaned:
+	if not cleaned and strip < 0:
 		quality += delta
-	if not _paused:
-		detail = "Bring the right brush onto the litter"
+		if not _paused:
+			detail = "Bring the right brush onto the litter"
 	if cleaned:
 		_show_next_patch()
 		if completed:
@@ -225,5 +238,5 @@ func _show_next_patch() -> void:
 
 
 func _update_work_directions() -> void:
-	for curb: int in _work_directions:
-		_work_directions[curb].visible = curb == stage and (curb != 1 or not _paused)
+	for curb: int in _work_bays:
+		_work_bays[curb].get_node("WorkDirection").visible = curb == stage and (curb != 1 or not _paused)

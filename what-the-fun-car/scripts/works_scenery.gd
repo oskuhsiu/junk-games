@@ -8,12 +8,12 @@ const PALLET_DECK_BOTTOM := 0.225
 const RACK_DECKS := [Vector3(0, 0.65, -2.1), Vector3(0, 2.20, -2.1)]
 
 
-func drain(bay: Node3D) -> Array[Node3D]:
+func drain(bay: Node3D, side: float) -> Array[Node3D]:
 	_part(bay, "box", Vector3(0, 0.065, -2.0), Vector3(6.0, 0.06, 2.4), TEAL)
 	for z: float in [-3.25, -0.75]:
 		_part(bay, "box", Vector3(0, 0.17, z), Vector3(6.2, 0.25, 0.21), STEEL)
-	var mound := _part(bay, "sphere", Vector3(0.45, 0.36, -2.0), Vector3(2.4, 1.2, 2.2), SOIL)
-	var bin := _node(bay, Vector3(2.55, 0.0, 0.2))
+	var mound := _part(bay, "sphere", Vector3(0.0, 0.36, -2.55), Vector3(2.4, 1.2, 2.2), SOIL)
+	var bin := _node(bay, Vector3(side * 3.55, 0.0, 0.1))
 	_part(bin, "box", Vector3(0, 0.25, 0), Vector3(2.1, 0.4, 2.1), INK)
 	for s: float in [-1.0, 1.0]:
 		_part(bin, "box", Vector3(s, 0.73, 0), Vector3(0.16, 0.84, 2.14), GOLD)

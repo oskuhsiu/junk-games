@@ -140,6 +140,8 @@ var _paint_pack_files: Dictionary[String, String]
 var _shift_random := RandomNumberGenerator.new()
 var _shift_wait := 0.0
 var _shift_jobs_completed := 0
+var _shift_history: Dictionary[GDScript, Array] = {}
+var _clean_streak := 0
 var _motion_scale := 1.0
 var _fov_offset := 0.0
 var _effect_intensity := 1.0
@@ -433,6 +435,8 @@ func _prepare_attempt() -> void:
 	_clear_metro_crane()
 	_shift_wait = 0.0
 	_shift_jobs_completed = 0
+	_shift_history.clear()
+	_clean_streak = 0
 	hud.set_driving_enabled(false)
 	hud.set_wreck_reset_visible(false)
 	hud.clear_metro_navigation()
@@ -489,17 +493,28 @@ func _prepare_attempt() -> void:
 	_sync_responder()
 
 
-func _build_duty(previous_seed := -1) -> void:
+func _next_shift_seed(job: GDScript) -> int:
+	var history: Array = _shift_history.get_or_add(job, [])
+	var choices := [0, 1, 2, 3]
+	if history.size() == choices.size():
+		choices.erase(history.back())
+		history.clear()
+	else:
+		for variant: int in history:
+			choices.erase(variant)
+	var next: int = choices[_shift_random.randi_range(0, choices.size() - 1)]
+	history.append(next)
+	return (_shift_random.randi() & ~3) | next
+
+
+func _build_duty() -> void:
 	var id: String = VEHICLE_IDS[vehicle_index]
 	var job: GDScript = _single_job
 	if free_drive:
 		job = MetroCraneTowDuty if id == "mobile_crane" and _shift_jobs_completed % 2 == 0 else METRO_JOBS[id]
 	duty = job.new()
 	if free_drive:
-		var seed_value := _shift_random.randi()
-		if previous_seed >= 0 and (seed_value & 3) == (previous_seed & 3):
-			seed_value ^= _shift_random.randi_range(1, 3)
-		duty.shift_seed = seed_value
+		duty.shift_seed = _next_shift_seed(job)
 	track.add_child(duty)
 	duty.setup(id, track)
 	if duty is MetroTankDuty:
@@ -995,8 +1010,9 @@ func _physics_process(delta: float) -> void:
 			var previous_siren := duty.wants_siren
 			var previous_stage := duty.stage
 			var was_locked := duty.locked
+			var was_pumping := duty.pump_on
 			duty.advance(delta, car, controls.brake)
-			_after_duty_action(previous_siren, previous_stage, was_locked)
+			_after_duty_action(previous_siren, previous_stage, was_locked, was_pumping)
 	if not running:
 		return
 	_last_position = car.global_position
@@ -1043,10 +1059,14 @@ func _change_metro_navigation(cycle_destination: bool) -> void:
 		return
 	if cycle_destination:
 		if duty != null:
-			return
-		var target := city.cycle_mode_action()
-		if city.active_service_mode == "bus" and not target.is_empty():
-			hud.show_message(String(target.name).to_upper())
+			if not duty.can_cycle_stop():
+				return
+			duty.cycle_stop()
+			_update_duty_hud()
+		else:
+			var target := city.cycle_mode_action()
+			if city.active_service_mode == "bus" and not target.is_empty():
+				hud.show_message(String(target.name).to_upper())
 	else:
 		city.toggle_route_assist()
 	if duty == null:
@@ -1147,7 +1167,7 @@ func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 	var state := city.step_navigation(car.global_position, -car.global_basis.z, delta)
 	state["repair_available"] = free_drive and _can_request_metro_repair_navigation()
 	if duty != null:
-		state["mode_button_label"] = ""
+		state["mode_button_label"] = "NEXT STOP" if not city.repair_navigation_active and duty.can_cycle_stop() else ""
 		hud.set_map_heading(-car.global_basis.z)
 	hud.set_metro_navigation(state)
 	if state.just_arrived:
@@ -1235,11 +1255,12 @@ func _operate() -> void:
 	var previous_siren := duty.wants_siren
 	var previous_stage := duty.stage
 	var was_locked := duty.locked
+	var was_pumping := duty.pump_on
 	duty.operate(car)
-	_after_duty_action(previous_siren, previous_stage, was_locked)
+	_after_duty_action(previous_siren, previous_stage, was_locked, was_pumping)
 
 
-func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: bool) -> void:
+func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: bool, was_pumping: bool) -> void:
 	if duty.completed:
 		_complete_duty()
 		return
@@ -1251,7 +1272,7 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 			car.speed_kph = 0.0
 	if previous_siren != duty.wants_siren:
 		siren_on = duty.wants_siren
-	if previous_siren != duty.wants_siren or was_locked != duty.locked:
+	if previous_siren != duty.wants_siren or was_locked != duty.locked or was_pumping != duty.pump_on:
 		_sync_responder()
 	if previous_stage != duty.stage:
 		audio.play_cue("stamp")
@@ -1444,6 +1465,8 @@ func _update_camera(delta: float) -> void:
 	if camera_mode == 0:
 		target_position = car.global_transform * car.cockpit_eye
 		look_target = target_position + road_forward * 30.0 + Vector3.DOWN * 0.8
+		if duty is MetroFireDuty and duty.pump_on:
+			look_target = duty.hose_focus()
 	else:
 		var travel := car.linear_velocity.slide(Vector3.UP)
 		var chase_forward := forward
@@ -1455,6 +1478,18 @@ func _update_camera(delta: float) -> void:
 		if duty is MetroCraneTowDuty:
 			target_position = car.global_position - chase_forward * 14.5 + Vector3.UP * 5.25
 			look_target = car.global_position + road_forward + Vector3.UP * 0.5
+		elif duty is MetroFireDuty and duty.pump_on:
+			var fire: Vector3 = duty.hose_focus()
+			var aim := (fire - car.global_position).slide(Vector3.UP).normalized()
+			look_target = fire.lerp(car.global_position, 0.33)
+			target_position = look_target - aim * 7.3 + aim.cross(Vector3.UP) * 2.8 + Vector3.UP * 5.3
+		elif duty is MetroExcavatorDuty and duty.locked:
+			look_target = duty.bays[mini(duty.stage, duty.bays.size() - 1)].global_position + Vector3(0, 0.9, -1.0)
+			target_position = look_target + Vector3(0.0, 7.3, 5.5)
+		elif duty is MetroBucketDuty and duty.locked:
+			var lamp: Vector3 = duty.site.lamps[duty.stage].global_position
+			look_target = car.global_position.lerp(lamp, 0.60)
+			target_position = look_target - right * 5.2 - forward * 5.6 + Vector3.UP * 1.4
 		elif duty is MetroMobileCraneDuty and duty.locked:
 			var center := MetroMobileCraneDuty.PARK_CENTER
 			look_target = Vector3(center.x, 1.0, center.y - 1.3)
@@ -1826,20 +1861,25 @@ func _finish_destination_trial(failure: String) -> void:
 func _complete_duty() -> void:
 	duty.process_mode = Node.PROCESS_MODE_DISABLED
 	duty.stop_tool()
+	for sign: Label3D in duty.find_children("*", "Label3D", true, false):
+		sign.hide()
+	(track as MetroCity).clear_activity_destination(false)
+	var quality := roundi(duty.quality * duty.quality_scale())
 	if free_drive:
 		_shift_jobs_completed += 1
+		_clean_streak = _clean_streak + 1 if quality == 0 else 0
 		_shift_wait = _shift_random.randf_range(3.0, 6.0)
 		car.set_work_pose(0.0)
 		car.freeze = false
 		siren_on = false
-		(track as MetroCity).clear_activity_destination(false)
-		hud.set_duty_progress("Waiting for dispatch", "%s  ·  %d" % [AppLocale.t("Completed jobs"), _shift_jobs_completed],
+		hud.set_clean_streak(_clean_streak)
+		hud.set_duty_progress("Clean job" if _clean_streak > 0 else "Job complete", "%s  ·  %d" % [AppLocale.t("Completed jobs"), _shift_jobs_completed],
 			duty.work_label, duty.quality_label, "", Vector3.ZERO, false)
 		_sync_responder()
-		audio.play_cue("finish")
+		audio.play_cue("record" if _clean_streak > 1 else "finish")
 		return
+	(track as MetroCity).guidance.reset_guidance()
 	var section := _record_section()
-	var quality := roundi(duty.quality * duty.quality_scale())
 	var best_quality := int(_record.get_value(section, "quality", -1))
 	var new_record := best_quality < 0 or quality < best_quality or (quality == best_quality and lap_time < float(_record.get_value(section, "elapsed_seconds")))
 	if new_record:
@@ -1847,15 +1887,14 @@ func _complete_duty() -> void:
 		_record.set_value(section, "elapsed_seconds", lap_time)
 		_save_record()
 	var best := _duty_best_summary()
-	hud.set_duty_result(_single_job.CALL[1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record)
+	hud.set_duty_result(_single_job.CALL[1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record, quality == 0)
 	_show_result(new_record)
 
 
 func _assign_next_shift_order() -> void:
-	var previous_seed := duty.shift_seed
 	track.remove_child(duty)
 	duty.queue_free()
-	_build_duty(previous_seed)
+	_build_duty()
 	lap_time = 0.0
 	siren_on = duty.wants_siren
 	car.freeze = duty.locked

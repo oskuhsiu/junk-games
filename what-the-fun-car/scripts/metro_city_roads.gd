@@ -647,6 +647,17 @@ static func signal_intersections() -> Array[Dictionary]:
 	return _signals
 
 
+static func stop_line_distance(approach: Dictionary, point: Vector2, heading: Vector2) -> float:
+	var outward: Vector2 = approach.dir
+	if heading.dot(-outward) < 0.88:
+		return INF
+	var relative: Vector2 = point - approach.stop_pos
+	var lateral := relative.dot(-right_of(outward))
+	if lateral < -0.8 or lateral > float(approach.half_width) + 0.8:
+		return INF
+	return relative.dot(outward)
+
+
 static func junction_clearance(edge: Dictionary, from_start: bool) -> float:
 	var id: String = edge.from_id if from_start else edge.to_id
 	var legs: Array = _incident[id]

@@ -90,14 +90,52 @@ func _run() -> void:
 	_check(_out(0) and not _out(1) and duty.work_done == 1 and not duty.pump_on and _navigation_matches(Fires.BAY_NAMES[1], Fires.BAY_B), "Extinguishing A marks it out and guides to B")
 	_check(direction != null and not direction.is_visible_in_tree(), "The direction arrow clears with the fire")
 	_press(KEY_F)
-	_check(not duty.pump_on and duty._remaining[1] == Fires.WATER_PER_FIRE, "The same bay cannot extinguish the other fire")
+	_check(not duty.pump_on and duty._site_water(1) == Fires.WATER_PER_FIRE, "The same bay cannot extinguish the other fire")
 	parked = await _drive_to_b()
 	if not _check(parked and duty._parked_at(duty._bays[1], game.car), "Truck parks at the opposite Fire Bay B (%s)" % _point()):
 		await _finish()
 		return
+	Input.action_press("brake")
+	await _frames(3)
 	_press(KEY_F)
-	await _frames(150)
-	_check(_out(0) and _out(1) and duty._refills == 0 and is_equal_approx(duty._water, 28.0)
+	await _frames(30)
+	_check(duty.pump_on and game.car.freeze and hud._duty_detail.text == "Release pedals" and is_equal_approx(duty._water, 64.0),
+		"The parking brake does not pick a side when the pump starts")
+	Input.action_release("brake")
+	await _frames(24)
+	var parked_pose := game.car.global_transform
+	var left := duty._world._fire_positions[1]
+	var right := duty._world._fire_positions[2]
+	_check(not duty._bays[1].get_node("BaySign").visible and Roads.distance_to_roads(_flatten(left)).dist_walk <= 0.0
+		and Roads.distance_to_roads(_flatten(right)).dist_walk <= 0.0,
+		"Both carts stay on the road or sidewalk and the pump hides the bay sign")
+	_check(hud._duty_detail.text == "Brake left  ·  GO right" and duty._world._flames[1].visible and duty._world._flames[2].visible
+		and left.distance_to(right) > 3.0 and left.lerp(right, 0.5).is_equal_approx(duty.hose_focus()),
+		"Both carts burn separately with a choice of pedals")
+	_pedal(hud._brake, true)
+	await _frames(4)
+	_pedal(hud._brake, false)
+	await _frames(35)
+	_check(duty._world._water.back().global_position.distance_to(left) < 1.0 and duty._remaining[Fires.Spot.LEFT] < 18.0 and duty._remaining[Fires.Spot.RIGHT] == 18.0,
+		"A short Brake tap snaps to the left cart and holds without continued input")
+	await _frames(95)
+	_check(duty._fire_directions[1].visible and not duty._world._flames[1].visible and duty._world._flames[2].visible
+		and not duty._world._water[0].visible and is_equal_approx(duty._water, 46.0) and duty.quality == 0.0 and duty.work_done == 1
+		and hud._duty_progress.text.contains("B  ·  50%") and hud._duty_detail.text == "GO to sweep right",
+		"The other cart remains at full strength while the nozzle waits without using water")
+	_pedal(hud._accelerator, true)
+	await _frames(14)
+	_check(duty._world._water.back().global_position.distance_to(duty.hose_focus()) < 1.0 and is_equal_approx(duty._water, 46.0),
+		"The stream visibly sweeps through the middle without charging for the transition")
+	await _frames(36)
+	_check(duty._world._water.back().global_position.distance_to(right) < 1.0 and duty._remaining[Fires.Spot.RIGHT] < 18.0,
+		"GO redirects the stream to the right cart")
+	await _frames(90)
+	_check(not duty.pump_on and not game.audio._pump.playing and game.car.freeze and game.car.global_transform.is_equal_approx(parked_pose)
+		and hud._duty_detail.text == "Release pedals", "Holding GO past the last flame leaves the truck parked and pump silent")
+	_pedal(hud._accelerator, false)
+	await _frames(6)
+	_check(duty._bays[1].get_node("BaySign").visible and not game.car.freeze and _out(0) and _out(1) and duty._refills == 0 and is_equal_approx(duty._water, 28.0)
 		and hud._work_button.text.begins_with("HAND OVER") and not game.finished, "Efficient route puts out both fires with water to spare")
 	await _place(duty._bays[1], 3.8)
 	_tap(hud._work_button)
@@ -111,7 +149,20 @@ func _run() -> void:
 		await _finish()
 		return
 	_press(KEY_F)
-	await _frames(150)
+	Input.action_press("accelerate")
+	await _frames(100)
+	Input.action_release("accelerate")
+	await _frames(3)
+	_check(hud._duty_detail.text == "Brake to sweep left" and duty._world._flames[1].visible and not duty._world._flames[2].visible
+		and duty.work_done == 0 and duty.quality == 0.0, "Taking the right cart first prompts the opposite pedal")
+	_press(KEY_F)
+	await _frames(5)
+	_press(KEY_F)
+	_check(duty.pump_on and hud._duty_detail.text == "Brake to sweep left", "Restarting the pump remembers which cart was cleared")
+	Input.action_press("brake")
+	await _frames(3)
+	Input.action_release("brake")
+	await _frames(96)
 	_check(_out(1) and not _out(0) and duty.work_done == 1 and is_equal_approx(duty._water, 64.0), "B can be extinguished while A is untouched")
 	parked = await _drive([Vector2(-236.7, 267.0), Vector2(-238.2, 252.0), Vector2(-239.0, 226.0), Vector2(-241.0, 210.0), Vector2(-243.2, 200.0)])
 	if not _check(parked and duty._parked_at(duty._bays[0], game.car), "Truck can park within Fire Bay A while facing away (%s)" % _point()):
@@ -152,6 +203,18 @@ func _run() -> void:
 	await _frames(2)
 	_check(hud._duty_objective.text.contains("市場巷補水格") and hud._metro_target_label.text == "消防作業格 A" and hud._work_button.text.begins_with("開啟水泵")
 		and hud._duty_progress.text.contains("偏離耗水") and hud._duty_progress.get_line_count() == 1, "Traditional Chinese readouts fit and localize")
+	await _place(duty._bays[1], 4.15, deg_to_rad(42.0))
+	_press(KEY_F)
+	await _frames(50)
+	var screen_left := game.camera.unproject_position(duty._world._fire_positions[Fires.Spot.LEFT])
+	var screen_right := game.camera.unproject_position(duty._world._fire_positions[Fires.Spot.RIGHT])
+	var view := root.get_visible_rect()
+	_check(view.has_point(screen_left) and view.has_point(screen_right) and screen_right.x - screen_left.x > view.size.x * 0.05
+		and not hud._duty_panel.get_global_rect().has_point(screen_left) and not hud._map.get_global_rect().has_point(screen_right),
+		"Chase view keeps the two targets apart and clear of the HUD from an angled stop")
+	_check(hud._duty_detail.text == "煞車往左  ·  油門往右" and hud._duty_detail.get_line_count() == 1,
+		"Traditional Chinese labels explain both controls in one line")
+	_press(KEY_F)
 	_press(KEY_P)
 	_tap(hud._pause_garage)
 	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
@@ -160,7 +223,39 @@ func _run() -> void:
 	await _frames(18)
 	_check(game.running and game.free_drive and game.track is City and game.duty is Fires and game.duty.shift_seed >= 0
 		and hud._duty_panel.visible and hud._work_button.visible, "Metro Free Drive starts a generated fire call in the fire engine")
+	city = game.track as City
+	for seed_value in Fires.FIRE_ASSIGNMENTS.size():
+		await _verify_order(seed_value)
 	await _finish()
+
+
+func _verify_order(seed_value: int) -> void:
+	var order := Fires.new()
+	order.shift_seed = seed_value
+	city.add_child(order)
+	order.setup("fire_engine", city)
+	var required: Array = Fires.FIRE_ASSIGNMENTS[seed_value]
+	var fps := 120
+	for index in required.size():
+		if required[index] == 0.0:
+			_check(not order._world._flames[index].visible and (index == 0 or not order._world._flames[2].visible),
+				"Order %d starts without any unassigned flames" % seed_value)
+			continue
+		await _place(order._bays[index], 4.15, deg_to_rad(42.0))
+		order.operate(game.car)
+		for frame in 4 * fps:
+			order.advance(1.0 / fps, game.car, 1.0 if index == 1 else 0.0)
+		if index == 1:
+			order.throttle_input = 1.0
+			for frame in 2 * fps:
+				order.advance(1.0 / fps, game.car, 0.0)
+			order.throttle_input = 0.0
+			order.advance(1.0 / fps, game.car, 0.0)
+	order.operate(game.car)
+	_check(order.completed and order.quality == 0.0 and order._refills == 0
+		and is_zero_approx(order._water - (Fires.TANK_CAPACITY - required[0] - required[1])),
+		"Order %d completes with its assigned water budget from angled stops" % seed_value)
+	order.queue_free()
 
 
 func _place(bay: Node3D, distance: float, yaw := 0.0) -> void:
@@ -171,13 +266,13 @@ func _place(bay: Node3D, distance: float, yaw := 0.0) -> void:
 
 
 func _out(index: int) -> bool:
-	return duty._remaining[index] == 0.0 and not duty._world._flames[index].visible
+	return duty._site_water(index) == 0.0 and not duty._world._flames[index].visible and (index == 0 or not duty._world._flames[2].visible)
 
 
 func _reset(spawn: Vector2) -> bool:
 	return (game.running and duty.stage == 0 and duty.work_done == 0 and duty.quality == 0.0 and duty._refills == 0
 		and duty._water == Fires.TANK_CAPACITY and _point().distance_to(spawn) < 0.1 and game.lap_time < 1.0
-		and duty._world._flames[0].visible and duty._world._flames[1].visible and not duty.pump_on
+		and duty._world._flames[0].visible and duty._world._flames[1].visible and duty._world._flames[2].visible and not duty.pump_on
 		and _navigation_matches(Fires.BAY_NAMES[0], Fires.BAY_A))
 
 
@@ -257,6 +352,14 @@ func _flatten(point: Vector3) -> Vector2:
 func _frames(count: int) -> void:
 	for frame in count:
 		await process_frame
+
+
+func _pedal(pedal: TouchScreenButton, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = 5
+	event.position = pedal.get_global_transform_with_canvas() * (pedal.texture_normal.get_size() * 0.5)
+	event.pressed = pressed
+	root.push_input(event, true)
 
 
 func _tap(button: Button) -> void:
