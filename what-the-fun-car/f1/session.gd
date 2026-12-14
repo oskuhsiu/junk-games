@@ -108,6 +108,8 @@ func restart(competition := race != null) -> void:
 	if competition:
 		race = Race.new(opponents, laps_required)
 		pace = Pace.new(track, expert)
+		records = Records.new(record, save_record, controls.automatic, laps_required, opponents,
+			"Expert" if expert else "Club", Records.ENERGY_RULES if energy_mode else Records.RULES_VERSION)
 	else:
 		race = null
 		pace = null
@@ -329,6 +331,7 @@ func race_setup() -> void:
 	hud.panel(Hud.local("COMPUTER RACE", "電腦對戰"))
 	hud.button(hud.menu, Hud.local("OPPONENTS", "對手") + "    %d" % opponents, _cycle_count)
 	hud.button(hud.menu, "EXPERT" if expert else "CLUB", _cycle_difficulty)
+	hud.button(hud.menu, Hud.local("ENERGY", "能量攻防") if energy_mode else Hud.local("STANDARD", "標準規則"), _toggle_energy)
 	hud.button(hud.menu, Hud.local("RACE", "開賽") + "    %d" % laps_required + Hud.local(" LAPS", " 圈"), start_race.bind(opponents, expert, laps_required), true).grab_focus()
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
@@ -343,6 +346,12 @@ func _cycle_difficulty() -> void:
 	expert = not expert
 	race_setup()
 	hud.menu.get_child(2).grab_focus()
+
+
+func _toggle_energy() -> void:
+	energy_mode = not energy_mode
+	race_setup()
+	hud.menu.get_child(3).grab_focus()
 
 
 func start_race(count: int, advanced: bool, laps := 3) -> void:

@@ -4,6 +4,7 @@ const CAR := "open_wheel"
 const TRACK := "circuit"
 const PHYSICS_VERSION := 1
 const RULES_VERSION := 1
+const ENERGY_RULES := 2
 
 var _record: ConfigFile
 var _save: Callable
@@ -11,13 +12,13 @@ var _section: String
 var _race: bool
 
 
-func _init(record: ConfigFile, save: Callable, automatic: bool, laps := 0, opponents := 0, difficulty := "") -> void:
+func _init(record: ConfigFile, save: Callable, automatic: bool, laps := 0, opponents := 0, difficulty := "", rules := RULES_VERSION) -> void:
 	_record = record
 	_save = save
 	_race = opponents > 0
 	var mode := "race/%d/%d/%s" % [laps, opponents, difficulty] if _race else "practice"
 	_section = "f1/%s/%s/physics%d/rules%d/%s/%s" % [
-		CAR, TRACK, PHYSICS_VERSION, RULES_VERSION, mode, "auto" if automatic else "manual"
+		CAR, TRACK, PHYSICS_VERSION, rules, mode, "auto" if automatic else "manual"
 	]
 
 
