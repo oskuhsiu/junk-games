@@ -213,9 +213,10 @@ func _barriers() -> void:
 		var frame: Transform3D = _track.sample_transform(distance)
 		_part(0, SCARLET, frame * Vector3(0, 7.63, 0), Vector3(45, 3.6, 2), frame.basis)
 		_part(0, CHARCOAL, frame * Vector3(0, 5.82, 0), Vector3(45, 0.35, 2.2), frame.basis)
-		_label("A T L A S    /    C I R C U I T", frame * Vector3(0, 7.63, 1.04), frame.basis, 0.076, SHELL)
+		_label("A T L A S    /    C I R C U I T", frame * Vector3(0, 7.63, 1.04), frame.basis, 0.064, SHELL)
+		var slash := frame.basis * Basis(Vector3.BACK, deg_to_rad(-33.0))
 		for side in [-1, 1]:
 			_part(0, STEEL, frame * Vector3(side * 22, 2.94, 0), Vector3(0.95, 5.88, 1.3), frame.basis)
 			for bar in 3:
-				var at := 13.8 + bar * 2
-				_beam(SHELL, frame * Vector3(side * at, 5.98, 1.02), frame * Vector3(side * at + 2.2, 9.25, 1.02), 0.84, 0.1)
+				var center := Vector3(side * (15.0 + bar * 2), 7.63, 1.04)
+				_part(0, SHELL, frame * center, Vector3(0.84, 3.46, 0.1), slash)
