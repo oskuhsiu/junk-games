@@ -33,6 +33,7 @@ signal event_requested
 signal selection_requested
 signal destination_trial_requested
 signal free_drive_requested
+signal f1_requested
 signal railway_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
@@ -928,12 +929,13 @@ func _build_overlay() -> void:
 	_free_drive_button = _button(start, "FREE DRIVE", Rect2(241, 634, 196, 51), INK, CREAM, 32, open_free_drive_maps)
 	_events_button = _button(start, "EVENTS", Rect2(241, 634, 196, 51), TEAL, INK, 32, events_requested.emit)
 	_events_button.hide()
-	_railway_button = _button(start, "RAILWAY", Rect2(35, 692, 148, 44), Color("226358"), CREAM, 23, show_overlay.bind("rail_select"))
+	_railway_button = _button(start, "RAILWAY", Rect2(35, 692, 110, 44), Color("226358"), CREAM, 23, show_overlay.bind("rail_select"))
 	_railway_button.name = "Railway"
-	_fly_button = _button(start, "FLY  ›", Rect2(191, 692, 114, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
+	_fly_button = _button(start, "FLY  ›", Rect2(153, 692, 76, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
 	_fly_button.name = "Fly"
-	_vr_button = _button(start, "VR FLIGHT", Rect2(313, 692, 124, 44), TEAL, INK, 23, show_overlay.bind("vr_select"))
+	_vr_button = _button(start, "VR FLIGHT", Rect2(237, 692, 124, 44), TEAL, INK, 23, show_overlay.bind("vr_select"))
 	_vr_button.name = "VRFlight"
+	_button(start, "F1", Rect2(369, 692, 68, 44), CORAL, CREAM, 27, f1_requested.emit).name = "F1"
 
 	var rail_select := _page("rail_select")
 	rail_select.name = "RailSelection"

@@ -6,8 +6,11 @@ const Circuit = preload("res://f1/track.gd")
 const Car = preload("res://f1/car.gd")
 const Visual = preload("res://f1/visual.gd")
 const Controls = preload("res://f1/input.gd")
+const Records = preload("res://f1/records.gd")
+const Timing = preload("res://f1/timing.gd")
 const Hud = preload("res://f1/hud.gd")
 
+var starting_tyres := Car.Tyre.new("medium", 90.0, 0.0)
 var preferences := DrivingPreferences.new()
 var controls := Controls.new()
 var cars: Array[Car] = []
@@ -18,10 +21,19 @@ var elapsed := 0.0
 var paused := false
 var _rescue_requested := false
 var world := Node3D.new()
+var record := ConfigFile.new()
+var save_record := _save_standalone
+var records: Records
+var timers: Array[Timing] = []
+var screen := "drive"
+var split := ""
 
 
 func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
+	if save_record == _save_standalone and FileAccess.file_exists("user://circuit_record.cfg"):
+		var error := record.load("user://circuit_record.cfg")
+		assert(error == OK)
 	world.process_mode = PROCESS_MODE_PAUSABLE
 	add_child(world)
 	if get_viewport().world_3d.environment == null:
@@ -47,6 +59,12 @@ func _ready() -> void:
 	restart()
 
 
+func _save_standalone() -> void:
+	var error := record.save("user://circuit_record.cfg")
+	if error != OK:
+		push_error(error_string(error))
+
+
 func _exit_tree() -> void:
 	Input.joy_connection_changed.disconnect(controls.gamepad_connection_changed)
 	if paused:
@@ -61,6 +79,9 @@ func restart() -> void:
 		for car in cars:
 			world.remove_child(car)
 			car.queue_free()
+	timers.clear()
+	split = ""
+	records = Records.new(record, save_record, controls.automatic)
 	cars.clear()
 	views.clear()
 	_spawn(0)
@@ -73,6 +94,7 @@ func restart() -> void:
 func _spawn(id: int) -> void:
 	var car := Car.new()
 	car.track = track
+	car.fit_tyres(starting_tyres.compound, starting_tyres.temperature, starting_tyres.wear)
 	world.add_child(car)
 	car.reset_at(track.grid(id), -10.0 - id * 8.0)
 	cars.append(car)
@@ -80,6 +102,9 @@ func _spawn(id: int) -> void:
 	car.add_child(view)
 	views.append(view)
 	view.sync(0)
+	var timer := Timing.new(id, track, false)
+	timer.reset_sample(car.nose(), car.distance + Car.NOSE, elapsed)
+	timers.append(timer)
 
 
 func request_rescue() -> void:
@@ -91,6 +116,8 @@ func rescue(id := 0) -> void:
 	var at := car.distance
 	car.reset_at(track.sample_transform(at), at)
 	views[id].sync(0)
+	timers[id].reset_sample(car.nose(), at + Car.NOSE, elapsed)
+	split = ""
 	if id == 0:
 		controls.clear()
 
@@ -101,6 +128,7 @@ func change_view() -> void:
 
 
 func set_paused(value: bool) -> void:
+	screen = "pause" if value else "drive"
 	paused = value
 	get_tree().paused = value
 	controls.clear()
@@ -113,12 +141,17 @@ func set_paused(value: bool) -> void:
 	hud.button(hud.menu, Hud.local("CALIBRATE", "校正"), calibrate)
 	hud.button(hud.menu, Hud.local("AUTO", "自動換檔") if controls.automatic else Hud.local("MANUAL", "手排"), toggle_gears)
 	hud.button(hud.menu, Hud.local("DEADZONE", "死區") + "   %d°" % roundi(rad_to_deg(controls.steering_deadzone)), toggle_deadzone)
+	hud.button(hud.menu, Hud.local("END PRACTICE", "結束練習"), summary)
 	hud.button(hud.menu, Hud.local("RESTART", "重新開始"), restart)
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
 
 func toggle_gears() -> void:
 	controls.automatic = not controls.automatic
+	records = Records.new(record, save_record, controls.automatic)
+	if timers[0].lap_start >= 0:
+		timers[0].valid = false
+	split = ""
 	set_paused(true)
 
 
@@ -150,7 +183,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_ESCAPE, KEY_P: set_paused(not paused)
+			KEY_ESCAPE, KEY_P:
+				if screen in ["menu", "summary"]:
+					leave()
+					return
+				set_paused(not paused)
 			KEY_T: calibrate()
 			KEY_C:
 				if not paused:
@@ -160,6 +197,66 @@ func _input(event: InputEvent) -> void:
 					request_rescue()
 	if not paused:
 		controls.handle(event)
+
+
+func selection() -> void:
+	set_paused(true)
+	screen = "menu"
+	hud.panel("F1   /   ATLAS CIRCUIT")
+	hud.button(hud.menu, Hud.local("SOLO PRACTICE", "單車自開"), restart, true).grab_focus()
+	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
+
+
+func summary(page := 0) -> void:
+	screen = "summary"
+	var laps := timers[0].laps
+	var title := Hud.local("PRACTICE", "練習") + "    /    %d" % laps.size()
+	for i in range(page * 5, mini(laps.size(), (page + 1) * 5)):
+		var lap := laps[i]
+		title += "\n%02d    %s    %s" % [i + 1, clock(lap.time), "" if lap.valid else Hud.local("INVALID", "無效")]
+	hud.panel(title)
+	if laps.size() > 5:
+		hud.button(hud.menu, Hud.local("MORE", "下一頁"), summary.bind((page + 1) % ceili(laps.size() / 5.0)))
+	hud.button(hud.menu, Hud.local("RETRY", "再試一次"), restart, true).grab_focus()
+	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
+
+
+static func clock(seconds: float) -> String:
+	if seconds <= 0 or not is_finite(seconds):
+		return "—"
+	var ms := roundi(seconds * 1000)
+	return "%d:%02d.%03d" % [floori(ms / 60000.0), floori(ms / 1000.0) % 60, ms % 1000]
+
+
+func _time_car(id: int) -> Dictionary:
+	var car := cars[id]
+	var contacts := PackedFloat32Array()
+	for wheel in car.wheels:
+		contacts.append(track.surface(wheel.contact, car.distance).lateral)
+	var nose := car.nose()
+	return timers[id].update(nose, track.surface(nose, car.distance).distance, contacts, elapsed)
+
+
+func _practice() -> void:
+	var timer := timers[0]
+	var state := _time_car(0)
+	for event: Dictionary in state.events:
+		var reference := records.sectors()
+		var sector: int = track.gates[event.gate].sector
+		if sector > 0:
+			split = "S%d" % sector
+			if not reference.is_empty():
+				split += "   %+.3f" % (timer.sectors[sector - 1] - reference[sector - 1])
+		elif event.gate == 0 and timer.laps.size() > 0:
+			var lap: Dictionary = timer.laps.back()
+			if not reference.is_empty():
+				split = "S3   %+.3f" % (lap.sectors[2] - reference[2])
+			records.record_practice(lap)
+	var last := clock(timer.laps.back().time) if not timer.laps.is_empty() else "—"
+	var current := clock(elapsed - timer.lap_start) if timer.lap_start >= 0 else "—"
+	hud.sector.text = "%s %d   %s    %s\n%s %s    %s %s" % [
+		Hud.local("LAP", "圈"), timer.laps.size() + 1, current, split if timer.valid else Hud.local("INVALID", "無效"),
+		Hud.local("LAST", "上圈"), last, Hud.local("BEST", "最佳"), clock(records.best_lap())]
 
 
 func player_command(delta: float) -> Dictionary:
@@ -175,4 +272,5 @@ func _physics_process(delta: float) -> void:
 	elapsed += delta
 	cars[0].drive(player_command(delta))
 	views[0].sync(delta)
+	_practice()
 	hud.update_car(cars[0], controls.automatic)

@@ -45,6 +45,7 @@ const MetroPatrolDuty = preload("res://scripts/metro_patrol_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const CoastalTrial := preload("res://scripts/coastal_trial.gd")
 const RailCrossing := preload("res://scripts/rail_crossing.gd")
+const Formula = preload("res://f1/session.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const AlderRailDrive = preload("res://scripts/alder_rail_drive.gd")
 const LocalRoom = preload("res://scripts/local_race_room.gd")
@@ -158,6 +159,7 @@ var coastal_trial: CoastalTrial
 var coastal_fog := true
 var rail_crossing: RailCrossing
 var local_room: LocalRoom
+var formula: Formula
 var railway: Railway
 var city_rail: MetroCityRail
 var flight: Flight
@@ -344,6 +346,7 @@ func _ready() -> void:
 	hud.destination_trial_requested.connect(enter_free_drive.bind(true))
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
+	hud.f1_requested.connect(enter_f1)
 	hud.flight_requested.connect(enter_flight.bind(-1))
 	hud.bird_flight_requested.connect(enter_flight)
 	hud.flight_garage_requested.connect(_leave_flight)
@@ -1249,6 +1252,32 @@ func _leave_local_room() -> void:
 	_update_camera(1.0)
 
 
+func enter_f1() -> void:
+	if _started or formula != null or railway != null or flight != null:
+		return
+	_set_road_active(false, true)
+	hud.hide()
+	audio.score.update_score(&"silent", 0.0, 0.0)
+	audio.soundscape.update_destination(&"", 0.0)
+	process_mode = PROCESS_MODE_DISABLED
+	formula = Formula.new()
+	formula.preferences = _driving_preferences
+	formula.record = _record
+	formula.save_record = _save_record
+	formula.garage_requested.connect(_leave_f1)
+	add_child(formula)
+	formula.selection()
+
+
+func _leave_f1() -> void:
+	remove_child(formula)
+	formula.queue_free()
+	formula = null
+	process_mode = PROCESS_MODE_INHERIT
+	hud.show()
+	_return_to_garage()
+
+
 func enter_railway() -> void:
 	if _started or railway != null or flight != null:
 		return
@@ -1551,8 +1580,8 @@ func _leave_vr_flight(overlay := "start") -> void:
 	_return_to_garage(overlay)
 
 
-func _set_road_active(active: bool) -> void:
-	if not active and grip_tune:
+func _set_road_active(active: bool, preserve_tune := false) -> void:
+	if not active and grip_tune and not preserve_tune:
 		grip_tune = false
 		_enter_grid()
 	track.visible = active
@@ -3080,6 +3109,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if hud.is_choosing_free_drive_map():
 		if event.physical_keycode == KEY_ESCAPE:
 			hud.close_free_drive_maps()
+		get_viewport().set_input_as_handled()
+		return
+	if event.physical_keycode == KEY_F1 and hud._overlay_kind == "start":
+		enter_f1()
 		get_viewport().set_input_as_handled()
 		return
 	if hud.is_choosing_railway():
