@@ -119,6 +119,7 @@ func restart(competition := race != null) -> void:
 	for id in (opponents + 1 if race else 1):
 		_spawn(id)
 	views[0].add_mirror(hud)
+	views[0].sync(0)
 	views[0].mirror.move_to_front()
 	hud.modal.move_to_front()
 	hud.update_car(cars[0], controls.automatic)
