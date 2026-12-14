@@ -3,6 +3,25 @@ extends CanvasLayer
 const PAUSE_DEGREES := 20.0
 const RESUME_DEGREES := 30.0
 const HOLD_SECONDS := 1.0
+const REMINDER := "抬頭玩"
+const POSTER_SIZE := Vector2(1448, 1086)
+const LAYERS := [
+	[Vector2(370, 150), 428, 34, -6],
+	[Vector2(1150, 1030), 404, 39, -6],
+	[Vector2(295, 840), 100, 25, 0],
+	[Vector2(1230, 455), 224, 67, -1],
+	[Vector2(570, 760), 192, 55, -1],
+	[Vector2(1226, 174), 110, 148, 0],
+	[Vector2(149, 512), 75, 130, 0],
+	[Vector2(237, 957), 128, 152, 0],
+	[Vector2(1298, 716), 74, 43, 0],
+	[Vector2(1252, 281), 42, 50, 0],
+	[Vector2(721, 383), 44, 48, 0],
+	[Vector2(164, 670), 36, 45, 0],
+	[Vector2(424, 1046), 36, 33, 0],
+	[Vector2(1384, 1056), 22, 64, 0],
+	[POSTER_SIZE / 2, 282, 255, 0],
+]
 
 var _flat_seconds := 0.0
 var _was_paused := false
@@ -45,17 +64,29 @@ func _show_reminder() -> void:
 	_cover.color = Color.BLACK
 	add_child(_cover)
 	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var font := load("res://posture_guard/ReminderTC.ttf")
+	var font := FontVariation.new()
+	font.base_font = load("res://posture_guard/ReminderTC.ttf")
+	font.variation_embolden = 0.22
 	var views := 2 if get_tree().has_group(&"stereo_view") else 1
 	for index in views:
-		var label := Label.new()
-		label.text = "抬頭玩"
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		label.add_theme_font_override("font", font)
-		label.add_theme_font_size_override("font_size", roundi(_cover.size.y / 14.0))
-		_cover.add_child(label)
-		label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		label.set_anchor(SIDE_LEFT, float(index) / views, true)
-		label.set_anchor(SIDE_RIGHT, float(index + 1) / views, true)
+		var view := Control.new()
+		view.clip_contents = true
+		_cover.add_child(view)
+		view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		view.set_anchor(SIDE_LEFT, float(index) / views, true)
+		view.set_anchor(SIDE_RIGHT, float(index + 1) / views, true)
+		view.draw.connect(_draw_poster.bind(view, font))
 	show()
+
+func _draw_poster(view: Control, font: Font) -> void:
+	var scale := view.size / POSTER_SIZE
+	for layer in LAYERS:
+		var center: Vector2 = layer[0] * scale
+		var font_size := roundi(layer[1] * minf(scale.x, scale.y))
+		var gray: int = layer[2]
+		var angle := deg_to_rad(layer[3])
+		var width := font.get_string_size(REMINDER, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var baseline := (font.get_ascent(font_size) - font.get_descent(font_size)) / 2
+		view.draw_set_transform(center, angle)
+		view.draw_string(font, Vector2(-width / 2, baseline), REMINDER,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color.from_rgba8(gray, gray, gray))
