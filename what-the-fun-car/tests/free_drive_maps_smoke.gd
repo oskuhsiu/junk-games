@@ -173,10 +173,10 @@ func _verify_market_radio() -> bool:
 
 	await _key(KEY_R)
 	_check(not game._market_radio_played and not radio.playing and not caption.is_visible_in_tree(), "Restart clears the previous broadcast")
-	game.audio.set_volume(0.0)
+	RaceAudio.set_volume(0.0)
 	await _place(Vector2(-2.0, 56.0))
 	_check(await _drive_to_market() and AudioServer.is_bus_mute(master) and caption.is_visible_in_tree(), "Restart permits another trigger and muted audio still shows the caption")
-	game.audio.set_volume(1.0)
+	RaceAudio.set_volume(1.0)
 	if not await _pause():
 		return false
 	var picker := await _open_picker(true)

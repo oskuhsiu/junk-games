@@ -2679,7 +2679,7 @@ func _apply_driving_preferences() -> void:
 		flight.motion_scale = _motion_scale
 		flight.effect_intensity = _effect_intensity
 		flight.world.crash_effect_intensity = _effect_intensity
-	audio.set_volume(values[&"audio_volume"] / 100.0)
+	RaceAudio.set_volume(values[&"audio_volume"] / 100.0)
 	audio.score.configure(values[&"music_volume"] / 100.0, values[&"dynamic_music"] > 0)
 	hud.set_preferences(_driving_preferences)
 	hud.refresh_language()

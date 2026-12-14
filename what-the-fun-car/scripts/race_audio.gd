@@ -328,7 +328,7 @@ func stop_driving_feedback() -> void:
 		cue.stop()
 
 
-func set_volume(level: float) -> void:
+static func set_volume(level: float) -> void:
 	var master := AudioServer.get_bus_index(&"Master")
 	AudioServer.set_bus_mute(master, level == 0.0)
 	if level > 0.0:

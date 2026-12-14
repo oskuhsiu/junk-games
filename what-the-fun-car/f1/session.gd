@@ -11,6 +11,7 @@ const Timing = preload("res://f1/timing.gd")
 const Race = preload("res://f1/race.gd")
 const Pace = preload("res://f1/pace.gd")
 const Traffic = preload("res://f1/traffic.gd")
+const Sound = preload("res://f1/sound.gd")
 const Hud = preload("res://f1/hud.gd")
 
 var starting_tyres := Car.Tyre.new("medium", 90.0, 0.0)
@@ -23,6 +24,7 @@ var hud := Hud.new()
 var elapsed := 0.0
 var paused := false
 var _rescue_requested := false
+var sound := Sound.new()
 var world := Node3D.new()
 var record := ConfigFile.new()
 var save_record := _save_standalone
@@ -45,6 +47,8 @@ func _ready() -> void:
 	if save_record == _save_standalone and FileAccess.file_exists("user://circuit_record.cfg"):
 		var error := record.load("user://circuit_record.cfg")
 		assert(error == OK)
+		preferences.load_from(record)
+		RaceAudio.set_volume(preferences.values.audio_volume / 100.0)
 	world.process_mode = PROCESS_MODE_PAUSABLE
 	add_child(world)
 	if get_viewport().world_3d.environment == null:
@@ -58,6 +62,7 @@ func _ready() -> void:
 		sun.rotation = Vector3(-1, -0.6, 0)
 		world.add_child(sun)
 	world.add_child(track)
+	world.add_child(sound)
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
@@ -83,6 +88,7 @@ func _exit_tree() -> void:
 
 
 func restart(competition := race != null) -> void:
+	sound.stop()
 	set_paused(false)
 	elapsed = 0.0
 	if not views.is_empty():
@@ -214,6 +220,7 @@ func calibrate() -> void:
 
 
 func leave() -> void:
+	sound.stop()
 	set_paused(false)
 	if garage_requested.get_connections().is_empty():
 		get_tree().quit()
@@ -457,4 +464,8 @@ func _physics_process(delta: float) -> void:
 		cars[0].drive(player_command(delta))
 		views[0].sync(delta)
 		_practice()
+	if paused or not cars[0].visible:
+		sound.stop()
+	else:
+		sound.mix(cars, delta)
 	hud.update_car(cars[0], controls.automatic)
