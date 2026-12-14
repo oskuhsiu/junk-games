@@ -8,6 +8,9 @@ const Visual = preload("res://f1/visual.gd")
 const Controls = preload("res://f1/input.gd")
 const Records = preload("res://f1/records.gd")
 const Timing = preload("res://f1/timing.gd")
+const Race = preload("res://f1/race.gd")
+const Pace = preload("res://f1/pace.gd")
+const Traffic = preload("res://f1/traffic.gd")
 const Hud = preload("res://f1/hud.gd")
 
 var starting_tyres := Car.Tyre.new("medium", 90.0, 0.0)
@@ -25,6 +28,14 @@ var record := ConfigFile.new()
 var save_record := _save_standalone
 var records: Records
 var timers: Array[Timing] = []
+var race: Race
+var pace: Pace
+var traffic: Array[Traffic] = []
+var snapshots: Array[Dictionary] = []
+var opponents := 3
+var expert := false
+var laps_required := 3
+var energy_mode := false
 var screen := "drive"
 var split := ""
 
@@ -71,7 +82,7 @@ func _exit_tree() -> void:
 		get_tree().paused = false
 
 
-func restart() -> void:
+func restart(competition := race != null) -> void:
 	set_paused(false)
 	elapsed = 0.0
 	if not views.is_empty():
@@ -80,11 +91,25 @@ func restart() -> void:
 			world.remove_child(car)
 			car.queue_free()
 	timers.clear()
+	traffic.clear()
+	snapshots.clear()
 	split = ""
-	records = Records.new(record, save_record, controls.automatic)
+	hud.sector.text = ""
+	hud.sector.remove_theme_color_override("font_color")
+	hud.position_readout.text = ""
+	hud.position_readout.size.y = 45
+	_set_lights(0)
+	if competition:
+		race = Race.new(opponents, laps_required)
+		pace = Pace.new(track, expert)
+	else:
+		race = null
+		pace = null
+		records = Records.new(record, save_record, controls.automatic)
 	cars.clear()
 	views.clear()
-	_spawn(0)
+	for id in (opponents + 1 if race else 1):
+		_spawn(id)
 	views[0].add_mirror(hud)
 	views[0].mirror.move_to_front()
 	hud.modal.move_to_front()
@@ -95,6 +120,11 @@ func _spawn(id: int) -> void:
 	var car := Car.new()
 	car.track = track
 	car.fit_tyres(starting_tyres.compound, starting_tyres.temperature, starting_tyres.wear)
+	if race:
+		car.freeze = true
+		car.energy.enabled = energy_mode
+		traffic.append(Traffic.new(pace, id))
+		snapshots.append({})
 	world.add_child(car)
 	car.reset_at(track.grid(id), -10.0 - id * 8.0)
 	cars.append(car)
@@ -102,7 +132,7 @@ func _spawn(id: int) -> void:
 	car.add_child(view)
 	views.append(view)
 	view.sync(0)
-	var timer := Timing.new(id, track, false)
+	var timer := Timing.new(id, track, race != null)
 	timer.reset_sample(car.nose(), car.distance + Car.NOSE, elapsed)
 	timers.append(timer)
 
@@ -114,12 +144,27 @@ func request_rescue() -> void:
 func rescue(id := 0) -> void:
 	var car := cars[id]
 	var at := car.distance
+	if race:
+		if race.finished(id) or race.countdown > 0:
+			return
+		at = timers[id].distance - Car.NOSE - 4.0
+		while not _clear_road(at, id):
+			at -= 8.0
+		traffic[id] = Traffic.new(pace, id)
 	car.reset_at(track.sample_transform(at), at)
 	views[id].sync(0)
 	timers[id].reset_sample(car.nose(), at + Car.NOSE, elapsed)
 	split = ""
 	if id == 0:
 		controls.clear()
+
+
+func _clear_road(at: float, id: int) -> bool:
+	var candidate := track.sample_transform(at).origin
+	for other in cars.size():
+		if other != id and cars[other].visible and candidate.distance_squared_to(cars[other].global_position) < 64:
+			return false
+	return true
 
 
 func change_view() -> void:
@@ -139,9 +184,12 @@ func set_paused(value: bool) -> void:
 	hud.panel(Hud.local("PAUSED", "暫停"))
 	hud.button(hud.menu, Hud.local("RESUME", "繼續"), set_paused.bind(false), true).grab_focus()
 	hud.button(hud.menu, Hud.local("CALIBRATE", "校正"), calibrate)
-	hud.button(hud.menu, Hud.local("AUTO", "自動換檔") if controls.automatic else Hud.local("MANUAL", "手排"), toggle_gears)
+	if not race:
+		hud.button(hud.menu, Hud.local("AUTO", "自動換檔") if controls.automatic else Hud.local("MANUAL", "手排"), toggle_gears)
 	hud.button(hud.menu, Hud.local("DEADZONE", "死區") + "   %d°" % roundi(rad_to_deg(controls.steering_deadzone)), toggle_deadzone)
-	hud.button(hud.menu, Hud.local("END PRACTICE", "結束練習"), summary)
+	if not race:
+		hud.button(hud.menu, Hud.local("END PRACTICE", "結束練習"), summary)
+	hud.button(hud.menu, Hud.local("RACE SETUP", "對戰設定"), race_setup)
 	hud.button(hud.menu, Hud.local("RESTART", "重新開始"), restart)
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
@@ -184,7 +232,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE, KEY_P:
-				if screen in ["menu", "summary"]:
+				if screen in ["menu", "summary", "race_setup", "final"]:
 					leave()
 					return
 				set_paused(not paused)
@@ -267,14 +315,146 @@ func player_command(delta: float) -> Dictionary:
 	return controls.command(delta)
 
 
+func race_setup() -> void:
+	if not paused:
+		set_paused(true)
+	screen = "race_setup"
+	hud.panel(Hud.local("COMPUTER RACE", "電腦對戰"))
+	hud.button(hud.menu, Hud.local("OPPONENTS", "對手") + "    %d" % opponents, _cycle_count)
+	hud.button(hud.menu, "EXPERT" if expert else "CLUB", _cycle_difficulty)
+	hud.button(hud.menu, Hud.local("RACE", "開賽") + "    %d" % laps_required + Hud.local(" LAPS", " 圈"), start_race.bind(opponents, expert, laps_required), true).grab_focus()
+	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
+
+
+func _cycle_count() -> void:
+	opponents = opponents % 3 + 1
+	race_setup()
+	hud.menu.get_child(1).grab_focus()
+
+
+func _cycle_difficulty() -> void:
+	expert = not expert
+	race_setup()
+	hud.menu.get_child(2).grab_focus()
+
+
+func start_race(count: int, advanced: bool, laps := 3) -> void:
+	opponents = count
+	expert = advanced
+	laps_required = laps
+	restart(true)
+
+
+func _set_lights(count: int) -> void:
+	for i in track.lights.size():
+		track.lights[i].visible = i < count
+
+
+func _race_step(delta: float) -> void:
+	var green := race.tick(delta)
+	elapsed = race.elapsed
+	_set_lights(race.lights)
+	if not green:
+		player_command(delta)
+		hud.sector.text = "● ".repeat(race.lights) + "○ ".repeat(5 - race.lights)
+		hud.sector.add_theme_color_override("font_color", Hud.RED)
+		return
+	hud.sector.remove_theme_color_override("font_color")
+	for id in cars.size():
+		if race.finished(id):
+			snapshots[id] = {}
+			continue
+		var car := cars[id]
+		if car.freeze:
+			car.freeze = false
+		if id > 0 and (traffic[id].rescue or timers[id].missed):
+			rescue(id)
+		snapshots[id] = pace.snapshot(car)
+	var updates: Array[Dictionary] = []
+	for id in cars.size():
+		if race.finished(id):
+			updates.append({})
+			continue
+		var command := player_command(delta) if id == 0 else traffic[id].command(snapshots, delta)
+		cars[id].drive(command)
+		views[id].sync(delta)
+		updates.append(_time_car(id))
+	race.update(updates)
+	for id in cars.size():
+		if race.finished(id) and cars[id].visible:
+			cars[id].freeze = true
+			cars[id].collision_layer = 0
+			cars[id].collision_mask = 0
+			cars[id].hide()
+	var index := race.order.find(0)
+	var ahead := _gap(index - 1)
+	var behind := _gap(index + 1)
+	hud.position_readout.text = "P%d / %d     %s    %s" % [index + 1, cars.size(), ahead, behind]
+	hud.sector.text = "%s %d / %d    %s\n%s" % [Hud.local("LAP", "圈"), mini(timers[0].laps.size() + 1, race.laps), race.laps, clock(elapsed), _race_message()]
+	if race.done:
+		_classification()
+	elif race.finished(0):
+		var live := PackedStringArray()
+		for row in race.results():
+			var mark := clock(row.time) if race.finished(row.id) else Hud.local("LAP ", "圈 ") + str(row.lap + 1)
+			live.append("P%d   #%s   %s" % [row.position, Visual.NUMBERS[row.id], mark])
+		hud.position_readout.text = "\n".join(live)
+
+
+func _race_message() -> String:
+	if race.finished(0):
+		return Hud.local("PROVISIONAL", "暫定名次") + "   %d s" % ceili(race.grace_left)
+	if timers[0].missed:
+		return Hud.local("MISSED GATE   /   RESET", "漏過檢查點   /   救援")
+	if race.return_position[0]:
+		return Hud.local("GIVE POSITION BACK", "請讓回名次")
+	if is_finite(race.grace_left):
+		return Hud.local("FINISH IN", "剩餘") + "   %d s" % ceili(race.grace_left)
+	return "+%d s" % race.penalty[0] if race.penalty[0] else ("EXPERT" if expert else "CLUB")
+
+
+func _gap(index: int) -> String:
+	if index < 0 or index >= cars.size():
+		return "—"
+	var gap := race.gap(0, race.order[index])
+	return "—" if is_nan(gap) else "%+.3f" % gap
+
+
+func _classification() -> void:
+	set_paused(true)
+	screen = "final"
+	var title := Hud.local("RESULTS    /    TOTAL   +   GAP    /    BEST", "成績    /    總時與秒差    /    最佳圈")
+	var results := race.results()
+	for row in results:
+		var best := INF
+		for index in row.lap:
+			var lap: Dictionary = timers[row.id].laps[index]
+			if lap.valid:
+				best = minf(best, lap.time)
+		var total := "DNF" if row.dnf else clock(row.total)
+		if not row.dnf and row.position != 1:
+			total += "   +%.3f" % (row.total - results[0].total)
+		if row.penalty:
+			total += "   (+%ds)" % row.penalty
+		var nameplate: String = Hud.local("YOU", "你") if row.id == 0 else "#" + Visual.NUMBERS[row.id]
+		title += "\nP%d    %s    %s    /    %s" % [row.position, nameplate, total, clock(best)]
+	hud.panel(title)
+	hud.button(hud.menu, Hud.local("RETRY", "再試一次"), restart, true).grab_focus()
+	hud.button(hud.menu, Hud.local("RACE SETUP", "對戰設定"), race_setup)
+	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
+
+
 func _physics_process(delta: float) -> void:
 	if paused:
 		return
 	if _rescue_requested:
 		_rescue_requested = false
 		rescue()
-	elapsed += delta
-	cars[0].drive(player_command(delta))
-	views[0].sync(delta)
-	_practice()
+	if race:
+		_race_step(delta)
+	else:
+		elapsed += delta
+		cars[0].drive(player_command(delta))
+		views[0].sync(delta)
+		_practice()
 	hud.update_car(cars[0], controls.automatic)
