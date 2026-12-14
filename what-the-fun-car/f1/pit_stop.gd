@@ -3,6 +3,7 @@ extends RefCounted
 const Pit = preload("res://f1/pit_lane.gd")
 const Pace = preload("res://f1/pace.gd")
 const SERVICE := 2.8
+const TIME_LOSS := 31.0
 const OPTIONS := ["", "soft", "medium", "hard"]
 
 var id: int
@@ -12,6 +13,7 @@ var active := false
 var waiting := 0.0
 var serviced := false
 var stops := 0
+var _planned_lap := 0
 
 
 func _init(number: int, planner: Pace) -> void:
@@ -22,6 +24,30 @@ func _init(number: int, planner: Pace) -> void:
 func cycle() -> void:
 	if not active:
 		compound = OPTIONS[(OPTIONS.find(compound) + 1) % OPTIONS.size()]
+
+
+func plan(car, laps: Array[Dictionary], required: int, states: Array) -> void:
+	var lap := laps.size() + 1
+	if active or stops > 0 or lap < 2 or lap == required or _planned_lap == lap:
+		return
+	var at := Pit.offset(states[id].distance, pace.track.track_length)
+	if at < Pit.ENTRY - 90 or at >= Pit.ENTRY:
+		return
+	_planned_lap = lap
+	var wear := 0.0
+	for wheel in car.wheels:
+		wear = maxf(wear, wheel.tyre.wear)
+	var last: float = laps.back().time
+	var fading: bool = laps.size() >= 2 and last > laps[-2].time + 0.8
+	var clear := true
+	for other in states.size():
+		if other == id or states[other].is_empty():
+			continue
+		var behind := Pit.offset(states[id].distance - states[other].distance, pace.track.track_length)
+		if absf(behind * last / pace.track.track_length - TIME_LOSS) < 3.0:
+			clear = false
+	if wear > 0.43 or (clear and (wear > 0.27 or fading)) or lap >= required - 1:
+		compound = "soft" if required - lap <= 2 else "medium"
 
 
 func command(car, states: Array, delta: float, driver: Dictionary) -> Dictionary:

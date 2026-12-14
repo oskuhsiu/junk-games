@@ -5,6 +5,8 @@ const TRACK := "circuit"
 const PHYSICS_VERSION := 1
 const RULES_VERSION := 1
 const ENERGY_RULES := 2
+const ENDURANCE_RULES := 3
+const ENDURANCE_ENERGY_RULES := 4
 
 var _record: ConfigFile
 var _save: Callable

@@ -10,7 +10,7 @@ On this Mac, double-click `Play.command`. On other platforms, open `project.godo
 
 Choose **F1** in the Garage or press **F1**. **Solo Practice** starts the clock when the nose crosses the line. Try a later braking point on the 1,185 m straight at Atlas Circuit and compare the three sectors against your best valid lap. All four tyres outside the white lines invalidate the lap. Resetting returns you to the road and waits for a fresh crossing. Open **Pause → End Practice** for lap results.
 
-**Computer Race** starts with three opponents over three laps. Choose one to three opponents, Club or Expert pace and Standard or Energy rules. Hold the throttle as the five red lights come on. Race time starts when they go out. Return a place gained off track within ten seconds of rejoining to avoid a five-second penalty. The first finisher starts a 90-second grace period. Records use final times including penalties, with separate bests for each setup.
+**Computer Race** starts with three opponents over three laps. Choose one to three opponents, Club or Expert pace, Standard or Energy rules and three or six laps. Hold the throttle as the five red lights come on. Race time starts when they go out. Return a place gained off track within ten seconds of rejoining to avoid a five-second penalty. The first finisher starts a 90-second grace period. Records use final times including penalties, with separate bests for each setup.
 
 | Control | Tablet | Keyboard |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Choose **F1** in the Garage or press **F1**. **Solo Practice** starts the clock 
 
 Automatic shifting and a 0° steering deadzone are the defaults. Change them during practice in **Pause**. A controller uses the left stick and the right and left triggers. Hold Boost to spend charge, lift or brake to recover it and use Wing on eligible straights. Braking restores corner downforce.
 
-During practice, tap **Pit** or press **I** to cycle through soft, medium, hard or no change. Select before the final turn. Pit assist follows the right-hand lane, observes the 80 km/h limit, stops for 2.8 seconds and merges back onto the straight. The pit readout shows compound, front-left temperature and wear. In-laps and out-laps count without setting a best time.
+During practice and six-lap races, tap **Pit** or press **I** to cycle through soft, medium, hard or no change. Select before the final turn. Pit assist follows the right-hand lane, observes the 80 km/h limit, stops for 2.8 seconds and merges back onto the straight. The pit readout shows compound, front-left temperature and wear. In-laps and out-laps count without setting a best time. In six-lap races the computer chooses its stop based on tyre wear, lap times and the expected gap when it rejoins.
 
 ### Flight
 

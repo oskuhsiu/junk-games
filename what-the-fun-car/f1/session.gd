@@ -8,6 +8,7 @@ const Visual = preload("res://f1/visual.gd")
 const Controls = preload("res://f1/input.gd")
 const Records = preload("res://f1/records.gd")
 const Timing = preload("res://f1/timing.gd")
+const Pit = preload("res://f1/pit_lane.gd")
 const PitStop = preload("res://f1/pit_stop.gd")
 const Race = preload("res://f1/race.gd")
 const Pace = preload("res://f1/pace.gd")
@@ -118,8 +119,11 @@ func restart(competition := race != null) -> void:
 	if competition:
 		race = Race.new(opponents, laps_required)
 		pace = Pace.new(track, expert)
+		var rules := Records.ENERGY_RULES if energy_mode else Records.RULES_VERSION
+		if laps_required > 3:
+			rules = Records.ENDURANCE_ENERGY_RULES if energy_mode else Records.ENDURANCE_RULES
 		records = Records.new(record, save_record, controls.automatic, laps_required, opponents,
-			"Expert" if expert else "Club", Records.ENERGY_RULES if energy_mode else Records.RULES_VERSION)
+			"Expert" if expert else "Club", rules)
 	else:
 		race = null
 		pace = Pace.new(track, true)
@@ -132,7 +136,7 @@ func restart(competition := race != null) -> void:
 	views[0].sync(0)
 	views[0].mirror.move_to_front()
 	hud.modal.move_to_front()
-	pit_button.visible = not race
+	pit_button.visible = not race or laps_required > 3
 	_update_pit()
 	hud.update_car(cars[0], controls.automatic)
 
@@ -371,6 +375,7 @@ func race_setup() -> void:
 	hud.button(hud.menu, Hud.local("OPPONENTS", "對手") + "    %d" % opponents, _cycle_count)
 	hud.button(hud.menu, "EXPERT" if expert else "CLUB", _cycle_difficulty)
 	hud.button(hud.menu, Hud.local("ENERGY", "能量攻防") if energy_mode else Hud.local("STANDARD", "標準規則"), _toggle_energy)
+	hud.button(hud.menu, Hud.local("LAPS", "圈數") + "    %d" % laps_required, _toggle_length)
 	hud.button(hud.menu, Hud.local("RACE", "開賽") + "    %d" % laps_required + Hud.local(" LAPS", " 圈"), start_race.bind(opponents, expert, laps_required), true).grab_focus()
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
@@ -391,6 +396,12 @@ func _toggle_energy() -> void:
 	energy_mode = not energy_mode
 	race_setup()
 	hud.menu.get_child(3).grab_focus()
+
+
+func _toggle_length() -> void:
+	laps_required = 6 if laps_required == 3 else 3
+	race_setup()
+	hud.menu.get_child(4).grab_focus()
 
 
 func start_race(count: int, advanced: bool, laps := 3) -> void:
@@ -422,7 +433,7 @@ func _race_step(delta: float) -> void:
 		var car := cars[id]
 		if car.freeze:
 			car.freeze = false
-		if id > 0 and (traffic[id].rescue or timers[id].missed):
+		if id > 0 and not pits[id].active and (traffic[id].rescue or timers[id].missed):
 			rescue(id)
 		snapshots[id] = pace.snapshot(car)
 	var updates: Array[Dictionary] = []
@@ -431,9 +442,20 @@ func _race_step(delta: float) -> void:
 			updates.append({})
 			continue
 		var command := player_command(delta) if id == 0 else traffic[id].command(snapshots, delta)
+		if laps_required > 3:
+			var stop := pits[id]
+			if id > 0:
+				stop.plan(cars[id], timers[id].laps, laps_required, snapshots)
+			var was_active := stop.active
+			command = stop.command(cars[id], snapshots, delta, command)
+			if was_active and not stop.active:
+				traffic[id] = Traffic.new(pace, id)
 		cars[id].drive(command)
 		views[id].sync(delta)
-		updates.append(_time_car(id))
+		var state := _time_car(id)
+		if pits[id].active and Pit.contains(Pit.offset(cars[id].distance, track.track_length), cars[id].lateral):
+			state.outside = false
+		updates.append(state)
 	race.update(updates)
 	if not updates[0].is_empty():
 		for event: Dictionary in updates[0].events:
