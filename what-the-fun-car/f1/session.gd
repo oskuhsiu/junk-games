@@ -197,6 +197,8 @@ func set_paused(value: bool) -> void:
 	hud.button(hud.menu, Hud.local("DEADZONE", "死區") + "   %d°" % roundi(rad_to_deg(controls.steering_deadzone)), toggle_deadzone)
 	if not race:
 		hud.button(hud.menu, Hud.local("END PRACTICE", "結束練習"), summary)
+	else:
+		hud.button(hud.menu, Hud.local("SOLO PRACTICE", "單車自開"), restart.bind(false))
 	hud.button(hud.menu, Hud.local("RACE SETUP", "對戰設定"), race_setup)
 	hud.button(hud.menu, Hud.local("RESTART", "重新開始"), restart)
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
@@ -260,7 +262,8 @@ func selection() -> void:
 	set_paused(true)
 	screen = "menu"
 	hud.panel("F1   /   ATLAS CIRCUIT")
-	hud.button(hud.menu, Hud.local("SOLO PRACTICE", "單車自開"), restart, true).grab_focus()
+	hud.button(hud.menu, Hud.local("SOLO PRACTICE", "單車自開"), restart.bind(false), true).grab_focus()
+	hud.button(hud.menu, Hud.local("COMPUTER RACE", "電腦對戰"), race_setup)
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
 
@@ -275,6 +278,7 @@ func summary(page := 0) -> void:
 	if laps.size() > 5:
 		hud.button(hud.menu, Hud.local("MORE", "下一頁"), summary.bind((page + 1) % ceili(laps.size() / 5.0)))
 	hud.button(hud.menu, Hud.local("RETRY", "再試一次"), restart, true).grab_focus()
+	hud.button(hud.menu, Hud.local("COMPUTER RACE", "電腦對戰"), race_setup)
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
 
@@ -396,20 +400,32 @@ func _race_step(delta: float) -> void:
 		views[id].sync(delta)
 		updates.append(_time_car(id))
 	race.update(updates)
+	if not updates[0].is_empty():
+		for event: Dictionary in updates[0].events:
+			var sector: int = track.gates[event.gate].sector
+			var reference := records.sectors()
+			if not reference.is_empty():
+				if sector > 0:
+					split = "S%d    %+.3f" % [sector, timers[0].sectors[sector - 1] - reference[sector - 1]]
+				elif event.gate == 0 and event.lap > 0:
+					split = "S3    %+.3f" % (timers[0].laps.back().sectors[2] - reference[2])
 	for id in cars.size():
 		if race.finished(id) and cars[id].visible:
 			cars[id].freeze = true
 			cars[id].collision_layer = 0
 			cars[id].collision_mask = 0
 			cars[id].hide()
+	if race.done:
+		hud.sector.text = ""
+		hud.position_readout.text = ""
+		_classification()
+		return
 	var index := race.order.find(0)
 	var ahead := _gap(index - 1)
 	var behind := _gap(index + 1)
 	hud.position_readout.text = "P%d / %d     %s    %s" % [index + 1, cars.size(), ahead, behind]
 	hud.sector.text = "%s %d / %d    %s\n%s" % [Hud.local("LAP", "圈"), mini(timers[0].laps.size() + 1, race.laps), race.laps, clock(elapsed), _race_message()]
-	if race.done:
-		_classification()
-	elif race.finished(0):
+	if race.finished(0):
 		var live := PackedStringArray()
 		for row in race.results():
 			var mark := clock(row.time) if race.finished(row.id) else Hud.local("LAP ", "圈 ") + str(row.lap + 1)
@@ -426,7 +442,9 @@ func _race_message() -> String:
 		return Hud.local("GIVE POSITION BACK", "請讓回名次")
 	if is_finite(race.grace_left):
 		return Hud.local("FINISH IN", "剩餘") + "   %d s" % ceili(race.grace_left)
-	return "+%d s" % race.penalty[0] if race.penalty[0] else ("EXPERT" if expert else "CLUB")
+	if race.penalty[0]:
+		return "+%d s" % race.penalty[0]
+	return split if not split.is_empty() else ("EXPERT" if expert else "CLUB")
 
 
 func _gap(index: int) -> String:
@@ -442,6 +460,8 @@ func _classification() -> void:
 	var title := Hud.local("RESULTS    /    TOTAL   +   GAP    /    BEST", "成績    /    總時與秒差    /    最佳圈")
 	var results := race.results()
 	for row in results:
+		if row.id == 0:
+			records.record_race(race.done, race.finished(0), row.time, row.penalty, timers[0].laps)
 		var best := INF
 		for index in row.lap:
 			var lap: Dictionary = timers[row.id].laps[index]
@@ -457,6 +477,7 @@ func _classification() -> void:
 	hud.panel(title)
 	hud.button(hud.menu, Hud.local("RETRY", "再試一次"), restart, true).grab_focus()
 	hud.button(hud.menu, Hud.local("RACE SETUP", "對戰設定"), race_setup)
+	hud.button(hud.menu, Hud.local("SOLO PRACTICE", "單車自開"), restart.bind(false))
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
 
 

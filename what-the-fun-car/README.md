@@ -6,6 +6,25 @@
 
 On this Mac, double-click `Play.command`. On other platforms, open `project.godot` in Godot 4.7 and press Play. From an imported project directory, you can also run `godot --path .`.
 
+### F1
+
+Choose **F1** in the Garage or press **F1**. **Solo Practice** starts the clock when the nose crosses the line. Try a later braking point on the 1,185 m straight at Atlas Circuit and compare the three sectors against your best valid lap. All four tyres outside the white lines invalidate the lap. Resetting returns you to the road and waits for a fresh crossing. Open **Pause → End Practice** for lap results.
+
+**Computer Race** starts with three opponents over three laps. Choose one to three opponents, Club or Expert pace and Standard or Energy rules. Hold the throttle as the five red lights come on. Race time starts when they go out. Return a place gained off track within ten seconds of rejoining to avoid a five-second penalty. The first finisher starts a 90-second grace period. Records use final times including penalties, with separate bests for each setup.
+
+| Control | Tablet | Keyboard |
+| --- | --- | --- |
+| Steer | Tilt after **Pause → Calibrate** | A / D |
+| Throttle and brake | Slide up on the right and left pedals | W / Space |
+| Shift down and up | − / + | Q / E |
+| Toggle reverse at rest | R | R |
+| Deploy energy and open the straight wing | Boost / Wing | B / F |
+| Change view | View | C |
+| Return to the road | Reset | Backspace |
+| Pause or resume | Pause / Resume | Esc or P |
+
+Automatic shifting and a 0° steering deadzone are the defaults. Change them during practice in **Pause**. A controller uses the left stick and the right and left triggers. Hold Boost to spend charge, lift or brake to recover it and use Wing on eligible straights. Braking restores corner downforce.
+
 ### Flight
 
 Tap **Fly** in the Garage, then choose your current vehicle or a **Seagull**, **Pigeon** or **Eagle**. Hold the iPad comfortably in landscape as the flight starts over Port Alder. Tilt back to climb, forward to dive, and left or right to bank and turn. Return to your starting grip to fly straight and level.
