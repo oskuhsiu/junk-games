@@ -67,7 +67,9 @@ func command(states: Array, delta: float) -> Dictionary:
 		nearby.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.gap < b.gap)
 		for rival in nearby:
 			var distance: float = rival.gap
-			if distance <= 0.0 or distance > LENGTH + 4.0 + speed * headway + maxf(0, rival.closure) * 2.3:
+			var ahead := maxf(0.0, speed - rival.closure)
+			var approach := maxf(pace.stopping_distance(speed) - pace.stopping_distance(ahead), rival.closure * 2.3)
+			if distance <= 0.0 or distance > LENGTH + 4.0 + speed * headway + maxf(0.0, approach):
 				continue
 			if absf(desired - rival.lateral) >= CLEARANCE and absf(lateral - rival.lateral) >= Car.WIDTH:
 				continue
@@ -88,10 +90,9 @@ func command(states: Array, delta: float) -> Dictionary:
 			if not passing:
 				action = "follow"
 				var safe := maxf(0.0, distance - LENGTH - 2.5 - speed * headway)
-				var ahead := maxf(0.0, speed - rival.closure)
 				if ahead < 1.0 and distance < LENGTH + 4.0:
 					limit = 0.0
-				limit = minf(limit, sqrt(ahead * ahead + 2.0 * pace.braking(speed) * safe))
+				limit = minf(limit, sqrt(ahead * ahead + 2.0 * pace.braking(lerpf(ahead, speed, 0.6)) * safe))
 			break
 	if is_inf(_target):
 		_target = lateral

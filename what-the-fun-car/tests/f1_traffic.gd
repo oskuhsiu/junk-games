@@ -53,23 +53,24 @@ func _run() -> void:
 		car.queue_free()
 		other.queue_free()
 		await physics_frame
-	var blocked_car := _spawn(0, 0, 30)
-	var follower := Traffic.new(pace, 0)
-	var queue := [_spawn(70, 0, 0), _spawn(70, -3.2, 0), _spawn(70, 3.2, 0)]
-	for frame in 300:
-		var states := [pace.snapshot(blocked_car)]
+	for scenario in [Vector3(30, 70, 300), Vector3(80, 350, 600)]:
+		var blocked_car := _spawn(0, 0, scenario.x)
+		var follower := Traffic.new(pace, 0)
+		var queue := [_spawn(scenario.y, 0, 0), _spawn(scenario.y, -3.2, 0), _spawn(scenario.y, 3.2, 0)]
+		for frame in int(scenario.z):
+			var states := [pace.snapshot(blocked_car)]
+			for stopped: Car in queue:
+				states.append(pace.snapshot(stopped))
+				stopped.drive({"steer": 0.0, "throttle": 0.0, "brake": 1.0, "automatic": true, "reverse": false, "shift": 0})
+			blocked_car.drive(follower.command(states, Car.STEP))
+			_check(queue[0].speed < 0.01 and blocked_car.distance < scenario.y - 5.5, "no impact while stopping")
+			await physics_frame
+		print("blocked speed ", blocked_car.speed, " gap ", scenario.y - blocked_car.distance)
+		_check(blocked_car.speed < 1.0 and blocked_car.distance < scenario.y - 5.5, "stop behind full-width obstruction")
 		for stopped: Car in queue:
-			states.append(pace.snapshot(stopped))
-			stopped.drive({"steer": 0.0, "throttle": 0.0, "brake": 1.0, "automatic": true, "reverse": false, "shift": 0})
-		blocked_car.drive(follower.command(states, Car.STEP))
-		_check(queue[0].speed < 0.01 and blocked_car.distance < 64.5, "no impact while stopping")
+			stopped.queue_free()
+		blocked_car.queue_free()
 		await physics_frame
-	print("blocked speed ", blocked_car.speed, " gap ", 70 - blocked_car.distance)
-	_check(blocked_car.speed < 1.0 and blocked_car.distance < 64.5, "stop behind full-width obstruction")
-	for stopped: Car in queue:
-		stopped.queue_free()
-	blocked_car.queue_free()
-	await physics_frame
 	var a := _spawn(730, -2, 24)
 	var b := _spawn(730, 2, 24)
 	var left := Traffic.new(pace, 0)
