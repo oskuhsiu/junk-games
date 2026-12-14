@@ -104,4 +104,6 @@ func run() -> void:
 			guide.select(Guide.Mode.OFF, mouse.position)
 			check(guide.get_child_count() == 0)
 	print("PASS five landmarks, rerouting, selection, cancel, pause, turn angles, crossing and generated paths")
+	if game.sounds.unfold.playing:
+		await game.sounds.unfold.finished
 	quit()

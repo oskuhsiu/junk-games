@@ -13,11 +13,11 @@ var picker := preload("res://theme_picker.gd").new()
 @onready var eye: Camera3D = $Mouse/EyeCamera
 @onready var paper: Camera3D = $PaperCamera
 @onready var hud := $Hud
+@onready var sounds := $Sounds
 
 var controls := preload("res://controls.gd").new()
 var record := preload("res://player_record.gd").new()
 var phase := Phase.CHOOSING
-var stride := 0.0
 var choosing_view := false
 var pending_tier := MazeLayout.Tier.TUTORIAL
 var pending_overhead := true
@@ -44,6 +44,7 @@ func _ready() -> void:
 	board.quality.changed.connect(_quality_changed)
 	_quality_changed()
 	guide.arrived.connect(hud.flash_ring)
+	guide.arrived.connect(sounds.ring.play)
 	hud.help_requested.connect(_help)
 	hud.hint_selected.connect(_select_hint)
 	hud.start.connect(_start)
@@ -53,6 +54,12 @@ func _ready() -> void:
 	hud.home.connect(_choose)
 	hud.shuffle.connect(_shuffle)
 	hud.retry.connect(_retry)
+	for panel in [hud.levels, hud.options, hud.specials, picker]:
+		for button: Button in panel.find_children("*", "Button", true, false):
+			button.pressed.connect(sounds.tab.play)
+	hud.pause_settings.pressed.connect(sounds.tab.play)
+	hud.home.connect(sounds.tab.play)
+	hud.replay.connect(sounds.tab.play)
 	_choose()
 
 func _quality_changed() -> void:
@@ -88,7 +95,7 @@ func _choose(view_only := false) -> void:
 	choosing_view = view_only
 	mouse.transform = start
 	board.cookie.mesh = board.whole
-	$Sounds.silence()
+	sounds.silence()
 	hud.choose(paper.current, board.layout.tier, view_only, selected_mode, record.cleared)
 
 func _choose_special(mode: MazeChallenge.Mode) -> void:
@@ -155,6 +162,7 @@ func _begin(layout: MazeLayout, overhead: bool) -> void:
 	guide.prepare(board.layout)
 	phase = Phase.PLAYING
 	_set_view(overhead)
+	sounds.unfold.play()
 
 func _set_view(overhead: bool) -> void:
 	controls.switch_view()
@@ -175,6 +183,7 @@ func _help() -> void:
 		_stop()
 		phase = Phase.HELP
 		hud.show_hints(guide.mode)
+		sounds.sniff.play()
 
 func _select_hint(mode: int) -> void:
 	if mode >= 0:
@@ -188,21 +197,23 @@ func _update_hint() -> void:
 
 func _switch_view() -> void:
 	_set_view(not paper.current)
-	$Sounds.flip.play()
+	(sounds.flip if paper.current else sounds.tunnel).play()
 
 func _stop() -> void:
 	controls.clear()
-	$Sounds.silence()
+	sounds.silence()
 	mouse.velocity = Vector3.ZERO
-	stride = 0.0
 
-func _pause() -> void:
+func _pause(audible := true) -> void:
 	if phase == Phase.PLAYING:
 		_stop()
 		phase = Phase.PAUSED
 		hud.actions(true, board.layout.tier != MazeLayout.Tier.TUTORIAL)
+		if audible:
+			sounds.tab.play()
 	elif phase == Phase.PAUSED:
 		phase = Phase.PLAYING
+		sounds.tab.play()
 		hud.playing(paper.current)
 		if $Goal.overlaps_body(mouse):
 			_finish(mouse)
@@ -212,7 +223,7 @@ func _notification(what: int) -> void:
 		_stop()
 	elif what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if phase == Phase.PLAYING:
-			_pause()
+			_pause(false)
 
 func _finish(body: Node3D) -> void:
 	if phase == Phase.PLAYING and body == mouse:
@@ -229,12 +240,13 @@ func _finish(body: Node3D) -> void:
 		if board.layout.tier != MazeLayout.Tier.TUTORIAL:
 			record.complete()
 		if challenge.delivered:
+			sounds.depart.play()
 			hud.actions(false, false)
 			return
 		board.cookie.mesh = board.bitten
 		if eye.current:
 			board.cookie.scale = Vector3.ONE * 0.094
-		$Sounds.crunch.play()
+		sounds.crunch.play()
 		hud.actions(false, board.layout.tier != MazeLayout.Tier.TUTORIAL)
 		var camera: Camera3D = get_viewport().get_camera_3d()
 		var bite: Vector3 = board.cookie.to_global(Vector3(0.5, 0.5, 0))
@@ -272,11 +284,6 @@ func _physics_process(delta: float) -> void:
 		return
 	guide.update_cell(mouse.position)
 	_update_hint()
-	stride += before.distance_to(mouse.position)
-	if stride >= 0.32:
-		stride -= 0.32
-		$Sounds.step.play()
-		if eye.current:
-			$Sounds.rub.play()
+	sounds.travel(before.distance_to(mouse.position), mouse.get_slide_collision_count() > 0, eye.current)
 	if eye.current and board.cookie.visible:
 		board.cookie.look_at(eye.global_position, Vector3.UP, true)
