@@ -95,10 +95,10 @@ func _run() -> void:
 	await physics_frame
 	_check(session.timers[0].distance < legal and session.elapsed > clock, "rescue")
 	print("corner separation ", separation, " rescue from ", legal, " to ", session.timers[0].distance)
-	session.set_paused(true)
+	session.sound.stop()
 	session.queue_free()
-	OS.delay_msec(120)
 	await process_frame
+	OS.delay_msec(150)
 	await process_frame
 	print("F1 incident failures ", failures)
 	quit(failures)
