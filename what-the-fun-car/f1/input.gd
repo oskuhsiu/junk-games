@@ -7,6 +7,8 @@ var _pressed: Dictionary[int, bool] = {}
 var _travel := {"gas": 0.0, "brake": 0.0}
 var _shift := 0
 var _reverse := false
+var _shift_finger := -1
+var _reverse_finger := -1
 var _key_steer := 0.0
 var _key_gas := 0.0
 var _key_brake := 0.0
@@ -24,10 +26,18 @@ func handle(event: InputEvent) -> void:
 		_pressed[event.keycode] = event.pressed
 		if event.pressed:
 			match event.keycode:
-				KEY_E: _shift = 1
-				KEY_Q: _shift = -1
-				KEY_R: _reverse = true
+				KEY_E, KEY_Q:
+					_shift = 1 if event.keycode == KEY_E else -1
+					_shift_finger = -1
+				KEY_R:
+					_reverse = true
+					_reverse_finger = -1
 	elif event is InputEventScreenTouch:
+		if event.canceled:
+			if _shift_finger == event.index:
+				_shift = 0
+			if _reverse_finger == event.index:
+				_reverse = false
 		if _contacts.has(event.index):
 			var previous := _contacts[event.index]
 			if previous in _travel:
@@ -38,9 +48,12 @@ func handle(event: InputEvent) -> void:
 				if areas[action].has_point(event.position) and not _contacts.values().has(action):
 					_contacts[event.index] = action
 					match action:
-						"up": _shift = 1
-						"down": _shift = -1
-						"reverse": _reverse = true
+						"up", "down":
+							_shift = 1 if action == "up" else -1
+							_shift_finger = event.index
+						"reverse":
+							_reverse = true
+							_reverse_finger = event.index
 						"gas", "brake": _pedal(action, event.position.y)
 					break
 	elif event is InputEventScreenDrag and _contacts.has(event.index):
