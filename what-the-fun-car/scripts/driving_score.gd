@@ -58,5 +58,5 @@ func update_score(context: StringName, intensity: float, delta: float) -> void:
 	if _transition == 0.0 and _drive.playing:
 		_drive.stop()
 	var target := smoothstep(0.05, 0.92, intensity) if driving and _dynamic else 0.0
-	_energy = move_toward(_energy, target, delta * 0.88)
+	_energy = move_toward(_energy, target, delta * 0.38)
 	_arrangement.set_sync_stream_volume(1, linear_to_db(maxf(_energy, 0.0001)))

@@ -30,6 +30,7 @@ const AIRCRAFT := {
 	"jet_airliner": preload("res://assets/audio/world/fan_jet.wav"),
 }
 const SHIFTS := [0.0, 32.0, 59.0, 94.0, 138.0, 188.0, 255.0]
+const SHIFT_POP_INTERVAL := 10.0
 const CUE_GAINS := {
 	"click": 0.18, "select": 0.22, "go": 0.32, "stamp": 0.41, "split": 0.4,
 	"finish": 0.47, "miss": 0.39, "record": 0.53, "crossing_bell": 0.42,
@@ -67,6 +68,8 @@ var _hit_layer: AudioStreamPlayer
 var _kill_layer: AudioStreamPlayer
 var _bomb_drop: AudioStreamPlayer
 var _gear := 0
+var _shift_cooldown := 0.0
+var _shift_armed := true
 var _rev := 0.55
 var _airborne := false
 var _aircraft := false
@@ -85,7 +88,7 @@ func _ready() -> void:
 	_wind = _player(preload("res://assets/audio/sedan_tire.wav"))
 	_gravel = _player(preload("res://assets/audio/drive/grit.wav"))
 	_skid = _player(preload("res://assets/audio/skid.ogg"))
-	_shift = _player(preload("res://assets/audio/drive/shift.wav"), 0.27)
+	_shift = _player(preload("res://assets/audio/drive/shift.wav"), 0.135)
 	_suspension = _player(preload("res://assets/audio/suv_rebound.wav"), 0.32)
 	_horn = _player(null, 0.55)
 	_siren = _player(null, 0.42)
@@ -188,18 +191,24 @@ func update_car(speed: float, power: float, drift: float, active: bool, delta: f
 		target = 0.68 + 0.45 * power + 0.29 * pace
 	else:
 		var road_speed := speed * (1.5 if _heavy else 1.0)
+		_shift_cooldown = maxf(0.0, _shift_cooldown - delta)
+		if power < 0.45:
+			_shift_armed = true
 		var previous := _gear
 		while _gear < SHIFTS.size() - 2 and road_speed > SHIFTS[_gear + 1]:
 			_gear += 1
 		while _gear > 0 and road_speed < SHIFTS[_gear] - 6.0:
 			_gear -= 1
-		if _gear > previous and power > 0.28 and motor:
+		var hard_upshift := motor and power >= 0.8 and _gear >= 2 and _gear == previous + 1
+		if hard_upshift and _shift_armed and _shift_cooldown == 0.0:
 			_shift.pitch_scale = 0.93 + 0.04 * _gear
 			_shift.play()
+			_shift_armed = false
+			_shift_cooldown = SHIFT_POP_INTERVAL
 		var cycle := clampf(inverse_lerp(SHIFTS[_gear], SHIFTS[_gear + 1], road_speed), 0.0, 1.0)
-		target = 0.54 + 0.45 * power + 0.5 * cycle + 0.07 * drift
-	_rev = lerpf(_rev, target, 1.0 - exp(-delta * 8.0))
-	var motor_gain := (0.132 + 0.218 * power + 0.054 * pace) if motor else 0.0
+		target = 0.54 + 0.45 * power + 0.36 * cycle + 0.07 * drift
+	_rev = lerpf(_rev, target, 1.0 - exp(-delta * 5.0))
+	var motor_gain := (0.11 + 0.16 * power + 0.04 * pace) if motor else 0.0
 	_mix_loop(_engine, motor_gain, _rev, delta)
 	_mix_loop(_induction, motor_gain * power * 0.48 if not _aircraft else 0.0, _rev * 1.041, delta)
 	var roll := 0.0 if _airborne else smoothstep(1.0, 40.0, speed)
@@ -265,6 +274,8 @@ func stop_driving_feedback() -> void:
 func reset_vehicle_effects() -> void:
 	stop_driving_feedback()
 	_gear = 0
+	_shift_cooldown = 0.0
+	_shift_armed = true
 	_rev = 0.55
 	_was_compressed = false
 	_casing_delays.clear()
