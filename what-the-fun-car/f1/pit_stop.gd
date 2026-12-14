@@ -32,7 +32,7 @@ func command(car, states: Array, delta: float, driver: Dictionary) -> Dictionary
 		serviced = false
 		waiting = SERVICE
 	if not active:
-		if Pit.contains(at, state.lateral) and at >= Pit.LIMIT_IN - 40 and at < Pit.LIMIT_OUT and state.speed > Pit.LIMIT - 1:
+		if Pit.contains(at, state.lateral) and at < Pit.LIMIT_OUT and state.speed > Pit.LIMIT - 1:
 			driver.throttle = 0
 			driver.boost = false
 			driver.brake = maxf(driver.brake, 0.55)
