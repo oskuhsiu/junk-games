@@ -290,7 +290,6 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and hud.touch(event):
-		get_viewport().set_input_as_handled()
 		return
 	if screen == "controls" and event is InputEventKey and event.keycode not in [KEY_ESCAPE, KEY_P]:
 		return

@@ -202,6 +202,7 @@ func touch(event: InputEventScreenTouch) -> bool:
 		return false
 	for control in _buttons:
 		if control.is_visible_in_tree() and (not modal.visible or modal.is_ancestor_of(control)) and control.get_global_rect().has_point(event.position):
+			get_viewport().set_input_as_handled()
 			control.pressed.emit()
 			return true
 	return false
