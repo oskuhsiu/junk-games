@@ -1,6 +1,7 @@
 extends Node3D
 
 const Car = preload("res://f1/car.gd")
+const Pit = preload("res://f1/pit_lane.gd")
 const FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const LIVERIES := [Color("00d7be"), Color("ff5d29"), Color("b37bff"), Color("ffcf23")]
 const NUMBERS := ["17", "26", "58", "94"]
@@ -18,6 +19,11 @@ var mirror: TextureRect
 var rear: Camera3D
 var motion := 1.0
 var effects := 1.0
+var _edges: Array[ColorRect] = []
+var _lock: Label3D
+var _spin: Label3D
+var _lock_time := 0.0
+var _spin_time := 0.0
 var _dash: Node3D
 var _gear: Label3D
 var _leds: Array[MeshInstance3D] = []
@@ -177,11 +183,28 @@ func _cockpit() -> void:
 	_gear.pixel_size = 0.001
 	_gear.position = Vector3(0, -0.001, 0.044)
 	_dash.add_child(_gear)
+	_lock = _warning("前鎖" if AppLocale.is_zh() else "LOCK", Vector3(-0.105, 0.032, 0.054), Color("ffcc48"))
+	_spin = _warning("空轉" if AppLocale.is_zh() else "SPIN", Vector3(0.105, -0.035, 0.054), Color("71efff"))
 	camera = Camera3D.new()
 	camera.near = 0.04
 	camera.far = 2300
 	add_child(camera)
 	camera.make_current()
+
+
+func _warning(caption: String, center: Vector3, tint: Color) -> Label3D:
+	var label := Label3D.new()
+	label.text = caption
+	label.font = AppLocale.title_font()
+	label.font_size = 64
+	label.pixel_size = 0.00054
+	label.modulate = tint
+	label.outline_size = 20
+	label.outline_modulate = INK
+	label.position = center
+	label.hide()
+	_dash.add_child(label)
+	return label
 
 
 func add_mirror(layer: Control) -> void:
@@ -203,21 +226,60 @@ func add_mirror(layer: Control) -> void:
 	mirror.offset_right = 208
 	mirror.offset_top = 14
 	mirror.offset_bottom = 92
+	for x in [3, 404]:
+		var edge := ColorRect.new()
+		edge.color = Color("ffb32e")
+		edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		edge.position = Vector2(x, 11)
+		edge.size = Vector2(9, 56)
+		edge.hide()
+		mirror.add_child(edge)
+		_edges.append(edge)
+
+
+func update_overlap(cars: Array[Car]) -> void:
+	for edge in _edges:
+		edge.hide()
+	if chase or not _car.visible:
+		return
+	var at := Pit.offset(_car.distance, _car.track.track_length)
+	for other in cars:
+		if other == _car or not other.visible:
+			continue
+		var relative := _car.to_local(other.global_position)
+		if absf(relative.z) >= Car.NOSE * 2 or absf(relative.y) > 1.0:
+			continue
+		if absf(relative.x) < Car.WIDTH * 0.5 or absf(relative.x) > Car.WIDTH * 3:
+			continue
+		if at >= Pit.LIMIT_IN and at <= Pit.LIMIT_OUT and (_car.lateral > Pit.DIVIDER) != (other.lateral > Pit.DIVIDER):
+			continue
+		var helmet := other.global_transform * Vector3(0, 0.53, 0.13)
+		if not camera.is_position_in_frustum(helmet) and not rear.is_position_in_frustum(helmet):
+			_edges[1 if relative.x > 0 else 0].show()
 
 
 func set_chase(enabled: bool) -> void:
 	chase = enabled
+	for edge in _edges:
+		edge.hide()
 	_helmet.visible = enabled
 	camera.fov = 61.0 if enabled else 71.0
 	camera.position = Vector3(0, 2.6, 6.8) if enabled else Vector3(0, 0.635, 0.145)
 
 
 func sync(delta: float) -> void:
+	_lock_time = maxf(0, _lock_time - delta) if delta > 0 else 0.0
+	_spin_time = maxf(0, _spin_time - delta) if delta > 0 else 0.0
 	for i in 4:
 		var wheel := _car.wheels[i]
 		hubs[i].rotation.y = -_car.front_angle if i < 2 else 0.0
 		hubs[i].position.y = maxf(wheel.offset.y - 0.022, to_local(wheel.contact).y + Car.RADIUS)
 		rims[i].rotate_x(-wheel.omega * delta)
+		if _id == 0 and not chase and wheel.load > 0 and _car.gear > 0:
+			if i < 2 and wheel.slip < -0.65 and _car.speed > 5:
+				_lock_time = 0.3
+			elif i >= 2 and wheel.slip > 0.25 and wheel.omega > 6:
+				_spin_time = 0.3
 		var slip := maxf(absf(wheel.slip), absf(wheel.slip_angle))
 		var intensity := effects * clampf((slip - 0.18) * 2, 0, 1)
 		smoke[i].emitting = intensity > 0 and wheel.load > 0
@@ -225,6 +287,8 @@ func sync(delta: float) -> void:
 			smoke[i].color_ramp.set_color(0, Color(0.8, 0.88, 0.95, intensity * 0.58))
 	if _id != 0:
 		return
+	_lock.visible = _lock_time > 0
+	_spin.visible = _spin_time > 0
 	_dash.basis = Basis(Vector3.RIGHT, -0.32) * Basis(Vector3.BACK, -_car.front_angle * 5.0)
 	_gear.text = "R" if _car.gear < 0 else str(_car.gear)
 	for i in _leds.size():

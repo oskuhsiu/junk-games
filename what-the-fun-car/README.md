@@ -23,9 +23,11 @@ Choose **F1** in the Garage or press **F1**. **Solo Practice** starts the clock 
 | Return to the road | Reset | Backspace |
 | Pause or resume | Pause / Resume | Esc or P |
 
-Automatic shifting and a 0° steering deadzone are the defaults. Change them during practice in **Pause**. A controller uses the left stick and the right and left triggers. Hold Boost to spend charge, lift or brake to recover it and use Wing on eligible straights. Braking restores corner downforce.
+Automatic shifting and a 0° steering deadzone are the defaults. Change them during practice in **Pause**. A controller uses the left stick and the right and left triggers. A mint outline means Boost or Wing is available. Hold to activate. Amber means the request is unavailable. Lift or brake to recover charge and use Wing on eligible straights. Braking restores corner downforce.
 
-During practice and six-lap races, tap **Pit** or press **I** to cycle through soft, medium, hard or no change. Select before the final turn. Pit assist follows the right-hand lane, observes the 80 km/h limit, stops for 2.8 seconds and merges back onto the straight. The pit readout shows compound, front-left temperature and wear. In-laps and out-laps count without setting a best time. In six-lap races the computer chooses its stop based on tyre wear, lap times and the expected gap when it rejoins.
+In cockpit view, a short amber strip at a mirror edge warns of a nearby car alongside on that side. On the steering wheel, **LOCK** at the upper left means a front tyre is locking up. Ease off the brake. **SPIN** at the lower right means a rear tyre is spinning. Feed in less throttle.
+
+During practice and six-lap races, tap **Pit** or press **I** to cycle through soft, medium, hard or no change. Select before the final turn. Pit assist follows the right-hand lane, observes the 80 km/h limit, stops for 2.8 seconds and merges back onto the straight. The pit readout identifies the most worn tyre and shows its compound, temperature and wear. It also shows the requested compound, automatic entry, service countdown and when to take over. In-laps and out-laps count without setting a best time. In six-lap races the computer chooses its stop based on tyre wear, lap times and the expected gap when it rejoins.
 
 ### Flight
 

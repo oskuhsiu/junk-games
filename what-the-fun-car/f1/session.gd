@@ -467,6 +467,7 @@ func _race_step(delta: float) -> void:
 			cars[id].collision_layer = 0
 			cars[id].collision_mask = 0
 			cars[id].hide()
+	views[0].update_overlap(cars)
 	if race.done:
 		hud.sector.text = ""
 		hud.position_readout.text = ""
