@@ -58,12 +58,15 @@ func _ready() -> void:
 	if get_viewport().world_3d.environment == null:
 		var sky := WorldEnvironment.new()
 		sky.environment = Environment.new()
+		sky.environment.background_mode = Environment.BG_SKY
 		sky.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		sky.environment.ambient_light_color = Color("a7b7d9")
-		sky.environment.ambient_light_energy = 0.72
-		world.add_child(sky)
+		sky.environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		sky.environment.fog_enabled = true
+		sky.environment.fog_sky_affect = 0.0
 		var sun := DirectionalLight3D.new()
-		sun.rotation = Vector3(-1, -0.6, 0)
+		sun.shadow_enabled = true
+		track.light_circuit(sky.environment, sun)
+		world.add_child(sky)
 		world.add_child(sun)
 	world.add_child(track)
 	world.add_child(sound)

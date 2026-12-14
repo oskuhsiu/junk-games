@@ -256,6 +256,7 @@ var _paused_velocity := Vector3.ZERO
 var _paused_angular_velocity := Vector3.ZERO
 var _sky_material: ShaderMaterial
 var _environment: Environment
+var _tour_sky: Sky
 var _sun: DirectionalLight3D
 
 
@@ -405,7 +406,8 @@ func _register_actions() -> void:
 
 func _build_environment() -> void:
 	_environment = _make_tour_environment()
-	_sky_material = _environment.sky.sky_material
+	_tour_sky = _environment.sky
+	_sky_material = _tour_sky.sky_material
 	var world := WorldEnvironment.new()
 	world.environment = _environment
 	add_child(world)
@@ -1261,6 +1263,7 @@ func enter_f1() -> void:
 	audio.soundscape.update_destination(&"", 0.0)
 	process_mode = PROCESS_MODE_DISABLED
 	formula = Formula.new()
+	formula.track.light_circuit(_environment, _sun)
 	formula.preferences = _driving_preferences
 	formula.record = _record
 	formula.save_record = _save_record
@@ -1273,6 +1276,7 @@ func _leave_f1() -> void:
 	remove_child(formula)
 	formula.queue_free()
 	formula = null
+	_environment.sky = _tour_sky
 	process_mode = PROCESS_MODE_INHERIT
 	hud.show()
 	_return_to_garage()

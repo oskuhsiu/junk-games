@@ -1,5 +1,6 @@
 extends RacingTrack
 
+const Venue = preload("res://f1/atlas.gd")
 const Pit = preload("res://f1/pit_lane.gd")
 const HALF := 8.0
 const EDGE := 21.0
@@ -10,6 +11,7 @@ const TURNS := [
 	Vector3(0, 90, 510)
 ]
 
+var grain: Texture2D
 var frames: Array[Transform3D] = []
 var spacing: float
 var gates: Array[Dictionary] = []
@@ -20,9 +22,27 @@ var lights: Array[MeshInstance3D] = []
 func _ready() -> void:
 	_build_curve()
 	_build_road()
-	_scenery()
+	Venue.new().build(self)
 	_build_start()
 	Pit.build(self)
+
+
+func light_circuit(environment: Environment, sun: DirectionalLight3D) -> void:
+	var sky := ShaderMaterial.new()
+	sky.shader = preload("res://f1/atlas_sky.gdshader")
+	environment.sky = Sky.new()
+	environment.sky.radiance_size = Sky.RADIANCE_SIZE_64
+	environment.sky.sky_material = sky
+	environment.ambient_light_color = Color("dee6ff")
+	environment.ambient_light_energy = 0.42
+	environment.ambient_light_sky_contribution = 0.24
+	environment.tonemap_exposure = 1.0
+	environment.fog_light_color = Color("d7d4d7")
+	environment.fog_density = 0.00052
+	sun.rotation_degrees = Vector3(-37, 57, 0)
+	sun.light_color = Color("ffe7c7")
+	sun.light_energy = 0.76
+	sun.directional_shadow_max_distance = 155.0
 
 
 func _build_curve() -> void:
@@ -103,24 +123,58 @@ func surface(point: Vector3, previous: float) -> Dictionary:
 		"material": material, "grip": grip, "half_width": HALF, "curvature": curvature(distance)}
 
 
+func _pavement(tint: Color, circuit := false) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://f1/atlas_surface.gdshader")
+	material.set_shader_parameter("stone", grain)
+	material.set_shader_parameter("tint", tint)
+	material.set_shader_parameter("circuit", circuit)
+	return material
+
+
 func _build_road() -> void:
-	var grass := _material("grass", Color("507b53"))
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.46
+	noise.fractal_octaves = 2
+	var image := noise.get_image(256, 256)
+	image.generate_mipmaps()
+	grain = ImageTexture.create_from_image(image)
+	var grass := _pavement(Color("5d793e"))
 	var ground := _box("Infield", Vector3(3800, 0.2, 3800), Vector3(300, -0.13, 0), grass)
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ground.create_trimesh_collision()
-	var asphalt := ShaderMaterial.new()
-	asphalt.shader = Asphalt
-	var paint := _material("paint", Color("fff9e7"))
-	var red := _material("red", Color("ed3925"))
-	var dark := _material("wall", Color("192f42"))
-	var shoulders := _material("shoulders", Color("778388"))
-	var mint := _material("mint", Color("1cd9b3"))
+	var paint := _material("paint", Color("f9f5ed"))
+	var red := _material("red", Color("e5261d"))
+	var dark := _material("wall", Color("282933"))
+	var shoulders := _pavement(Color("7b7a76"))
+	var ochre := _material("ochre", Color("f6b021"))
 	var strips := {}
-	for mat in [asphalt, paint, red, dark, shoulders, mint]:
+	for mat in [paint, red, dark, shoulders, ochre]:
 		strips[mat] = [PackedVector3Array(), PackedVector3Array()]
+	var asphalt := SurfaceTool.new()
+	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	asphalt.set_material(_pavement(Color("4c4e52"), true))
+	asphalt.set_normal(Vector3.UP)
+	for i in range(frames.size() + 1):
+		var distance := i * spacing
+		var turn := curvature(distance)
+		var approach := curvature(distance + 45.0) + curvature(distance - 45.0)
+		var lane := clampf(turn * 80 - approach * 34, -1, 1) * 2.0
+		for side: float in [-HALF, HALF]:
+			asphalt.set_uv(Vector2(side, distance))
+			asphalt.set_uv2(Vector2(side - lane, minf(1.0, 65.0 * (absf(turn) + absf(approach)))))
+			asphalt.add_vertex(frames[i % frames.size()] * Vector3(side, 0, 0))
+		if i > 0:
+			for index in [-2, 1, -1, -2, 0, 1]:
+				asphalt.add_index(i * 2 + index)
+	var road := MeshInstance3D.new()
+	road.name = "Tarmac"
+	road.mesh = asphalt.commit()
+	road.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(road)
 	for i in frames.size():
 		var a := frames[i]
 		var b := frames[(i + 1) % frames.size()]
-		_strip(strips[asphalt], a, b, -HALF, 0, HALF, 0)
 		for side: float in [-1.0, 1.0]:
 			_strip(strips[paint], a, b, side * (HALF - 0.18), 0.008, side * HALF, 0.008)
 			var at := Pit.offset((i + 0.5) * spacing, track_length)
@@ -132,12 +186,14 @@ func _build_road() -> void:
 				_strip(kerb, a, b, side * HALF, 0, side * (HALF + 0.8), 0.068)
 				_strip(kerb, a, b, side * (HALF + 0.8), 0.068, side * (HALF + 1.6), 0)
 				_strip(strips[shoulders], a, b, side * (HALF + 1.6), 0, side * (HALF + 7.0), 0)
-				_strip(strips[mint], a, b, side * (HALF + 1.6), 0.008, side * (HALF + 2.4), 0.008)
+				_strip(strips[ochre], a, b, side * (HALF + 1.6), 0.008, side * (HALF + 2.04), 0.008)
 			var wall := side * EDGE
 			_strip(strips[dark], a, b, wall, -0.05, wall, 1.45)
-			_strip(strips[paint if i % 6 < 3 else mint], a, b, wall - side * 0.025, 0.8, wall - side * 0.025, 1.35)
+			_strip(strips[paint if i % 12 < 6 else red], a, b, wall - side * 0.035, 0.16, wall - side * 0.035, 1.38)
 	for mat: Material in strips:
-		_mesh("Ribbon", strips[mat][0], strips[mat][1], mat, mat == dark)
+		var strip := _mesh("Ribbon", strips[mat][0], strips[mat][1], mat, mat == dark)
+		if mat != dark:
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in [0, 1, 3, 7, 9]:
 		for m in [200, 150, 100, 50]:
 			var frame := sample_transform(entries[i] - m)
@@ -179,40 +235,9 @@ func _build_start() -> void:
 	for side in [-1, 1]:
 		_box("Pier", Vector3(1, 7, 1.3), Vector3(19 * side, 3.5, 0), navy).create_trimesh_collision()
 	_box("Bridge", Vector3(39, 2.6, 1.4), Vector3(0, 7, 0), navy)
-	_box("Trim", Vector3(39, 0.22, 1.5), Vector3(0, 8.3, 0), _materials.mint)
+	_box("Trim", Vector3(39, 0.22, 1.5), Vector3(0, 8.3, 0), _materials.red)
 	_sign(Transform3D(Basis.IDENTITY, Vector3(0, 7, 0.66)), "A T L A S     /     C I R C U I T", 0.018, Color.WHITE)
 	for i in 5:
 		var light := _box("Light", Vector3(0.7, 0.7, 0.25), Vector3((i - 2) * 0.85, 5.35, 0), _materials.red)
 		light.visible = false
 		lights.append(light)
-
-
-func _scenery() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 974
-	var peaks: Array[Transform3D] = []
-	for i in 48:
-		var angle := i * TAU / 48.0
-		var height := rng.randf_range(120, 390)
-		var center := Vector3(300, height * 0.5 - 15, -150) + Vector3(sin(angle), 0, cos(angle)) * 1450.0
-		peaks.append(Transform3D(Basis.from_scale(Vector3(680, height, 680)), center))
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.075
-	cone.height = 1
-	cone.radial_segments = 6
-	_multimesh("Ridge", cone, peaks, _material("haze", Color("7293ac")))
-	var trees: Array[Transform3D] = []
-	for i in range(0, frames.size(), 3):
-		var side := 1.0 if sin(i * 0.04) > 0.0 else -1.0
-		var height := rng.randf_range(6, 18)
-		var at := frames[i] * Vector3(side * rng.randf_range(31, 40), height * 0.5, 0)
-		trees.append(Transform3D(Basis.from_scale(Vector3(7, height, 7)), at))
-	_multimesh("Pines", cone, trees, _material("pines", Color("23605a")))
-	for distance in [30, 138, 562, 1110, 1960, 3450]:
-		var frame := sample_transform(distance)
-		for row in 6:
-			var center := frame * Vector3(-24 - row, row * 1.25, 0)
-			_box("Stand", Vector3(2, 2.0, 98), center, _materials.mint if row % 2 else _materials.wall).basis = frame.basis
-		_box("Canopy", Vector3(13, 0.6, 100), frame * Vector3(-25, 11, 0), _materials.paint).basis = frame.basis * Basis(Vector3.BACK, 0.12)
-		for column in range(-45, 46, 15):
-			_box("Pillar", Vector3(0.7, 11, 0.7), frame * Vector3(-30, 5, column), _materials.wall).basis = frame.basis
