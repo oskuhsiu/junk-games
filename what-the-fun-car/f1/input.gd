@@ -1,0 +1,89 @@
+extends MotionControls
+
+var automatic := true
+var areas: Dictionary[String, Rect2] = {}
+var _contacts: Dictionary[int, String] = {}
+var _pressed: Dictionary[int, bool] = {}
+var _travel := {"gas": 0.0, "brake": 0.0}
+var _shift := 0
+var _reverse := false
+var _key_steer := 0.0
+var _key_gas := 0.0
+var _key_brake := 0.0
+
+
+func steering_for_angle(relative: float, _sensitivity: float, deadzone: float) -> float:
+	var t := clampf((absf(relative) - deadzone) / (FULL_LOCK_ANGLE - deadzone), 0.0, 1.0)
+	return signf(relative) * (0.35 * t + 0.65 * t * t * t)
+
+
+func handle(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion:
+		set_gamepad_axis(event)
+	elif event is InputEventKey and not event.echo:
+		_pressed[event.keycode] = event.pressed
+		if event.pressed:
+			match event.keycode:
+				KEY_E: _shift = 1
+				KEY_Q: _shift = -1
+				KEY_R: _reverse = true
+	elif event is InputEventScreenTouch:
+		if _contacts.has(event.index):
+			var previous := _contacts[event.index]
+			if previous in _travel:
+				_travel[previous] = 0.0
+			_contacts.erase(event.index)
+		if event.pressed and not event.canceled:
+			for action in areas:
+				if areas[action].has_point(event.position) and not _contacts.values().has(action):
+					_contacts[event.index] = action
+					match action:
+						"up": _shift = 1
+						"down": _shift = -1
+						"reverse": _reverse = true
+						"gas", "brake": _pedal(action, event.position.y)
+					break
+	elif event is InputEventScreenDrag and _contacts.has(event.index):
+		var action := _contacts[event.index]
+		if action in _travel:
+			_pedal(action, event.position.y)
+
+
+func _pedal(action: String, y: float) -> void:
+	var area := areas[action]
+	_travel[action] = clampf((area.end.y - y) / area.size.y, 0.0, 1.0)
+
+
+func command(delta: float) -> Dictionary:
+	sample_gravity(Input.get_gravity(), OS.has_feature("ios"))
+	var axis := float(_pressed.get(KEY_D, false)) - float(_pressed.get(KEY_A, false))
+	_key_steer = move_toward(_key_steer, axis, delta * (4.0 if axis == 0 else 1.85))
+	_key_gas = move_toward(_key_gas, float(_pressed.get(KEY_W, false)), delta * 3.5)
+	_key_brake = move_toward(_key_brake, float(_pressed.get(KEY_SPACE, false)), delta * 6.0)
+	if not device_active:
+		steering = _key_steer if _key_steer else steering_for_angle(_gamepad_steering * FULL_LOCK_ANGLE, 1.0, 0.0)
+	throttle = maxf(_key_gas, maxf(_gamepad_throttle, _travel.gas))
+	brake = maxf(_key_brake, maxf(_gamepad_brake, _travel.brake))
+	var result := {"steer": steering, "throttle": throttle, "brake": brake, "shift": _shift,
+		"reverse": _reverse, "automatic": automatic,
+		"boost": _pressed.get(KEY_B, false) or _contacts.values().has("boost"),
+		"wing": _pressed.get(KEY_F, false) or _contacts.values().has("wing")}
+	_shift = 0
+	_reverse = false
+	return result
+
+
+func clear() -> void:
+	clear_gamepad()
+	_contacts.clear()
+	_pressed.clear()
+	_shift = 0
+	_reverse = false
+	_travel.gas = 0.0
+	_travel.brake = 0.0
+	_key_steer = 0.0
+	_key_gas = 0.0
+	_key_brake = 0.0
+	throttle = 0.0
+	brake = 0.0
+	steering = 0.0
