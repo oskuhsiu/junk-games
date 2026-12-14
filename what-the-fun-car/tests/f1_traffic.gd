@@ -61,7 +61,7 @@ func _run() -> void:
 			var states := [pace.snapshot(blocked_car)]
 			for stopped: Car in queue:
 				states.append(pace.snapshot(stopped))
-				stopped.drive({"steer": 0.0, "throttle": 0.0, "brake": 1.0, "automatic": true, "reverse": false, "shift": 0})
+				stopped.drive({"steer": 0.0, "throttle": 0.0, "brake": 1.0, "automatic": true, "reverse": false, "shift": 0, "boost": false, "wing": false})
 			blocked_car.drive(follower.command(states, Car.STEP))
 			_check(queue[0].speed < 0.01 and blocked_car.distance < scenario.y - 5.5, "no impact while stopping")
 			await physics_frame

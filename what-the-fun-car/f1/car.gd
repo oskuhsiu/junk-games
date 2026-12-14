@@ -1,5 +1,6 @@
 extends RigidBody3D
 
+const Energy = preload("res://f1/energy.gd")
 const Tyre = preload("res://f1/tyres.gd")
 const HEIGHT := 0.32
 const RADIUS := 0.36
@@ -43,6 +44,7 @@ var speed: float:
 	get:
 		return linear_velocity.dot(-global_basis.z)
 var wing_setting := 1.0
+var energy := Energy.new()
 var _shift_time := 0.0
 
 
@@ -70,6 +72,8 @@ func reset_at(ground: Transform3D, metres: float) -> void:
 	engine_load = 0.0
 	front_angle = 0.0
 	_shift_time = 0.0
+	energy.wing_open = false
+	energy.deploying = false
 	for wheel in wheels:
 		wheel.omega = 0.0
 		wheel.slip = 0.0
@@ -98,17 +102,33 @@ func drive(input: Dictionary) -> void:
 	var drive_force := _transmission(input)
 	var differential := clampf((wheels[2].omega - wheels[3].omega) * 42.0, -1400.0, 1400.0)
 	var velocity := speed
-	var drag := (0.56 + wing_setting * 0.20) * absf(velocity) * velocity
+	var usable: bool = energy.enabled and gear > 0 and input.brake == 0.0
+	energy.wing_open = (usable and input.wing and velocity > 20.0
+		and absf(lateral) < track.road_width * 0.5 and absf(road.curvature) < 0.001
+		and absf(track.curvature(distance + 55.0)) < 0.001)
+	var wing := 0.0 if energy.wing_open else wing_setting
+	drive_force += energy.boost(engine_load if usable and input.boost else 0.0, velocity, STEP)
+	var regen: bool = energy.enabled and velocity > 3.0 and input.throttle == 0.0 and energy.charge < 1.0
+	var drag := (0.56 + wing * 0.20) * absf(velocity) * velocity
 	apply_central_force(global_basis.z * drag)
-	var down := -global_basis.y * (0.8 + wing_setting * 0.65) * velocity * velocity
+	var down := -global_basis.y * (0.8 + wing * 0.65) * velocity * velocity
 	apply_force(down * 0.46, -global_basis.z * WHEELBASE / 2)
 	apply_force(down * 0.54, global_basis.z * WHEELBASE / 2)
 	var parked: bool = linear_velocity.length_squared() < 0.09 and input.throttle <= input.brake
+	var braking_power := 0.0
 	for index in wheels.size():
 		var front := index < 2
 		var thrust := 0.0 if front else drive_force * 0.5 + (-differential if index == 2 else differential)
 		var brake_force: float = input.brake * 23000.0 * (0.315 if front else 0.185)
-		_contact(wheels[index], front, thrust, brake_force, parked)
+		if regen and not front:
+			brake_force = maxf(brake_force, 280.0)
+		var wheel := wheels[index]
+		_contact(wheel, front, thrust, brake_force, parked)
+		if regen and not front and wheel.load > 0.0:
+			var resisting := clampf(wheel.force.dot(global_basis.z), 0.0, brake_force)
+			braking_power += resisting * maxf(0.0, wheel.omega) * RADIUS
+	if regen:
+		energy.recover(braking_power, STEP)
 	if parked and wheels.all(func(wheel: Wheel) -> bool: return wheel.load > 0.0):
 		linear_velocity = Vector3.UP * linear_velocity.y
 		angular_velocity.y = 0.0

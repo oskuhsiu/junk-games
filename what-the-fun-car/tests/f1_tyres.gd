@@ -12,7 +12,7 @@ func _run() -> void:
 		var car := _spawn(0, 0, 28)
 		car.fit_tyres("medium", state.x, state.y)
 		for frame in 45:
-			car.drive({"throttle": 0.0, "brake": 0.0, "steer": 0.42, "automatic": true, "shift": 0, "reverse": false})
+			car.drive({"throttle": 0.0, "brake": 0.0, "steer": 0.42, "automatic": true, "shift": 0, "reverse": false, "boost": false, "wing": false})
 			await physics_frame
 		turns.append(car.global_position.x)
 		car.queue_free()
@@ -36,7 +36,7 @@ func _run() -> void:
 		var car := _spawn(0, 0, 22)
 		for frame in 45:
 			car.drive({"throttle": 1.0 if action == "spin" else 0.0, "brake": 1.0 if action == "lock" else 0.0,
-				"steer": 0.35 if action == "spin" else 0.0, "automatic": true, "shift": 0, "reverse": false})
+				"steer": 0.35 if action == "spin" else 0.0, "automatic": true, "shift": 0, "reverse": false, "boost": false, "wing": false})
 			await physics_frame
 		var tyre := car.wheels[2 if action == "spin" else 0].tyre
 		temperatures.append(tyre.temperature)

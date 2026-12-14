@@ -22,6 +22,7 @@ func _initialize() -> void:
 func _run() -> void:
 	root.add_child(car)
 	car.track = FlatRoad.new()
+	car.energy.enabled = false
 	_start(0.0)
 	for frame in 60:
 		_drive(0, 1, 1)
@@ -138,4 +139,4 @@ func _start(speed: float) -> void:
 
 func _drive(throttle: float, brake: float, steer: float, shift := 0, reverse := false) -> void:
 	car.drive({"steer": steer, "throttle": throttle, "brake": brake,
-		"automatic": shift == 0, "shift": shift, "reverse": reverse})
+		"automatic": shift == 0, "shift": shift, "reverse": reverse, "boost": false, "wing": false})
