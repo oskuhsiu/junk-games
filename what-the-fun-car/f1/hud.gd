@@ -7,6 +7,9 @@ const RED := Color("ff6846")
 
 var controls
 var telemetry: Label
+var battery: Label
+var _boosting := false
+var _straight := false
 var sector: Label
 var position_readout: Label
 var actions: HBoxContainer
@@ -25,6 +28,12 @@ func _ready() -> void:
 	telemetry.offset_right = 214
 	telemetry.offset_top = -80
 	telemetry.offset_bottom = -24
+	battery = _label(self, 21)
+	battery.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
+	battery.offset_left = -154
+	battery.offset_right = 154
+	battery.offset_top = -116
+	battery.offset_bottom = -82
 	sector = _label(self, 22)
 	sector.position = Vector2(22, 14)
 	sector.size = Vector2(370, 80)
@@ -60,18 +69,26 @@ func _layout() -> void:
 		controls.areas[item[0]] = Rect2(item[2], edge - 206, 140, 206)
 		controls.areas[item[1]] = Rect2(item[2], edge - 280, 140, 62)
 	controls.areas.reverse = Rect2(190, edge - 62, 76, 62)
+	if battery.visible:
+		controls.areas.boost = Rect2(size.x - 318, edge - 206, 128, 70)
+		controls.areas.wing = Rect2(190, edge - 206, 128, 70)
+	else:
+		controls.areas.erase("boost")
+		controls.areas.erase("wing")
 	queue_redraw()
 
 
 func _draw() -> void:
-	var captions := {"gas": local("GAS", "油門"), "brake": local("BRAKE", "煞車"), "up": "+", "down": "−", "reverse": "R"}
+	var captions := {"gas": local("GAS", "油門"), "brake": local("BRAKE", "煞車"), "up": "+", "down": "−", "reverse": "R",
+		"boost": local("BOOST", "部署"), "wing": local("WING", "直線翼")}
 	for action in controls.areas:
 		var area: Rect2 = controls.areas[action]
-		draw_rect(area, Color(INK, 0.68))
+		var active: bool = (action == "boost" and _boosting) or (action == "wing" and _straight)
+		draw_rect(area, Color(MINT if active else INK, 0.85 if active else 0.68))
 		if action in ["gas", "brake"]:
 			var height: float = area.size.y * (controls.throttle if action == "gas" else controls.brake)
 			draw_rect(Rect2(area.end.x - area.size.x, area.end.y - height, area.size.x, height), Color(MINT if action == "gas" else RED, 0.72))
-		draw_string(AppLocale.title_font(), area.position + Vector2(0, area.size.y * 0.5 + 10), captions[action], HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 30, PAPER)
+		draw_string(AppLocale.title_font(), area.position + Vector2(0, area.size.y * 0.5 + 10), captions[action], HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 30, INK if active else PAPER)
 
 
 func _label(holder: Node, font_size: int) -> Label:
@@ -132,6 +149,15 @@ func panel(title: String) -> void:
 
 func update_car(car, automatic: bool) -> void:
 	telemetry.text = "%s   %s      %03d KM/H   %05d" % ["A" if automatic else "M", "R" if car.gear < 0 else str(car.gear), roundi(absf(car.speed) * 3.6), roundi(car.rpm)]
+	if battery.visible != car.energy.enabled:
+		battery.visible = car.energy.enabled
+		_layout()
+	if battery.visible:
+		_boosting = car.energy.deploying
+		_straight = car.energy.wing_open
+		battery.text = "%s %d%%    %s" % [local("BOOST", "部署") if _boosting else local("ERS", "電量"),
+			roundi(car.energy.charge * 100.0), local("LOW DRAG", "直線翼") if _straight else local("CORNER", "彎道翼")]
+		battery.modulate = MINT if _boosting else Color.WHITE
 	sector.visible = not sector.text.is_empty()
 	position_readout.visible = not position_readout.text.is_empty()
 	queue_redraw()
