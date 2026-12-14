@@ -1,6 +1,9 @@
 extends "res://tests/f1_car_circuit.gd"
 
 
+const Session = preload("res://f1/session.gd")
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -41,16 +44,30 @@ func _run() -> void:
 		var tyre := car.wheels[2 if action == "spin" else 0].tyre
 		temperatures.append(tyre.temperature)
 		erosion.append(tyre.wear)
-		paused = true
-		await process_frame
-		paused = false
-		car.reset_at(track.grid(0), -10)
-		_check(tyre.temperature == temperatures[-1] and tyre.wear == erosion[-1] and car.wheels[2 if action == "spin" else 0].tyre == tyre, "pause and rescue")
-		car.fit_tyres("hard", 65.0)
-		_check(car.wheels.all(func(w: Car.Wheel) -> bool: return w.tyre.temperature == 65 and w.tyre.wear == 0 and w.tyre.compound == "hard"), "restart")
 		car.queue_free()
 		await physics_frame
 	print("coast/spin/lock °C ", temperatures, " wear ", erosion)
 	_check(minf(temperatures[1], temperatures[2]) > temperatures[0] and minf(erosion[1], erosion[2]) > erosion[0], "slip energy")
+	track.queue_free()
+	await physics_frame
+	var session := Session.new()
+	session.starting_tyres = Car.Tyre.new("hard", 65.0, 0.12)
+	root.add_child(session)
+	var player := session.cars[0]
+	player.fit_tyres("soft", 96.0, 0.44)
+	await physics_frame
+	session.set_paused(true)
+	var used := player.wheels[0].tyre
+	var reading := Vector2(used.temperature, used.wear)
+	await process_frame
+	await process_frame
+	session.set_paused(false)
+	session.rescue()
+	_check(player.wheels[0].tyre == used and Vector2(used.temperature, used.wear) == reading, "pause and rescue")
+	session.restart()
+	_check(session.cars[0] != player and session.cars[0].wheels.all(func(w: Car.Wheel) -> bool:
+		return w.tyre.temperature == 65 and w.tyre.wear == 0.12 and w.tyre.compound == "hard"), "configured session restart")
+	print("session rescue ", used.compound, " then restart ", session.cars[0].wheels[0].tyre.compound,
+		" °C ", session.cars[0].wheels[0].tyre.temperature, " wear ", session.cars[0].wheels[0].tyre.wear)
 	print("F1 tyre failures ", failures)
 	quit(failures)
