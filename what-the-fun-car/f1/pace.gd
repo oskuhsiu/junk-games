@@ -32,12 +32,22 @@ func _init(circuit, advanced: bool, traction := 1.0) -> void:
 			speeds[i] = minf(speeds[i], sqrt(next * next + 2 * braking(next) * spacing))
 		for i in size:
 			var before := speeds[i - 1]
-			var acceleration := minf(6.5, 790.0 / maxf(1.0, before) - 0.00095 * before * before)
+			var acceleration := acceleration_at(before)
 			speeds[i] = minf(speeds[i], sqrt(before * before + 2 * acceleration * spacing))
 
 
+func acceleration_at(speed: float) -> float:
+	if speed < 40.0:
+		return lerpf(5.1, 6.81, speed / 40.0)
+	if speed < 60.0:
+		return lerpf(6.81, 7.23, (speed - 40.0) / 20.0)
+	if speed < 80.0:
+		return lerpf(7.23, 2.34, (speed - 60.0) / 20.0)
+	return lerpf(2.34, 0.0, clampf((speed - 80.0) / 13.0, 0.0, 1.0))
+
+
 func braking(speed: float) -> float:
-	return (9.5 + 0.0024 * speed * speed) * grip * (0.87 if expert else 0.68)
+	return (9.5 + 0.0028 * speed * speed) * grip * (0.87 if expert else 0.68)
 
 
 func stopping_distance(speed: float) -> float:
