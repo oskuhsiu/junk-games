@@ -124,6 +124,23 @@ func _ready() -> void:
 	if _id == 0:
 		_cockpit()
 		set_chase(false)
+		if effects > 0:
+			_warm_smoke()
+
+
+func _warm_smoke() -> void:
+	var instances := MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.use_colors = true
+	instances.use_custom_data = true
+	instances.mesh = smoke[0].mesh
+	instances.instance_count = 1
+	instances.set_instance_transform(0, Transform3D(Basis.IDENTITY, Vector3.FORWARD))
+	instances.set_instance_color(0, Color.TRANSPARENT)
+	var sample := MultiMeshInstance3D.new()
+	sample.multimesh = instances
+	camera.add_child(sample)
+	RenderingServer.frame_post_draw.connect(sample.queue_free, CONNECT_ONE_SHOT)
 
 
 func _shell(profiles: Array[Vector4], tint: Color) -> MeshInstance3D:
