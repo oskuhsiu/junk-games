@@ -239,6 +239,7 @@ func _time_car(id: int) -> Dictionary:
 
 func _practice() -> void:
 	var timer := timers[0]
+	var completed := timer.laps.size()
 	var state := _time_car(0)
 	for event: Dictionary in state.events:
 		var reference := records.sectors()
@@ -247,7 +248,10 @@ func _practice() -> void:
 			split = "S%d" % sector
 			if not reference.is_empty():
 				split += "   %+.3f" % (timer.sectors[sector - 1] - reference[sector - 1])
-		elif event.gate == 0 and timer.laps.size() > 0:
+		elif event.gate == 0:
+			split = ""
+			if timer.laps.size() == completed:
+				continue
 			var lap: Dictionary = timer.laps.back()
 			if not reference.is_empty():
 				split = "S3   %+.3f" % (lap.sectors[2] - reference[2])
