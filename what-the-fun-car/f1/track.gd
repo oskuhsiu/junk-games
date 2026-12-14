@@ -195,11 +195,14 @@ func _build_road() -> void:
 		if mat != dark:
 			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for i in [0, 1, 3, 7, 9]:
+		var outside := -11.8 if curvature(entries[i] + 15.0) > 0.0 else 11.8
 		for m in [200, 150, 100, 50]:
 			var frame := sample_transform(entries[i] - m)
-			frame = frame.translated_local(Vector3(-11.8 if curvature(entries[i] + 15.0) > 0.0 else 11.8, 1.4, 0))
-			_box("Board", Vector3(3.7, 2.4, 0.2), frame.origin, paint).basis = frame.basis
-			_sign(frame, str(m), 0.014, dark.albedo_color)
+			var positions := [outside, -outside] if i == 3 and m >= 150 else [outside]
+			for lateral in positions:
+				var board := frame.translated_local(Vector3(lateral, 1.4, 0))
+				_box("Board", Vector3(3.7, 2.4, 0.2), board.origin, paint).basis = board.basis
+				_sign(board, str(m), 0.014, dark.albedo_color)
 
 
 func _strip(buffer: Array, a: Transform3D, b: Transform3D, x: float, y: float, u: float, v: float) -> void:
