@@ -16,16 +16,18 @@ func _initialize() -> void:
 	for id in 2:
 		var timing := Timing.new(id, self, true)
 		cars.append(timing)
-		timing.reset_sample(Vector3.BACK, -1, 0.0)
+		timing.reset_sample(Vector3.BACK * 3, -3, 0.0)
+		timing.update(Vector3.BACK * 2, -2, OUT if id else IN, 0.1)
+		timing.update(Vector3.BACK, -1, IN, 0.2)
 		var event: Dictionary = timing.update(Vector3.FORWARD * (1 + id), 1 + id, IN, 1.0).events[0]
-		assert(event.id == id and event.lap == 0 and absf(event.time - 1.0 / (2 + id)) < 0.0001)
+		assert(event.id == id and event.lap == 0 and absf(event.time - 0.2 - 0.8 / (2 + id)) < 0.0001)
 		for lap in 2:
 			for j in range(1, 5):
 				var metres := lap * 100 + j * 25
 				var z := -posmod(metres, 100)
 				timing.update(Vector3(0, 0, z + 1), metres - 1, OUT if lap else IN, metres - 1)
 				timing.update(Vector3(0, 0, z - 1 - id), metres + 1 + id, IN, metres + 1)
-		assert(timing.laps.size() == 2 and timing.laps[0].valid and not timing.laps[1].valid)
+		assert(timing.laps.size() == 2 and timing.laps[0].valid == (id == 0) and not timing.laps[1].valid)
 		for lap in timing.laps:
 			assert(absf(lap.sectors[0] + lap.sectors[1] + lap.sectors[2] - lap.time) < 0.001)
 		assert(absf(timing.laps[0].time + timing.laps[1].time - timing.lap_start) < 0.001)

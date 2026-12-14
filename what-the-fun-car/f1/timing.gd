@@ -83,7 +83,7 @@ func update(nose: Vector3, metres: float, contacts: PackedFloat32Array, time: fl
 			sectors.append(stamp - _sector_start)
 			_sector_start = stamp
 		events.append({"id": id, "lap": laps.size(), "gate": gate, "time": stamp, "valid": valid})
-		if gate == 0:
+		if gate == 0 and (not race or not laps.is_empty()):
 			valid = not outside
 		distance = metres
 	elif not missed and metres <= target:
