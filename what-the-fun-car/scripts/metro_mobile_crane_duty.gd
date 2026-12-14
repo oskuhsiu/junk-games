@@ -199,14 +199,14 @@ func operate(car: ArcadeCar) -> void:
 			_stowed_hook = car.work_tip_world()
 			objective = "Setting the legs"
 			action_label = ""
-			play_tool("set_legs", 114, 166, LEG_TRAVEL_SECONDS, 0.19)
+			play_tool("set_legs")
 		Phase.LIFT:
 			if work_done == _units.size():
 				_phase = Phase.STOW
 				_last_hook = car.work_tip_world()
 				objective = "Stowing the legs"
 				action_label = ""
-				play_tool("stow_legs", 166, 114, LEG_TRAVEL_SECONDS, 0.19)
+				play_tool("stow_legs")
 			elif _carrying:
 				_drop(car.work_tip_world())
 			elif _aligned(car.work_tip_world()):
@@ -222,7 +222,7 @@ func _hook(tip: Vector3) -> void:
 		_set_city_target(_recycling, RECYCLING_NAME, "Lower the old unit on the recycling pad", "LOWER UNIT")
 	else:
 		_set_city_target(_base, BASE_NAME, "Lower the replacement on the base", "LOWER UNIT")
-	play_tool("hook_latch", 760, 142, 0.19, 0.47)
+	play_tool("hook_latch")
 
 
 func _drop(tip: Vector3) -> void:
@@ -237,7 +237,7 @@ func _drop(tip: Vector3) -> void:
 		_units[work_done].global_position = target_position + Vector3.UP * (0.08 if old_unit else 0.24)
 		work_done += 1
 		stage += 1
-		play_tool("unit_landing", 146, 46, 0.32, 0.40)
+		play_tool("unit_landing")
 		if work_done == _units.size():
 			_set_city_target(_parking, PARK_NAME, "Retract the outriggers", "STOW SUPPORTS")
 			detail = ""
@@ -248,7 +248,7 @@ func _drop(tip: Vector3) -> void:
 	_units[work_done].global_position = _resting[_unit_kinds[work_done]]
 	_show_pickup(work_done)
 	detail = _fault
-	play_tool("missed_lift", 212, 86, 0.24, 0.25)
+	play_tool("missed_lift")
 
 
 func _show_pickup(index: int) -> void:

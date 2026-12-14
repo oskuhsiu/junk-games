@@ -161,10 +161,10 @@ func operate(car: ArcadeCar) -> void:
 		_show_stop(parked)
 	if parked == TRANSFER:
 		_begin("tip load", 1.18, "Emptying at transfer")
-		play_tool("tip_load", 170, 56, 0.88, 0.62)
+		play_tool("tip_load")
 	else:
 		_begin("lift bin", 1.6, "Lift and compact")
-		play_tool("bin_lift", 138, 390, 0.58, 0.22)
+		play_tool("bin_lift")
 
 
 func _move_equipment(car: ArcadeCar, t: float, stroke: float) -> void:

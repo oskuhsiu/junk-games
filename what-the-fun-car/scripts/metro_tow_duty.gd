@@ -101,7 +101,7 @@ func operate(car: ArcadeCar) -> void:
 		return
 	var message := "Winch running" if stage == 0 else "Unloading coupe for handoff"
 	_begin("winch" if stage == 0 else "unload tow", 1.65, message)
-	play_tool("flatbed_winch", 108, 206, 0.48, 0.27, true)
+	play_tool("flatbed_winch")
 	if stage == 0:
 		_items[0].remove_child(_roadside_collision)
 		_roadside_collision.queue_free()

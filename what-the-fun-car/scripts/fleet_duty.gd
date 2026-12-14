@@ -11,7 +11,7 @@ var _tool_samples: Dictionary[String, AudioStreamWAV] = {}
 func setup(_vehicle_id: String, track: RacingTrack) -> void:
 	_track = track
 	add_child(_tool_player)
-	_tool_player.volume_db = -12.0
+	_tool_player.volume_db = -7.5
 
 
 func make_bay_at(pose: Transform3D, caption: String, size: Vector2) -> Node3D:
@@ -49,35 +49,11 @@ func cycle_stop() -> void:
 	assert(false, "This assignment has a fixed destination")
 
 
-func play_tool(key: String, from_hz: float, to_hz: float, seconds: float, noise: float = 0.15, looping: bool = false) -> void:
+func play_tool(key: String) -> void:
 	if not _tool_samples.has(key):
-		var sample_rate := 22050
-		var frames := maxi(1, roundi(seconds * sample_rate))
-		var data := PackedByteArray()
-		data.resize(frames * 2)
-		var random := RandomNumberGenerator.new()
-		random.seed = key.hash()
-		var phase := 0.0
-		var rumble := 0.0
-		for i in frames:
-			var progress := float(i) / frames
-			phase += TAU * lerpf(from_hz, to_hz, progress) / sample_rate
-			rumble = lerpf(rumble, random.randf_range(-1.0, 1.0), 0.58)
-			var tone := (sin(phase) + 0.23 * sin(phase * 2.0)) * 0.75
-			var envelope := minf(1.0, minf(i, frames - i - 1) / 90.0)
-			if not looping:
-				envelope *= 1.0 - 0.72 * progress
-			data.encode_s16(i * 2, roundi(lerpf(tone, rumble, noise) * envelope * 26000))
-		var stream := AudioStreamWAV.new()
-		stream.format = AudioStreamWAV.FORMAT_16_BITS
-		stream.mix_rate = sample_rate
-		stream.data = data
-		if looping:
-			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			stream.loop_end = frames
-		_tool_samples[key] = stream
+		_tool_samples[key] = load("res://assets/audio/work/%s.wav" % key)
 	var sample := _tool_samples[key]
-	if looping and _tool_player.stream == sample and _tool_player.playing:
+	if sample.loop_mode == AudioStreamWAV.LOOP_FORWARD and _tool_player.stream == sample and _tool_player.playing:
 		return
 	_tool_player.stream = sample
 	_tool_player.play()

@@ -31,11 +31,11 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		_second_sound = true
 		match _phase:
 			"winch":
-				play_tool("winch_lock", 550, 86, 0.22, 0.49)
+				play_tool("winch_lock")
 			"unload tow":
-				play_tool("winch_release", 470, 98, 0.24, 0.45)
+				play_tool("winch_release")
 			"lift bin":
-				play_tool("bin_compact", 122, 41, 0.43, 0.56)
+				play_tool("bin_compact")
 	var t := _elapsed / _duration
 	var stroke := minf(minf(t * 4, 1), (1.0 - t) * 4)
 	_move_equipment(car, t, stroke)

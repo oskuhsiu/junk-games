@@ -110,7 +110,7 @@ func operate(car: ArcadeCar) -> void:
 		_ground_pose = car.global_transform * CARRY_POSE
 		_ground_pose.origin.y = _bay.global_position.y
 		objective = "UNLOADING VEHICLE"
-	play_tool("hoist", 104, 210, TRANSFER_SECONDS, 0.22)
+	play_tool("crane_hydraulics")
 
 
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
@@ -146,7 +146,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 
 	park_lock = false
 	stage += 1
-	play_tool("hook_latch", 760, 142, 0.19, 0.47)
+	play_tool("hook_latch")
 	if stage == 1:
 		_coupe.reparent(car)
 		_pickup.hide()

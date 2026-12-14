@@ -1,47 +1,55 @@
 extends Node
 
-var step := AudioStreamPlayer.new()
-var flip := AudioStreamPlayer.new()
-var crunch := AudioStreamPlayer.new()
-var tear := AudioStreamPlayer.new()
-var rub := AudioStreamPlayer.new()
+@onready var tab := _voice(preload("res://art/sounds/tab.wav"))
+@onready var unfold := _voice(preload("res://art/sounds/unfold.wav"))
+@onready var flip := _voice(preload("res://art/sounds/map.wav"))
+@onready var tunnel := _voice(preload("res://art/sounds/tunnel.wav"))
+@onready var sniff := _voice(preload("res://art/sounds/sniff.wav"))
+@onready var ring := _voice(preload("res://art/sounds/ring.wav"))
+@onready var stamp_pad := _voice(preload("res://art/sounds/stamp_pad.wav"))
+@onready var ink := _voice(preload("res://art/sounds/ink.wav"))
+@onready var chip := _voice(preload("res://art/sounds/chip.wav"))
+@onready var parcel := _voice(preload("res://art/sounds/parcel.wav"))
+@onready var tear := _voice(preload("res://art/sounds/tear.wav"))
+@onready var gate := _voice(preload("res://art/sounds/gate.wav"))
+@onready var warning := _voice(preload("res://art/sounds/warning.wav"))
+@onready var crunch := _voice(preload("res://art/sounds/crunch.wav"))
+@onready var depart := _voice(preload("res://art/sounds/depart.wav"))
+@onready var _knock := _voice(preload("res://art/sounds/knock.wav"))
+@onready var _paws: Array[AudioStreamPlayer] = [
+	_voice(preload("res://art/sounds/paw_1.wav")),
+	_voice(preload("res://art/sounds/paw_2.wav")),
+	_voice(preload("res://art/sounds/paw_3.wav")),
+	_voice(preload("res://art/sounds/paw_4.wav")),
+]
 
-func _ready() -> void:
-	var noise := RandomNumberGenerator.new()
-	noise.seed = 31
-	for player: AudioStreamPlayer in [step, flip, crunch, rub, tear]:
-		var stream := AudioStreamWAV.new()
-		stream.format = AudioStreamWAV.FORMAT_16_BITS
-		stream.mix_rate = 22050
-		var samples := PackedByteArray()
-		samples.resize(13230)
-		var rustle := 0.0
-		for i in range(samples.size() / 2):
-			var t := float(i) / stream.mix_rate
-			var grain := noise.randf_range(-1, 1)
-			rustle = 0.84 * rustle + 0.16 * grain
-			var sample: float
-			if player == step:
-				sample = (0.12 * sin(TAU * 290 * t) + 0.15 * rustle) * exp(-95 * t)
-			elif player == rub:
-				sample = (rustle * 0.16 + grain * 0.024) * exp(-820 * (t - 0.065) ** 2)
-			elif player == tear:
-				sample = (grain - rustle) * (0.14 + 0.27 * absf(sin(TAU * (21 + t * 63) * t))) * exp(-11 * t)
-			elif player == flip:
-				sample = rustle * 0.5 * exp(-430 * (t - 0.09) ** 2)
-			else:
-				sample = (grain * 0.55 + 0.2 * sin(TAU * 940 * t)) * exp(-60 * t)
-				for crack in [0.052, 0.083, 0.13, 0.146]:
-					if t > crack:
-						sample += grain * 0.45 * exp(-110 * (t - crack))
-			samples.encode_s16(i * 2, int(sample * 32767))
-		stream.data = samples
-		player.stream = stream
-		add_child(player)
+var _variation := RandomNumberGenerator.new()
+var _paw := 0
+var _until_brush := 0.68
+var _touching := false
+
+func _voice(clip: AudioStream) -> AudioStreamPlayer:
+	var player := AudioStreamPlayer.new()
+	player.stream = clip
+	add_child(player)
+	return player
+
+func travel(distance: float, contact: bool, close: bool) -> void:
+	if contact and not _touching and not _knock.playing:
+		_knock.volume_db = -4.0 if distance > 0.01 else 0.0
+		_knock.pitch_scale = _variation.randf_range(0.93, 1.06)
+		_knock.play()
+	_touching = contact
+	_until_brush -= distance
+	if _until_brush <= 0:
+		_paw = (_paw + _variation.randi_range(1, _paws.size() - 1)) % _paws.size()
+		var brush := _paws[_paw]
+		brush.volume_db = _variation.randf_range(-5.0, -1.0) if close else _variation.randf_range(-10.0, -6.0)
+		brush.play()
+		_until_brush = _variation.randf_range(1.1, 2.4)
 
 func silence() -> void:
-	step.stop()
-	rub.stop()
-	flip.stop()
-	tear.stop()
-	crunch.stop()
+	for voice: AudioStreamPlayer in get_children():
+		voice.stop()
+	_touching = false
+	_until_brush = _variation.randf_range(0.55, 1.25)

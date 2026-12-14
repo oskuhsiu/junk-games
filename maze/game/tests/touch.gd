@@ -104,6 +104,8 @@ func run() -> void:
 	await tap(game.hud.back)
 	check(game.phase == game.Phase.CHOOSING)
 	check(DirAccess.remove_absolute(game.record.path) == OK)
+	if game.sounds.tab.playing:
+		await game.sounds.tab.finished
 	quit()
 
 func placement() -> void:

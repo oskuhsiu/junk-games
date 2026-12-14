@@ -135,7 +135,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			var direction := signf(_swing_target)
 			var next := clampf(_swing + step * direction, -0.6, absf(_swing_target))
 			if next != _swing:
-				play_tool("carriage_swing", 89, 154, 0.37, 0.20, true)
+				play_tool("carriage_swing")
 			else:
 				stop_tool()
 			_swing = next
@@ -195,7 +195,7 @@ func operate(car: ArcadeCar) -> void:
 				_closure = Closure.DIGGING
 				detail = ""
 				set_target(bays[stage], "Digging")
-				play_tool("digging_teeth", 177, 50, 0.65, 0.72)
+				play_tool("digging_teeth")
 		Closure.SWING:
 			_caught = _over_bin(car)
 			_drop_start = car.work_tip_world()
@@ -203,7 +203,7 @@ func operate(car: ArcadeCar) -> void:
 			_closure = Closure.TIPPING
 			detail = ""
 			set_target(_bins[stage].get_parent_node_3d(), "Tipping")
-			play_tool("soil_tipping", 142, 61, 0.46, 0.89)
+			play_tool("soil_tipping")
 		Closure.STOW:
 			_closure = Closure.STOWING
 			_stow_fraction = 1.0

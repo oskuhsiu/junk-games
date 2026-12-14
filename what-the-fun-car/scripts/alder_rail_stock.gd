@@ -138,9 +138,11 @@ var _points: AudioStreamPlayer
 var _last_position := Vector3.ZERO
 var _posed := false
 var _wheel_angle := 0.0
-var _braking_peak_speed := 0.0
-var _was_braking := false
-var _brake_release_cooldown := 0.0
+var _voices: Array[AudioStreamPlayer]
+var _last_speed := 0.0
+var _power := 0.0
+var _brake_charged := false
+var _cab_gain := 1.0
 
 
 static func train_count() -> int:
@@ -194,22 +196,17 @@ func build() -> void:
 			_hull(profiles, Color("30353c"))
 		var coupler := _finish(self, "ArticulatedCoupler" if train_id == TrainId.ALDER_27 else "ArticulatedGangway%d" % index, _material)
 		_couplers.append(coupler)
-	_diesel = _audio("TractionPrimary", DIESEL_SURFACE if train_id == TrainId.ALDER_27 else EMU_SURFACE, -80.0)
-	_metro_motor = _audio("TractionMetro", METRO_TRACTION, -80.0)
-	_joints = _audio("SurfaceRolling", SURFACE_ROLL, -80.0)
-	_brake = _audio("RailBrakeFriction", BRAKE_LOOP, -80.0)
-	_brake_release = _audio("AirBrakeRelease", BRAKE_RELEASE, -12.0)
-	_door = _audio("ServiceDoorAudio", DOOR_METRO_CHIME if train_id == TrainId.METRO_EMU3000 else DOOR_SURFACE, -11.0)
-	_horn = _audio("TrainHorn", HORN_DIESEL if train_id == TrainId.ALDER_27 else HORN_EMU, -8.5)
-	_points = _audio("PointsClack", POINTS_CLACK, -10.5)
-	_brake_release.max_polyphony = 2
-	_door.max_polyphony = 2
-	_horn.max_polyphony = 2
-	_points.max_polyphony = 2
-	_diesel.play()
-	_metro_motor.play()
-	_joints.play()
-	_brake.play()
+	var diesel := train_id == TrainId.ALDER_27
+	_diesel = rail_player(self, DIESEL_SURFACE if diesel else EMU_SURFACE)
+	_metro_motor = rail_player(self, METRO_TRACTION)
+	_joints = rail_player(self, SURFACE_ROLL)
+	_brake = rail_player(self, BRAKE_LOOP)
+	_brake_release = rail_player(self, BRAKE_RELEASE)
+	_door = rail_player(self, DOOR_SURFACE)
+	_horn = rail_player(self, HORN_DIESEL if diesel else HORN_EMU)
+	_points = rail_player(self, POINTS_CLACK)
+	_voices = [_diesel, _metro_motor, _joints, _brake, _brake_release, _door, _horn, _points]
+	_horn.pitch_scale = [1.0, 1.08, 0.94, 1.0, 1.14][train_id]
 
 
 func build_locomotive() -> void:
@@ -267,6 +264,11 @@ func set_wheel_angle(angle: float) -> void:
 
 
 func reset_pose(network) -> void:
+	for voice: AudioStreamPlayer in [_horn, _points, _door, _brake_release]:
+		voice.stop()
+	_brake_charged = false
+	_last_speed = 0.0
+	_power = 0.0
 	_posed = false
 	_wheel_angle = 0.0
 	update_pose(network)
@@ -308,88 +310,68 @@ func update_pose(network, speed_mps := 0.0) -> void:
 
 
 func update_audio(speed_mps: float, running: bool, enclosure := 0.0, consist_coverage := 0.0, braking := false, cab_view := false, delta := -1.0) -> void:
-	var speed := absf(speed_mps)
-	var step := delta if delta >= 0.0 else get_process_delta_time()
-	var amount := 1.0 - exp(-9.0 * step)
-	var underground := clampf(maxf(enclosure, consist_coverage * 0.7), 0.0, 1.0)
-	var cab_trim := -2.0 if cab_view else 0.0
-	if train_id == TrainId.ALDER_27:
-		var diesel_target := -19.0 + minf(speed * 0.36, 7.5) + underground * 1.5 + cab_trim
-		_diesel.volume_db = lerpf(_diesel.volume_db, diesel_target if running else -80.0, amount)
-		_diesel.pitch_scale = 0.84 + minf(speed / 62.0, 0.54)
-		_metro_motor.volume_db = lerpf(_metro_motor.volume_db, -80.0, amount)
-	elif train_id == TrainId.METRO_EMU3000:
-		var surface_glide := -33.0 + minf(speed * 0.55, 11.0) + cab_trim
-		_diesel.volume_db = lerpf(_diesel.volume_db, (surface_glide - underground * 7.0) if running and speed > 0.15 else -80.0, amount)
-		_diesel.pitch_scale = 0.72 + minf(speed * 0.055, 1.15)
-		var metro_target := -26.0 + minf(speed * 0.72, 12.5) + underground * 2.5 + cab_trim
-		_metro_motor.volume_db = lerpf(_metro_motor.volume_db, metro_target if running and speed > 0.08 else -80.0, amount)
-		_metro_motor.pitch_scale = 0.62 + minf(speed * 0.078, 1.55)
-	else:
-		var class_pitch := 1.08 if train_id == TrainId.PUYUMA else (0.96 if train_id == TrainId.TAROKO else 1.0)
-		var surface_emu := -28.0 + minf(speed * 0.42, 13.0) - underground * 4.5 + cab_trim
-		_diesel.volume_db = lerpf(_diesel.volume_db, surface_emu if running and speed > 0.08 else -80.0, amount)
-		_diesel.pitch_scale = (0.68 + minf(speed * 0.036, 1.38)) * class_pitch
-		var tunnel_emu := -32.0 + minf(speed * 0.46, 11.5) + cab_trim
-		var metro_linear := db_to_linear(tunnel_emu) * sqrt(underground) if running and speed > 0.15 else 0.0
-		_metro_motor.volume_db = lerpf(_metro_motor.volume_db, linear_to_db(metro_linear) if metro_linear > 0.0001 else -80.0, amount)
-		_metro_motor.pitch_scale = (0.65 + minf(speed * 0.042, 1.5)) * class_pitch
-	var surface_roll_gain := -22.5 + minf(speed * 0.48, 11.5) - underground * 9.5 + cab_trim
-	_joints.volume_db = lerpf(_joints.volume_db, surface_roll_gain if running and speed > 0.12 else -80.0, amount)
-	_joints.pitch_scale = clampf(0.54 + speed / 22.0, 0.54, 1.95)
-	var brake_active := running and braking and speed > 0.35
-	var brake_curve := clampf(speed / 12.0, 0.25, 1.0)
-	var brake_gain := -21.0 + brake_curve * 8.5 + underground * 2.0 + cab_trim
-	_brake.volume_db = lerpf(_brake.volume_db, brake_gain if brake_active else -80.0, amount)
-	_brake.pitch_scale = clampf(0.76 + speed / 34.0, 0.76, 1.32)
-	if running:
-		_brake_release_cooldown = maxf(0.0, _brake_release_cooldown - step)
-		if braking and speed > 0.15:
-			_braking_peak_speed = maxf(_braking_peak_speed, speed)
-			_was_braking = true
-		elif _was_braking:
-			var reached_stop := speed <= 0.15 and _braking_peak_speed >= 1.5
-			var released_firm := not braking and _braking_peak_speed - speed >= 2.2
-			if (reached_stop or released_firm) and _brake_release_cooldown <= 0.0:
-				_brake_release.volume_db = lerpf(-16.0, -9.5, clampf(_braking_peak_speed / 22.0, 0.0, 1.0)) + cab_trim
-				_brake_release.pitch_scale = 0.94 if train_id == TrainId.ALDER_27 else 1.04
-				_brake_release.play()
-				_brake_release_cooldown = 0.9
-			_was_braking = false
-			_braking_peak_speed = 0.0
-	else:
-		_was_braking = false
-		_braking_peak_speed = 0.0
-	for player: AudioStreamPlayer in [_diesel, _metro_motor, _joints, _brake, _brake_release, _door, _horn, _points]:
-		if player.stream_paused != not running:
-			player.stream_paused = not running
+	for voice in _voices:
+		if voice.stream_paused == running:
+			voice.stream_paused = not running
 	if not running:
-		_horn.stop()
-		_points.stop()
+		return
+	var speed := absf(speed_mps)
+	var throttle := 0.0
+	if delta > 0.0:
+		throttle = clampf((speed - _last_speed) / (delta * _spec.accel), 0.0, 1.0)
+	_last_speed = speed
+	var response := 1.0 - exp(-delta * 8.0) if delta > 0.0 else 1.0
+	_power = lerpf(_power, throttle, response)
+	_cab_gain = lerpf(_cab_gain, 0.72 if cab_view else 1.0, response)
+	var moving := smoothstep(0.0, 2.1, speed)
+	var pace := sqrt(clampf(speed / 36.0, 0.0, 1.0))
+	var load_gain := (0.25 + 0.15 * pace + 0.21 * _power) * _cab_gain
+	if train_id == TrainId.ALDER_27:
+		_mix_loop(_diesel, load_gain, 0.85 + 0.52 * pace + 0.23 * _power, response)
+	else:
+		var gear: float = [1.0, 1.09, 0.95, 1.0, 0.87][train_id]
+		var pitch := gear * (0.67 + 1.02 * pace)
+		var traction := load_gain * (0.2 + 0.8 * moving)
+		_mix_loop(_diesel, traction * (0.35 if metro_livery else 1.0), pitch, response)
+		if metro_livery:
+			_mix_loop(_metro_motor, traction * (0.88 + 0.12 * enclosure), pitch * 1.26, response)
+	var track_gain := moving * (0.16 + 0.31 * pace) * _cab_gain
+	track_gain *= 1.0 - 0.75 * lerpf(enclosure, consist_coverage, 0.22)
+	_mix_loop(_joints, track_gain, 0.44 + speed * 0.042, response)
+	var friction := (0.28 + 0.24 * pace) * moving * _cab_gain if braking else 0.0
+	_mix_loop(_brake, friction, 0.72 + 0.46 * pace, response)
+	if braking and speed > 0.8:
+		_brake_charged = true
+	elif _brake_charged and (not braking or speed < 0.15):
+		_brake_charged = false
+		if delta > 0.0 and speed < 0.3:
+			_brake_release.volume_linear = 0.51 * _cab_gain
+			_brake_release.play()
+
+
+func _mix_loop(voice: AudioStreamPlayer, gain: float, pitch: float, response: float) -> void:
+	voice.volume_linear = lerpf(voice.volume_linear, gain, response)
+	voice.pitch_scale = lerpf(voice.pitch_scale, pitch, response)
+	if not voice.playing:
+		voice.play()
 
 
 func ring_horn() -> void:
-	match train_id:
-		TrainId.ALDER_27: _horn.pitch_scale = 1.0
-		TrainId.PUYUMA: _horn.pitch_scale = 1.06
-		TrainId.TAROKO: _horn.pitch_scale = 0.95
-		TrainId.EMU3000: _horn.pitch_scale = 1.0
-		TrainId.METRO_EMU3000: _horn.pitch_scale = 1.12
+	_horn.volume_linear = 0.54 * _cab_gain
 	_horn.play()
 
 
 func clack_points() -> void:
+	_points.volume_linear = 0.48 * _cab_gain
 	_points.play()
 
 
 func play_door_sound(underground: bool, opening := true) -> void:
-	if _door == null:
-		return
-	var use_metro := underground or train_id == TrainId.METRO_EMU3000
-	_door.stream = DOOR_METRO_CHIME if use_metro else DOOR_SURFACE
-	_door.pitch_scale = (1.0 if opening else 0.94) if use_metro else (1.0 if opening else 0.92)
-	_door.volume_db = -10.0 if use_metro else -11.5
-	_door.play()
+	var chime := underground or metro_livery
+	_door.stream = DOOR_METRO_CHIME if chime else DOOR_SURFACE
+	_door.pitch_scale = 1.0 if opening else 0.93
+	_door.volume_linear = 0.63
+	_door.play(0.88 if chime and not opening else 0.0)
 
 
 func _build_locomotive() -> void:
@@ -1047,24 +1029,11 @@ func _letter(parent: Node3D, text: String, center: Vector3, yaw: float, pixel_si
 	parent.add_child(label)
 
 
-func _audio(node_name: String, stream: AudioStream, gain: float) -> AudioStreamPlayer:
-	var player := AudioStreamPlayer.new()
-	player.name = node_name
-	player.stream = stream
-	player.bus = RAIL_BUS
-	player.volume_db = gain
-	add_child(player)
-	return player
-
-
-static func render_horn() -> AudioStreamWAV:
-	return HORN_DIESEL
-
-
-func _exit_tree() -> void:
-	if _diesel == null:
-		return
-	for player: AudioStreamPlayer in [_diesel, _metro_motor, _joints, _brake, _brake_release, _door, _horn, _points]:
-		if is_instance_valid(player):
-			player.stop()
-			player.stream = null
+static func rail_player(parent: Node, clip: AudioStream) -> AudioStreamPlayer:
+	var voice := AudioStreamPlayer.new()
+	voice.name = clip.resource_path.get_file().get_basename()
+	voice.stream = clip
+	voice.bus = RAIL_BUS
+	voice.volume_linear = 0.0
+	parent.add_child(voice)
+	return voice

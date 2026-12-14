@@ -32,6 +32,7 @@ var prints: Node3D
 var ink := 0
 var _beans: Array[Node3D] = []
 var toppings: Array[Sprite3D] = []
+@onready var sounds := $"../Sounds"
 
 func setup(choice: Mode, maze: Board, mouse: CharacterBody3D) -> void:
 	board = maze
@@ -228,6 +229,7 @@ func take_cookie(mouse: CharacterBody3D) -> bool:
 		return true
 	if not carrying:
 		carrying = true
+		sounds.parcel.play()
 		board.cookie.hide()
 		_parcel.transform = mouse.transform
 		_parcel.show()
@@ -243,6 +245,8 @@ func step(delta: float, mouse: CharacterBody3D) -> bool:
 			for bean in _beans:
 				if bean.visible and mouse.position.distance_to(bean.position) <= 0.35:
 					bean.hide()
+					sounds.chip.pitch_scale = 1.0 if toppings.is_empty() else 1.25
+					sounds.chip.play()
 					var chip := Board.sticker(board.cookie, BEAN, 0.58, 1)
 					chip.rotation = Vector3.ZERO
 					chip.position = Vector3(-0.45, 0.02, 0.01) if toppings.is_empty() else Vector3(0.34, -0.36, 0.01)
@@ -269,8 +273,11 @@ func _stamp(point: Vector3) -> void:
 		for mark in prints.get_children():
 			mark.free()
 		ink = 6
+		sounds.stamp_pad.play()
 	elif ink > 0:
 		ink -= 1
+		sounds.ink.pitch_scale = 0.84 + 0.06 * ink
+		sounds.ink.play()
 		var step_dir := _cell - previous
 		var paw := Board.sticker(prints, preload("res://art/challenges/print.svg"), 0.36, 1)
 		paw.position = Vector3(_cell.x, 0.012, _cell.y)
@@ -289,27 +296,33 @@ func _update_gate(delta: float, offset: Vector3) -> void:
 		elif not inside and _side != 0:
 			if signf(offset.z) != _side:
 				_set_gate(false)
-				$"../Sounds".tear.play()
+				sounds.tear.play()
 			else:
 				for mark in _open_marks:
 					mark.scale.x = 1
 			_side = 0
 		return
 	_timer += delta
+	var nearby := offset.length_squared() < 3.5 * 3.5
 	if _timer >= 5.25:
 		if inside:
 			return
 		_set_gate(false)
+		if nearby:
+			sounds.tab.play()
 		_timer = 0
 	elif _timer >= 4.5:
 		if not _notice.visible:
-			$"../Sounds".flip.play()
+			if nearby:
+				sounds.warning.play()
 			for mark in _open_marks:
 				mark.hide()
 			_notice.show()
 	elif _timer >= 3.0:
 		if not gate_open:
 			_set_gate(true)
+			if nearby:
+				sounds.gate.play()
 	else:
 		for i in 3:
 			_bars[i].visible = i >= int(_timer)
@@ -328,18 +341,3 @@ func _depart() -> void:
 	for piece: GeometryInstance3D in _train.get_children():
 		var offset := Vector3.RIGHT * 1.45 if piece.layers == Board.PAPER else Vector3.FORWARD * 0.95
 		departure.tween_property(piece, "position", piece.position + offset, 1.0)
-	var whistle := AudioStreamPlayer.new()
-	add_child(whistle)
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = 22050
-	var samples := PackedByteArray()
-	samples.resize(22050)
-	for i in 11025:
-		var t := float(i) / stream.mix_rate
-		var tone := sin(TAU * 740 * t) + 0.4 * sin(TAU * 980 * t)
-		var volume := sin(TAU * t) * sin(TAU * t)
-		samples.encode_s16(i * 2, int(6000 * tone * volume))
-	stream.data = samples
-	whistle.stream = stream
-	whistle.play()

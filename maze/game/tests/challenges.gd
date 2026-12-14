@@ -79,14 +79,14 @@ func run() -> void:
 		print("PASS ", MazeChallenge.TITLES[mode], " paper, eye, mixed and replay")
 	await _cargo_quality()
 	await _edges()
-	if game.get_node("Sounds").flip.playing:
-		await game.get_node("Sounds").flip.finished
 	game.new_game(MazeLayout.Tier.TUTORIAL, true)
 	await physics_frame
 	check(challenge.mode == Mode.NONE and challenge.get_child_count() == 0)
 	for i in 140:
 		check(game.board.segments[i].visible and not game.board.collisions[i].disabled)
 	print("PASS closed gates, ink recharge, empty station, peephole collision, restored tutorial")
+	if game.sounds.unfold.playing:
+		await game.sounds.unfold.finished
 	game.queue_free()
 	await process_frame
 	await process_frame

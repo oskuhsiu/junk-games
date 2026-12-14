@@ -108,7 +108,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	var moving := not is_equal_approx(_boom, previous)
 	if moving != _boom_moving:
 		if moving:
-			play_tool("basket_motor", 176, 238, 0.43, 0.10, true)
+			play_tool("basket_motor")
 		else:
 			stop_tool()
 	_boom_moving = moving
@@ -132,7 +132,7 @@ func operate(car: ArcadeCar) -> void:
 		site.bays[stage].get_node("BaySign").hide()
 		action_label = "REPAIR LAMP"
 		objective = "Raise the bucket to the marked height"
-		play_tool("basket_deploy", 102, 280, 0.36)
+		play_tool("basket_deploy")
 		return
 	if _repair_done:
 		car.set_work_pose(0)
@@ -140,7 +140,7 @@ func operate(car: ArcadeCar) -> void:
 		_repair_done = false
 		park_lock = false
 		stage += 1
-		play_tool("basket_stow", 252, 96, 0.42)
+		play_tool("basket_stow")
 		if stage == site.bays.size():
 			completed = true
 		else:
@@ -158,4 +158,4 @@ func operate(car: ArcadeCar) -> void:
 	action_label = "STOW BUCKET"
 	objective = "Stow the bucket before driving"
 	detail = "Lamp restored"
-	play_tool("lamp_chime", 680, 1190, 0.48, 0.025)
+	play_tool("lamp_chime")

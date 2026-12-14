@@ -58,6 +58,8 @@ func _run() -> void:
 	await _verify_garage_railway()
 	game.queue_free()
 	await process_frame
+	OS.delay_msec(120)
+	await process_frame
 	print("Alder Vale road traffic: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 

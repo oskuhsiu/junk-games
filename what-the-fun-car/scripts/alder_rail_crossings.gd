@@ -7,7 +7,6 @@ const CREAM := Color("f5eed9")
 const INK := Color("263137")
 const RED := Color("cf4235")
 const AMBER := Color("e3b754")
-const RATE := 22050
 const RAISED_ANGLE := -PI * 0.46
 const STOP_OFFSET := 11.2
 const ROAD_HALF_WIDTH := 3.8
@@ -60,7 +59,7 @@ func build(network: RefCounted, road_mode := false, connected_roads: Array[Strin
 	_bell = AudioStreamPlayer.new()
 	_bell.name = "CrossingBells"
 	_bell.bus = &"Master"
-	_bell.stream = _render_bell()
+	_bell.stream = preload("res://assets/audio/drive/gate.wav")
 	_bell.volume_db = -80.0
 	add_child(_bell)
 	_primitives.clear()
@@ -347,27 +346,6 @@ func _flush(parent: Node3D) -> void:
 	instance.material_override = _material
 	parent.add_child(instance)
 	_geometry.erase(id)
-
-
-static func _render_bell() -> AudioStreamWAV:
-	var count := roundi(0.68 * RATE)
-	var samples := PackedByteArray()
-	samples.resize(count * 2)
-	for index in count:
-		var time := float(index) / RATE
-		var attack := minf(time / 0.002, 1.0)
-		var fundamental := sin(TAU * 842.0 * time) * exp(-time * 6.8)
-		var overtone := sin(TAU * 2184.0 * time) * exp(-time * 11.5) * 0.42
-		var shimmer := sin(TAU * 3793.0 * time) * exp(-time * 24.0) * 0.12
-		var seam := minf((0.68 - time) / 0.02, 1.0)
-		samples.encode_s16(index * 2, roundi((fundamental + overtone + shimmer) * attack * seam * 17000.0))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = RATE
-	stream.data = samples
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_end = count
-	return stream
 
 
 func _exit_tree() -> void:

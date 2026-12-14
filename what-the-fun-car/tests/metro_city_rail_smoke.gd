@@ -148,6 +148,8 @@ func _operation() -> void:
 			if not _check(rail.service_reversed != was_reverse and rail.reverse == rail.service_reversed and rail.camera.global_basis.z.dot(cab) < -0.8, "The stopped terminal cab switches ends and camera direction"):
 				return
 	_check(rail.service.fare_total > 0 and rail.network.location_at().distance_to(start) < 0.5, "The same four-car train completes both directions, returns to Central Terminal, and carries passengers")
+	stock.ring_horn()
+	_check(stock._horn.playing, "The horn is sounding before the handoff")
 	_key(KEY_P)
 	_tap(hud.find_child("ReturnToRoad", true, false) as Control)
 	_check(game.city_rail == null and game.track == city and game.running and not rail.is_player_driving() and root.get_camera_3d() == game.camera, "The rail pause menu returns directly to the same city road mode")
@@ -158,6 +160,7 @@ func _operation() -> void:
 	_tap(game.hud._work_button)
 	if not _check(game.city_rail == rail and rail.stock == stock and rail.network.location_at() == start, "Touch can board the named entrance again without creating another train"):
 		return
+	_check(not stock._horn.playing, "The previous ride's horn stays silent on re-entry")
 	hud = rail.hud
 	var throttle := hud._throttle
 	_touch(throttle, true, Vector2(0.5, 0.04))

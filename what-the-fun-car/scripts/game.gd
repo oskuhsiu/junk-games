@@ -224,6 +224,10 @@ func _ready() -> void:
 			_toggle_vr_pause())
 	audio = RaceAudio.new()
 	add_child(audio)
+	for action in [hud.vehicle_requested, hud.vehicle_previous_requested]:
+		action.connect(audio.play_cue.bind("select"))
+	for action in [hud.paint_requested, hud.view_requested, hud.exterior_requested, hud.preferences_requested]:
+		action.connect(audio.play_cue.bind("click"))
 	var error := _record.load(record_path)
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		push_error("Could not read race records: %s" % error_string(error))
@@ -881,6 +885,7 @@ func _update_vr_flight(delta: float) -> void:
 			_vr_stereo.set_countdown(ceili(_vr_center_remaining))
 		vr_flight.head_angles = _vr_tracking.angles
 		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+	audio.update_vr_flight(vr_flight.bird_species == -1, vr_flight.paused, delta)
 	audio.score.update_score(&"paused" if vr_flight.paused else &"drive", 0.16, delta)
 
 
@@ -1360,6 +1365,7 @@ func _process(delta: float) -> void:
 	if city_rail != null:
 		if not city_rail.paused:
 			(track as MetroCity).update_city(city_rail.camera.global_position, delta)
+		audio.score.update_score(&"paused" if city_rail.paused else &"drive", 0.0, delta)
 		audio.soundscape.update_destination(&"" if city_rail.paused else &"metro_city", delta)
 		return
 	if flight != null:
@@ -1372,6 +1378,7 @@ func _process(delta: float) -> void:
 		var speed_kph := car.speed_kph if on_road else flight.airspeed * 3.6
 		var load := car.engine_load if on_road else 0.55
 		var drift := car.drift_strength if on_road else 0.0
+		audio.soundscape.update_destination(DESTINATION_SOUNDS[hud.selected_flight_map] if active else &"", delta)
 		audio.update_vehicle_effects(car, on_road, delta)
 		audio.update_car(speed_kph, load, drift, active, delta, flight.vehicle != null)
 		audio.score.update_score(&"paused" if flight.paused else &"drive", smoothstep(28.0, 100.0, speed_kph), delta)
@@ -1592,6 +1599,8 @@ func start_run() -> void:
 	if duty != null and _shift_wait == 0.0:
 		duty.process_mode = Node.PROCESS_MODE_INHERIT
 		duty.pause_tool(false)
+	if not _started:
+		audio.play_cue("go")
 	_started = true
 	running = true
 	audio.market_radio.stream_paused = false

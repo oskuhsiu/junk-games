@@ -183,7 +183,7 @@ func operate(car: ArcadeCar) -> void:
 		Phase.PICKUP:
 			if _fork_alignment_issue(car, _pallets[_pallet_index].global_transform).is_empty():
 				_carry_to_rack(car)
-				play_tool("fork_pickup", 198, 362, 0.23, 0.10)
+				play_tool("fork_pickup")
 		Phase.CARRY:
 			for index in _racks.size():
 				if _fork_alignment_issue(car, _rack_socket(index, 0)).is_empty():
@@ -199,7 +199,7 @@ func operate(car: ArcadeCar) -> void:
 			if not _recovery_height_matches(car):
 				return
 			_begin_withdrawal(_pallets[_pallet_index].global_transform, true)
-			play_tool("fork_pickup", 198, 362, 0.23, 0.10)
+			play_tool("fork_pickup")
 		Phase.HANDOVER:
 			if _in_handover_bay(car):
 				completed = true
@@ -286,7 +286,7 @@ func _drop_pallet(car: ArcadeCar) -> void:
 	var level := _rack_levels[_pallet_index]
 	var socket := _rack_socket(_rack_index, level)
 	var correct := _rack_index == _pallet_index and absf(socket.origin.y - base_y) <= HEIGHT_TOLERANCE
-	play_tool("pallet_landing", 99, 39, 0.19, 0.60)
+	play_tool("pallet_landing")
 	if not correct:
 		quality += 1
 		level = 1
@@ -325,7 +325,7 @@ func _begin_withdrawal(socket: Transform3D, carrying: bool) -> void:
 
 
 func _finish_placement(car: ArcadeCar) -> void:
-	play_tool("pallet_seated", 139, 62, 0.27, 0.50)
+	play_tool("pallet_seated")
 	car.set_work_pose(0.0)
 	_fork_height = 0.0
 	drive_factor = 1.0

@@ -179,7 +179,7 @@ func _advance_response(car: ArcadeCar) -> void:
 	var burst := int(_elapsed >= 0.80) + int(_elapsed >= 1.04)
 	if burst > _flash_count:
 		_flash_count = burst
-		play_tool("patrol_pop", 680.0, 105.0, 0.12, 0.66)
+		play_tool("patrol_pop")
 	_flash.visible = (_elapsed >= 0.80 and _elapsed < 0.88) or (_elapsed >= 1.04 and _elapsed < 1.12)
 	if _flash.visible:
 		_officers[0].right_arm.rotation.x = -PI * 0.45
