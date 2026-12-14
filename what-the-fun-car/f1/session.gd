@@ -70,18 +70,14 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
+	controls.load_layout(record, preferences)
 	hud.controls = controls
 	layer.add_child(hud)
 	hud.button(hud.actions, Hud.local("VIEW", "視角"), change_view)
 	hud.button(hud.actions, Hud.local("RESET", "救援"), request_rescue)
 	hud.button(hud.actions, Hud.local("PAUSE", "暫停"), set_paused.bind(true), true)
-	pit_button = hud.button(hud, "", cycle_pit)
-	pit_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	pit_button.offset_left = -398
-	pit_button.add_theme_font_size_override("font_size", 20)
-	pit_button.offset_right = -22
-	pit_button.offset_top = 80
-	pit_button.offset_bottom = 132
+	pit_button = hud.pit_button
+	hud.pit_requested.connect(cycle_pit)
 	Input.joy_connection_changed.connect(controls.gamepad_connection_changed)
 	restart()
 
@@ -222,6 +218,7 @@ func set_paused(value: bool) -> void:
 		return
 	hud.panel(Hud.local("PAUSED", "暫停"))
 	hud.button(hud.menu, Hud.local("RESUME", "繼續"), set_paused.bind(false), true).grab_focus()
+	hud.button(hud.menu, Hud.local("F1 CONTROLS", "F1 操控"), open_controls)
 	hud.button(hud.menu, Hud.local("CALIBRATE", "校正"), calibrate)
 	if not race:
 		hud.button(hud.menu, Hud.local("AUTO", "自動換檔") if controls.automatic else Hud.local("MANUAL", "手排"), toggle_gears)
@@ -233,6 +230,26 @@ func set_paused(value: bool) -> void:
 	hud.button(hud.menu, Hud.local("RACE SETUP", "對戰設定"), race_setup)
 	hud.button(hud.menu, Hud.local("RESTART", "重新開始"), restart)
 	hud.button(hud.menu, Hud.local("GARAGE", "回車庫"), leave)
+
+
+func open_controls() -> void:
+	screen = "controls"
+	hud.edit_layout(preferences, close_controls)
+
+
+func close_controls(apply: bool) -> void:
+	if apply:
+		if hud.follow_road:
+			if record.has_section(Controls.SECTION):
+				record.erase_section(Controls.SECTION)
+		else:
+			for key in controls.layout:
+				record.set_value(Controls.SECTION, key, controls.layout[key])
+		save_record.call()
+	else:
+		controls.load_layout(record, preferences)
+	hud.end_layout()
+	set_paused(true)
 
 
 func toggle_gears() -> void:
@@ -270,10 +287,16 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and hud.touch(event):
+		get_viewport().set_input_as_handled()
+		return
+	if screen == "controls" and event is InputEventKey and event.keycode not in [KEY_ESCAPE, KEY_P]:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE, KEY_P:
+				if screen == "controls":
+					close_controls(false)
+					return
 				if screen in ["menu", "summary", "race_setup", "final"]:
 					leave()
 					return

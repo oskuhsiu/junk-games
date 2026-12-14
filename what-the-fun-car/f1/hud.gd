@@ -1,5 +1,8 @@
 extends Control
 
+signal pit_requested
+
+const Controls = preload("res://f1/input.gd")
 const Car = preload("res://f1/car.gd")
 const PitStop = preload("res://f1/pit_stop.gd")
 const Pit = preload("res://f1/pit_lane.gd")
@@ -9,7 +12,15 @@ const MINT := Color("35e6c4")
 const PAPER := Color("fff6e4")
 const RED := Color("ff6846")
 
-var controls
+var controls: Controls
+var pit_button: Button
+var follow_road := false
+var _editing := false
+var _value_labels: Dictionary[StringName, Label] = {}
+var _pedals := {
+	"gas": DrivingHud.pedal_texture(true, false),
+	"brake": DrivingHud.pedal_texture(false, false)
+}
 var telemetry: Label
 var battery: Label
 var _energy: Car.Energy
@@ -66,30 +77,65 @@ func _ready() -> void:
 	menu.grow_vertical = GROW_DIRECTION_BOTH
 	menu.add_theme_constant_override("separation", 10)
 	heading = _label(menu, 38)
+	pit_button = button(self, "", pit_requested.emit)
+	pit_button.add_theme_font_size_override("font_size", 20)
+	modal.move_to_front()
 	resized.connect(_layout)
 	_layout()
 
 
 func _layout() -> void:
-	var edge := size.y - 64.0
-	for item in [["brake", "down", 34.0], ["gas", "up", size.x - 174.0]]:
-		controls.areas[item[0]] = Rect2(item[2], edge - 206, 140, 206)
-		controls.areas[item[1]] = Rect2(item[2], edge - 280, 140, 62)
-	controls.areas.reverse = Rect2(190, edge - 62, 76, 62)
-	if battery.visible:
-		controls.areas.boost = Rect2(size.x - 340, edge - 206, 150, 76)
-		controls.areas.wing = Rect2(190, edge - 206, 150, 76)
-	else:
-		controls.areas.erase("boost")
-		controls.areas.erase("wing")
+	var config := controls.layout
+	var factor := config.pedal_size / 100.0
+	var center := DrivingHud.pedal_center(size, config.pedal_size, config.pedal_height)
+	var inset := size.y * config.inset / 100.0
+	center.x += inset
+	var hit := DrivingHud.PEDAL_HIT_SIZE * factor
+	var inner := center.x + hit.x * 0.5 + 10
+	var width := minf(clampf(134 * factor, 120, 150), size.x * 0.5 - inner - 209)
+	var top := center.y - (110 if battery.visible else 71)
+	for group in [["brake", "down", "wing"], ["gas", "up", "boost"]]:
+		var left: bool = group[0] == "brake"
+		var pedal := center if left else Vector2(size.x - center.x, center.y)
+		var x := inner if left else size.x - inner - width
+		controls.areas[group[0]] = Rect2(pedal - hit * 0.5, hit)
+		controls.areas[group[1]] = Rect2(x, top, width, 62)
+		if battery.visible:
+			controls.areas[group[2]] = Rect2(x, top + 72, width, 76)
+		else:
+			controls.areas.erase(group[2])
+	controls.areas.reverse = Rect2(inner, top + (158 if battery.visible else 72), width, 62)
+	pit_button.size = Vector2(364, 54)
+	pit_button.position = Vector2(size.x - 378 - inset, center.y - maxf(110.0, hit.y / 2) - 66)
 	queue_redraw()
 
 
+func _draw_pedal(action: String, area: Rect2) -> void:
+	var factor := controls.layout.pedal_size / 100.0
+	var texture_size := DrivingHud.PEDAL_TEXTURE_SIZE * factor
+	var face := Rect2(area.get_center() - texture_size * 0.5, texture_size)
+	var alpha := controls.layout.pedal_opacity / 100.0
+	var amount := controls.throttle if action == "gas" else controls.brake
+	draw_texture_rect(_pedals[action], face, false, Color(1, 1, 1, alpha))
+	var text := AppLocale.t("GO" if action == "gas" else "BRAKE")
+	draw_string(AppLocale.title_font(), face.position + Vector2(0, 76 * factor), text,
+		HORIZONTAL_ALIGNMENT_CENTER, texture_size.x, roundi(24 * factor), DrivingHud.CREAM)
+	if amount > 0:
+		var x := face.end.x + 7 if action == "brake" else face.position.x - 15
+		draw_rect(Rect2(x, face.position.y, 8, texture_size.y), INK)
+		draw_rect(Rect2(x, face.end.y - amount * texture_size.y, 8, amount * texture_size.y), MINT if action == "gas" else RED)
+	if _editing:
+		draw_rect(area, DrivingHud.TEAL, false, 2)
+
+
 func _draw() -> void:
-	var captions := {"gas": local("GAS", "油門"), "brake": local("BRAKE", "煞車"), "up": "+", "down": "−", "reverse": "R",
+	var captions := {"up": "+", "down": "−", "reverse": "R",
 		"boost": local("BOOST", "電能加速"), "wing": local("WING", "直線翼")}
 	for action in controls.areas:
 		var area: Rect2 = controls.areas[action]
+		if action in ["gas", "brake"]:
+			_draw_pedal(action, area)
+			continue
 		if action in ["wing", "boost"]:
 			var boost: bool = action == "boost"
 			var ready := _energy.boost_ready if boost else _energy.wing_ready
@@ -104,17 +150,14 @@ func _draw() -> void:
 				hint = local("ACTIVE", "啟用中")
 			elif held:
 				color = GOLD
-				hint = local("UNAVAILABLE", "暫不可用")
+				hint = local("NOT READY", "暫不可用")
 			draw_rect(area, MINT if active else Color(INK, 0.88))
 			if color != PAPER:
 				draw_rect(area, color if not active else MINT, false, 3)
-			draw_string(AppLocale.title_font(), area.position + Vector2(0, 34), captions[action], HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 25, color)
+			draw_string(AppLocale.title_font(), area.position + Vector2(0, 34), captions[action], HORIZONTAL_ALIGNMENT_CENTER, area.size.x, mini(25, floori(area.size.x / 4.5)), color)
 			draw_string(AppLocale.body_font(), area.position + Vector2(0, 62), hint, HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 19, color)
 			continue
-		draw_rect(area, Color(INK, 0.68))
-		if action in ["gas", "brake"]:
-			var height: float = area.size.y * (controls.throttle if action == "gas" else controls.brake)
-			draw_rect(Rect2(area.end.x - area.size.x, area.end.y - height, area.size.x, height), Color(MINT if action == "gas" else RED, 0.72))
+		draw_rect(area, Color(INK, 0.76))
 		draw_string(AppLocale.title_font(), area.position + Vector2(0, area.size.y * 0.5 + 10), captions[action], HORIZONTAL_ALIGNMENT_CENTER, area.size.x, 30, PAPER)
 
 
@@ -165,11 +208,14 @@ func touch(event: InputEventScreenTouch) -> bool:
 
 
 func panel(title: String) -> void:
+	for item in _buttons.duplicate():
+		if menu.is_ancestor_of(item):
+			_buttons.erase(item)
 	for child in menu.get_children():
 		if child != heading:
-			_buttons.erase(child)
 			menu.remove_child(child)
 			child.queue_free()
+	heading.visible = not title.is_empty()
 	heading.text = title
 	modal.show()
 
@@ -238,3 +284,85 @@ func update_car(car: Car, automatic: bool) -> void:
 
 static func local(en: String, zh: String) -> String:
 	return zh if AppLocale.is_zh() else en
+
+
+func edit_layout(preferences: DrivingPreferences, close: Callable) -> void:
+	_editing = true
+	follow_road = false
+	panel("")
+	modal.color = Color.TRANSPARENT
+	var card := PanelContainer.new()
+	menu.add_child(card)
+	var paper := StyleBoxFlat.new()
+	paper.bg_color = DrivingHud.CREAM
+	paper.set_corner_radius_all(8)
+	paper.set_content_margin_all(14)
+	card.add_theme_stylebox_override("panel", paper)
+	var rows := VBoxContainer.new()
+	card.add_child(rows)
+	rows.add_theme_constant_override("separation", 10)
+	_editor_label(rows, local("F1 CONTROLS", "F1 操控"), 38)
+	for key in Controls.FIELDS:
+		var row := HBoxContainer.new()
+		rows.add_child(row)
+		var caption := local("Inset", "向內距離") if key == &"inset" else AppLocale.t(DrivingHud.PREFERENCE_TABS.Controls[key][0])
+		var label := _editor_label(row, caption, 20)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.size_flags_horizontal = SIZE_EXPAND_FILL
+		_editor_button(row, "−", _adjust.bind(key, -1), 51, DrivingHud.TEAL)
+		_value_labels[key] = _editor_label(row, "", 21)
+		_value_labels[key].custom_minimum_size.x = 62
+		_editor_button(row, "+", _adjust.bind(key, 1), 51, DrivingHud.TEAL)
+	var footer := HBoxContainer.new()
+	rows.add_child(footer)
+	_editor_button(footer, AppLocale.t("CANCEL"), close.bind(false), 110, DrivingHud.INK)
+	_editor_button(footer, AppLocale.t("DEFAULTS"), _restore.bind(preferences), 120, DrivingHud.TEAL)
+	_editor_button(footer, AppLocale.t("APPLY"), close.bind(true), 110, DrivingHud.CORAL).grab_focus()
+	_refresh_editor()
+
+
+func _editor_label(parent: Control, caption: String, font_size: int) -> Label:
+	var label := _label(parent, font_size)
+	label.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	label.add_theme_color_override("font_color", DrivingHud.INK)
+	label.text = caption
+	return label
+
+
+func _editor_button(parent: Control, text: String, action: Callable, width: int, color: Color) -> Button:
+	var item := button(parent, text, action)
+	item.custom_minimum_size = Vector2(width, 56)
+	item.focus_mode = FOCUS_ALL
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(5)
+	item.add_theme_stylebox_override("normal", style)
+	if color != DrivingHud.TEAL:
+		item.add_theme_color_override("font_color", DrivingHud.CREAM)
+	return item
+
+
+func _adjust(key: StringName, step: int) -> void:
+	var field: Dictionary = Controls.FIELDS[key]
+	controls.layout[key] = clampi(controls.layout[key] + step * field.step, field.min, field.max)
+	follow_road = false
+	_refresh_editor()
+
+
+func _restore(preferences: DrivingPreferences) -> void:
+	controls.load_layout(ConfigFile.new(), preferences)
+	follow_road = true
+	_refresh_editor()
+
+
+func _refresh_editor() -> void:
+	for key in _value_labels:
+		_value_labels[key].text = "%d%%" % controls.layout[key]
+	_layout()
+
+
+func end_layout() -> void:
+	_editing = false
+	_value_labels.clear()
+	modal.color = Color(INK, 0.86)
+	_layout()

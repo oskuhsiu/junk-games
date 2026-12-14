@@ -1,5 +1,14 @@
 extends MotionControls
 
+const SECTION := "f1_controls"
+const FIELDS := {
+	&"pedal_height": DrivingPreferences.FIELDS[&"pedal_height"],
+	&"pedal_size": DrivingPreferences.FIELDS[&"pedal_size"],
+	&"pedal_opacity": DrivingPreferences.FIELDS[&"pedal_opacity"],
+	&"inset": {"default": 0, "min": 0, "max": 6, "step": 1}
+}
+
+var layout: Dictionary[StringName, int] = {}
 var automatic := true
 var boost_held: bool:
 	get:
@@ -18,6 +27,14 @@ var _reverse_finger := -1
 var _key_steer := 0.0
 var _key_gas := 0.0
 var _key_brake := 0.0
+
+
+func load_layout(record: ConfigFile, preferences: DrivingPreferences) -> void:
+	for key: StringName in FIELDS:
+		var field: Dictionary = FIELDS[key]
+		var fallback := 0 if key == &"inset" else preferences.values[key]
+		var saved: Variant = record.get_value(SECTION, key, fallback)
+		layout[key] = clampi(saved, field.min, field.max) if saved is int else fallback
 
 
 func steering_for_angle(relative: float, _sensitivity: float, deadzone: float) -> float:

@@ -1588,9 +1588,9 @@ func _choice_button(parent: Control, caption: String, rect: Rect2, font_size: in
 func _pedal(accelerator: bool) -> TouchScreenButton:
 	var pedal := TouchScreenButton.new()
 	pedal.name = "Accelerator" if accelerator else "Brake"
-	pedal.texture_normal = _pedal_texture(accelerator, false)
+	pedal.texture_normal = pedal_texture(accelerator, false)
 	if not accelerator:
-		pedal.texture_pressed = _pedal_texture(false, true)
+		pedal.texture_pressed = pedal_texture(false, true)
 	var hit_area := RectangleShape2D.new()
 	hit_area.size = PEDAL_HIT_SIZE
 	pedal.shape = hit_area
@@ -1613,7 +1613,7 @@ func _pedal(accelerator: bool) -> TouchScreenButton:
 	pedal.z_index = 1
 	return pedal
 
-func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
+static func pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
 	var fill := CORAL if accelerator else INK
 	if pressed:
 		fill = fill.lightened(0.28)
@@ -1623,7 +1623,7 @@ func _pedal_texture(accelerator: bool, pressed: bool) -> ImageTexture:
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="108" height="96" viewBox="0 0 108 96"><rect x="2" y="2" width="104" height="92" rx="11" fill="#%s" stroke="#faedce" stroke-opacity="0.85" stroke-width="2"/>%s</svg>' % [fill.to_html(false), icon]
 	return _svg_texture(svg)
 
-func _svg_texture(svg: String) -> ImageTexture:
+static func _svg_texture(svg: String) -> ImageTexture:
 	var image := Image.new()
 	var result := image.load_svg_from_string(svg)
 	assert(result == OK)
@@ -1679,10 +1679,14 @@ func _layout_readouts() -> void:
 	_speed_group.offset_right = speed_left + 194.0
 	_timing.scale = Vector2.ONE * (1.0 if _free_drive else readout_scale)
 
+static func pedal_center(view_size: Vector2, size_percent: int, height_percent: int) -> Vector2:
+	return Vector2(104.0 * size_percent / 100.0, view_size.y * height_percent / 100.0)
+
+
 func _layout_pedals() -> void:
 	var prefs := _draft_preferences.values if _overlay_kind == "preferences" else _preferences.values
 	var scale_factor := prefs[&"pedal_size"] / 100.0
-	var centre := Vector2(104.0 * scale_factor, size.y * prefs[&"pedal_height"] / 100.0)
+	var centre := pedal_center(size, prefs[&"pedal_size"], prefs[&"pedal_height"])
 	var offset := PEDAL_TEXTURE_SIZE * scale_factor * 0.5
 	var brake_position := centre - offset
 	var accelerator_position := Vector2(size.x - centre.x, centre.y) - offset

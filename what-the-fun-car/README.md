@@ -23,6 +23,8 @@ Choose **F1** in the Garage or press **F1**. **Solo Practice** starts the clock 
 | Return to the road | Reset | Backspace |
 | Pause or resume | Pause / Resume | Esc or P |
 
+**Pause → F1 Controls** previews pedal height, size, opacity and the inward offset of both thumb controls. The outlines show where touches register. **Apply** saves the F1 layout separately. **Cancel** discards changes. **Defaults → Apply** returns to the current road pedal settings with no extra inset.
+
 Automatic shifting and a 0° steering deadzone are the defaults. Change them during practice in **Pause**. A controller uses the left stick and the right and left triggers. A mint outline means Boost or Wing is available. Hold to activate. Amber means the request is unavailable. Lift or brake to recover charge and use Wing on eligible straights. Braking restores corner downforce.
 
 In cockpit view, a short amber strip at a mirror edge warns of a nearby car alongside on that side. On the steering wheel, **LOCK** at the upper left means a front tyre is locking up. Ease off the brake. **SPIN** at the lower right means a rear tyre is spinning. Feed in less throttle.
