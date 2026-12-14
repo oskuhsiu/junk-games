@@ -1,5 +1,6 @@
 extends RigidBody3D
 
+const Tyre = preload("res://f1/tyres.gd")
 const HEIGHT := 0.32
 const RADIUS := 0.36
 const WIDTH := 2.0
@@ -12,6 +13,7 @@ const STEP := 1.0 / 60.0
 const SUBSTEPS := 10
 
 class Wheel:
+	var tyre := Tyre.new("medium", 90.0, 0.0)
 	var offset: Vector3
 	var contact: Vector3
 	var normal: Vector3
@@ -77,6 +79,11 @@ func reset_at(ground: Transform3D, metres: float) -> void:
 		wheel.contact = ground * Vector3(wheel.offset.x, 0, wheel.offset.z)
 		wheel.normal = ground.basis.y
 		wheel.material = track.surface(wheel.contact, distance).material
+
+
+func fit_tyres(compound := "medium", temperature := 90.0, wear := 0.0) -> void:
+	for wheel in wheels:
+		wheel.tyre = Tyre.new(compound, temperature, wear)
 
 
 func nose() -> Vector3:
@@ -159,7 +166,7 @@ func _contact(wheel: Wheel, front: bool, drive_force: float, brake: float, parke
 	var rolling := maxf(6.0, absf(longitudinal))
 	wheel.slip_angle = atan2(velocity.dot(right), rolling)
 	var side := -wheel.slip_angle / (0.115 if front else 0.105)
-	var grip: float = wheel.load * surface.grip
+	var grip: float = wheel.load * surface.grip * wheel.tyre.grip()
 	var step := STEP / SUBSTEPS
 	var change := step * RADIUS / 1.25
 	var total := Vector2.ZERO
@@ -178,4 +185,6 @@ func _contact(wheel: Wheel, front: bool, drive_force: float, brake: float, parke
 		wheel.omega = 0.0
 	else:
 		wheel.force += (forward * total.x + right * total.y) / SUBSTEPS
+	var sliding := forward * (longitudinal - wheel.omega * RADIUS) + right * velocity.dot(right)
+	wheel.tyre.roll(STEP, wheel.load, absf(longitudinal), absf(sliding.dot(wheel.force)))
 	apply_force(wheel.force, arm)

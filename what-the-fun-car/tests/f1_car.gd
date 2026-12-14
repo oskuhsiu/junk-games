@@ -128,6 +128,7 @@ func _check(ok: bool, label: String) -> void:
 
 func _start(speed: float) -> void:
 	car.reset_at(Transform3D.IDENTITY, 0.0)
+	car.fit_tyres()
 	car.linear_velocity = Vector3.FORWARD * speed
 	for wheel in car.wheels:
 		wheel.omega = speed / Car.RADIUS
