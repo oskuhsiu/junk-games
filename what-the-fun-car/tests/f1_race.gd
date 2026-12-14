@@ -28,7 +28,10 @@ func _initialize() -> void:
 	race.update([_state(1, 10, false, 0, 1)])
 	_check(race.return_position[1] and race.elapsed < 13, "paused return")
 	race.paused = false
-	race.tick(10)
+	for frame in 600:
+		race.tick(1.0 / 60)
+		if frame < 599:
+			race.update([])
 	race.update([_state(1, 50, false, 0, 1)])
 	_check(not race.return_position[1] and race.penalty[1] == 0, "on-time return")
 	race.update([_state(1, 75, true, 0, 1)])
@@ -65,7 +68,7 @@ func _initialize() -> void:
 		else:
 			race.update([_state(1, 12000, false, 3, 0, 300)])
 			race.tick(90)
-			race.update([])
+			race.update([_state(0, 12000, false, 3, 0, 390.001)])
 			_check(race.done and race.results()[1].dnf, "player timeout")
 	print("F1 race failures ", failures)
 	quit(failures)

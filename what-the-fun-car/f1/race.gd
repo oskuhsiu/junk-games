@@ -8,7 +8,7 @@ var paused := false
 var done := false
 var grace_left: float:
 	get:
-		return _deadline - elapsed
+		return maxf(0.0, _deadline - elapsed)
 var order: Array[int] = []
 var penalty: Array[float] = []
 var return_position: Array[bool] = []
@@ -41,7 +41,7 @@ func tick(delta: float) -> bool:
 			return false
 		countdown = 0.0
 		lights = 0
-	elapsed = minf(_deadline, elapsed + delta)
+	elapsed += delta
 	return true
 
 
@@ -53,11 +53,11 @@ func update(states: Array) -> void:
 		if state.is_empty() or finished(state.id):
 			continue
 		var id: int = state.id
+		if state.events.any(func(event: Dictionary) -> bool: return event.time > _deadline):
+			continue
 		if state.outside and not _progress[id].outside:
 			_excursions[id].append({"until": INF, "owed": []})
 		for event: Dictionary in state.events:
-			if event.time > _deadline:
-				continue
 			_splits[id][Vector2i(event.lap, event.gate)] = event.time
 			if event.lap == laps and event.gate == 0:
 				_times[id] = event.time
@@ -77,7 +77,7 @@ func update(states: Array) -> void:
 						owed.append(other)
 				if not _progress[id].outside:
 					trip.until = elapsed + 10.0
-			var expired: bool = minf(elapsed, _times[id]) > trip.until
+			var expired: bool = minf(elapsed, _times[id]) > trip.until + 0.000001
 			if not expired:
 				for other in owed.duplicate():
 					if _ahead(other, id):
