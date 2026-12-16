@@ -58,8 +58,6 @@ func _button(caption: String, dimensions: Vector2, font_size: int, action: Strin
 	var button := TouchScreenButton.new()
 	button.name = caption
 	button.action = action
-	if action != &"":
-		button.process_mode = Node.PROCESS_MODE_PAUSABLE
 	var hit_area := RectangleShape2D.new()
 	hit_area.size = dimensions
 	button.shape = hit_area

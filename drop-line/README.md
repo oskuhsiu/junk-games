@@ -6,8 +6,6 @@ Drop Line is a Godot 4.7 downhill longboarding game. Ride a 13.6 km descent from
 
 Run `godot --path game` from this directory. On macOS you can also double-click `Play.command`. The game starts rolling at 65 km/h.
 
-On mobile, holding the screen face up within 20° of horizontal for one second pauses the ride and shows **抬頭玩** on black. Raise the screen to 30° or more to return to the ride. A manual pause stays in effect.
-
 | Input | Action |
 | --- | --- |
 | A / D or Left / Right | Carve |
