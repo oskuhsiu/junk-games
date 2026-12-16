@@ -28,14 +28,15 @@ func _run() -> void:
 	for id: String in RacingGame.METRO_JOBS:
 		if await _start_metro_drive(id):
 			metro_started += 1
-	_check(metro_started == 12, "All twelve Metro duty vehicles get their first order in Free Drive")
+	_check(metro_started == 11, "All eleven Metro duty vehicles get their first order in Free Drive")
 	await _freight_shift()
+	await _rescue_shift()
 	await _patrol_shift()
 	await _start_metro_drive("city_bus")
 	_check(game.duty == null and game.track.active_service_mode == "bus", "City Bus starts Metro transit")
 	await _start_metro_drive("metro_taxi")
 	_check(game.running and game.duty == null and game.track.active_service_mode == "taxi", "Metro Taxi remains available for regular Free Drive fares")
-	_check(game._record.get_sections().is_empty(), "Generated orders do not enter authored duty records")
+	_check(game._record.get_sections().is_empty(), "Random shifts do not write single-job records")
 	game.queue_free()
 	await process_frame
 	OS.delay_msec(120)
@@ -77,12 +78,23 @@ func _start_metro_drive(id: String) -> bool:
 
 
 func _freight_shift() -> void:
-	if not await _start_metro_drive("box_truck"):
+	_select_vehicle("box_truck")
+	game._shift_random.seed = 1
+	_tap(game.hud._metro_duty_button)
+	await _frames(12)
+	if not _check(game.running and not game.free_drive and game.duty is BoxTruck and game.duty.shift_seed >= 0,
+		"The freight shortcut starts a randomized shift"):
 		return
+	var first_pickup := game.duty.target_position
+	_select_vehicle("box_truck")
+	game._shift_random.seed = 2
+	_tap(game.hud._metro_duty_button)
+	await _frames(12)
+	_check(game.duty.target_position != first_pickup, "The first Garage pickup changes with the dispatch seed")
 	var car := game.car
 	var city := game.track as City
 	var pickups := [game.duty.target_position]
-	for job_number in 3:
+	for job_number in BoxTruck.VARIANTS.size():
 		var order := game.duty as BoxTruck
 		var pickup := order.target_position
 		if not _check(order._bays.size() >= 2 and order._bays.size() <= 4 and order._cargo.size() == order._bays.size() - 1,
@@ -101,7 +113,7 @@ func _freight_shift() -> void:
 			and city.nav_target_name.is_empty(),
 			"Completion leaves the driving session active while dispatch prepares another order"):
 			return
-		var streak := job_number + 1 if job_number < 2 else 0
+		var streak := job_number + 1 if job_number < 2 else job_number - 2
 		_check(game._clean_streak == streak and game.hud._clean_streak.text == (AppLocale.t("CLEAN ×%d" % streak) if streak else ""),
 			"Clean deliveries build a streak and a damaged one breaks it")
 		var clock := game.lap_time
@@ -124,13 +136,41 @@ func _freight_shift() -> void:
 		var previous_seed := order.shift_seed
 		await _next_order(order)
 		Input.action_release("brake")
-		_check(game.duty.target_position not in pickups, "All four freight pickup sites appear before any repeats")
-		pickups.append(game.duty.target_position)
-		_check(game.duty != order and game.duty.shift_seed % 4 != previous_seed % 4
+		if pickups.size() < BoxTruck.VARIANTS.size():
+			_check(game.duty.target_position not in pickups, "All freight pickup sites appear before any repeats")
+			pickups.append(game.duty.target_position)
+		_check(game.duty != order and game.duty.shift_seed % BoxTruck.VARIANTS.size() != previous_seed % BoxTruck.VARIANTS.size()
 			and game.duty.target_position != pickup and game.car == car and game.track == city
 			and position.distance_to(car.global_position) < 0.25 and game.lap_time < 1.0,
 			"Dispatch assigns a different pickup without respawning the truck or the city")
 		_check(not city.route_assist_enabled, "New work preserves the driver's GPS preference")
+
+
+func _rescue_shift() -> void:
+	_select_vehicle("mobile_crane")
+	_tap(game.hud._crane_tow_button)
+	await _frames(12)
+	var car := game.car
+	var city := game.track
+	for number in range(1, 3):
+		var order := game.duty as CraneRescue
+		if not _check(order != null and order.shift_seed >= 0, "The rescue shortcut keeps dispatching crane rescues"):
+			return
+		await _park(order._pickup)
+		_key(KEY_F)
+		await _frames(170)
+		if not _check(order.stage == 1 and not order.locked, "The crane picks up the assigned coupe"):
+			return
+		await _park(order._bay)
+		_tap(game.hud._work_button)
+		await _frames(170)
+		if not _check(order.completed and game.running and not game.finished and game._shift_jobs_completed == number,
+			"The crane can continue driving after unloading"):
+			return
+		var previous := order._pickup.global_position
+		await _next_order(order)
+		_check(game.duty is CraneRescue and game.duty.target_position != previous and game.track == city and game.car == car,
+			"A different rescue arrives without respawning the crane")
 
 
 func _patrol_shift() -> void:
@@ -199,7 +239,7 @@ func _patrol_shift() -> void:
 			_key(KEY_J)
 			_check(city.nav_target_pos == Vector2(game.duty.target_position.x, game.duty.target_position.z),
 				"Canceling the detour picks up the newly assigned stop")
-		if not _check(game.duty != order and game.duty.shift_seed % 4 != previous_seed % 4 and game.car == car and game.track == city,
+		if not _check(game.duty != order and game.duty.shift_seed % Patrol.VARIANTS.size() != previous_seed % Patrol.VARIANTS.size() and game.car == car and game.track == city,
 			"A new patrol call arrives in the same car and city"):
 			return
 

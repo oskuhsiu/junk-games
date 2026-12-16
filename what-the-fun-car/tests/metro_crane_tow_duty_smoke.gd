@@ -20,9 +20,9 @@ func _run() -> void:
 	car.vehicle_index = ArcadeCar.VEHICLE_BODYWORK.Kind.MOBILE_CRANE
 	root.add_child(car)
 	var stowed := car._fleet_bodywork.body.to_local(car.work_tip_world())
-	for seed_value in range(-1, Rescue.Tow.SHIFT_RECOVERIES.size()):
+	for seed_value in range(Rescue.VARIANTS.size() + 1):
 		duty = Rescue.new()
-		duty.shift_seed = seed_value
+		duty.shift_seed = seed_value % Rescue.VARIANTS.size()
 		city.add_child(duty)
 		duty.setup("mobile_crane", city)
 		await _recover(seed_value)
@@ -45,7 +45,7 @@ func _recover(seed_value: int) -> void:
 	var coupe := duty._coupe
 	var roadside := coupe.global_transform
 	var pickup := duty._pickup.global_transform.translated(Vector3.UP * 0.76)
-	if seed_value == -1:
+	if seed_value == 0:
 		await _park(Rescue.spawn_transform())
 		duty.operate(car)
 		_check(not duty.locked and duty.stage == 0 and coupe.global_transform == roadside, "The crane cannot lift from spawn")
@@ -71,10 +71,10 @@ func _recover(seed_value: int) -> void:
 		"Loaded crane routes to " + station.name)
 	duty.operate(car)
 	_check(not duty.locked and not duty.completed and _attached(), "Roadside unloading leaves the coupe attached")
-	if seed_value == 0:
+	if seed_value == Rescue.VARIANTS.size():
 		return
 	var aligned := duty._bay.global_transform.translated(Vector3.UP * 0.63)
-	if seed_value == -1:
+	if seed_value == 0:
 		_check(await _drive([Vector2(car.position.x, car.position.z), Vector2(-66, 409), Vector2(-64, 419), Vector2(-60, 428),
 			Vector2(-55, 432.5), Vector2(-48, 434.5), Vector2(-12, 434.5), Vector2(-7, 435.5),
 			Vector2(-3, 438.5), Vector2(-0.7, 442.5), Vector2(0, 447.5), center], 1.0),

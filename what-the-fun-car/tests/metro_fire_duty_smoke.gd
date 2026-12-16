@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 3
 const Driver = preload("res://tools/road_input.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Fires = preload("res://scripts/metro_fire_duty.gd")
@@ -42,12 +44,13 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("fire_engine"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Fires.CALL[1], "Garage offers " + Fires.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Fires.TITLE, "Garage offers " + Fires.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Fires
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -139,11 +142,13 @@ func _run() -> void:
 		and hud._work_button.text.begins_with("HAND OVER") and not game.finished, "Efficient route puts out both fires with water to spare")
 	await _place(duty._bays[1], 3.8)
 	_tap(hud._work_button)
-	_check(_result_matches(0, "Wasted  ·  0.0%"), "Handover inside the painted bay logs elapsed time, zero wasted water and zero refills")
-	_tap(hud._retry_button)
+	_check(_result_matches(0, "Wasted  ·  0.0%"), "Handover inside the painted bay shows zero wasted water and zero refills")
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Fires
-	_check(_reset(spawn), "Retry restores the truck, both fires, full water, record counters and first destination")
+	_check(_reset(spawn), "Restart restores the truck, both fires, full water, record counters and first destination")
 	parked = await _drive_to_b()
 	if not _check(parked and duty._parked_at(duty._bays[1], game.car) and _navigation_matches(Fires.BAY_NAMES[1], Fires.BAY_B), "The driver can pass A and take B first (%s)" % _point()):
 		await _finish()
@@ -193,11 +198,13 @@ func _run() -> void:
 	_press(KEY_F)
 	await _frames(150)
 	_press(KEY_F)
-	_check(_result_matches(1, "Wasted  ·  64.0%"), "Duty Log shows wasted water, refills and elapsed time after finishing B then A")
-	_tap(hud._retry_button)
+	_check(_result_matches(1, "Wasted  ·  64.0%"), "Shift summary shows wasted water and refills after finishing B then A")
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Fires
-	_check(_reset(spawn), "Retry after refill clears the full attempt")
+	_check(_reset(spawn), "Restart after refill clears the full attempt")
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
 	await _frames(2)
@@ -224,7 +231,7 @@ func _run() -> void:
 	_check(game.running and game.free_drive and game.track is City and game.duty is Fires and game.duty.shift_seed >= 0
 		and hud._duty_panel.visible and hud._work_button.visible, "Metro Free Drive starts a generated fire call in the fire engine")
 	city = game.track as City
-	for seed_value in Fires.FIRE_ASSIGNMENTS.size():
+	for seed_value in Fires.VARIANTS.size():
 		await _verify_order(seed_value)
 	await _finish()
 
@@ -234,7 +241,7 @@ func _verify_order(seed_value: int) -> void:
 	order.shift_seed = seed_value
 	city.add_child(order)
 	order.setup("fire_engine", city)
-	var required: Array = Fires.FIRE_ASSIGNMENTS[seed_value]
+	var required: Array = Fires.VARIANTS[seed_value]
 	var fps := 120
 	for index in required.size():
 		if required[index] == 0.0:
@@ -278,9 +285,8 @@ func _reset(spawn: Vector2) -> bool:
 
 func _result_matches(refills: int, waste: String) -> bool:
 	var hud := game.hud
-	return (game.finished and hud._overlay_kind == "result" and hud._result_title.text == "DUTY LOG"
-		and hud._result_splits[0].text == "Fires out  ·  2/2   /   Refills  ·  %d" % refills and hud._result_splits[1].text == waste
-		and hud._result_time.text == hud.format_time(game.lap_time) and game._record.has_section("dispatch/metro_city/fire_engine/" + Fires.CALL[0]))
+	return game.running and not game.finished and duty.completed \
+		and hud._duty_progress.text == "Fires out  ·  2/2   /   Refills  ·  %d   /   %s" % [refills, waste]
 
 
 func _navigation_matches(caption: String, target: Vector3) -> bool:

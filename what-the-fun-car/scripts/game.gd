@@ -16,7 +16,7 @@ const MetroCity = preload("res://scripts/metro_city.gd")
 const MetroCraneRecovery = preload("res://scripts/metro_crane_recovery.gd")
 const MetroTowDuty = preload("res://scripts/metro_tow_duty.gd")
 const MetroExcavatorDuty = preload("res://scripts/metro_excavator_duty.gd")
-const MetroTankDuty = preload("res://scripts/metro_tank_duty.gd")
+const Weapons = preload("res://scripts/flight_weapons.gd")
 const MetroFireDuty = preload("res://scripts/metro_fire_duty.gd")
 const MetroAmbulanceDuty = preload("res://scripts/metro_ambulance_duty.gd")
 const MetroSweeperDuty = preload("res://scripts/metro_sweeper_duty.gd")
@@ -71,7 +71,7 @@ const VEHICLE_IDS := [
 ]
 const METRO_JOBS := {
 	"patrol_car": MetroPatrolDuty, "flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty,
-	"parade_tank": MetroTankDuty, "fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty,
+	"fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty,
 	"street_sweeper": MetroSweeperDuty, "refuse_truck": MetroRefuseDuty, "bucket_truck": MetroBucketDuty,
 	"forklift": MetroForkliftDuty, "mobile_crane": MetroMobileCraneDuty, "box_truck": MetroBoxTruckDuty,
 }
@@ -97,11 +97,12 @@ var audio: RaceAudio
 var destination_trial: DestinationTrial
 var _destination_trial_selected := false
 var duty: FleetDuty
+var _tank_weapons: Weapons
 var vehicle_index := 0
-var _single_job: GDScript
+var _selected_job: GDScript
 var free_drive: bool:
 	get:
-		return _single_job == null
+		return _selected_job == null
 var distance_driven := 0.0
 var _repair_remaining := 0.0
 var _metro_crane: MetroCraneRecovery
@@ -303,6 +304,7 @@ func _build_course() -> void:
 		track.queue_free()
 		destination_trial = null
 		duty = null
+		_tank_weapons = null
 	var map := hud.selected_free_drive_map
 	if map == DrivingHud.Destination.SUNLIT_ROOM:
 		var room := SunlitRoom.new()
@@ -420,7 +422,7 @@ func _enter_metro_duty(rescue: bool) -> void:
 	var id: String = VEHICLE_IDS[vehicle_index]
 	if _started or not METRO_JOBS.has(id) or (rescue and id != "mobile_crane"):
 		return
-	_single_job = MetroCraneTowDuty if rescue else METRO_JOBS[id]
+	_selected_job = MetroCraneTowDuty if rescue else METRO_JOBS[id]
 	hud.selected_free_drive_map = DrivingHud.Destination.METRO_CITY
 	_build_course()
 	_enter_grid()
@@ -428,7 +430,7 @@ func _enter_metro_duty(rescue: bool) -> void:
 
 
 func _leave_road() -> void:
-	_single_job = null
+	_selected_job = null
 	_destination_trial_selected = false
 	if destination_trial != null and _port_exploration():
 		_build_course()
@@ -455,8 +457,8 @@ func _prepare_attempt() -> void:
 	siren_on = false
 	car.set_physics_process(false)
 	var spawn := track.get_spawn_transform()
-	if _single_job != null:
-		spawn = _single_job.spawn_transform()
+	if _selected_job != null:
+		spawn = _selected_job.spawn_transform()
 	elif car.is_aircraft:
 		spawn = track.get_airfield_spawn_transform()
 	if destination_trial != null:
@@ -489,6 +491,10 @@ func _prepare_attempt() -> void:
 	_stop_driving_feedback()
 	_camera_initialized = false
 	_wreck_elapsed = -1.0
+	if _tank_weapons != null:
+		track.remove_child(_tank_weapons)
+		_tank_weapons.queue_free()
+		_tank_weapons = null
 	if duty != null:
 		track.remove_child(duty)
 		duty.queue_free()
@@ -499,7 +505,8 @@ func _prepare_attempt() -> void:
 
 func _next_shift_seed(job: GDScript) -> int:
 	var history: Array = _shift_history.get_or_add(job, [])
-	var choices := [0, 1, 2, 3]
+	var count: int = job.VARIANTS.size()
+	var choices := range(count)
 	if history.size() == choices.size():
 		choices.erase(history.back())
 		history.clear()
@@ -508,29 +515,27 @@ func _next_shift_seed(job: GDScript) -> int:
 			choices.erase(variant)
 	var next: int = choices[_shift_random.randi_range(0, choices.size() - 1)]
 	history.append(next)
-	return (_shift_random.randi() & ~3) | next
+	var order_seed := _shift_random.randi()
+	return order_seed - order_seed % count + next
 
 
 func _build_duty() -> void:
 	var id: String = VEHICLE_IDS[vehicle_index]
-	var job: GDScript = _single_job
+	var job: GDScript = _selected_job
 	if free_drive:
 		job = MetroCraneTowDuty if id == "mobile_crane" and _shift_jobs_completed % 2 == 0 else METRO_JOBS[id]
 	duty = job.new()
-	if free_drive:
-		duty.shift_seed = _next_shift_seed(job)
+	duty.shift_seed = _next_shift_seed(job)
 	track.add_child(duty)
 	duty.setup(id, track)
-	if duty is MetroTankDuty:
-		duty.connect_audio(audio)
-	elif duty is MetroBoxTruckDuty:
+	if duty is MetroBoxTruckDuty:
 		car.free_drive_impacts = false
 
 
 func _enter_grid() -> void:
 	_prepare_attempt()
 	var id: String = VEHICLE_IDS[vehicle_index]
-	var title: String = METRO_JOBS[id].CALL[1] if METRO_JOBS.has(id) else ""
+	var title: String = METRO_JOBS[id].TITLE if METRO_JOBS.has(id) else ""
 	hud.set_selection(VEHICLE_NAMES[vehicle_index], title, id == "mobile_crane", free_drive, car.is_aircraft)
 	best_lap = 0.0
 	if destination_trial != null:
@@ -551,7 +556,7 @@ func enter_free_drive(challenge := false) -> void:
 	if challenge and vehicle_index != 0 and vehicle_index != ArcadeCar.OFFROAD_PICKUP:
 		vehicle_index = 0
 		_build_car()
-	_single_job = null
+	_selected_job = null
 	_build_course()
 	_enter_grid()
 	start_run()
@@ -940,10 +945,6 @@ func _return_to_garage(overlay := "start") -> void:
 	_update_camera(1.0)
 
 
-func _record_section() -> String:
-	return "dispatch/metro_city/%s/%s" % [VEHICLE_IDS[vehicle_index], _single_job.CALL[0]]
-
-
 func _physics_process(delta: float) -> void:
 	if not running:
 		return
@@ -971,6 +972,8 @@ func _physics_process(delta: float) -> void:
 		if destination_trial.countdown == 0.0:
 			car.freeze = false
 		return
+	if _tank_weapons != null:
+		_tank_weapons.advance(delta)
 	if _shift_wait > 0.0 and _repair_remaining == 0.0:
 		_shift_wait = maxf(0.0, _shift_wait - delta)
 		if _shift_wait == 0.0:
@@ -1029,7 +1032,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_duty_hud() -> void:
-	var action := _free_drive_action() if free_drive else duty.action_label
+	var action := _free_drive_action()
 	hud.set_duty_progress(duty.objective, duty.describe_detail(), duty.work_label, duty.quality_label, action, duty.target_position)
 
 
@@ -1084,7 +1087,7 @@ func _can_request_metro_repair_navigation() -> bool:
 
 
 func _toggle_metro_repair_navigation() -> void:
-	if not running or not free_drive or not track is MetroCity or hud._overlay_kind != "hidden" or _metro_crane != null:
+	if not running or not track is MetroCity or hud._overlay_kind != "hidden" or _metro_crane != null:
 		return
 	var city := track as MetroCity
 	if city.repair_navigation_active:
@@ -1100,7 +1103,7 @@ func _can_request_metro_crane() -> bool:
 
 
 func _request_metro_crane() -> void:
-	if not running or not free_drive or not track is MetroCity or hud._overlay_kind != "hidden" or _metro_crane != null or not _can_request_metro_crane():
+	if not running or not track is MetroCity or hud._overlay_kind != "hidden" or _metro_crane != null or not _can_request_metro_crane():
 		return
 	var city := track as MetroCity
 	var dispatch := city.crane_recovery_route(car.global_position)
@@ -1170,7 +1173,7 @@ func _show_taxi_payout(service: Dictionary) -> void:
 
 func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 	var state := city.step_navigation(car.global_position, -car.global_basis.z, delta)
-	state["repair_available"] = free_drive and _can_request_metro_repair_navigation()
+	state["repair_available"] = _can_request_metro_repair_navigation()
 	if duty != null:
 		state["mode_button_label"] = "NEXT STOP" if not city.repair_navigation_active and duty.can_cycle_stop() else ""
 		hud.set_map_heading(-car.global_basis.z)
@@ -1201,12 +1204,14 @@ func _free_drive_action() -> String:
 		return "REPAIR"
 	if duty != null and _shift_wait == 0.0:
 		return duty.action_label
-	if track is MetroCity:
+	if free_drive and track is MetroCity:
 		var city := track as MetroCity
 		if city.near_rail_entry(car.global_position):
 			return "DRIVE METRO"
 		if city.near_plaza_lookout(car.global_position):
 			return "PANORAMA"
+		if _tank_weapons != null and car.damage < 1.0:
+			return "FIRE"
 	if track is SunlitRoom and (track as SunlitRoom).near_lookout(car.global_position):
 		return "PANORAMA"
 	return ""
@@ -1220,7 +1225,7 @@ func _operate() -> void:
 			Flight.Phase.AIRBORNE: flight.request_landing()
 			Flight.Phase.DRIVING: flight.request_takeoff()
 		return
-	if running and free_drive:
+	if running:
 		if _repair_remaining > 0.0:
 			_repair_remaining = 0.0
 			car.freeze = false
@@ -1247,6 +1252,10 @@ func _operate() -> void:
 			toggle_pause()
 			hud.orbit_requested.emit(true)
 			hud.show_message("METRO PLAZA  ·  FINANCIAL CORE", 3.6)
+		elif _tank_weapons != null and car.grounded and car.damage < 1.0:
+			var basis := car.global_basis.orthonormalized()
+			var pose := Transform3D(basis, car.work_tip_world() - basis * Weapons.CANNON_SOURCE_OFFSET)
+			_tank_weapons.fire(pose, car.linear_velocity, false)
 		return
 	if running and free_drive and track is SunlitRoom:
 		var room := track as SunlitRoom
@@ -1326,16 +1335,6 @@ func _save_siren_mix() -> void:
 	_sync_responder()
 
 
-func _duty_best_summary() -> String:
-	var section := _record_section()
-	if not _record.has_section_key(section, "quality"):
-		return "BEST   —"
-	var quality := int(_record.get_value(section, "quality"))
-	var clock := hud.format_time(float(_record.get_value(section, "elapsed_seconds")))
-	var metric := duty.describe_quality(quality / duty.quality_scale())
-	return "BEST   %s   /   %s" % [metric, clock]
-
-
 func _update_flight_hud(on_road: bool) -> void:
 	var status := ""
 	if not flight.crashed:
@@ -1403,17 +1402,16 @@ func _process(delta: float) -> void:
 				if duty == null:
 					_update_metro_service(city, delta)
 				_update_metro_navigation(city, delta)
-				if free_drive:
-					if _metro_crane_delivered and not city.encloses_repair_footprint(car.road_footprint()):
-						_metro_crane_delivered = false
-					hud.set_metro_crane(_can_request_metro_crane(), "")
+				if _metro_crane_delivered and not city.encloses_repair_footprint(car.road_footprint()):
+					_metro_crane_delivered = false
+				hud.set_metro_crane(_can_request_metro_crane(), "")
 		elif track is SunlitRoom:
 			(track as SunlitRoom).update_exploration(car.global_position)
 		elif _port_exploration():
 			_update_market_radio(delta)
 		if free_drive:
 			_update_free_drive_hud()
-			hud.set_work_action(_free_drive_action())
+		hud.set_work_action(_free_drive_action())
 	elif _started and not finished:
 		music_context = &"paused"
 	audio.score.update_score(music_context, smoothstep(28.0, 100.0, car.speed_kph), delta)
@@ -1587,6 +1585,16 @@ func start_run() -> void:
 			_build_duty()
 			hud.set_duty_hud(true)
 			_update_duty_hud()
+		elif id == "parade_tank":
+			_tank_weapons = Weapons.new()
+			_tank_weapons.world = track
+			_tank_weapons.muzzle_anchor = car
+			_tank_weapons.collision_mask = car.collision_mask
+			_tank_weapons.exclusions = [car.get_rid()]
+			_tank_weapons.effect_intensity = _effect_intensity
+			_tank_weapons.cannon_fired.connect(audio.play_cannon)
+			_tank_weapons.impact.connect(audio.play_impact)
+			track.add_child(_tank_weapons)
 	car.freeze = _metro_crane != null or _repair_remaining > 0.0 or (duty != null and _shift_wait == 0.0 and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
@@ -1704,6 +1712,8 @@ func _apply_driving_preferences() -> void:
 	_effect_intensity = values[&"effect_intensity"] / 100.0
 	car.set_effect_intensity(_effect_intensity)
 	track.crash_effect_intensity = _effect_intensity
+	if _tank_weapons != null:
+		_tank_weapons.effect_intensity = _effect_intensity
 	if flight != null:
 		flight.motion_scale = _motion_scale
 		flight.effect_intensity = _effect_intensity
@@ -1874,30 +1884,17 @@ func _complete_duty() -> void:
 		sign.hide()
 	(track as MetroCity).clear_activity_destination(false)
 	var quality := roundi(duty.quality * duty.quality_scale())
-	if free_drive:
-		_shift_jobs_completed += 1
-		_clean_streak = _clean_streak + 1 if quality == 0 else 0
-		_shift_wait = _shift_random.randf_range(3.0, 6.0)
-		car.set_work_pose(0.0)
-		car.freeze = false
-		siren_on = false
-		hud.set_clean_streak(_clean_streak)
-		hud.set_duty_progress("Clean job" if _clean_streak > 0 else "Job complete", "%s  ·  %d" % [AppLocale.t("Completed jobs"), _shift_jobs_completed],
-			duty.work_label, duty.quality_label, "", Vector3.ZERO, false)
-		_sync_responder()
-		audio.play_cue("record" if _clean_streak > 1 else "finish")
-		return
-	(track as MetroCity).guidance.reset_guidance()
-	var section := _record_section()
-	var best_quality := int(_record.get_value(section, "quality", -1))
-	var new_record := best_quality < 0 or quality < best_quality or (quality == best_quality and lap_time < float(_record.get_value(section, "elapsed_seconds")))
-	if new_record:
-		_record.set_value(section, "quality", quality)
-		_record.set_value(section, "elapsed_seconds", lap_time)
-		_save_record()
-	var best := _duty_best_summary()
-	hud.set_duty_result(_single_job.CALL[1], lap_time, duty.work_label, duty.quality_label, best.trim_prefix("BEST   ") if new_record else best, new_record, quality == 0)
-	_show_result(new_record)
+	_shift_jobs_completed += 1
+	_clean_streak = _clean_streak + 1 if quality == 0 else 0
+	_shift_wait = _shift_random.randf_range(3.0, 6.0)
+	car.set_work_pose(0.0)
+	car.freeze = false
+	siren_on = false
+	hud.set_clean_streak(_clean_streak)
+	hud.set_duty_progress("Clean job" if _clean_streak > 0 else "Job complete", "%s  ·  %d" % [AppLocale.t("Completed jobs"), _shift_jobs_completed],
+		duty.work_label, duty.quality_label, "", Vector3.ZERO, false)
+	_sync_responder()
+	audio.play_cue("record" if _clean_streak > 1 else "finish")
 
 
 func _assign_next_shift_order() -> void:

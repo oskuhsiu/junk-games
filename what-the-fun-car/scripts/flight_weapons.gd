@@ -2,7 +2,6 @@ extends Node3D
 
 signal impact(strength: float, cue: StringName)
 signal cannon_fired
-signal cannon_resolved(target: PhysicsBody3D)
 signal bomb_dropped
 signal weapon_feedback(kind: StringName, direction: Vector3, intensity: float)
 
@@ -34,7 +33,6 @@ var collision_mask: int
 var exclusions: Array[RID]
 var world: Node3D
 var muzzle_anchor: Node3D
-var cannon_target_filter: Callable
 var effect_intensity := 1.0:
 	set(value):
 		effect_intensity = value
@@ -153,9 +151,7 @@ func advance(delta: float) -> void:
 			if projectile.bomb:
 				_detonate(hit, projectile.velocity.normalized())
 			else:
-				cannon_resolved.emit(_hit_with_round(hit, projectile.velocity.normalized()))
-		elif projectile.life <= 0.0 and not projectile.bomb:
-			cannon_resolved.emit(null)
+				_hit_with_round(hit, projectile.velocity.normalized())
 		if projectile.life <= 0.0 or not hit.is_empty():
 			projectile.queue_free()
 			_projectiles.remove_at(index)
@@ -195,20 +191,19 @@ func _ray(from: Vector3, to: Vector3, mask: int, hit_inside := false) -> Diction
 	return get_world_3d().direct_space_state.intersect_ray(query)
 
 
-func _hit_with_round(hit: Dictionary, direction: Vector3) -> PhysicsBody3D:
+func _hit_with_round(hit: Dictionary, direction: Vector3) -> void:
 	var target: PhysicsBody3D = hit.collider
 	var point: Vector3 = hit.position
 	var outward: Vector3 = hit.normal if hit.normal != Vector3.ZERO else -direction
-	var can_damage := cannon_target_filter.is_null() or bool(cannon_target_filter.call(target))
-	if can_damage and target is RigidBody3D and not target.freeze:
+	if target is RigidBody3D and not target.freeze:
 		target.apply_impulse(direction * 10.0, point - target.global_position)
-	if can_damage and target.has_method(&"apply_cannon_hit"):
+	if target.has_method(&"apply_cannon_hit"):
 		var into_wall: Vector3 = -hit.normal if hit.normal != Vector3.ZERO else direction
 		var cue: StringName = target.apply_cannon_hit(into_wall, point)
 		impact.emit(2.0, cue)
 		if _is_kill_cue(cue):
 			weapon_feedback.emit(&"kill", outward, 0.55)
-	elif can_damage and target.has_method(&"apply_crash_impact"):
+	elif target.has_method(&"apply_crash_impact"):
 		var cue: StringName = target.apply_crash_impact(10000.0, direction, point)
 		impact.emit(2.0, cue)
 		if _is_kill_cue(cue):
@@ -217,7 +212,6 @@ func _hit_with_round(hit: Dictionary, direction: Vector3) -> PhysicsBody3D:
 		if world != null and world.has_method(&"spawn_impact_feedback"):
 			world.spawn_impact_feedback(point, outward, false)
 		impact.emit(1.4, &"")
-	return target if can_damage else null
 
 
 func _detonate(hit: Dictionary, direction: Vector3) -> void:

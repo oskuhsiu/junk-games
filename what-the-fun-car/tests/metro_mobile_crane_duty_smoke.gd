@@ -1,8 +1,9 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 2
 const Crane = preload("res://scripts/metro_mobile_crane_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
-const RECORD := "dispatch/metro_city/mobile_crane/" + Crane.CALL[0]
 
 var game: RacingGame
 var city: City
@@ -28,11 +29,12 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("mobile_crane"):
 		_tap(hud._vehicle)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	await _frames(25)
 	city = game.track as City
 	duty = game.duty as Crane
-	if not _check(game.running and city != null and duty != null and duty.shift_seed == -1,
+	if not _check(game.running and city != null and duty != null and duty.shift_seed >= 0,
 		"Touch opens the full terminal swap from the Garage"):
 		await _finish()
 		return
@@ -72,6 +74,7 @@ func _run() -> void:
 	_check(hud._duty_detail.text == "Ready to set the legs", "The wider outline and direction arrows show readiness at an off-center, angled pose")
 	_tap(hud._work_button)
 	_check(duty.locked and car.freeze and duty._phase == Crane.Phase.DEPLOY, "The crane can deploy when parked off the center mark within the work window")
+	game._shift_random.seed = SHIFT_SEED
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Crane
@@ -140,18 +143,19 @@ func _run() -> void:
 	await _frames(11)
 	_check(not game.finished and duty.locked and duty._legs < 1.0 and duty._legs > 0.0, "Completion waits while the outriggers visibly retract")
 	await _frames(28)
-	_check(game.finished and duty.completed and not duty.locked and supports[0].position == original_support
-		and car._fleet_bodywork.body.to_local(car.work_tip_world()).distance_to(stowed_tip) < 0.06 and hud._result_title.text == "DUTY LOG"
-		and hud._result_splits[0].text == "Units placed  ·  2/2" and hud._result_splits[1].text == "Lift faults  ·  2"
-		and game._record.get_value(RECORD, "quality", -1) == 2, "Stowed crane opens the Duty Log and saves both faults")
+	_check(game.running and not game.finished and duty.completed and not duty.locked and supports[0].position == original_support
+		and car._fleet_bodywork.body.to_local(car.work_tip_world()).distance_to(stowed_tip) < 0.06
+		and hud._duty_progress.text == "Units placed  ·  2/2   /   Lift faults  ·  2", "Stowed crane reports both faults")
 	var finished := duty
-	_tap(hud._retry_button)
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Crane
 	_check(not is_instance_valid(finished) and game.running and duty.work_done == 0 and duty.quality == 0.0 and not duty._carrying
 		and duty._units[0].global_position == old_origin and duty._units[1].global_position == replacement_origin
 		and not game.car.freeze and game.car.global_position.distance_to(spawn) < 0.08 and game.car._fleet_bodywork.supports[0].position == original_support
-		and _navigation(Crane.PARK_NAME), "Touch Retry restores equipment, crane pose, driving, navigation and fault count")
+		and _navigation(Crane.PARK_NAME), "Restart restores equipment, crane pose, driving, navigation and fault count")
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
 	await _frames(2)
@@ -162,9 +166,10 @@ func _run() -> void:
 	_press(KEY_F)
 	await _frames(40)
 	_check(hud._duty_detail.text == "踩煞車轉動吊臂", "The next pedal is identified in Traditional Chinese")
+	game._shift_random.seed = SHIFT_SEED
 	_press(KEY_R)
 	await _frames(25)
-	for seed_value in Crane.UNIT_ASSIGNMENTS.size():
+	for seed_value in Crane.VARIANTS.size():
 		var offset := Vector2(2.3 if seed_value & 1 else -2.3, 1.1 if seed_value & 2 else -1.1)
 		var center := Crane.PARK_CENTER + offset
 		var facing := Crane.FACING.rotated(Vector3.UP, deg_to_rad(37.0 * signf(offset.x)))

@@ -1,9 +1,10 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 1
 const ForkliftDuty = preload("res://scripts/metro_forklift_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Driver = preload("res://tools/road_input.gd")
-const RECORD := "dispatch/metro_city/forklift/" + ForkliftDuty.CALL[0]
 const PARK_OFFSET := 1.23
 
 var game: RacingGame
@@ -30,12 +31,13 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("forklift"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == ForkliftDuty.CALL[1], "Garage offers " + ForkliftDuty.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == ForkliftDuty.TITLE, "Garage offers " + ForkliftDuty.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	duty = game.duty as ForkliftDuty
 	city = game.track as City
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -202,17 +204,18 @@ func _run() -> void:
 		return
 	_check(hud._duty_detail.text == "Ready to hand over" and not duty._fork_stop.visible, "The handover bay confirms readiness and clears the fork marks")
 	_tap(hud._work_button)
-	_check(game.finished and hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "Stored  ·  2/2"
-		and hud._result_splits[1].text == "Wrong drops  ·  3" and game._record.get_value(RECORD, "quality", -1) == 3,
-		"The handover writes the correct count and mistakes to Duty Log and the record")
-	_tap(hud._retry_button)
+	_check(game.running and not game.finished and hud._duty_progress.text == "Stored  ·  2/2   /   Wrong drops  ·  3",
+		"The handover shows the correct count and mistakes")
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as ForkliftDuty
 	_check(game.running and not is_instance_valid(pallet_a) and not is_instance_valid(pallet_b) and duty.work_done == 0 and duty.quality == 0
 		and duty._pallets[0].global_transform.is_equal_approx(floor_a) and duty._pallets[1].global_transform.is_equal_approx(floor_b)
 		and game.car.global_position.distance_to(spawn) < 0.1 and absf(game.car.work_tip_world().y - stowed_height) < 0.05
-		and _navigation("Pallet A") and game._record.get_value(RECORD, "quality", -1) == 3,
-		"Touch Retry returns both pallets to unloading, clears the racks and resets lift and shift progress")
+		and _navigation("Pallet A") and game._shift_jobs_completed == 0,
+		"Restart returns both pallets to unloading, clears the racks and resets lift and shift progress")
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
 	await _frames(2)
@@ -226,7 +229,7 @@ func _run() -> void:
 	hud._metro_duty_button.grab_focus()
 	_press(KEY_ENTER)
 	await _frames(25)
-	_check(game.running and not game.free_drive and game.duty is ForkliftDuty and game.duty.shift_seed == -1 and game.car.global_position.distance_to(spawn) < 0.1,
+	_check(game.running and not game.free_drive and game.duty is ForkliftDuty and game.duty.shift_seed >= 0 and game.car.global_position.distance_to(spawn) < 0.1,
 		"Enter starts the focused Harborfront job")
 	await _finish()
 

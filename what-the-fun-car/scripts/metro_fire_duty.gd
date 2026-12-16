@@ -3,7 +3,7 @@ extends "res://scripts/fleet_duty.gd"
 enum Spot { WAIT = -1, CRATES, LEFT, RIGHT }
 
 const City = preload("res://scripts/metro_city.gd")
-const CALL := ["market_passage_fires_v2", "Alley Fires", "Put out both Old Town fires. Refill midway along Market Passage."]
+const TITLE := "Alley Fires"
 const START := Vector3(-242.0, 0.76, 172.0)
 const BAY_A := Vector3(-243.2, 0.09, 200.0)
 const BAY_B := Vector3(-236.8, 0.09, 280.0)
@@ -17,14 +17,14 @@ const SWEEP_SECONDS := 0.48
 const TANK_CAPACITY := 100.0
 const WATER_PER_FIRE := 36.0
 const PUMP_RATE := 16.0
-const FIRE_ASSIGNMENTS := [[WATER_PER_FIRE, 0.0], [0.0, WATER_PER_FIRE], [44.0, 28.0], [58.0, 42.0]]
+const VARIANTS := [[WATER_PER_FIRE, 0.0], [0.0, WATER_PER_FIRE], [44.0, 28.0], [58.0, 42.0], [WATER_PER_FIRE, WATER_PER_FIRE]]
 
 var _bays: Array[Node3D] = []
 var _fire_directions: Array[Node3D] = []
 var _refill_bay: Node3D
 var _destination: Node3D
 var _remaining: Array[float] = []
-var _required := [WATER_PER_FIRE, WATER_PER_FIRE]
+var _required: Array
 var _fire_total := 2
 var _water := TANK_CAPACITY
 var _refills := 0
@@ -55,8 +55,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_world = SCENERY.new()
 	add_child(_world)
 	_world.setup_fire_sites(poses)
-	if shift_seed >= 0:
-		_required = FIRE_ASSIGNMENTS[shift_seed % FIRE_ASSIGNMENTS.size()]
+	_required = VARIANTS[shift_seed % VARIANTS.size()]
 	_remaining = [_required[0], _required[1] * 0.5, _required[1] * 0.5]
 	for index in _required.size():
 		if _required[index] == 0.0:

@@ -2,10 +2,10 @@ extends "res://scripts/fleet_duty.gd"
 
 const WorksScenery = preload("res://scripts/works_scenery.gd")
 const City = preload("res://scripts/metro_city.gd")
-const CALL := ["metro_excavation_v2", "Midtown Drain Work", "Clear two blockages on Midtown Boulevard, stow the bucket and hand over."]
+const TITLE := "Midtown Drain Work"
 const WORK_BAYS := [Vector3(62.5, 0.0, 337.0), Vector3(62.5, 0.0, 305.0)]
 const BAY_NAMES := ["Midtown Drain A", "Midtown Drain B"]
-const WORK_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
+const VARIANTS := [[0], [1], [0, 1], [1, 0]]
 const BAY_SIZE := Vector2(5.2, 7.8)
 const PARK_CENTER_Z := 0.25
 const PARK_HALF_SIZE := Vector2(1.30, 1.65)
@@ -30,7 +30,7 @@ var _drop_start := Vector3.ZERO
 var _caught := false
 var _closure := Closure.CLEARING
 var _stow_fraction := 0.0
-var _work_sites: Array = [0, 1]
+var _work_sites: Array
 
 
 static func spawn_transform() -> Transform3D:
@@ -41,8 +41,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	add_child(_props)
 	_props.set_process(false)
-	if shift_seed >= 0:
-		_work_sites = WORK_ASSIGNMENTS[shift_seed % WORK_ASSIGNMENTS.size()]
+	_work_sites = VARIANTS[shift_seed % VARIANTS.size()]
 	for index: int in _work_sites:
 		var bay := make_bay_at(Transform3D(Basis.IDENTITY, WORK_BAYS[index]), AppLocale.t(BAY_NAMES[index]), BAY_SIZE)
 		City.Guidance.add_work_direction(bay, [2.5], LINE_COLOR)

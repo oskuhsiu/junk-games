@@ -1,10 +1,11 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 49
 const BoxTruck = preload("res://scripts/metro_box_truck_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Driver = preload("res://tools/road_input.gd")
-const RECORD := "dispatch/metro_city/box_truck/" + BoxTruck.CALL[0]
 
 var game: RacingGame
 var city: City
@@ -32,12 +33,13 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("box_truck"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == BoxTruck.CALL[1], "Garage offers " + BoxTruck.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == BoxTruck.TITLE, "Garage offers " + BoxTruck.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as BoxTruck
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -80,7 +82,7 @@ func _run() -> void:
 		await _park_at(index, 0.0, 4.4)
 		var before := duty.work_done
 		var factor := duty.drive_factor
-		_check(hud._duty_objective.text == BoxTruck.SITES[index].cargo and hud._duty_detail.text == "Ready to unload",
+		_check(hud._duty_objective.text == BoxTruck.VARIANTS[index].cargo and hud._duty_detail.text == "Ready to unload",
 			"The parked dock identifies its own cargo even off the GPS route")
 		_press(KEY_F)
 		await _frames(33)
@@ -90,27 +92,31 @@ func _run() -> void:
 			"The GPS stays at the unloading dock until the original crate is delivered")
 		await _frames(55)
 		_check(duty.work_done == before + 1 and duty.drive_factor > factor and original_cargo[index - 1].get_parent() == duty._bays[index]
-			and duty._signs[index].text == "Cargo received", "Delivery leaves the correct crate and a receipt at %s" % BoxTruck.SITES[index].district)
+			and duty._signs[index].text == "Cargo received", "Delivery leaves the correct crate and a receipt at %s" % BoxTruck.VARIANTS[index].district)
 		if not duty.completed:
 			_press(KEY_F)
 			_check(not duty.locked and duty.work_done == before + 1 and _navigation(1) and hud._duty_detail.text == "Cargo received"
 				and hud._map.poi_markers.size() == 3 - duty.work_done and hud._metro_mode_button.visible == (duty.work_done == 1),
 				"A duplicate visit cannot unload another crate and completed stops leave the map")
 	_check(duty.drive_factor == 1.0 and not duty.can_cycle_stop(), "The empty truck regains full acceleration")
-	_check(_result(1, "Cargo damage  ·  1"), "Duty Log reports all three stops and saves the damaged run")
+	_check(_result(1, "Cargo damage  ·  1"), "The handover reports all three stops and the cargo damage")
 	var previous_duty := duty
 	var damaged_time := game.lap_time
-	_tap(hud._retry_button)
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as BoxTruck
 	_check(not is_instance_valid(previous_duty) and _load_ready() and game.lap_time < 1.0,
-		"Touch Retry restores the initial stack, route, clock and damage count")
+		"Restart restores the initial stack, route, clock and damage count")
 	if not await _drive_the_manifest():
 		await _finish()
 		return
 	_check(_result(0, "No cargo damage") and game.lap_time > damaged_time
-		and hud._result_best.text.begins_with("NEW BEST"), "A slower but clean road run earns No cargo damage and beats the damaged record")
-	_tap(hud._retry_button)
+		and game._clean_streak == 1, "A slower but clean road run earns the first streak bonus")
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as BoxTruck
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
@@ -134,9 +140,9 @@ func _run() -> void:
 
 
 func _sites_off_road() -> bool:
-	for index in BoxTruck.SITES.size():
+	for index in BoxTruck.VARIANTS.size():
 		var bay := duty._bays[index]
-		if city.district_at(_flat(bay.global_position)) != BoxTruck.SITES[index].district:
+		if city.district_at(_flat(bay.global_position)) != BoxTruck.VARIANTS[index].district:
 			return false
 		for across: float in [-0.5, 0.5]:
 			for along: float in [-0.5, 0.5]:
@@ -160,20 +166,17 @@ func _all_aboard() -> bool:
 func _delivered(index: int) -> bool:
 	var parcel := duty._cargo[index - 1]
 	return duty.work_done == index and parcel.visible and parcel.get_parent() == duty._bays[index] \
-		and (game.finished if index == duty._cargo.size() else _navigation(index + 1))
+		and (duty.completed if index == duty._cargo.size() else _navigation(index + 1))
 
 
 func _result(damage: int, rating: String) -> bool:
 	var hud := game.hud
-	var saved := ConfigFile.new()
-	return game.finished and duty.completed and hud._result_title.text == "DUTY LOG" \
-		and hud._result_splits[0].text == "Delivered  ·  3/3" and hud._result_splits[1].text == rating \
-		and hud._result_time.text == hud.format_time(game.lap_time) and saved.load(game.record_path) == OK \
-		and saved.get_value(RECORD, "quality", -1) == damage
+	return game.running and not game.finished and duty.completed and duty.quality == damage \
+		and hud._duty_progress.text == "Delivered  ·  3/3   /   " + rating
 
 
 func _navigation(index: int) -> bool:
-	var site: Dictionary = BoxTruck.SITES[index]
+	var site: Dictionary = BoxTruck.VARIANTS[index]
 	var position := _flat(duty._bays[index].global_position)
 	var hud := game.hud
 	var route := hud._map.nav_path
@@ -248,15 +251,15 @@ func _drive_the_manifest() -> bool:
 		if index > 0:
 			var reverse := game.car.global_basis.z.dot(duty._bays[index - 1].global_basis.z) > 0.0
 			if not _check(await _drive(exits[index - 1], false, reverse),
-				"The truck can leave the %s freight bay (%s)" % [BoxTruck.SITES[index - 1].district, _flat(game.car.global_position)]):
+				"The truck can leave the %s freight bay (%s)" % [BoxTruck.VARIANTS[index - 1].district, _flat(game.car.global_position)]):
 				return false
 		if not _check(await _drive(routes[index], index == 0),
-			"Driving controls park at %s (%s)" % [BoxTruck.SITES[index].district, _flat(game.car.global_position)]):
+			"Driving controls park at %s (%s)" % [BoxTruck.VARIANTS[index].district, _flat(game.car.global_position)]):
 			return false
 		_press(KEY_F)
 		await _frames(133 if index == 0 else 87)
 		if not _check(_all_aboard() and _navigation(1) if index == 0 else _delivered(index),
-			"Keyboard Work advances the manifest at %s" % BoxTruck.SITES[index].district):
+			"Keyboard Work advances the manifest at %s" % BoxTruck.VARIANTS[index].district):
 			return false
 	return true
 

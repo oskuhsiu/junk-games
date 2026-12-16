@@ -3,10 +3,10 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Worksite = preload("res://scripts/civic_worksite.gd")
-const CALL := ["market_cleanup_v2", "Market Cleanup", "Clear both market curbs with the right brush. Raise it and wait when pedestrians cross."]
+const TITLE := "Market Cleanup"
 const CURBS := [["old_market", "market_lane_t", 29.0], ["market_lane_t", "old_south_w", 35.0]]
 const CURB_NAMES := ["Market Curb 1", "Market Curb 2"]
-const CURB_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
+const VARIANTS := [[0], [1], [0, 1], [1, 0]]
 const CURB_OFFSET := 6.15
 const BRUSH_LANE_OFFSET := 0.87
 const PATCHES_PER_CURB := 8
@@ -56,7 +56,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	metric_seconds = true
 	var site := Worksite.new()
-	var assignments: Array = [0, 1] if shift_seed < 0 else CURB_ASSIGNMENTS[shift_seed % CURB_ASSIGNMENTS.size()]
+	var assignments: Array = VARIANTS[shift_seed % VARIANTS.size()]
 	for index: int in assignments:
 		var bay := make_bay_at(_street_pose(index, 0, CURB_OFFSET, 0.015), AppLocale.t(CURB_NAMES[index]), Vector2(1.02, 12.2))
 		var direction := City.Guidance.add_work_direction(bay, [7.4, 3.8, -3.8], LINE_COLOR)

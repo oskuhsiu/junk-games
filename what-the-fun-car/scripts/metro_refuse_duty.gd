@@ -2,7 +2,7 @@ extends "res://scripts/haul_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const CALL := ["night_market_collection_v2", "Night Market Collection", "Collect the three night market bins in any order. The truck holds two, so unload at the transfer station along the way."]
+const TITLE := "Night Market Collection"
 const STOPS := [
 	["old_market", "market_lane_t", 42.0, "Market Bin 1"],
 	["market_lane_t", "old_south_w", 39.0, "Market Bin 2"],
@@ -10,7 +10,7 @@ const STOPS := [
 	["old_offset_e", "old_south_e", 27.0, "Transfer Station"],
 ]
 const TRANSFER := 3
-const COLLECTION_ROUTES := [[0, 1, 2, TRANSFER], [1, 2, 0, TRANSFER], [2, 0, 1, TRANSFER], [0, 2, 1, TRANSFER]]
+const VARIANTS := [[0, 1, 2, TRANSFER], [1, 2, 0, TRANSFER], [2, 0, 1, TRANSFER], [0, 2, 1, TRANSFER]]
 const LANE_OFFSET := 4.0
 const BIN_BAY_SIZE := Vector2(2.7, 6.9)
 const TRANSFER_BAY_SIZE := Vector2(2.9, 7.2)
@@ -21,7 +21,7 @@ var _waste: Array[Node3D] = []
 var _collected: Array[int] = []
 var _choices: Array[int] = []
 var _active := 0
-var _collection_route: Array = COLLECTION_ROUTES[0]
+var _collection_route: Array
 
 
 static func spawn_transform() -> Transform3D:
@@ -39,8 +39,7 @@ static func _stop_pose(index: int, along := 0.0, height := 0.01) -> Transform3D:
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	if shift_seed >= 0:
-		_collection_route = COLLECTION_ROUTES[shift_seed % COLLECTION_ROUTES.size()]
+	_collection_route = VARIANTS[shift_seed % VARIANTS.size()]
 	for index: int in _collection_route:
 		var transfer := index == TRANSFER
 		var size := TRANSFER_BAY_SIZE if transfer else BIN_BAY_SIZE

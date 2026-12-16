@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 2
 const City = preload("res://scripts/metro_city.gd")
 const Excavation = preload("res://scripts/metro_excavator_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
@@ -29,13 +31,14 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("excavator"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Excavation.CALL[1], "Garage offers " + Excavation.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Excavation.TITLE, "Garage offers " + Excavation.TITLE)
 	_check(hud._metro_duty_button.get_minimum_size().x <= hud._metro_duty_button.size.x, "The City call title fits the Garage button")
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Excavation
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -78,6 +81,7 @@ func _run() -> void:
 	_press(KEY_F)
 	await _frames(36)
 	_check(duty.work_done == 1 and duty._bins[0].visible, "An off-center scoop reaches the hopper and clears the blockage")
+	game._shift_random.seed = SHIFT_SEED
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Excavation
@@ -153,19 +157,21 @@ func _run() -> void:
 	_check(duty._closure == Excavation.Closure.HANDOVER and hud._work_button.text.begins_with("HAND OVER")
 		and _arm_pose().is_equal_approx(stowed_arm), "The real bucket returns to its driving pose before the handover prompt")
 	_tap(hud._work_button)
-	_check(game.finished and hud._overlay_kind == "result" and hud._result_title.text == "DUTY LOG"
-		and hud._result_splits[0].text == "Cleared  ·  2/2" and hud._result_splits[1].text == "Spills  ·  1"
-		and game._record.has_section("dispatch/metro_city/excavator/" + Excavation.CALL[0]), "Handover opens the City call's own Duty Log and saves the result")
+	_check(game.running and not game.finished and hud._duty_progress.text == "Cleared  ·  2/2   /   Spills  ·  1",
+		"Handover shows cleared sites and spills while driving continues")
 	var finished_duty := duty
-	_tap(hud._retry_button)
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Excavation
 	_check(game.running and not is_instance_valid(finished_duty) and duty.quality == 0.0 and duty.stage == 0 and duty.work_done == 0 and not game.car.freeze
 		and _blockage_intact(0) and _blockage_intact(1) and game.car.global_position.distance_to(spawn) < 0.1
 		and _arm_pose().is_equal_approx(stowed_arm) and game.lap_time < 1.0
-		and _navigation_matches(Excavation.BAY_NAMES[0], duty.bays[0].global_position), "Retry restores the excavator, both blockages, empty hoppers, clock and first marker")
-	for seed_value in Excavation.WORK_ASSIGNMENTS.size():
+		and _navigation_matches(Excavation.BAY_NAMES[0], duty.bays[0].global_position), "Restart restores the excavator, both blockages, empty hoppers, clock and first marker")
+	for seed_value in Excavation.VARIANTS.size():
 		await _verify_order(seed_value)
+	game._shift_random.seed = SHIFT_SEED
 	_press(KEY_R)
 	await _frames(25)
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
@@ -198,7 +204,7 @@ func _verify_order(seed_value: int) -> void:
 		order.operate(game.car)
 		for frame in 55:
 			order.advance(1.0 / 60.0, game.car, 0.0)
-		var site: int = Excavation.WORK_ASSIGNMENTS[seed_value][index]
+		var site: int = Excavation.VARIANTS[seed_value][index]
 		_check(order.locked and order.detail == ("GO to swing right" if site == 0 else "BRAKE to swing left"),
 			"Shift %d names the pedal at angled stop %s" % [seed_value, offset])
 		order.throttle_input = float(site == 0)

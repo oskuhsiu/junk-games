@@ -1,19 +1,20 @@
 extends "res://scripts/fleet_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
-const CALL := ["old_town_transfer_v1", "Old Town Transfer", "Pick up the patient and drive to Metro Hospital. Choose the tight shortcut or the wide streets."]
+const TITLE := "Patient Transfer"
 const START := Vector3(-332.0, 0.76, 157.6)
 const PICKUP := Vector3(-298.0, 0.11, 169.0)
 const PICKUP_APRON := Rect2(-316.0, 164.0, 33.0, 12.5)
 const PICKUP_APPROACH := Rect2(-318.0, 155.0, 35.0, 21.5)
-const SHIFT_PICKUPS := [
+const PICKUP_NAME := "Old Town Pickup"
+const VARIANTS := [
 	[Vector2(-180.4, 416.0), Vector2.LEFT, "Old Town Alleys"],
 	[Vector2(106.3447, 431.4509), Vector2(0.962309, -0.271957), "Midtown Strip"],
 	[Vector2(-454.0, -89.4), Vector2.DOWN, "Civic Circle"],
 	[Vector2(203.5841, 219.1949), Vector2(-0.990697, 0.136085), "Harborfront"],
+	[Vector2(PICKUP.x, PICKUP.z), Vector2.RIGHT, PICKUP_NAME],
 ]
 const HOSPITAL := Vector3(-212.0, 0.045, 317.0)
-const PICKUP_NAME := "Old Town Pickup"
 const HOSPITAL_NAME := "Metro Hospital"
 const ROUTE_DIRECTIONS := "Short · Market Passage\nWide · Arts Diagonal via Foundry"
 const BAY_SIZE := Vector2(5.4, 13.2)
@@ -49,16 +50,14 @@ static func spawn_transform() -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	var east := Basis(Vector3.UP, -PI * 0.5)
-	var pickup_pose := Transform3D(east, PICKUP)
-	var pickup_name := PICKUP_NAME
+	var location: Array = VARIANTS[shift_seed % VARIANTS.size()]
+	var point: Vector2 = location[0]
+	var direction: Vector2 = location[1]
+	var basis := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
+	var pickup_pose := Transform3D(basis, Vector3(point.x, PICKUP.y, point.y))
+	var pickup_name: String = location[2]
 	var apron := Rect2(-5.0, -15.0, PICKUP_APRON.size.y, PICKUP_APRON.size.x)
-	if shift_seed >= 0:
-		var location: Array = SHIFT_PICKUPS[shift_seed % SHIFT_PICKUPS.size()]
-		var point: Vector2 = location[0]
-		var direction: Vector2 = location[1]
-		var basis := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
-		pickup_pose = Transform3D(basis, Vector3(point.x, PICKUP.y, point.y))
-		pickup_name = location[2]
+	if pickup_name != PICKUP_NAME:
 		apron.position = Vector2(-5.5, -16.5)
 		var surface := Transform2D(Vector2(basis.x.x, basis.x.z), Vector2(basis.z.x, basis.z.z), point)
 		_pickup_approach = surface * Rect2(-15.0, apron.position.y, 22.0, apron.size.y)
@@ -73,7 +72,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_world.setup_medical_sites(tent_pose, _hospital_bay.global_transform, AppLocale.t(HOSPITAL_NAME))
 	_route_signs = Node3D.new()
 	add_child(_route_signs)
-	if shift_seed < 0:
+	if pickup_name == PICKUP_NAME:
 		for route: Array in [[Vector3(-239, 3.2, 169), "Short · Market Passage"], [Vector3(-217, 3.2, 155), "Wide · Arts Diagonal"]]:
 			var sign := Label3D.new()
 			sign.position = route[0]

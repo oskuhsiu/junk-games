@@ -1,7 +1,7 @@
 extends "res://scripts/fleet_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
-const CALL := ["metro_terminal_equipment_v1", "Terminal Equipment Swap", "Park on the arrow at Central Terminal. Set the legs, recycle the old unit, then fit the replacement and stow."]
+const TITLE := "Equipment Lift"
 const APRON := Rect2(-52.5, -373.0, 17.6, 7.0)
 const PASSENGER_LANE := Rect2(-52.5, APRON.end.y, 17.6, 4.8)
 const APRON_HEIGHT := 0.10
@@ -28,7 +28,7 @@ const BASE_NAME := "Equipment base"
 const RECYCLING_NAME := "Recycling pad"
 const UNIT_NAMES := ["Old unit", "Replacement unit"]
 const UNIT_COLORS := [Color("d08b62"), Color("68cdc4")]
-const UNIT_ASSIGNMENTS := [[0], [1], [0, 1], [0, 1]]
+const VARIANTS := [[0], [1], [0, 1], [0, 1]]
 const LANE_COLOR := Color("aacbd2")
 
 enum Phase { PARK, DEPLOY, LIFT, STOW }
@@ -45,7 +45,7 @@ var _recycling: Node3D
 var _units: Array[Node3D] = []
 var _resting: Array[Vector3] = []
 var _signs: Dictionary[Label3D, String] = {}
-var _unit_kinds: Array = [0, 1]
+var _unit_kinds: Array
 var _base_point := BASE
 var _recycling_point := RECYCLING
 
@@ -56,12 +56,11 @@ static func spawn_transform() -> Transform3D:
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	if shift_seed >= 0:
-		var assignment := shift_seed % UNIT_ASSIGNMENTS.size()
-		_unit_kinds = UNIT_ASSIGNMENTS[assignment]
-		if assignment == 3:
-			_base_point = RECYCLING
-			_recycling_point = BASE
+	var assignment := shift_seed % VARIANTS.size()
+	_unit_kinds = VARIANTS[assignment]
+	if assignment == 3:
+		_base_point = RECYCLING
+		_recycling_point = BASE
 	var apron := APRON.get_center()
 	BAY_PARTS.block(self, Vector3(apron.x, 0.052, apron.y), Vector3(APRON.size.x, 0.096, APRON.size.y), Color("545b5b"))
 	var lane := PASSENGER_LANE.get_center()

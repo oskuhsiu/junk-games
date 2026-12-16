@@ -1,10 +1,11 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 2
 const City = preload("res://scripts/metro_city.gd")
 const Sweeper = preload("res://scripts/metro_sweeper_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Driver = preload("res://tools/road_input.gd")
-const RECORD := "dispatch/metro_city/street_sweeper/" + Sweeper.CALL[0]
 const BRUSH_LANE := Sweeper.CURB_OFFSET - 0.87
 
 var game: RacingGame
@@ -30,11 +31,12 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("street_sweeper"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Sweeper.CALL[1], "Garage offers " + Sweeper.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Sweeper.TITLE, "Garage offers " + Sweeper.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	duty = game.duty as Sweeper
-	if not _check(game.running and not game.free_drive and game.track is City and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and game.track is City and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(28)
@@ -74,20 +76,23 @@ func _run() -> void:
 		await _finish()
 		return
 	_tap(hud._work_button)
-	_check(await _drive_along(1, 8, 4) and game.finished and _result(1), "Driving back onto the curb completes the duty and logs all three results")
-	_tap(hud._retry_button)
+	_check(await _drive_along(1, 8, 4) and duty.completed and _result(1), "Driving back onto the curb completes the duty and logs all three results")
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_key(KEY_R)
 	await _frames(28)
 	duty = game.duty as Sweeper
 	_check(game.running and duty.stage == 0 and duty.work_done == 0 and _visible_trail(0) == 8 and _visible_trail(1) == 8 and not duty._brush_down
 		and is_zero_approx(duty.quality) and duty._pause_entries == 0 and duty._crossing_elapsed < 0 and not duty._crossing_sign.visible
-		and is_equal_approx(duty._walkers[0].node.position.x, Sweeper.CROSSING_SIDEWALK), "Duty Log Retry restores both trails, the brush, counters and pedestrians")
+		and is_equal_approx(duty._walkers[0].node.position.x, Sweeper.CROSSING_SIDEWALK), "Restart restores both trails, the brush, counters and pedestrians")
 	_check(await _drive_along(0, 8, 4, true) and duty.work_done == 8 and duty.quality == 0.0,
 		"Following the brush cue clears the first curb without empty time between pieces of litter")
 	_check(await _drive_along(1, -17, 7) and duty._paused and await _wait_until_clear() and duty._pause_entries == 0,
 		"Stopping outside the crossing with the brush up lets pedestrians finish with zero incidents")
-	_check(await _drive_along(1, 8, 4, true) and game.finished and _result(0) and hud._result_penalty.text == "Clean job",
+	_check(await _drive_along(1, 8, 4, true) and duty.completed and _result(0) and hud._duty_objective.text == "Clean job",
 		"A clean pass after the pedestrians have crossed earns the clean finish")
-	_tap(hud._result_return)
+	_key(KEY_P)
+	_tap(hud._pause_garage)
 	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,
 		"Returning to the Garage keeps Metro City selected for Free Drive")
 	await _finish()
@@ -179,7 +184,7 @@ func _drive_along(curb: int, until: float, speed: float, follow_cue := false) ->
 			_key(KEY_F)
 		if follow_cue and duty._brush_down and duty.stage != curb:
 			_key(KEY_F)
-		if game.finished:
+		if duty.completed:
 			Driver.release()
 			return true
 		var local := inverse * car.global_position
@@ -245,8 +250,8 @@ func _brush_over_litter() -> bool:
 
 func _result(incidents: int) -> bool:
 	var hud := game.hud
-	return hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "16/16 cleaned · Pause entries · %d" % incidents \
-		and hud._result_splits[1].text == "Empty brush · %.1f s" % duty.quality and game._record.has_section_key(RECORD, "quality")
+	return game.running and not game.finished and hud._duty_progress.text == \
+		"16/16 cleaned · Pause entries · %d   /   Empty brush · %.1f s" % [incidents, duty.quality]
 
 
 func _frames(count: int) -> void:

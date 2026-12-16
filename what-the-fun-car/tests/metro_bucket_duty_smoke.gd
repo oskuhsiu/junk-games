@@ -1,10 +1,11 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 2
 const BucketDuty = preload("res://scripts/metro_bucket_duty.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Driver = preload("res://tools/road_input.gd")
-const RECORD := "dispatch/metro_city/bucket_truck/" + BucketDuty.CALL[0]
 
 var game: RacingGame
 var duty: BucketDuty
@@ -30,12 +31,13 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("bucket_truck"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == BucketDuty.CALL[1], "Garage offers " + BucketDuty.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == BucketDuty.TITLE, "Garage offers " + BucketDuty.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	duty = game.duty as BucketDuty
 	city = game.track as City
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -142,18 +144,19 @@ func _run() -> void:
 	_check(_lamps(true, true) and duty.work_done == 2 and duty.quality == 1.0 and game.car.freeze and not game.finished,
 		"The second real light comes on and the shift still requires stowing")
 	_tap(hud._work_button)
-	_check(game.finished and not duty.locked and hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "Lamps lit  ·  2/2"
-		and hud._result_splits[1].text == "Height errors  ·  1" and game._record.get_value(RECORD, "quality", -1) == 1,
-		"Final stow records two restored lamps and one height error")
+	_check(game.running and not game.finished and not duty.locked and hud._duty_progress.text == "Lamps lit  ·  2/2   /   Height errors  ·  1",
+		"Final stow reports two restored lamps and one height error")
 	var finished_duty := duty
 	var old_glow := duty.site.glows[0]
-	_tap(hud._retry_button)
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as BucketDuty
 	_check(game.running and not is_instance_valid(finished_duty) and not is_instance_valid(old_glow) and _lamps(false, false)
 		and duty.stage == 0 and duty.work_done == 0 and duty.quality == 0.0 and not game.car.freeze and _navigation(0)
 		and game.car.global_position.distance_to(spawn) < 0.12 and absf(game.car.work_tip_world().y - stowed_height) < 0.1,
-		"Retry resets both City fixtures, the score, spawn, route and travel pose")
+		"Restart resets both City fixtures, the score, spawn, route and travel pose")
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
 	await _frames(2)

@@ -3,8 +3,8 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const CALL := ["metro_witness_escort_v2", "Metro Witness Escort", "Pick up the witness. Obey the lights on the way back to the station."]
-const CALL_SITES := [
+const TITLE := "Metro Witness Escort"
+const VARIANTS := [
 	[Vector2(-180.4, 416.0), Vector2.LEFT, "Old Town Alleys"],
 	[Vector2(106.3447, 431.4509), Vector2(0.962309, -0.271957), "Midtown Strip"],
 	[Vector2(-454.0, -89.4), Vector2.DOWN, "Civic Circle"],
@@ -41,7 +41,7 @@ static func spawn_transform() -> Transform3D:
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	var site: Array = CALL_SITES[maxi(shift_seed, 0) % CALL_SITES.size()]
+	var site: Array = VARIANTS[shift_seed % VARIANTS.size()]
 	var call_point: Vector2 = site[0]
 	var call_direction: Vector2 = site[1]
 	var call_basis := Basis.looking_at(Vector3(call_direction.x, 0.0, call_direction.y))

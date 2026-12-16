@@ -5,7 +5,7 @@ extends Node3D
 const SCENERY = preload("res://scripts/dispatch_scenery.gd")
 
 var stage := 0
-var shift_seed := -1
+var shift_seed: int
 var completed := false
 var work_done := 0
 var work_text := ""

@@ -3,8 +3,8 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Yard = preload("res://scripts/haul_yard.gd")
-const CALL := ["metro_exhibition_deliveries_v2", "Exhibition Deliveries", "Load once at Harborfront. Deliver fragile artifacts, display stands and packing material in any order. Avoid impacts."]
-const SITES := [
+const TITLE := "Exhibition Deliveries"
+const VARIANTS := [
 	{"edge": "mid_e__harbor_gate", "distance": 44.0, "side": 1.0, "district": "Harborfront", "name": "Harbor Freight Yard", "cargo": "Exhibition cargo"},
 	{"edge": "arts_hub__liberty_e", "distance": 52.0, "side": -1.0, "district": "Arts District", "name": "Gallery Receiving", "cargo": "Fragile artifacts"},
 	{"edge": "fin_w_n__core_w_n", "distance": 42.0, "side": -1.0, "district": "Financial Core", "name": "Exhibition Service Dock", "cargo": "Display stands"},
@@ -33,7 +33,7 @@ var _cargo_space := Node3D.new()
 
 
 static func spawn_transform() -> Transform3D:
-	return _bay_pose(SITES[0]).translated_local(Vector3(0.0, 0.64, 6.5))
+	return _bay_pose(VARIANTS[0]).translated_local(Vector3(0.0, 0.64, 6.5))
 
 
 static func _bay_pose(site: Dictionary) -> Transform3D:
@@ -47,16 +47,14 @@ static func _bay_pose(site: Dictionary) -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	add_child(_cargo_space)
-	_sites.assign(SITES)
-	if shift_seed >= 0:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = shift_seed
-		var available := _sites.duplicate()
-		var pickup: Dictionary = available.pop_at(shift_seed % available.size()).duplicate()
-		pickup.cargo = SITES[0].cargo
-		_sites.assign([pickup])
-		for stop in rng.randi_range(1, available.size()):
-			_sites.append(available.pop_at(rng.randi_range(0, available.size() - 1)))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = shift_seed
+	var available := VARIANTS.duplicate()
+	var pickup: Dictionary = available.pop_at(shift_seed % available.size()).duplicate()
+	pickup.cargo = VARIANTS[0].cargo
+	_sites.append(pickup)
+	for stop in rng.randi_range(1, available.size()):
+		_sites.append(available.pop_at(rng.randi_range(0, available.size() - 1)))
 	for index in _sites.size():
 		var bay := make_bay_at(_bay_pose(_sites[index]), "", BAY_SIZE)
 		_bays.append(bay)

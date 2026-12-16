@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 3
 const Driver = preload("res://tools/road_input.gd")
 const City = preload("res://scripts/metro_city.gd")
 const Tow = preload("res://scripts/metro_tow_duty.gd")
@@ -28,12 +30,13 @@ func _run() -> void:
 	var hud := game.hud
 	for index in RacingGame.VEHICLE_IDS.find("flatbed_tow"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Tow.CALL[1], "Garage offers " + Tow.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Tow.TITLE, "Garage offers " + Tow.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Tow
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -57,6 +60,7 @@ func _run() -> void:
 	_tap(hud._work_button)
 	_check(game.car.grounded and duty._phase.is_empty() and duty.stage == 0,
 		"Winch rejects a correctly facing truck parked beyond cable reach")
+	game._shift_random.seed = SHIFT_SEED
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Tow
@@ -108,18 +112,18 @@ func _run() -> void:
 	_check(duty._phase == "unload tow" and not game.finished and duty.work_done == 0, "An aligned truck facing the street can also start unloading")
 	await _frames(115)
 	var drop := Vector2(coupe.global_position.x, coupe.global_position.z)
-	_check(game.finished and duty.completed and duty._load == 0 and duty.work_done == 1 and duty._items[0] == coupe
+	_check(game.running and not game.finished and duty.completed and duty._load == 0 and duty.work_done == 1 and duty._items[0] == coupe
 		and Tow.UNLOAD_BAY.has_point(drop) and coupe.global_position.distance_to(game.car.global_position) > 4.0
 		and game.car.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_AUTO, "Duty completes with the same coupe on the floor in the marked bay")
-	_check(hud._overlay_kind == "result" and hud._result_title.text == "DUTY LOG" and hud._result_heading.text == Tow.CALL[1].to_upper()
-		and game._record.has_section("dispatch/metro_city/flatbed_tow/metro_roadside_recovery_v1"), "City duty has its own ordinary Duty Log and record")
 	var completed_duty := duty
-	_tap(hud._retry_button)
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Tow
 	_check(game.running and not is_instance_valid(completed_duty) and duty.stage == 0 and duty._load == 0 and duty.quality == 0.0
 		and duty._items[0].global_transform == roadside and duty._bays.size() == 2 and _point().distance_to(spawn) < 0.1
-		and game.lap_time < 1.0 and game.car.damage == 0.0 and _navigation_matches("Disabled coupe", pickup), "Retry resets coupe, bay, truck, clock and guidance")
+		and game.lap_time < 1.0 and game.car.damage == 0.0 and _navigation_matches("Disabled coupe", pickup), "Restart resets coupe, bay, truck, clock and guidance")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
 	_check(game.free_drive and not game.running and hud._overlay_kind == "start" and hud.selected_free_drive_map == DrivingHud.Destination.METRO_CITY,

@@ -1,10 +1,11 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 3
 const City = preload("res://scripts/metro_city.gd")
 const Ambulance = preload("res://scripts/metro_ambulance_duty.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Driver = preload("res://tools/road_input.gd")
-const RECORD := "dispatch/metro_city/ambulance/" + Ambulance.CALL[0]
 const PULL_IN := [Vector2(-322, 157.6), Vector2(-316, 158.2), Vector2(-311, 161.0), Vector2(-306, 166.2), Vector2(-303.4, 168.8)]
 const PULL_OUT := [Vector2(-294, 169.0), Vector2(-291, 168.3), Vector2(-286, 163.0), Vector2(-281, 158.3), Vector2(-270, 157.6)]
 const SHORT_ROUTE := [
@@ -45,12 +46,13 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("ambulance"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Ambulance.CALL[1], "Garage offers " + Ambulance.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Ambulance.TITLE, "Garage offers " + Ambulance.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	city = game.track as City
 	duty = game.duty as Ambulance
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -85,6 +87,7 @@ func _run() -> void:
 	_check(hud._duty_detail.text == "Ready to pick up", "The ambulance can take the patient near the back edge of the bay")
 	_tap(hud._work_button)
 	_check(duty.locked and duty.stage == Ambulance.Phase.PICKUP, "The edge position starts the stretcher transfer")
+	game._shift_random.seed = SHIFT_SEED
 	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Ambulance
@@ -109,8 +112,8 @@ func _run() -> void:
 		return
 	var short_distance := game.distance_driven - carried_from
 	var rough_time := game.lap_time
-	_check(_edges.has("old_alley_w__old_alley_e") and _edges.has("old_shortcut_s__old_offset_e") and _record_matches(3, rough_time), "The short run covers Market Passage and Crooked Street, and saves both result metrics")
-	if not await _retry() or not await _pick_up():
+	_check(_edges.has("old_alley_w__old_alley_e") and _edges.has("old_shortcut_s__old_offset_e"), "The short run covers Market Passage and Crooked Street")
+	if not await _restart() or not await _pick_up():
 		await _finish()
 		return
 	carried_from = game.distance_driven
@@ -120,14 +123,14 @@ func _run() -> void:
 	var wide_distance := game.distance_driven - carried_from
 	var wide_time := game.lap_time
 	_check(_edges.has("old_north__old_shortcut_n") and _edges.has("old_lane_t__old_south_e") and not _edges.has("old_alley_w__old_alley_e")
-		and wide_distance > short_distance + 70.0 and _record_matches(0, wide_time) and wide_time > rough_time,
-		"Wide route is longer (%.1f m vs %.1f m) and the slower smooth run wins (%.2f s vs %.2f s)" % [wide_distance, short_distance, wide_time, rough_time])
-	if not await _retry() or not await _pick_up() or not await _deliver(SHORT_ROUTE, 0):
+		and wide_distance > short_distance + 70.0 and wide_time > rough_time,
+		"Wide route is longer (%.1f m vs %.1f m) and the smooth wide route takes longer (%.2f s vs %.2f s)" % [wide_distance, short_distance, wide_time, rough_time])
+	if not await _restart() or not await _pick_up() or not await _deliver(SHORT_ROUTE, 0):
 		await _finish()
 		return
-	_check(game.lap_time < wide_time and _record_matches(0, game.lap_time), "A smooth shortcut wins the equal-quality time comparison")
+	_check(game.lap_time < wide_time, "The smooth shortcut takes less time")
 	print("Metro ambulance routes: rough short %.1f m in %.2f s, calm wide %.1f m in %.2f s, calm short in %.2f s" % [short_distance, rough_time, wide_distance, wide_time, game.lap_time])
-	if not await _retry():
+	if not await _restart():
 		await _finish()
 		return
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
@@ -195,15 +198,14 @@ func _deliver(route: Array, rough_events: int, check_moving := false) -> bool:
 	if not _check(duty.stage == Ambulance.Phase.TRANSFER and duty.locked and game.car.freeze and not game.finished
 		and patient.visible and rolling.distance_to(departing) > 0.5 and patient.global_position.is_equal_approx(rolling)
 		and game.hud._duty_detail.text == "Handing off the patient",
-		"Work rolls the original stretcher toward the hospital before the Duty Log. A second press has no effect"):
+		"Work rolls the original stretcher toward the hospital before handoff. A second press has no effect"):
 		return false
 	await _finish_patient_transfer()
 	var hud := game.hud
-	return _check(game.finished and duty.completed and patient.visible and patient.global_position.is_equal_approx(duty._world._handoff.global_position)
+	return _check(game.running and not game.finished and duty.completed and patient.visible and patient.global_position.is_equal_approx(duty._world._handoff.global_position)
 		and duty.work_done == 1
-		and duty.quality == rough_events and hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "Patient delivered"
-		and hud._result_splits[1].text == "Rough events  ·  %d" % rough_events and hud._result_time.text == hud.format_time(game.lap_time),
-		"A stopped handoff opens Duty Log with %d rough events and elapsed time" % rough_events)
+		and duty.quality == rough_events and hud._duty_progress.text == "Patient delivered   /   Rough events  ·  %d" % rough_events,
+		"Handoff shows %d rough events without stopping the shift" % rough_events)
 
 
 func _finish_patient_transfer() -> void:
@@ -214,20 +216,15 @@ func _finish_patient_transfer() -> void:
 		await process_frame
 
 
-func _retry() -> bool:
+func _restart() -> bool:
 	var old_duty := duty
-	_tap(game.hud._retry_button)
+	_check(await Shift.next_order(game), "A different patient pickup follows the handoff")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Ambulance
 	return _check(not is_instance_valid(old_duty) and _pickup_ready() and game.lap_time < 1.0 and _point().distance_to(_flatten(Ambulance.START)) < 0.1,
-		"Retry restores the patient, starting road, clock, score and route choices")
-
-
-func _record_matches(rough: int, elapsed: float) -> bool:
-	var saved := ConfigFile.new()
-	return saved.load(game.record_path) == OK and saved.get_value(RECORD, "quality", -1) == rough \
-		and is_equal_approx(saved.get_value(RECORD, "elapsed_seconds", -1.0), elapsed) \
-		and game.hud._result_best.text.begins_with("NEW BEST")
+		"Restart restores the patient, starting road, clock, score and route choices")
 
 
 func _navigation_matches(caption: String, target: Vector3) -> bool:

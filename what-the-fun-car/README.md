@@ -113,7 +113,8 @@ From **Rally Pickup**, tap the left arrow on **Car** three times to select **Off
 - **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. **Panorama** at Metro Plaza opens Photo Mode.
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Follow the road arrows into the yellow bay on your right and stop facing the direction of travel. Passengers get off before the waiting queue boards. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
-  - For a continuous shift, choose a vehicle marked **Metro Duty** in the Garage and enter Metro City with **Drive** or **Change Map**. Dispatch rotates through four variations of each assignment. After a short wait, the next order arrives while you stay in the same vehicle and city. Finish without penalties to build a **Clean** streak. A penalty resets the streak at handover. Restarting or leaving the shift clears it.
+  - Choose a vehicle marked **Metro Duty** and tap its job title in the Garage, or enter Metro City with **Drive** or **Change Map**. Both start a continuous shift with a random first order.
+  - **Parade Tank** starts in free drive with no assignment. Tap **Fire** or press **F** to damage breakable scenery around the city. Restart to restore the city.
   - Cars without a job start without a destination. **Route Assist** shows road arrows, a minimap path and turn prompts when you select one. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle. Cycle past the final landmark to clear it.
   - At 30% damage or more, choose **Repair GPS** or press **J** for directions to a reachable shop. Dispatch keeps your next stop on file until you finish the repair or cancel the detour. You can also drive directly to Midtown Repair or West End Repair with lighter damage. Stop with the whole vehicle in the marked bay and choose **Repair** or press **F**. Press it again to cancel a repair in progress.
   - At 70% damage or more, choose **Call Crane** or press **K** to have your vehicle carried to a repair bay. The crane can pick up a vehicle with a disabled engine. Choose **Repair** after unloading to continue the same drive.
@@ -144,19 +145,17 @@ For a tight turn, slow to about 10 km/h and apply full steering. The pickup foll
 
 ### Metro City assignments
 
-Select a vehicle marked **Metro Duty** and tap the job title below the car selector to start a single assignment. Use the work button above **GO** or press **F**. The Duty Log ranks completed jobs by penalties and then time. **Retry** repeats the assignment and **Garage** returns to vehicle selection.
+Use the work button above **GO** or press **F**. After handover, your results stay on the HUD for 3–6 seconds while you can keep driving. Dispatch picks a new order in the same city and vehicle, cycling through each variation in random order before repeating one. Finish without penalties to build a **Clean** streak. A penalty resets it. Restart the shift or return to the Garage to clear the count.
 
 With **Patrol Car** selected, choose **Metro Witness Escort**. Stop in the marked response bay and choose **Deploy Officers**. Once the witness is aboard, follow the traffic lights on the way to the police station. The HUD counts down to green and shows how long it lasts. Crossing the stop line on red adds one penalty. Park at the station and choose **Hand Off Witness**.
 
-With **Flatbed Tow** selected, choose **Metro Roadside Tow**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist through Midtown Repair's entrance to the unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
+With **Flatbed Tow** selected, choose **Metro Roadside Tow**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist to the assigned repair shop’s unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
 
 With **Excavator** selected, choose **Midtown Drain Work**. Park facing the arrows and choose **Dig**. Hold **GO** to swing right at A or **Brake** to swing left at B. The bucket holds over the yellow hopper. Choose **Tip** to empty it. If you spill, dig again at the same spot. Finish with **Stow** and **Hand Over**.
 
-With **Parade Tank** selected, choose **North Ring Range** in the Garage. Aim at the two marked empty practice buildings and use **Fire** or press **F**. Land two hits on each building, then park in the marked bay and use **Hand Over**.
-
 With **Fire Engine** selected, choose **Alley Fires**. Face the arrows in either bay, release the pedals and start the pump. At A the hose aims at the crates. At B tap **Brake** for the left cart and **GO** for the right, in either order. The stream holds its aim and pauses between carts. Shut off the pump to reposition if you miss. Refill at Passage Refill if needed, then hand over at the last bay.
 
-With **Ambulance** selected, choose **Old Town Transfer** in the Garage. Pull up in the marked area beside the patient tent and use **Pick Up**. Drive after the stretcher is aboard. Take the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop in the marked area at Metro Hospital and use **Hand Off** to roll the stretcher to the clinic. The Duty Log ranks smoother rides first and uses time to break ties.
+With **Ambulance** selected, choose **Patient Transfer** in the Garage. Pull up in the marked area beside the patient tent and use **Pick Up**. Drive after the stretcher is aboard. For the Old Town pickup, choose the short route through Market Passage or the wider route via Arts Diagonal and Foundry Street. Stop in the marked area at Metro Hospital and use **Hand Off** to roll the stretcher to the clinic.
 
 With **Street Sweeper** selected, choose **Market Cleanup**. When the right brush lines up with the curb strip, lower it with **F**. Follow the strip and raise the brush between curbs. Running it off the strip adds empty brush time. Raise it and wait at **Pause Work** while pedestrians cross. Return for any litter left behind.
 
@@ -166,12 +165,12 @@ With **Bucket Truck** selected, choose **Evening Light Repair**. Park in each ma
 
 With **Forklift** selected, choose **Harbor Pallet Storage** in the Garage. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
 
-With **Mobile Crane** selected, choose **Crane Rescue** or **Equipment Lift**. In Metro City Free Drive the crane starts with a rescue, then alternates between the two jobs.
+With **Mobile Crane** selected, choose **Crane Rescue** or **Equipment Lift** to keep receiving that type of job. Entering Metro City through **Drive** or **Change Map** starts with a rescue and alternates between the two jobs.
 
-- **Crane Rescue** starts ahead of a disabled coupe. Reverse into the marked area, stop with the coupe behind the crane and choose **Lift Car**. Follow the repair route. Park far enough inside the marked bay for both vehicles to fit and choose **Unload**.
-- **Equipment Lift** starts at Central Terminal. Stop in the marked bay facing the arrows and deploy the supports. Hold the indicated pedal to swing. The arm adjusts its reach and stops on the target. Lift the old unit, lower it onto the recycling pad, then put the replacement on the base. Stow the supports to finish.
+- **Crane Rescue** directs you to a disabled coupe. Stop in the marked area with the coupe behind the crane and choose **Lift Car**. Follow the repair route. Park far enough inside the marked bay for both vehicles to fit and choose **Unload**.
+- **Equipment Lift** starts at Central Terminal. Stop in the marked bay facing the arrows and deploy the supports. Hold the indicated pedal to swing. The arm adjusts its reach and stops on the target. Follow the markers to recycle the old unit, install the replacement or do both. Stow the supports to finish.
 
-With **Box Truck** selected, choose **Exhibition Deliveries**. Choose **Load Cargo** at Harbor Freight Yard. Deliver the artifacts to the Arts District, the display stands to Financial Core and the packing material to Transit Quarter in any order. Tap **Next Stop** or press **L** to change the route. At any pending dock, stop beside the platform and choose **Deliver Cargo**. Each delivery lightens the truck. The Duty Log records cargo damage from impacts.
+With **Box Truck** selected, choose **Exhibition Deliveries**. Choose **Load Cargo** at the assigned freight yard. Deliver the one to three crates to the marked docks in any order. Tap **Next Stop** or press **L** to change the route. At any pending dock, stop beside the platform and choose **Deliver Cargo**. Each delivery lightens the truck. The HUD tracks cargo damage from impacts.
 
 | Action | iPad | Desktop |
 | --- | --- | --- |
@@ -283,7 +282,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recove
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_free_drive_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_fire_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_ambulance_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_sweeper_duty_smoke.gd

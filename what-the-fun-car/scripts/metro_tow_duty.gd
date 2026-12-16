@@ -2,11 +2,11 @@ extends "res://scripts/haul_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
-const CALL := ["metro_roadside_recovery_v1", "Metro Roadside Tow", "Winch the coupe and unload at Midtown Repair."]
+const TITLE := "Metro Roadside Tow"
 const PICKUP := Vector3(-66.0, 0.0, 390.0)
 const STATION := Layout.REPAIR_STATIONS[0]
 const UNLOAD_BAY := Rect2(STATION.entrance + Layout.REPAIR_BAY.position, Layout.REPAIR_BAY.size)
-const SHIFT_RECOVERIES := [
+const VARIANTS := [
 	[Vector2(PICKUP.x, PICKUP.z), Vector2.DOWN, 0],
 	[Vector2(275.6634, 145.9134), Vector2(-0.695673, -0.718358), 0],
 	[Vector2(-765.6, -239.0), Vector2.LEFT, 1],
@@ -22,8 +22,8 @@ var _tow_car: ArcadeCar
 var _unloaded_com := Vector3.ZERO
 var _unloaded_mode := RigidBody3D.CENTER_OF_MASS_MODE_AUTO
 var _roadside_collision: StaticBody3D
-var _pickup_pose := Transform3D(Basis(Vector3.UP, PI), PICKUP)
-var _station := STATION
+var _pickup_pose: Transform3D
+var _station: Dictionary
 var _unload_bay := UNLOAD_BAY
 
 
@@ -32,13 +32,12 @@ static func spawn_transform() -> Transform3D:
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
-	if shift_seed >= 0:
-		var location: Array = SHIFT_RECOVERIES[shift_seed % SHIFT_RECOVERIES.size()]
-		var point: Vector2 = location[0]
-		var direction: Vector2 = location[1]
-		_pickup_pose = Transform3D(Basis.looking_at(Vector3(direction.x, 0.0, direction.y)), Vector3(point.x, 0.0, point.y))
-		_station = Layout.REPAIR_STATIONS[location[2]]
-		_unload_bay.position = _station.entrance + Layout.REPAIR_BAY.position
+	var location: Array = VARIANTS[shift_seed % VARIANTS.size()]
+	var point: Vector2 = location[0]
+	var direction: Vector2 = location[1]
+	_pickup_pose = Transform3D(Basis.looking_at(Vector3(direction.x, 0.0, direction.y)), Vector3(point.x, 0.0, point.y))
+	_station = Layout.REPAIR_STATIONS[location[2]]
+	_unload_bay.position = _station.entrance + Layout.REPAIR_BAY.position
 	super.setup(vehicle_id, track)
 	_setup_flatbed()
 	var coupe := BAY_PARTS.comet(Yard.RED)
@@ -175,7 +174,7 @@ func _show_tow_order() -> void:
 		_bays[0].get_node("BaySign").hide()
 		_bays[0].get_node("WorkDirection").hide()
 		_bays[1].show()
-		set_target(_bays[1], "Unload at Midtown Repair" if shift_seed < 0 else "Unload the coupe", "UNLOAD")
+		set_target(_bays[1], "Unload the coupe", "UNLOAD")
 		city.set_activity_destination(_unload_bay.get_center(), _station.name, LINE_COLOR)
 
 

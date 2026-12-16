@@ -2,7 +2,8 @@ extends "res://scripts/fleet_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
 const Equipment = preload("res://scripts/works_scenery.gd")
-const CALL := ["metro_harbor_storage_v1", "Harbor Pallet Storage", "Take pallet A to Rack A Low and B to Rack B High. Back the forks out after each drop."]
+const TITLE := "Harbor Pallet Storage"
+const VARIANTS := [[0, 0], [0, 1], [1, 0], [1, 1]]
 const APRON := Rect2(246.0, 241.0, 36.0, 23.0)
 const APRON_HEIGHT := 0.10
 const FACING := Basis(Vector3.UP, -PI * 0.5)
@@ -42,7 +43,7 @@ var _handover: Node3D
 var _fork_stop: Node3D
 var _signs: Dictionary[Label3D, String] = {}
 var _pallet_order: Array[int] = [0, 1]
-var _rack_levels: Array[int] = [0, 1]
+var _rack_levels: Array[int] = []
 var _pallet_index: int:
 	get:
 		return _pallet_order[stage]
@@ -54,11 +55,9 @@ static func spawn_transform() -> Transform3D:
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	if shift_seed >= 0:
-		if (shift_seed & 1) == 1:
-			_pallet_order.reverse()
-		_rack_levels[0] = (shift_seed >> 1) & 1
-		_rack_levels[1] = (shift_seed >> 2) & 1
+	if shift_seed & 4:
+		_pallet_order.reverse()
+	_rack_levels.assign(VARIANTS[shift_seed % VARIANTS.size()])
 	var equipment := Equipment.new()
 	add_child(equipment)
 	var center := APRON.get_center()

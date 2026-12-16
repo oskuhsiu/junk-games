@@ -3,7 +3,7 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Tow = preload("res://scripts/metro_tow_duty.gd")
 const Yard = preload("res://scripts/haul_yard.gd")
-const CALL := ["metro_crane_rescue_v1", "Crane Rescue", "Lift the disabled coupe and tow it to a repair bay."]
+const VARIANTS := Tow.VARIANTS
 const CARRY_POSE := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.28, 5.4))
 const LIFT_EYE := Vector3.UP * 1.48
 const TRANSFER_SECONDS := 2.7
@@ -27,7 +27,7 @@ static func spawn_transform() -> Transform3D:
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	var location: Array = Tow.SHIFT_RECOVERIES[maxi(shift_seed, 0) % Tow.SHIFT_RECOVERIES.size()]
+	var location: Array = VARIANTS[shift_seed % VARIANTS.size()]
 	var point: Vector2 = location[0]
 	var direction: Vector2 = location[1]
 	var facing := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
@@ -58,7 +58,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	collider.shape = shape
 	collider.position = Tow.COUPE_CENTER
 	_roadside.add_child(collider)
-	set_target(_pickup, "Back up to the disabled coupe" if shift_seed < 0 else "Park ahead of the disabled coupe", "LIFT CAR")
+	set_target(_pickup, "Park ahead of the disabled coupe", "LIFT CAR")
 	(track as City).set_activity_destination(point, "Disabled coupe", LINE_COLOR)
 
 

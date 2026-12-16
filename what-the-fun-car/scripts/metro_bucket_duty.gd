@@ -2,9 +2,9 @@ extends "res://scripts/fleet_duty.gd"
 
 const Worksite = preload("res://scripts/civic_worksite.gd")
 const City = preload("res://scripts/metro_city.gd")
-const CALL := ["metro_lamp_repair_v1", "Evening Light Repair", "Repair the Old Town and Transit Quarter lamps. Match each height and stow before driving."]
+const TITLE := "Evening Light Repair"
 const LAMP_NAMES := ["Old Town Corner", "Transit Crosswalk"]
-const LAMP_ASSIGNMENTS := [[0], [1], [0, 1], [1, 0]]
+const VARIANTS := [[0], [1], [0, 1], [1, 0]]
 const BAY_SIZE := Vector2(4.8, 10.4)
 const PARK_SPEED := 1.0 / 3.6
 const PARKING_HINT_RADIUS := 8.0
@@ -19,7 +19,7 @@ var _boom := 0.0
 var _boom_moving := false
 var _held_direction := 0.0
 var _repair_done := false
-var _lamp_order: Array = [0, 1]
+var _lamp_order: Array
 
 
 static func spawn_transform() -> Transform3D:
@@ -33,8 +33,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		tree_exiting.connect(camera.set_environment.bind(camera.environment), CONNECT_ONE_SHOT)
 		camera.environment = site.evening_environment(get_world_3d().environment)
 	var city := _track as City
-	if shift_seed >= 0:
-		_lamp_order = LAMP_ASSIGNMENTS[shift_seed % LAMP_ASSIGNMENTS.size()]
+	_lamp_order = VARIANTS[shift_seed % VARIANTS.size()]
 	for index: int in _lamp_order:
 		var bay := make_bay_at(BAY_POSES[index], AppLocale.t(LAMP_NAMES[index]), BAY_SIZE)
 		City.Guidance.add_work_direction(bay, [3.5], LINE_COLOR)

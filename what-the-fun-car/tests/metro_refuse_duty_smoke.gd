@@ -1,10 +1,11 @@
 extends SceneTree
 
+const Shift = preload("res://tests/metro_shift_check.gd")
+const SHIFT_SEED := 3
 const City = preload("res://scripts/metro_city.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Refuse = preload("res://scripts/metro_refuse_duty.gd")
 const Driver = preload("res://tools/road_input.gd")
-const RECORD := "dispatch/metro_city/refuse_truck/" + Refuse.CALL[0]
 
 var game: RacingGame
 var duty: Refuse
@@ -30,12 +31,13 @@ func _run() -> void:
 	hud.preferences_applied.emit(preferences)
 	for index in RacingGame.VEHICLE_IDS.find("refuse_truck"):
 		_tap(hud._vehicle)
-	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Refuse.CALL[1], "Garage offers " + Refuse.CALL[1])
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._metro_duty_button.text == Refuse.TITLE, "Garage offers " + Refuse.TITLE)
+	game._shift_random.seed = SHIFT_SEED
 	_tap(hud._metro_duty_button)
 	duty = game.duty as Refuse
 	city = game.track as City
-	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed == -1,
-		"Tapping the job starts a single Metro City assignment"):
+	if not _check(game.running and not game.free_drive and city != null and duty != null and duty.shift_seed >= 0,
+		"Tapping the job starts a generated Metro City shift"):
 		await _finish()
 		return
 	await _frames(25)
@@ -124,19 +126,21 @@ func _check_shift() -> void:
 		return
 	_tap(hud._work_button)
 	await _frames(83)
-	_check(game.finished and not game.running and duty.completed and duty._load == 0 and duty._waste[2].visible
-		and hud._result_title.text == "DUTY LOG" and hud._result_splits[0].text == "3/3 delivered" and hud._result_splits[1].text == "1 full-load attempt"
-		and game._record.get_value(RECORD, "quality", -1) == 1, "Only the final unload opens Duty Log with three delivered and one full-load attempt")
-	_tap(hud._retry_button)
+	_check(game.running and not game.finished and duty.completed and duty._load == 0 and duty._waste[2].visible
+		and hud._duty_progress.text == "3/3 delivered   /   1 full-load attempt",
+		"Only the final unload reports three deliveries and one full-load attempt")
+	_check(await Shift.next_order(game), "A different order arrives automatically in the same vehicle and city")
+	game._shift_random.seed = SHIFT_SEED
+	_press(KEY_R)
 	await _frames(25)
 	duty = game.duty as Refuse
 	city = game.track as City
 	_check(game.running and not game.finished and duty.stage == 0 and duty.quality == 0 and duty._collected.is_empty() and not duty.locked
 		and _has_progress(0, 0) and _navigation(0, [0, 1, 2, 3]) and _point().distance_to(_xz(Refuse.spawn_transform().origin)) < 0.15,
-		"Duty Log Retry resets the truck, counters, route and spawn")
+		"Restart resets the truck, counters, route and spawn")
 	for index in Refuse.TRANSFER:
 		_check(duty._items[index].visible and duty._items[index].position.is_equal_approx(Vector3(1.5, 0, 2.9)) and not duty._waste[index].visible,
-			"Retry restores bin %d and clears the transfer hopper" % [index + 1])
+			"Restart restores bin %d and clears the transfer hopper" % [index + 1])
 
 	_tap(hud._metro_mode_button)
 	_check(_navigation(1, [0, 1, 2, 3]) and _has_progress(0, 0) and duty.stage == 0,
@@ -173,8 +177,8 @@ func _check_shift() -> void:
 		await _park_at(index)
 		_press(KEY_F)
 		await _frames(110)
-	_check(game.finished and duty._collected == [2, 1, 0] and duty.work_done == 3 and not duty.can_cycle_stop()
-		and game._record.get_value(RECORD, "quality", -1) == 0, "A clean reverse-order route completes after final transfer and beats the earlier record")
+	_check(game.running and duty.completed and duty._collected == [2, 1, 0] and duty.work_done == 3 and not duty.can_cycle_stop()
+		and game._clean_streak == 1, "A clean reverse-order route completes after final transfer and starts a clean streak")
 
 
 func _park_at(index: int) -> void:

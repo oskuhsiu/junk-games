@@ -382,7 +382,6 @@ var _rail_region: Label
 var _rail_station_buttons: Array[Button] = []
 var _rail_station_back: Button
 var _drive_button: Button
-var _result_return: Button
 var _free_drive_button: Button
 var selected_free_drive_map := Destination.PORT_ALDER
 var _destination_buttons: Array[Button] = []
@@ -953,12 +952,7 @@ func _build_overlay() -> void:
 	for index in range(3):
 		_result_splits.append(_label(result, "", Rect2(37, 454 + index * 33, 400, 30), 22, INK))
 	_retry_button = _button(result, "RETRY", Rect2(35, 602, 402, 58), CORAL, CREAM, 35, restart_requested.emit)
-	_result_return = _button(result, "GARAGE", Rect2(35, 672, 402, 42), TEAL, INK, 25, func() -> void:
-		if _free_drive:
-			free_drive_requested.emit()
-		else:
-			selection_requested.emit()
-	)
+	_button(result, "EXPLORE MAP", Rect2(35, 672, 402, 42), TEAL, INK, 25, free_drive_requested.emit)
 
 	_build_preferences()
 func _build_paint_pack_picker() -> void:
@@ -1693,9 +1687,7 @@ func set_selection(vehicle: String, job_title: String, crane: bool, explore: boo
 	_set_text(_work_button, "")
 	_set_text(_duty_clock, "ELAPSED  0:00.00")
 	_map.has_stamp = false
-	_result_title.add_theme_font_size_override("font_size", 97)
 	_set_text(_result_title, "FINISH")
-	_set_text(_result_return, "GARAGE")
 	_set_text(_vehicle, vehicle)
 	_vehicle.accessibility_name = _vehicle_caption.text + " " + _vehicle.text
 	_set_text(_vehicle_flight_button, vehicle.to_upper())
@@ -1704,7 +1696,7 @@ func set_selection(vehicle: String, job_title: String, crane: bool, explore: boo
 	_metro_duty_button.custom_minimum_size.x = 196 if crane else 402
 	_metro_duty_button.size.x = _metro_duty_button.custom_minimum_size.x
 	_crane_tow_button.visible = crane
-	_set_text(_metro_duty_button, "Equipment Lift" if crane else job_title)
+	_set_text(_metro_duty_button, job_title)
 	_layout_start_title()
 	var at_airfield := aircraft and selected_free_drive_map == Destination.PORT_ALDER
 	_set_text(_map_detail, "Taxi the runway or follow the marked taxiway into town." if at_airfield else FREE_DRIVE_MAP_DETAILS[selected_free_drive_map])
@@ -1739,7 +1731,6 @@ func _add_destination_challenge(page: Control, destination: Destination, title: 
 func set_destination_trial(title: String) -> void:
 	set_duty_hud()
 	_result_heading.text = title.to_upper()
-	_result_return.text = "EXPLORE MAP"
 
 
 func set_destination_progress(objective: String, detail: String, gates: String, best: float, target: Vector3, forward: Vector3) -> void:
@@ -1857,17 +1848,6 @@ func set_duty_progress(objective: String, detail: String, work_label: String, qu
 func set_clean_streak(streak: int) -> void:
 	_set_text(_clean_streak, "CLEAN ×%d" % streak if streak > 0 else "")
 
-
-func set_duty_result(title: String, elapsed: float, work_label: String, quality_label: String, best_summary: String, new_best: bool, clean: bool) -> void:
-	_set_text(_result_heading, title.to_upper())
-	_result_title.add_theme_font_size_override("font_size", 76 if AppLocale.is_zh() else 97)
-	_set_text(_result_title, "DUTY LOG")
-	_result_time.text = format_time(elapsed)
-	_set_text(_result_penalty, "Clean job" if clean else "")
-	_set_text(_result_best, ("NEW BEST   " if new_best else "") + best_summary)
-	_set_text(_result_splits[0], work_label)
-	_set_text(_result_splits[1], quality_label)
-	_set_text(_result_splits[2], "")
 
 func set_responder_controls(available: bool, siren_on: bool, volume: float, muted: bool) -> void:
 	if _responder_available != available:
