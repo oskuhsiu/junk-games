@@ -18,10 +18,7 @@ var course: Course
 var airfield: Airfield
 var runner := Runner.new()
 var hud := Hud.new()
-var state: StringName = &"menu":
-	set(value):
-		state = value
-		process_mode = Node.PROCESS_MODE_PAUSABLE if state == &"run" else Node.PROCESS_MODE_ALWAYS
+var state: StringName = &"menu"
 var route: StringName = &"sky"
 var checkpoint := 0
 var save_path := "user://airmail.cfg"
@@ -37,6 +34,7 @@ var _slipstream := AudioStreamPlayer.new()
 var _heat_roar := AudioStreamPlayer.new()
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_physics_priority = -2
 	runner.name = "Runner"
 	add_child(runner)
@@ -143,7 +141,7 @@ func _resume() -> void:
 		_play_fall_layers()
 
 func _pause() -> void:
-	if state != &"run" or get_tree().paused:
+	if state != &"run":
 		return
 	state = &"pause"
 	runner.active = false
@@ -298,9 +296,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PAUSED and state == &"run":
-		runner.clear_input()
-		hud.clear_touches()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_pause()
 
