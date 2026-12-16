@@ -173,8 +173,6 @@ func _physics_process(delta: float) -> void:
 			viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PAUSED:
-		_clear_input()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_pause_on_system_interruption()
 
@@ -517,7 +515,12 @@ func _pause() -> void:
 	return_state = state
 	_transition("pause")
 
-func _clear_input() -> void:
+func _transition(next: String) -> void:
+	if next == "lobby" and state not in ["settings", "talents"]:
+		level_page = floori(float(level - 1) / LEVELS_PER_PAGE)
+	state = next
+	ui_revision += 1
+	focused_action = ""
 	wait_for_aim_release = state == "battle" and Input.get_vector("ui_left", "ui_right", "ui_down", "ui_up") != Vector2.ZERO
 	captured.clear()
 	fire_tap = false
@@ -530,14 +533,6 @@ func _clear_input() -> void:
 	recenter = false
 	queued_aim = Vector2.ZERO
 	motion_ready = false
-
-func _transition(next: String) -> void:
-	if next == "lobby" and state not in ["settings", "talents"]:
-		level_page = floori(float(level - 1) / LEVELS_PER_PAGE)
-	state = next
-	ui_revision += 1
-	focused_action = ""
-	_clear_input()
 	if state == "lobby":
 		_reset_fever_state()
 		arena.reset()
