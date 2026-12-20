@@ -54,7 +54,7 @@ func _run() -> void:
 	game.record_path = record_path
 	root.add_child(game)
 	await process_frame
-	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_aircraft]:
+	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_zhushan, _verify_aircraft]:
 		if await scenario.call() != true:
 			_check(false, "Scenario did not complete: " + scenario.get_method())
 			break
@@ -79,7 +79,7 @@ func _verify_picker_and_port() -> bool:
 		return false
 	_check(game.free_drive and game.track == original_track, "Opening the picker leaves the current map loaded")
 	var choices: Array[Button] = []
-	for node_name: String in ["PortAlder", "CopperBasin", "PinePass", "SunlitRoom", "MetroCity", "AlderValeRailway", "Garage"]:
+	for node_name: String in ["PortAlder", "CopperBasin", "PinePass", "SunlitRoom", "MetroCity", "AlderValeRailway", "ZhushanStreets", "Garage"]:
 		var choice := picker.get_node_or_null(NodePath(node_name)) as Button
 		if not _check(choice != null and choice.is_visible_in_tree() and not choice.disabled and choice.focus_mode != Control.FOCUS_NONE, "Picker exposes %s as an enabled, keyboard-focusable button" % node_name):
 			return false
@@ -414,6 +414,37 @@ func _verify_car_damage(destination: String, runup: Vector2, wall: StringName) -
 	await _accelerate(220)
 	game.car.free_drive_impact.disconnect(watch)
 	_check(not impacts.is_empty() and game.car.damage > 0.0 and game.hud._best.visible, "%s car takes damage from a native fixed-object impact" % destination, {"damage": game.car.damage, "target": wall, "impacts": impacts, "position": str(game.car.position)})
+
+
+func _verify_zhushan() -> bool:
+	var picker := await _open_picker()
+	if picker == null or not await _choose(picker, "ZhushanStreets"):
+		return false
+	var start := game.car.position
+	_check(game.car.grounded and game.hud._lap.text == "ZHUSHAN ROAD" and (-game.car.global_basis.z).dot(Vector3(0.84, 0, -0.54)) > 0.99, "Zhushan starts facing northeast along the one-way market street")
+	var bounds := game.hud._map.course_bounds
+	_check(bounds.has_point(Vector2(-995, 282)) and bounds.has_point(Vector2(897, -558)) and bounds.has_point(Vector2(-244, 723)), "The minimap covers Jianguo Second Road, the eastern junction of Route 3 and Dazhi Bridge")
+	await _accelerate(285)
+	_check(game.car.grounded and game.car.position.x > 0 and game.car.damage == 0.0 and game.hud._lap.text == "ZHUSHAN ROAD", "The pickup can drive through the Xiaheng intersection to Lianxing Temple")
+	var frontage := PhysicsRayQueryParameters3D.create(Vector3(3, 2, 13), Vector3(-3, 2, 1))
+	var wall := game.get_world_3d().direct_space_state.intersect_ray(frontage)
+	_check(not wall.is_empty() and absf(wall.normal.y) < 0.1 and frontage.from.distance_to(wall.position) > 4.0, "The temple wall is solid and set back from the carriageway")
+	await _place(Vector2(-159.8, 643.5), atan2(1.0, -0.98))
+	await _accelerate(245)
+	_check(game.car.position.x < -199 and game.car.grounded and game.car.damage == 0.0, "The pickup crosses Dazhi Bridge 1 in the right lane without hitting the railing")
+	await _place(Vector2(425, 221), atan2(1.0, 1.0))
+	await _accelerate(240)
+	_check(game.car.position.x < 386 and game.car.grounded and game.car.damage == 0.0 and game.hud._lap.text == "DATONG STREET", "Datong Street is open from the Dazhi junction")
+	await _place(Vector2(166, -457), atan2(1.0, -0.09))
+	await _accelerate(325)
+	_check(game.car.position.x < 79 and game.car.grounded and game.car.damage == 0.0 and game.hud._lap.text == "DAMING ROAD", "Westbound Route 3 continues across Yuying Bridge onto Daming Road")
+	await _place(Vector2(-983, 284.5), atan2(-1.0, -0.163))
+	await _accelerate(275)
+	_check(game.car.position.x > -910 and game.car.grounded and game.car.damage == 0.0 and game.hud._lap.text == "JIANGUO ROAD 2", "The western extension is drivable along Jianguo Second Road")
+	game.restart_run()
+	await _frames(35)
+	_check(game.car.position.distance_to(start) < 1.0 and game.car.grounded and game.distance_driven < 1.0, "Restart returns to Zhushan Road and resets the odometer")
+	return await _return_to_garage()
 
 
 func _verify_aircraft() -> bool:

@@ -61,9 +61,9 @@ const VR_PAUSE_SIZE := Vector2(472, 294)
 const VR_OVERLAYS := ["vr_select", "vr_pause", "vr_flight"]
 const VR_MODE_CAPTIONS := ["SIGHTSEEING", "HEAD STEERING", "REMOTE CONTROL"]
 const START_TITLE_WIDTH := 407.0
-enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY, ALDER_VALE_RAILWAY }
+enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY, ALDER_VALE_RAILWAY, ZHUSHAN }
 const FLIGHT_MAPS: Array[Destination] = [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY]
-const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass", "Sunlit Room", "Metro City", "Alder Vale Railway"]
+const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass", "Sunlit Room", "Metro City", "Alder Vale Railway", "Zhushan Streets"]
 const FREE_DRIVE_MAP_DETAILS := [
 	"Island streets, orchard hills and coastal switchbacks.",
 	"Quarry terraces, red rock and haul roads.",
@@ -71,6 +71,7 @@ const FREE_DRIVE_MAP_DETAILS := [
 	"Giant sunlit room with blocks, books and ruler ramps.",
 	"Roundabout, diagonals, waterfront promenade.\nBus stops, taxi fares and GPS route assist.",
 	"Orchard Lane and Sunbrook Road level crossings.",
+	"Lianxing Temple, market streets and Route 3.",
 ]
 const PEDAL_TEXTURE_SIZE := Vector2(108, 96)
 const PEDAL_HIT_SIZE := Vector2(204, 224)
@@ -854,21 +855,22 @@ func _build_overlay() -> void:
 
 	var destinations := _page("free_drive_select")
 	destinations.name = "FreeDriveSelection"
-	_label(destinations, "FREE DRIVE", Rect2(33, 132, 406, 98), 80, INK, true)
-	_rule(destinations, 236, INK)
-	var destination_colors := [TEAL, GOLD, Color("b4cba9"), Color("f0b775"), Color("8fb6c9"), Color("bbca9e")]
+	_label(destinations, "FREE DRIVE", Rect2(33, 140, 406, 56), 48, INK, true)
+	_rule(destinations, 205, INK)
+	var destination_colors := [TEAL, GOLD, Color("b4cba9"), Color("f0b775"), Color("8fb6c9"), Color("bbca9e"), Color("e8a38b")]
+	var top := 212.0
 	for index in FREE_DRIVE_MAP_NAMES.size():
 		var map_name: String = FREE_DRIVE_MAP_NAMES[index]
-		var top := 246.0 + 67.0 * index
-		if index == Destination.ALDER_VALE_RAILWAY:
-			top += 33.0
 		var choice := _button(destinations, map_name.to_upper(), Rect2(35, top, 402, 44), destination_colors[index], INK, 26, _choose_free_drive_map.bind(index))
 		choice.name = map_name.replace(" ", "")
 		choice.accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
-		if index != Destination.ALDER_VALE_RAILWAY:
+		if index <= Destination.METRO_CITY:
 			_label(destinations, FREE_DRIVE_MAP_DETAILS[index], Rect2(37, top + 45, 400, 24), 14, INK).name = String(choice.name) + "Details"
+			top += 99.0 if index == Destination.METRO_CITY else 67.0
+		else:
+			top += 51.0
 		_destination_buttons.append(choice)
-	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 664, 402, 56), INK, CREAM, 28, close_free_drive_maps)
+	_map_picker_back = _button(destinations, "GARAGE", Rect2(35, 681, 402, 48), INK, CREAM, 28, close_free_drive_maps)
 	_map_picker_back.name = "Garage"
 	for index in _destination_buttons.size():
 		var here := _destination_buttons[index]
@@ -1557,7 +1559,7 @@ func set_opposite_bottom(opposite: bool) -> void:
 	rotation = PI if opposite else 0.0
 
 func setup_open_area(streets: Array, shore: Array, bounds: Rect2, map: Destination) -> void:
-	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562"), Color("647b59")][map]
+	_map.ground_tint = [Color("577e72"), Color("946b4e"), Color("576e50"), Color("a57449"), Color("435562"), Color("647b59"), Color("648678")][map]
 	_map.set_open_area(streets, shore, bounds)
 
 func set_metro_navigation(state: Dictionary) -> void:
@@ -1709,6 +1711,7 @@ func set_selection(vehicle: String, job_title: String, crane: bool, explore: boo
 		art.pine = selected_free_drive_map == Destination.PINE_PASS
 		art.room = selected_free_drive_map == Destination.SUNLIT_ROOM
 		art.city = selected_free_drive_map == Destination.METRO_CITY
+		art.zhushan = selected_free_drive_map == Destination.ZHUSHAN
 		art.queue_redraw()
 	_layout_readouts()
 	_layout_pedals()
@@ -1784,6 +1787,7 @@ func _update_flight_map() -> void:
 		art.town = selected_flight_map == Destination.PORT_ALDER
 		art.room = selected_flight_map == Destination.SUNLIT_ROOM
 		art.city = selected_flight_map == Destination.METRO_CITY
+		art.zhushan = false
 		art.mesa = false
 		art.pine = false
 		art.queue_redraw()
@@ -1911,7 +1915,7 @@ func show_overlay(kind: String) -> void:
 		if previous == "inspect" and kind != "inspect" and _paint_pack_panel.visible:
 			_paint_pack_panel.hide()
 			paint_pack_preview_closed.emit()
-	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map in [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY])
+	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map in [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY, Destination.ZHUSHAN])
 	_set_text(_orbit_entry, "PHOTO MODE" if kind == "pause" else "INSPECT")
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"

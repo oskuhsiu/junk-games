@@ -4,6 +4,7 @@ extends Node3D
 const DestinationTrial = preload("res://scripts/destination_trial.gd")
 const FleetDuty = preload("res://scripts/fleet_duty.gd")
 const PortAlder = preload("res://scripts/port_alder.gd")
+const Zhushan = preload("res://scripts/zhushan.gd")
 const PortLayout = preload("res://scripts/port_alder_layout.gd")
 const REPAIR_SECONDS := 3.0
 const REPAIR_NAVIGATION_DAMAGE := 0.30
@@ -46,7 +47,7 @@ const ALDER_SUN_ROTATION := Vector3(-39.0, -85.0, 0.0)
 const ALDER_SUN_COLOR := Color("fff2d9")
 const ALDER_SUN_ENERGY := 0.75
 const WRECK_PULLBACK_SECONDS := 2.4
-const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass", &"sunlit_room", &"metro_city", &""]
+const DESTINATION_SOUNDS: Array[StringName] = [&"port_alder", &"copper_basin", &"pine_pass", &"sunlit_room", &"metro_city", &"", &"metro_city"]
 const VEHICLE_NAMES := [
 	"Rally Pickup", "Comet GT", "Patrol Car", "Fire Engine", "Ambulance",
 	"Box Truck", "Road Roller", "City Bus", "Parade Tank", "Alder Vale Locomotive", "Airplane",
@@ -317,6 +318,8 @@ func _build_course() -> void:
 		track = city
 	elif map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
 		track = AlderRailDrive.new()
+	elif map == DrivingHud.Destination.ZHUSHAN:
+		track = load("res://assets/zhushan.scn").instantiate()
 	elif map != DrivingHud.Destination.PORT_ALDER:
 		var backcountry := Backcountry.new()
 		backcountry.pine = map == DrivingHud.Destination.PINE_PASS
@@ -339,6 +342,7 @@ func _is_desert() -> bool:
 func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 	var area: PortAlder = flight.world if flight != null else track
 	var show_map_lighting := flight != null or not open_landscape
+	_sky_material.set_shader_parameter("humid", show_map_lighting and area is Zhushan)
 	if show_map_lighting and area is SunlitRoom:
 		_sky_material.set_shader_parameter("mesa", 0.35)
 		_environment.ambient_light_color = Color("f2d8b4")
@@ -352,6 +356,20 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.light_color = Color("ffe0ad")
 		_sun.light_energy = 0.80
 		_sun.directional_shadow_max_distance = 220.0
+		return
+	if show_map_lighting and area is Zhushan:
+		_sky_material.set_shader_parameter("mesa", 0.0)
+		_environment.ambient_light_color = Color("e3e8e8")
+		_environment.ambient_light_energy = 0.66
+		_environment.ambient_light_sky_contribution = 0.48
+		_environment.tonemap_exposure = 0.92
+		_environment.fog_light_color = Color("c8d6db")
+		_environment.fog_sky_affect = 0.12
+		_environment.fog_density = 0.0016
+		_sun.rotation_degrees = Vector3(-49, -68, 0)
+		_sun.light_color = Color("fffbef")
+		_sun.light_energy = 0.37
+		_sun.directional_shadow_max_distance = 78.0
 		return
 	if show_map_lighting and area is MetroCity:
 		var evening := (area as MetroCity).bucket_lamp_work

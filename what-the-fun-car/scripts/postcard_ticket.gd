@@ -10,6 +10,7 @@ var mesa := false
 var pine := false
 var room := false
 var city := false
+var zhushan := false
 var service := ""
 var town := false
 static var _paper_grain: ImageTexture
@@ -47,6 +48,8 @@ func _draw() -> void:
 		_draw_room_stamp()
 	elif city:
 		_draw_city_stamp()
+	elif zhushan:
+		_draw_zhushan_stamp()
 	elif pine:
 		draw_circle(Vector2(188, 55), 11, Color("fff3c8"))
 		_polygon([Vector2(48, 98), Vector2(74, 71), Vector2(98, 83), Vector2(124, 58), Vector2(156, 77), Vector2(184, 54), Vector2(218, 82), Vector2(218, 133), Vector2(48, 133)], Color("88a6a3"))
@@ -213,6 +216,38 @@ func _draw_city_stamp() -> void:
 	draw_circle(Vector2(195.5, 82), 2.0, CORAL)
 	draw_circle(Vector2(195.5, 87), 2.0, GOLD)
 	draw_circle(Vector2(195.5, 92), 2.0, Color("5ef2a0"))
+
+
+func _draw_zhushan_stamp() -> void:
+	draw_circle(Vector2(161, 59), 15, Color("ffe6a4"))
+	_polygon([Vector2(48, 74), Vector2(87, 52), Vector2(104, 61), Vector2(130, 54), Vector2(167, 73), Vector2(200, 52), Vector2(218, 60), Vector2(218, 99), Vector2(48, 99)], Color("51887a"))
+	_polygon([Vector2(48, 86), Vector2(82, 71), Vector2(119, 81), Vector2(159, 65), Vector2(180, 72), Vector2(218, 62), Vector2(218, 99), Vector2(48, 99)], Color("306253"))
+	draw_rect(Rect2(48, 94, 170, 39), Color("7da35f"))
+	for index in 3:
+		var x := 54 + index * 21
+		var roof := 60 if index == 1 else 69
+		draw_rect(Rect2(x, roof, 21, 97 - roof), GOLD if index == 1 else PAPER)
+		draw_rect(Rect2(x - 1, roof - 2, 23, 3), INK)
+		for y in range(roof + 4, 82, 9):
+			draw_rect(Rect2(x + 3, y, 6, 6), INK)
+			draw_rect(Rect2(x + 11, y, 7, 6), INK)
+		draw_rect(Rect2(x + 2, 85, 17, 12), Color("245575"))
+		for y in [88, 91, 94]:
+			draw_rect(Rect2(x + 2, y, 17, 1), Color("5a99ac"))
+		draw_rect(Rect2(x - 1, 82, 23, 4), CORAL if index == 1 else TEAL)
+	for tree: Vector2 in [Vector2(158, 85), Vector2(178, 78), Vector2(199, 90)]:
+		draw_line(tree, tree + Vector2(0, 18), INK, 3)
+		draw_circle(tree, 11, Color("8daa50"))
+		draw_circle(tree + Vector2(4, 4), 9, Color("477847"))
+	_polygon([Vector2(55, 133), Vector2(124, 90), Vector2(142, 90), Vector2(211, 133)], INK)
+	for side in [-1, 1]:
+		draw_line(Vector2(133 + side, 96), Vector2(133 + side * 2, 133), GOLD, 1.5)
+		draw_line(Vector2(133 + side * 12, 96), Vector2(133 + side * 60, 133), PAPER, 1.5)
+		var far_end := Vector2(133 + side * 16, 91)
+		var near_end := Vector2(133 + side * 85, 115)
+		_polygon([far_end, near_end, near_end + Vector2(0, 18), Vector2(133 + side * 68, 133), far_end + Vector2(0, 5)], CORAL)
+		for t: float in [0.08, 0.22, 0.40, 0.63, 0.89]:
+			draw_arc(far_end.lerp(near_end, t), 2 + 5 * t, 0.0, TAU, 20, PAPER, 1.2 + t, true)
 
 
 func _draw_service_stamp() -> void:

@@ -1,6 +1,7 @@
 shader_type sky;
 render_mode use_debanding;
 
+uniform bool humid = false;
 uniform float mesa : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 bay_zenith : source_color = vec4(0.19, 0.55, 0.81, 1.0);
 uniform vec4 bay_horizon : source_color = vec4(0.74, 0.88, 0.87, 1.0);
@@ -32,9 +33,15 @@ vec3 cloud_bank(float bearing, float altitude, float row) {
 	return vec3(visible, clamp(shade - underbelly * 0.28, 0.0, 1.0), top_rim);
 }
 
-void sky() {
-	vec3 dir = EYEDIR;
-	float altitude = max(dir.y, 0.0);
+float vapour(vec2 p) {
+	vec2 base = floor(p);
+	vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(p));
+	float a = mix(sky_hash(base), sky_hash(base + vec2(1.0, 0.0)), f.x);
+	float b = mix(sky_hash(base + vec2(0.0, 1.0)), sky_hash(base + vec2(1.0)), f.x);
+	return mix(a, b, f.y);
+}
+
+vec3 tour_sky(vec3 dir, float altitude) {
 	vec3 low = mix(bay_horizon.rgb, mesa_horizon.rgb, mesa);
 	vec3 high = mix(bay_zenith.rgb, mesa_zenith.rgb, mesa);
 	vec3 sky_color = mix(low, high, 1.0 - exp(-altitude * 4.8));
@@ -59,5 +66,20 @@ void sky() {
 	vec3 high_color = mix(shade, bright, high_cloud.y);
 	high_color = mix(high_color, gold_lining, high_cloud.z * sun_lining * 0.76);
 	sky_color = mix(sky_color, distant_color, distant.x * 0.74);
-	COLOR = mix(sky_color, high_color, high_cloud.x * 0.85);
+	return mix(sky_color, high_color, high_cloud.x * 0.85);
+}
+
+void sky() {
+	vec3 dir = EYEDIR;
+	float altitude = max(dir.y, 0.0);
+	if (humid) {
+		float sun_dot = max(dot(dir, normalize(vec3(-0.65, 0.40, -0.37))), 0.0);
+		vec2 p = dir.xz * vec2(2.6, 3.3) / (altitude + 0.16);
+		float density = 0.53 * vapour(p) + 0.28 * vapour(p * 2.42) + 0.13 * vapour(p * 5.83) + 0.06 * vapour(p * 13.3);
+		vec3 haze = mix(vec3(0.84, 0.87, 0.87), vec3(0.45, 0.64, 0.80), smoothstep(0.0, 0.57, altitude));
+		vec3 cloud = mix(vec3(0.94, 0.94, 0.92), vec3(0.71, 0.76, 0.79), smoothstep(0.55, 0.88, density));
+		COLOR = mix(haze, cloud, smoothstep(0.29, 0.56, density)) + vec3(0.11, 0.095, 0.083) * pow(sun_dot, 13.0);
+	} else {
+		COLOR = tour_sky(dir, altitude);
+	}
 }
