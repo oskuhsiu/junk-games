@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chrome Google 街景"
+  short_description: "用 Chrome 既有的 Google 地圖分頁查看街景、轉向並核對地標"
+  default_prompt: "用 $chrome-google-street-view 從我在 Chrome 開好的 Google 地圖進入街景，沿路查看附近地標。"
