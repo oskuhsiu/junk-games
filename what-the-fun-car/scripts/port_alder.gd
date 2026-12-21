@@ -1,6 +1,7 @@
 extends RacingTrack
 
 signal road_objects_reset
+signal crash_effect_intensity_changed
 
 const Layout = preload("res://scripts/port_alder_layout.gd")
 const Gully = preload("res://scripts/alder_gully.gd")
@@ -141,8 +142,9 @@ class ImpactBurst extends Node3D:
 		sparks.multimesh.mesh = spark_mesh
 		sparks.multimesh.custom_aabb = AABB(Vector3(-8, -8, -8), Vector3(16, 16, 16))
 		add_child(sparks)
-		_core_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_core_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if not OS.has_feature("android"):
+			_core_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_core_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_core_material.albedo_color = Color(1.0, 0.96, 0.80, 0.94)
 		core.name = "FlashCore"
 		core.mesh = core_mesh
@@ -166,7 +168,7 @@ class ImpactBurst extends Node3D:
 		_life = 0.44 if kill else 0.24
 		_core_life = 0.14 if kill else 0.085
 		_light_life = 0.18 if kill else 0.09
-		_peak_energy = (6.2 if kill else 2.6) * intensity
+		_peak_energy = 0.0 if OS.has_feature("android") else (6.2 if kill else 2.6) * intensity
 		light.omni_range = 15.0 if kill else 7.5
 		_core_min = 0.42 if kill else 0.22
 		_core_max = 1.65 if kill else 0.78
@@ -230,8 +232,9 @@ class TargetFlash extends Node3D:
 	var _peak_alpha := 0.88
 
 	func _init(box_mesh: Mesh) -> void:
-		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if not OS.has_feature("android"):
+			_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_material.albedo_color = Color(1.0, 0.99, 0.95, 0.88)
 		shell.name = "FlashShell"
 		shell.mesh = box_mesh
@@ -433,9 +436,12 @@ var _target_flashes: Array[TargetFlash] = []
 var _next_target_flash := 0
 var crash_effect_intensity := 1.0:
 	set(value):
+		if crash_effect_intensity == value:
+			return
 		crash_effect_intensity = value
 		if is_zero_approx(value):
 			_clear_crash_debris()
+		crash_effect_intensity_changed.emit()
 
 
 func _ready() -> void:
@@ -455,6 +461,10 @@ func _ready() -> void:
 	_build_crossings()
 	if repair_bay_open:
 		_build_repair_bay()
+	if OS.has_feature("android"):
+		for surface in get_children():
+			if surface is MeshInstance3D:
+				surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if not for_flight or for_vehicle_flight:
 		_build_road_objects()
 	Scenery.new().build(self)
@@ -1066,10 +1076,13 @@ func spawn_impact_feedback(point: Vector3, direction: Vector3, kill := false, fl
 	if _spark_mesh == null:
 		_spark_mesh = BoxMesh.new()
 		_spark_mesh.size = Vector3(0.08, 0.08, 0.56)
-		var spark_material := StandardMaterial3D.new()
-		spark_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		spark_material.vertex_color_use_as_albedo = true
-		_spark_mesh.material = spark_material
+		if OS.has_feature("android"):
+			_spark_mesh.material = _material("alder_prop_colors", Color.WHITE)
+		else:
+			var spark_material := StandardMaterial3D.new()
+			spark_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			spark_material.vertex_color_use_as_albedo = true
+			_spark_mesh.material = spark_material
 		_core_mesh = SphereMesh.new()
 		_core_mesh.radius = 0.5
 		_core_mesh.height = 1.0

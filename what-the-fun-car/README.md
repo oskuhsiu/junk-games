@@ -75,6 +75,8 @@ godot --headless --path . --export-debug Android build/android/WhatTheFunCar.apk
 
 The APK is an arm64 Gradle build for Android 8 and later.
 
+On Android, **Low**, **Standard** and **High** render the main 3D view at 40%, 50% and 75% of the screen width and height. The HUD stays at native resolution. Low disables sun shadows and multisampling. VR Flight renders each eye separately at up to 384 × 432, 480 × 540 or 576 × 640 pixels respectively.
+
 Put the Android SDK’s `platform-tools` directory on your `PATH`, then connect an Android handset with USB debugging enabled. List the available serials and replace `SERIAL` with the handset’s serial.
 
 ```sh
@@ -195,7 +197,9 @@ With **Box Truck** selected, choose **Exhibition Deliveries**. Choose **Load Car
 | Reduce camera motion | Settings → Comfort | M or Settings → Comfort |
 | Simulate device roll | Uses gravity | Hold Q/E |
 
-Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, visual effects, HUD size and audio. Under **Language**, choose Auto, Traditional Chinese or English. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. The Garage plays *Pier Lights*. On the road, *Open Coast* blends in. **Dynamic music** deepens the bass as you gain speed while the beat stays steady. **Apply** saves your choices for the next launch. **Defaults** restores the standard values in the preview.
+Open **Settings** from the Garage or pause menu. **Controls** previews steering sensitivity, dead zone, pedal height, size and opacity. **Comfort** adjusts camera motion, field of view, HUD size and audio. Under **Language**, choose Auto, Traditional Chinese or English. **Audio volume** controls the whole game. **Music volume** adjusts the soundtrack independently. The Garage plays *Pier Lights*. On the road, *Open Coast* blends in. **Dynamic music** deepens the bass as you gain speed while the beat stays steady.
+
+In **Graphics**, use **−** and **+** to switch visual effects off or on, adjust their strength, choose Low, Standard or High quality and set the frame rate limit to 30, 45 or 60 FPS or Uncapped. Turning effects off hides impact flashes, sparks and smoke while collisions and damage still work. **Apply** saves your choices for the next launch. **Cancel** discards edits. **Defaults** restores the standard values in the preview.
 
 In a debug build, select the Rally Pickup and open **Inspect → Paint Pack → Choose JSON**. Try [the example paint pack](tools/examples/paint-pack.json) to preview the paint and view its author, source and license. **Enable** applies it to the pickup for the current session. **Disable** restores the saved paint. Version 1 accepts the `rally_pickup_v1` vehicle and six hexadecimal color digits.
 
@@ -284,7 +288,7 @@ build/ios-simulator/DerivedData/Build/Products/Debug-iphonesimulator/WhatTheFunC
 
 Xcode logs are retained under `build/ios/xcodebuild.log` or `build/ios-simulator/xcodebuild.log`. The simulator option cannot be combined with development signing. Simulator launch and touch validation are recorded separately from successful compilation in [verification](docs/verification.md).
 
-The Simulator uses 12.5% 3D render scale while keeping the HUD at native resolution. Physical-device and desktop builds use the default 3D scale. Native acceleration and braking have been verified on the Intel Simulator; its slow software rendering limits timing and handling assessment. Current native coverage and pending checks are recorded in [verification](docs/verification.md). The Pp iPad gravity samples and before/after screenshots are recorded there alongside the remaining physical-device checks.
+At Standard quality the Simulator uses 12.5% 3D render scale while keeping the HUD at native resolution. Physical iPads and desktop builds use the default 3D scale. Native acceleration and braking have been verified on the Intel Simulator. Its slow software rendering limits timing and handling assessment. Current native coverage and pending checks are recorded in [verification](docs/verification.md). The Pp iPad gravity samples and before/after screenshots are recorded there alongside the remaining physical-device checks.
 
 ## Verification
 

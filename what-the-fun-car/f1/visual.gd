@@ -45,7 +45,7 @@ var _car: Car
 func _init(number: int, preferences: DrivingPreferences) -> void:
 	_id = number
 	motion = preferences.values.camera_motion / 100.0
-	effects = preferences.values.effect_intensity / 100.0
+	effects = preferences.effect_scale()
 
 
 func _ready() -> void:
@@ -278,6 +278,8 @@ func _wheel(wheel: Car.Wheel) -> void:
 		_part(rim, cylinder, Vector3.ZERO, layer[2]).rotation.z = PI * 0.5
 	for i in 5:
 		_box(rim, Vector3(side * 0.186, 0, 0), Vector3(0.01, 0.431, 0.018), SILVER).rotation.x = i * PI / 5
+	if effects == 0.0:
+		return
 	var plume := CPUParticles3D.new()
 	plume.amount = 18
 	plume.lifetime = 0.65
@@ -432,12 +434,14 @@ func sync(delta: float) -> void:
 		hubs[i].rotation.y = -_car.front_angle if i < 2 else 0.0
 		hubs[i].position.y = maxf(wheel.offset.y - 0.022, to_local(wheel.contact).y + Car.RADIUS)
 		rims[i].rotate_x(-wheel.omega * delta)
-		_rubber[i].set_shader_parameter("spin", absf(wheel.omega) * effects)
 		if _id == 0 and not chase and wheel.load > 0 and _car.gear > 0:
 			if i < 2 and wheel.slip < -0.65 and _car.speed > 5:
 				_lock_time = 0.3
 			elif i >= 2 and wheel.slip > 0.25 and wheel.omega > 6:
 				_spin_time = 0.3
+		if effects == 0.0:
+			continue
+		_rubber[i].set_shader_parameter("spin", absf(wheel.omega) * effects)
 		var slip := maxf(absf(wheel.slip), absf(wheel.slip_angle))
 		var intensity := effects * clampf((slip - 0.18) * 2, 0, 1)
 		smoke[i].emitting = intensity > 0 and wheel.load > 0

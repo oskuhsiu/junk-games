@@ -276,9 +276,13 @@ func _build_environment() -> void:
 	world.environment = _environment
 	add_child(world)
 	_sun = DirectionalLight3D.new()
-	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 100.0
+	if OS.has_feature("android"):
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(_sun)
+
+
+func _set_shadow_distance(distance: float) -> void:
+	_sun.directional_shadow_max_distance = 45.0 if OS.has_feature("android") else distance
 
 
 func _make_tour_environment() -> Environment:
@@ -355,7 +359,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.rotation_degrees = Vector3(-28.0, 198.0, 0.0)
 		_sun.light_color = Color("ffe0ad")
 		_sun.light_energy = 0.80
-		_sun.directional_shadow_max_distance = 220.0
+		_set_shadow_distance(220.0)
 		return
 	if show_map_lighting and area is Zhushan:
 		_sky_material.set_shader_parameter("mesa", 0.0)
@@ -369,7 +373,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.rotation_degrees = Vector3(-49, -68, 0)
 		_sun.light_color = Color("fffbef")
 		_sun.light_energy = 0.37
-		_sun.directional_shadow_max_distance = 78.0
+		_set_shadow_distance(78.0)
 		return
 	if show_map_lighting and area is MetroCity:
 		var evening := (area as MetroCity).bucket_lamp_work
@@ -384,7 +388,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 		_sun.rotation_degrees = Vector3(-11.0, -72.0, 0.0) if evening else Vector3(-36.0, -52.0, 0.0)
 		_sun.light_color = Color("f3b1a0") if evening else Color("fff0d4")
 		_sun.light_energy = 0.28 if evening else 0.84
-		_sun.directional_shadow_max_distance = 230.0
+		_set_shadow_distance(230.0)
 		return
 	_sky_material.set_shader_parameter("mesa", 1.0 if mesa else 0.0)
 	_environment.ambient_light_color = Color("ebc9c3") if mesa else ALDER_AMBIENT_COLOR
@@ -397,7 +401,7 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 	_sun.rotation_degrees = Vector3(-31.0, 82.0, 0.0) if mesa else ALDER_SUN_ROTATION
 	_sun.light_color = Color("ffd8ad") if mesa else ALDER_SUN_COLOR
 	_sun.light_energy = 0.77 if mesa else ALDER_SUN_ENERGY
-	_sun.directional_shadow_max_distance = 100.0
+	_set_shadow_distance(100.0)
 	if open_landscape:
 		_environment.fog_light_color = Color("93b5b5")
 		_environment.fog_density = 0.0007
@@ -575,7 +579,8 @@ func enter_free_drive(challenge := false) -> void:
 		vehicle_index = 0
 		_build_car()
 	_selected_job = null
-	_build_course()
+	if not (_port_exploration() and track.repair_bay_open):
+		_build_course()
 	_enter_grid()
 	start_run()
 
@@ -645,7 +650,7 @@ func enter_railway() -> void:
 		return
 	_set_road_active(false)
 	_environment.fog_density = 0.00045
-	_sun.directional_shadow_max_distance = 220.0
+	_set_shadow_distance(220.0)
 	hud.hide()
 	hud.process_mode = Node.PROCESS_MODE_DISABLED
 	audio.score.update_score(&"silent", 0.0, 0.0)
@@ -771,6 +776,7 @@ func enter_vr_flight(bird_species: int, mode: VrBleProtocol.FlightMode) -> void:
 	get_viewport().disable_3d = true
 	_vr_tracking = VrHeadTracking.new()
 	_vr_stereo = VrStereo.new()
+	_vr_stereo.graphics_quality = _driving_preferences.values[&"graphics_quality"]
 	_vr_stereo.name = "VRStereo"
 	_vr_stereo.add_to_group(&"stereo_view")
 	add_child(_vr_stereo)
@@ -1719,6 +1725,21 @@ func _toggle_motion() -> void:
 	_commit_driving_preferences()
 
 
+func _apply_graphics_preferences() -> void:
+	var values := _driving_preferences.values
+	var quality := values[&"graphics_quality"]
+	var viewport := get_viewport()
+	var scale_3d: float = ProjectSettings.get_setting_with_override("rendering/scaling_3d/scale")
+	if OS.has_feature("android"):
+		scale_3d = [0.4, 0.5, 0.75][quality]
+	elif quality == DrivingPreferences.GraphicsQuality.LOW:
+		scale_3d *= 0.7
+	viewport.scaling_3d_scale = scale_3d
+	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
+	_sun.shadow_enabled = quality != DrivingPreferences.GraphicsQuality.LOW
+	Engine.max_fps = DrivingPreferences.FRAME_LIMITS[values[&"frame_limit"]]
+
+
 func _apply_driving_preferences() -> void:
 	var values := _driving_preferences.values
 	var previous_zh := AppLocale.is_zh()
@@ -1727,7 +1748,8 @@ func _apply_driving_preferences() -> void:
 	controls.steering_deadzone = deg_to_rad(values[&"steering_deadzone"])
 	_motion_scale = values[&"camera_motion"] / 100.0
 	_fov_offset = float(values[&"field_of_view"])
-	_effect_intensity = values[&"effect_intensity"] / 100.0
+	_apply_graphics_preferences()
+	_effect_intensity = _driving_preferences.effect_scale()
 	car.set_effect_intensity(_effect_intensity)
 	track.crash_effect_intensity = _effect_intensity
 	if _tank_weapons != null:

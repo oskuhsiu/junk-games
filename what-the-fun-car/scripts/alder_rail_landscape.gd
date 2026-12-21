@@ -541,7 +541,7 @@ func _tracks(network: RefCounted) -> void:
 	var sleeper_material := StandardMaterial3D.new()
 	sleeper_material.albedo_color = WOOD
 	sleeper_material.roughness = 0.88
-	_flush_track_parts(rail_cells, _rail_section(), _material, "RailAlignment", 0.0)
+	_flush_track_parts(rail_cells, _rail_section(), _material, "RailAlignment", 550.0 if OS.has_feature("android") else 0.0)
 	_flush_track_parts(sleeper_cells, sleeper_mesh, sleeper_material, "RailSleepers", 205.0)
 
 

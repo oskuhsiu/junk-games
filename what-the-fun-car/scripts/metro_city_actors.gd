@@ -260,6 +260,8 @@ class VehicleDamage extends Node3D:
 		chassis.rotation = _base_chassis_rot + _shudder_tilt * spring
 
 	func _update_smoke() -> void:
+		if damage_ratio == 0.0:
+			return
 		var intensity: float = track.crash_effect_intensity
 		if intensity <= 0.0:
 			if smoke != null:
@@ -533,7 +535,6 @@ var _vehicle_box_pairs: Dictionary[Array, ArrayMesh] = {}
 var _vehicle_details: Dictionary[int, ArrayMesh] = {}
 var _car_materials: Array[StandardMaterial3D] = []
 var _ped_part_meshes: Dictionary = {}
-var _smoke_intensity := 1.0
 
 
 func _ready() -> void:
@@ -549,6 +550,12 @@ func _ready() -> void:
 	_build_traffic_cars()
 	_build_pedestrians()
 	_batch_pedestrians()
+	if OS.has_feature("android"):
+		for group: Node3D in [parked_root, traffic_root, signal_root, signal_batches]:
+			for part: GeometryInstance3D in group.find_children("*", "GeometryInstance3D", true, false):
+				var radius: float = part.multimesh.custom_aabb.size.length() * 0.5 if part is StaticActorBatch else 0.0
+				part.visibility_range_end = (440.0 if _car_materials.has(part.material_override) else 220.0) + radius
+				part.visibility_range_end_margin = 15.0
 	_update_signal_materials()
 
 
@@ -597,13 +604,8 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 	_update_signal_materials()
 	for post: BreakableSignalPost in signal_root.get_children():
 		post.step_fall(delta)
-	var intensity: float = get_parent().crash_effect_intensity
-	var refresh_smoke := intensity != _smoke_intensity
-	_smoke_intensity = intensity
 	var wrecks: Array[VehicleDamage] = []
 	for body in parked_bodies:
-		if refresh_smoke and body.damage.damage_ratio > 0.0:
-			body.damage._update_smoke()
 		if body.damage.wrecked:
 			body.damage.step_wreck(delta)
 			wrecks.append(body.damage)
@@ -612,8 +614,6 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 	var active_traffic: Array[Dictionary] = []
 	for car in traffic_cars:
 		var body: TrafficCar = car.body
-		if refresh_smoke and body.damage.damage_ratio > 0.0:
-			body.damage._update_smoke()
 		if body.damage.wrecked:
 			body.damage.step_wreck(delta)
 			car.pos = body.position
@@ -979,6 +979,7 @@ func _populate_vehicle(body: PhysicsBody3D, kind: int, paint: StandardMaterial3D
 	var damage := VehicleDamage.new()
 	damage.name = "VehicleVisual"
 	damage.track = get_parent()
+	damage.track.crash_effect_intensity_changed.connect(damage._update_smoke)
 	damage.body = body
 	damage.paint = paint
 	damage.wreck_strength = VehicleDamage.BUS_WRECK_STRENGTH if kind == 5 else VehicleDamage.CAR_WRECK_STRENGTH

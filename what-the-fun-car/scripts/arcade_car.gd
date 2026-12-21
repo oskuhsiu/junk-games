@@ -782,6 +782,7 @@ func apply_flight_impact(relative_normal_speed: float, target: PhysicsBody3D, no
 
 
 func _update_engine_smoke() -> void:
+	_engine_smoke.visible = _effect_intensity > 0.0
 	_engine_smoke.emitting = damage > 0.0 and _effect_intensity > 0.0
 	var soot := Color("aaa69b").lerp(Color("383732"), damage)
 	_engine_smoke.color_ramp.set_color(0, Color(soot, (0.44 + 0.42 * damage) * _effect_intensity))

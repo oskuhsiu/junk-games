@@ -522,19 +522,25 @@ func _update_service(earned: int = 0) -> void:
 
 func _update_people() -> void:
 	var visible_ids := {}
+	var door := stock.door_sill.global_position
+	var android := OS.has_feature("android")
 	for station in network.stations:
+		var mouth := _queue_mouth(station)
+		if android and mouth.distance_squared_to(door) > 300.0 * 300.0:
+			continue
+		var direction := _queue_direction(station)
 		var queue = service.waiting_at(station.id)
 		for index in queue.size():
 			var passenger = queue[index]
-			var at := _queue_mouth(station) + _queue_direction(station) * index * 0.95
+			var at := mouth + direction * index * 0.95
 			if service.phase == Service.Phase.BOARDING and service.current_passenger == passenger:
-				at = at.lerp(stock.door_sill.global_position, service.transfer_progress)
-			_show_person(passenger.id, at, stock.door_sill.global_position)
+				at = at.lerp(door, service.transfer_progress)
+			_show_person(passenger.id, at, door)
 			visible_ids[passenger.id] = true
 	if service.phase == Service.Phase.ALIGHTING and service.current_passenger != null:
 		var passenger = service.current_passenger
 		var destination := _alight_point(network.station_for_id(service.current_station_id))
-		var at := stock.door_sill.global_position.lerp(destination, service.transfer_progress)
+		var at := door.lerp(destination, service.transfer_progress)
 		_show_person(passenger.id, at, destination)
 		visible_ids[passenger.id] = true
 	for id in _people.keys():
@@ -561,6 +567,9 @@ func _show_person(id: int, at: Vector3, facing: Vector3) -> void:
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for part in [Vector4(0.0, 0.87, 0.0, 0.52), Vector4(0.0, 1.47, 0.0, 0.24), Vector4(-0.13, 0.30, 0.0, 0.16), Vector4(0.13, 0.30, 0.0, 0.16)]:
 			var shape := CapsuleMesh.new()
+			if OS.has_feature("android"):
+				shape.radial_segments = 8
+				shape.rings = 2
 			shape.radius = part.w * 0.5
 			shape.height = 0.65 if part.y < 1.0 else 0.32
 			surface.append_from(shape, 0, Transform3D(Basis.IDENTITY, Vector3(part.x, part.y, part.z)))

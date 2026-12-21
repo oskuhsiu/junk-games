@@ -14,6 +14,7 @@ const MAX_EYE_SIZE := Vector2(576.0, 640.0)
 enum LensDistortion { NONE, LIGHT, STANDARD }
 
 var flight_viewport: SubViewport
+var graphics_quality := DrivingPreferences.GraphicsQuality.STANDARD
 var ipd_mm := DEFAULT_IPD_MM:
 	set(value):
 		ipd_mm = value
@@ -47,7 +48,6 @@ func _ready() -> void:
 		else:
 			viewport.world_3d = flight_viewport.find_world_3d()
 		viewport.gui_disable_input = true
-		viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 		add_child(viewport)
 		_viewports.append(viewport)
 
@@ -93,6 +93,7 @@ func set_eye_pose(pose: Transform3D) -> void:
 	for index in _cameras.size():
 		var offset := (index - 0.5) * ipd_mm * 0.001
 		_cameras[index].global_transform = pose.translated_local(Vector3(offset, 0.0, 0.0))
+		_viewports[index].render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func set_countdown(seconds: int) -> void:
@@ -106,10 +107,16 @@ func set_countdown(seconds: int) -> void:
 
 func _resize_eyes() -> void:
 	var eye_size := Vector2(size.x * 0.5, size.y).max(Vector2.ONE)
-	var scale_factor := minf(RENDER_SCALE, minf(MAX_EYE_SIZE.x / eye_size.x, MAX_EYE_SIZE.y / eye_size.y))
+	var max_size := MAX_EYE_SIZE
+	if graphics_quality == DrivingPreferences.GraphicsQuality.LOW:
+		max_size = Vector2(384.0, 432.0)
+	elif graphics_quality == DrivingPreferences.GraphicsQuality.STANDARD and OS.has_feature("android"):
+		max_size = Vector2(480.0, 540.0)
+	var scale_factor := minf(RENDER_SCALE, minf(max_size.x / eye_size.x, max_size.y / eye_size.y))
 	var render_size := Vector2i((eye_size * scale_factor).round()).max(Vector2i(2, 2))
 	for viewport in _viewports:
 		viewport.size = render_size
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_lens.set_shader_parameter(&"eye_aspect", eye_size.aspect())
 
 

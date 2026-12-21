@@ -48,6 +48,8 @@ common/physics_ticks_per_second=60
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+lights_and_shadows/directional_shadow/size.android=1024
+shading/overrides/force_vertex_shading.android=true
 scaling_3d/scale.simulator=0.125
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true

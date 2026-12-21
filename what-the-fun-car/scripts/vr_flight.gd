@@ -31,6 +31,7 @@ const EDGE_SLOW_DISTANCE := 90.0
 const AIRFRAME_MARGIN := 6.0
 const CLEARANCE_LOOKAHEAD := 6.25
 const CLEARANCE_UPDATE_INTERVAL := 0.16
+const LIFT_CLEARANCE := 26.0
 const CLEARANCE_PROBE_START := 200.0
 const CLEARANCE_PROBE_DROP := 205.0
 
@@ -73,7 +74,6 @@ func _ready() -> void:
 	var clearance := CylinderShape3D.new()
 	clearance.height = 0.5
 	_clearance_query.shape = clearance
-	_clearance_query.motion = Vector3.DOWN * CLEARANCE_PROBE_DROP
 	_build_subject()
 
 
@@ -150,7 +150,7 @@ func _physics_process(delta: float) -> void:
 	_turn_rate = move_toward(_turn_rate, turn, TURN_ACCELERATION * delta)
 	_heading = wrapf(_heading + _turn_rate * delta, -PI, PI)
 	var ceiling_climb := maxf(0.0, (CEILING - _location.y) * 0.25)
-	var lift := 1.0 - smoothstep(9.0, 26.0, _location.y - _surface_height(delta))
+	var lift := 1.0 - smoothstep(9.0, LIFT_CLEARANCE, _location.y - _surface_height(delta))
 	climb = minf(ceiling_climb, lerpf(climb, MAX_CLIMB, lift))
 	_vertical_speed = move_toward(_vertical_speed, climb, VERTICAL_ACCELERATION * delta)
 	var forward := -Basis(Vector3.UP, _heading).z
@@ -174,9 +174,12 @@ func _surface_height(delta: float) -> float:
 	if _clearance_update_remaining <= 0.0:
 		_clearance_update_remaining = CLEARANCE_UPDATE_INTERVAL
 		var origin := Vector3(_location.x, CLEARANCE_PROBE_START, _location.z)
+		var max_descent := MAX_DESCENT * (CLEARANCE_UPDATE_INTERVAL + delta)
+		var depth := minf(CLEARANCE_PROBE_DROP, origin.y - _location.y + LIFT_CLEARANCE + max_descent)
 		_clearance_query.transform = Transform3D(Basis.IDENTITY, origin)
+		_clearance_query.motion = Vector3.DOWN * depth
 		var sweep := get_world_3d().direct_space_state.cast_motion(_clearance_query)
-		_surface_ahead = maxf(0.0, CLEARANCE_PROBE_START - CLEARANCE_PROBE_DROP * sweep[0] - 0.25)
+		_surface_ahead = maxf(0.0, origin.y - depth * sweep[0] - 0.25) if sweep[0] < 1.0 else 0.0
 	return _surface_ahead
 
 

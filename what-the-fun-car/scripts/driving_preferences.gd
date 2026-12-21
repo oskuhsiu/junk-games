@@ -1,6 +1,9 @@
 class_name DrivingPreferences
 extends RefCounted
 
+enum GraphicsQuality { LOW, STANDARD, HIGH }
+
+const FRAME_LIMITS := [30, 45, 60, 0]
 const FIELDS := {
 	&"steering_sensitivity": {"default": 100, "min": 50, "max": 150, "step": 10},
 	&"steering_deadzone": {"default": 0, "min": 0, "max": 12, "step": 1},
@@ -9,7 +12,10 @@ const FIELDS := {
 	&"pedal_opacity": {"default": 75, "min": 35, "max": 100, "step": 5},
 	&"camera_motion": {"default": 100, "min": 0, "max": 100, "step": 100},
 	&"field_of_view": {"default": 0, "min": -15, "max": 20, "step": 5},
+	&"effects_enabled": {"default": 1, "min": 0, "max": 1, "step": 1},
 	&"effect_intensity": {"default": 100, "min": 0, "max": 100, "step": 10},
+	&"graphics_quality": {"default": GraphicsQuality.STANDARD, "min": GraphicsQuality.LOW, "max": GraphicsQuality.HIGH, "step": 1},
+	&"frame_limit": {"default": 3, "min": 0, "max": 3, "step": 1},
 	&"hud_size": {"default": 0, "min": 0, "max": 1, "step": 1},
 	&"audio_volume": {"default": 100, "min": 0, "max": 100, "step": 10},
 	&"music_volume": {"default": 50, "min": 0, "max": 100, "step": 10},
@@ -41,6 +47,10 @@ func load_from(record: ConfigFile) -> void:
 func store_in(record: ConfigFile) -> void:
 	for key: StringName in FIELDS:
 		record.set_value("driving", key, values[key])
+
+
+func effect_scale() -> float:
+	return values[&"effect_intensity"] / 100.0 if values[&"effects_enabled"] == 1 else 0.0
 
 
 func adjust(key: StringName, direction: int) -> void:

@@ -51,6 +51,8 @@ var effect_intensity := 1.0:
 		effect_intensity = value
 		if _weapons != null:
 			_weapons.effect_intensity = value
+		if crashed:
+			_update_crash_visual()
 var opposite_bottom: bool:
 	get:
 		return _tabletop_edge if _tabletop and not _driving else controls.opposite_bottom
@@ -295,7 +297,8 @@ func _physics_process(delta: float) -> void:
 		if _crash_time >= CRASH_DURATION:
 			restart()
 		else:
-			_burst.set_progress(_crash_time / CRASH_DURATION)
+			if _burst.visible:
+				_burst.set_progress(_crash_time / CRASH_DURATION)
 			_aim_camera()
 		return
 	if bird != null:
@@ -702,11 +705,18 @@ func _crash() -> void:
 	crashed = true
 	plane.collision_mask = 0
 	plane.rotation = Vector3.ZERO
-	_visual.hide()
-	_burst.set_progress(0.0)
+	_update_crash_visual()
 	_camera_target = plane.global_position + Vector3.UP * 1.1 * _burst.scale.y
 	_aim_camera()
 	ground_impact.emit()
+
+
+func _update_crash_visual() -> void:
+	_visual.visible = is_zero_approx(effect_intensity)
+	if _visual.visible:
+		_burst.hide()
+	else:
+		_burst.set_progress(_crash_time / CRASH_DURATION)
 
 
 func _chase_camera(check_sight: bool) -> void:

@@ -157,6 +157,7 @@ func _make_beacon() -> ArrayMesh:
 		_add_beacon_part(builder, rigging, Transform3D(orientation, (top + bottom) * 0.5), navy)
 	_add_beacon_part(builder, _cylinder(0.77, 0.91, 0.34), Transform3D(Basis.IDENTITY, Vector3.DOWN * 3.75), navy)
 	_add_beacon_part(builder, _cylinder(0.91, 0.68, 0.37), Transform3D(Basis.IDENTITY, Vector3.DOWN * 4.80), navy)
+	builder.index()
 	var beacon := builder.commit()
 	var lamp := _cylinder(0.77, 0.77, 0.85)
 	var lens := fabric.duplicate() as StandardMaterial3D
@@ -169,6 +170,7 @@ func _make_beacon() -> ArrayMesh:
 	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 	builder.set_material(lens)
 	_add_beacon_part(builder, lamp, lamp_transform, Color.WHITE)
+	builder.index()
 	return builder.commit(beacon)
 
 

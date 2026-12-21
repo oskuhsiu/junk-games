@@ -37,7 +37,7 @@ var effect_intensity := 1.0:
 	set(value):
 		effect_intensity = value
 		if is_zero_approx(value):
-			_reset_muzzle_effects()
+			_clear_effects()
 var _cooldown := 0.0
 var _tracer := BoxMesh.new()
 var _bomb := SphereMesh.new()
@@ -164,17 +164,9 @@ func clear() -> void:
 	for projectile in _projectiles:
 		remove_child(projectile)
 		projectile.queue_free()
-	for blast in _blasts:
-		remove_child(blast)
-		blast.queue_free()
-	for scorch in _scorches:
-		remove_child(scorch)
-		scorch.queue_free()
 	_projectiles.clear()
-	_blasts.clear()
-	_scorches.clear()
 	_cooldown = 0.0
-	_reset_muzzle_effects()
+	_clear_effects()
 
 
 func _orient(projectile: Projectile) -> void:
@@ -244,11 +236,12 @@ func _detonate(hit: Dictionary, direction: Vector3) -> void:
 			target.apply_central_impulse(lift * minf(target.mass, 45.0) * 11.0 * force)
 		if target.has_method(&"apply_crash_impact"):
 			target.apply_crash_impact(235000.0 * force, push, point)
-	_show_blast(origin, normal)
-	if world != null and world.has_method(&"spawn_impact_feedback"):
-		world.spawn_impact_feedback(origin, normal, true)
-	if not hit.collider.is_in_group(&"flight_water"):
-		_mark_ground(origin)
+	if effect_intensity > 0.0:
+		_show_blast(origin, normal)
+		if world != null and world.has_method(&"spawn_impact_feedback"):
+			world.spawn_impact_feedback(origin, normal, true)
+		if not hit.collider.is_in_group(&"flight_water"):
+			_mark_ground(origin)
 	impact.emit(18.0, &"wall_collapse")
 	weapon_feedback.emit(&"blast", normal, 1.0)
 
@@ -533,7 +526,15 @@ func _sync_shells() -> void:
 	_shells.multimesh.visible_instance_count = visible_count
 
 
-func _reset_muzzle_effects() -> void:
+func _clear_effects() -> void:
+	for blast in _blasts:
+		remove_child(blast)
+		blast.queue_free()
+	for scorch in _scorches:
+		remove_child(scorch)
+		scorch.queue_free()
+	_blasts.clear()
+	_scorches.clear()
 	_muzzle_age = _muzzle_duration
 	if _muzzle_flash != null:
 		_muzzle_flash.visible = false

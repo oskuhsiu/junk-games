@@ -96,11 +96,16 @@ const PREFERENCE_TABS := {
 		&"language": ["Language", "%s"],
 		&"camera_motion": ["Camera motion", "%s"],
 		&"field_of_view": ["Field of view offset", "%+d°"],
-		&"effect_intensity": ["Visual effects", "%d%%"],
 		&"hud_size": ["HUD size", "%s"],
 		&"audio_volume": ["Audio volume", "%d%%"],
 		&"music_volume": ["Music volume", "%d%%"],
 		&"dynamic_music": ["Dynamic music", "%s"],
+	},
+	&"Graphics": {
+		&"effects_enabled": ["Visual effects", "%s"],
+		&"effect_intensity": ["Effect strength", "%d%%"],
+		&"graphics_quality": ["Graphics quality", "%s"],
+		&"frame_limit": ["Frame rate limit", "%s"],
 	},
 }
 
@@ -420,6 +425,7 @@ var _preferences_return := "start"
 var _preference_values: Dictionary[StringName, Label]
 var _preference_groups: Dictionary[StringName, Control]
 var _preference_tabs: Dictionary[StringName, Button]
+var _effect_adjusters: Array[Button]
 var _preference_apply: Button
 var _steering_track: ColorRect
 var _steering_marker: ColorRect
@@ -1024,30 +1030,33 @@ func _build_preferences() -> void:
 	_label(page, "DRIVING SETTINGS", Rect2(30, 18, 412, 63), 52, INK, true)
 	var tab_x := 35
 	for tab: StringName in PREFERENCE_TABS:
-		var button := _button(page, String(tab).to_upper(), Rect2(tab_x, 91, 196, 46), TEAL, INK, 24, _select_preferences_tab.bind(tab))
+		var button := _choice_button(page, String(tab).to_upper(), Rect2(tab_x, 99, 128, 46), 22, _select_preferences_tab.bind(tab))
 		button.name = tab
-		button.toggle_mode = true
 		_preference_tabs[tab] = button
 		var group := Control.new()
 		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		page.add_child(group)
 		_preference_groups[tab] = group
-		var row_y := 190 if tab == &"Controls" else 145
-		var row_h := 49 if tab == &"Controls" else 42
+		var row_y := 155 if tab == &"Comfort" else 190
+		var row_h := 45 if tab == &"Comfort" else 49
 		var rows: Dictionary = PREFERENCE_TABS[tab]
+		var row_step := 52 if tab == &"Comfort" else roundi(240.0 / (rows.size() - 1))
 		for key: StringName in rows:
 			var caption: String = rows[key][0]
-			_label(group, caption, Rect2(35, row_y, 221, row_h), 24 if tab == &"Controls" else 22, INK)
-			var decrease := _button(group, "−", Rect2(262, row_y, 48, row_h), TEAL, INK, 26, _adjust_preference.bind(key, -1))
+			_label(group, caption, Rect2(35, row_y, 211, row_h), 24 if tab == &"Controls" else 22, INK)
+			var decrease := _button(group, "−", Rect2(252, row_y, 48, row_h), TEAL, INK, 26, _adjust_preference.bind(key, -1))
 			decrease.name = String(key) + "_decrease"
 			decrease.accessibility_name = "Decrease " + caption
-			_preference_values[key] = _label(group, "", Rect2(310, row_y, 79, row_h), 18 if key in [&"hud_size", &"language"] else 22, INK)
+			var value_size := 18 if key in [&"hud_size", &"language", &"graphics_quality", &"frame_limit"] else 22
+			_preference_values[key] = _label(group, "", Rect2(300, row_y, 89, row_h), value_size, INK)
 			_preference_values[key].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			var increase := _button(group, "+", Rect2(389, row_y, 48, row_h), TEAL, INK, 26, _adjust_preference.bind(key, 1))
 			increase.name = String(key) + "_increase"
 			increase.accessibility_name = "Increase " + caption
-			row_y += 47 if tab == &"Comfort" else 60
-		tab_x += 206
+			if key == &"effect_intensity":
+				_effect_adjusters.assign([decrease, increase])
+			row_y += row_step
+		tab_x += 137
 	_steering_track = ColorRect.new()
 	_steering_track.color = TEAL
 	_steering_track.position = Vector2(35, 156)
@@ -1113,11 +1122,20 @@ func _refresh_preferences() -> void:
 				continue
 			if key == &"camera_motion":
 				value = AppLocale.t("Reduced" if value == 0 else "Full")
-			elif key == &"dynamic_music":
+			elif key in [&"dynamic_music", &"effects_enabled"]:
 				value = AppLocale.t("Off" if value == 0 else "On")
+			elif key == &"graphics_quality":
+				value = AppLocale.t(["Low", "Standard", "High"][value])
+			elif key == &"frame_limit":
+				var fps: int = DrivingPreferences.FRAME_LIMITS[value]
+				value = "%d FPS" % fps if fps else AppLocale.t("Uncapped")
 			elif key == &"hud_size":
 				value = AppLocale.t("Large" if value == 1 else "Standard")
 			_preference_values[key].text = rows[key][1] % value
+	var effects_off := _draft_preferences.values[&"effects_enabled"] == 0
+	for button in _effect_adjusters:
+		button.disabled = effects_off
+	_preference_values[&"effect_intensity"].modulate.a = 0.45 if effects_off else 1.0
 	_layout_readouts()
 	_layout_pedals()
 
