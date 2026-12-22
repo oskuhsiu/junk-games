@@ -17,9 +17,13 @@ var spacing: float
 var gates: Array[Dictionary] = []
 var entries := PackedFloat32Array()
 var lights: Array[MeshInstance3D] = []
+var _colored_boxes := StandardMaterial3D.new()
 
 
 func _ready() -> void:
+	_colored_boxes.roughness = 0.94
+	_colored_boxes.vertex_color_use_as_albedo = true
+	_colored_boxes.vertex_color_is_srgb = true
 	_build_curve()
 	_build_road()
 	Venue.new().build(self)
@@ -225,16 +229,43 @@ func _sign(frame: Transform3D, text: String, scale_factor: float, tint: Color) -
 	add_child(label)
 
 
+func _color_box_batch(name_value: String, transforms: Array[Transform3D], colors: PackedColorArray) -> void:
+	var instances := MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.use_colors = true
+	instances.mesh = BoxMesh.new()
+	instances.instance_count = transforms.size()
+	for index in transforms.size():
+		instances.set_instance_transform(index, transforms[index])
+		instances.set_instance_color(index, colors[index])
+	var instance := MultiMeshInstance3D.new()
+	instance.name = name_value
+	instance.multimesh = instances
+	instance.material_override = _colored_boxes
+	add_child(instance)
+
+
 func _build_start() -> void:
-	var white: Material = _materials.paint
-	var navy: Material = _materials.wall
+	var white_color: Color = _materials.paint.albedo_color
+	var navy_color: Color = _materials.wall.albedo_color
+	var flat_xforms: Array[Transform3D] = []
+	var flat_colors := PackedColorArray()
+	var flag_scale := Basis.from_scale(Vector3(1, 0.02, 0.66))
 	for i in 32:
-		_box("Flag", Vector3(1, 0.02, 0.66), Vector3(i % 16 - 7.5, 0, 0.33 if i < 16 else -0.33), white if (i + int(i / 16.0)) % 2 else navy)
+		flat_xforms.append(Transform3D(flag_scale, Vector3(i % 16 - 7.5, 0, 0.33 if i < 16 else -0.33)))
+		flat_colors.append(white_color if (i + int(i / 16.0)) % 2 else navy_color)
+	var front_scale := Basis.from_scale(Vector3(2.6, 0.02, 0.12))
+	var side_scale := Basis.from_scale(Vector3(0.12, 0.02, 1.4))
 	for index in 4:
 		var frame := grid(index)
-		_box("Grid", Vector3(2.6, 0.02, 0.12), frame * Vector3(0, 0, -2.9), white)
+		flat_xforms.append(Transform3D(front_scale, frame * Vector3(0, 0, -2.9)))
+		flat_colors.append(white_color)
 		for side in [-1, 1]:
-			_box("Grid", Vector3(0.12, 0.02, 1.4), frame * Vector3(side * 1.24, 0, -2.2), white)
+			flat_xforms.append(Transform3D(side_scale, frame * Vector3(side * 1.24, 0, -2.2)))
+			flat_colors.append(white_color)
+	_color_box_batch("StartMarkings", flat_xforms, flat_colors)
+	var navy: Material = _materials.wall
+
 	for side in [-1, 1]:
 		_box("Pier", Vector3(1, 7, 1.3), Vector3(19 * side, 3.5, 0), navy).create_trimesh_collision()
 	_box("Bridge", Vector3(39, 2.6, 1.4), Vector3(0, 7, 0), navy)

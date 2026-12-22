@@ -121,11 +121,29 @@ func _ready() -> void:
 	_box(_helmet, Vector3(0, 0.55, 0.01), Vector3(0.305, 0.11, 0.15), INK)
 	for wheel in _car.wheels:
 		_wheel(wheel)
+	_batch_fixed_parts(self)
 	if _id == 0:
 		_cockpit()
 		set_chase(false)
 		if effects > 0:
 			_warm_smoke()
+
+
+func _batch_fixed_parts(holder: Node3D) -> void:
+	var groups: Dictionary[Material, Array] = {}
+	for part in holder.get_children():
+		if part is MeshInstance3D and part != _pillar:
+			groups.get_or_add(part.material_override, []).append(part)
+	for material in groups:
+		var parts := groups[material]
+		if parts.size() < 2:
+			continue
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for part: MeshInstance3D in parts:
+			surface.append_from(part.mesh, 0, part.transform)
+			part.free()
+		Bodywork.part(holder, Vector3.ZERO, surface.commit(), material)
 
 
 func _warm_smoke() -> void:
@@ -169,6 +187,7 @@ func _shell(profiles: Array[Vector4], tint: Color) -> MeshInstance3D:
 			Bodywork.add_quad(surface, ring[1], ring[2], ring[5], ring[6], normal)
 			Bodywork.add_quad(surface, ring[2], ring[3], ring[4], ring[5], normal)
 		last = ring
+	surface.index()
 	return _part(self, surface.commit(), Vector3.ZERO, tint)
 
 
@@ -180,6 +199,7 @@ func _stripe(profiles: Array[Vector4], offset: float, half: float, tint: Color) 
 		var b := profiles[i]
 		Bodywork.add_quad(surface, Vector3(a.y * (offset - half), a.w, a.x), Vector3(a.y * (offset + half), a.w, a.x),
 			Vector3(b.y * (offset + half), b.w, b.x), Vector3(b.y * (offset - half), b.w, b.x), Vector3.UP)
+	surface.index()
 	return _part(self, surface.commit(), Vector3.UP * 0.0015, tint)
 
 
@@ -278,6 +298,7 @@ func _wheel(wheel: Car.Wheel) -> void:
 		_part(rim, cylinder, Vector3.ZERO, layer[2]).rotation.z = PI * 0.5
 	for i in 5:
 		_box(rim, Vector3(side * 0.186, 0, 0), Vector3(0.01, 0.431, 0.018), SILVER).rotation.x = i * PI / 5
+	_batch_fixed_parts(rim)
 	if effects == 0.0:
 		return
 	var plume := CPUParticles3D.new()
@@ -333,6 +354,7 @@ func _cockpit() -> void:
 		for j in 3:
 			_box(_dash, Vector3(0.148 * side, 0.06 - j * 0.06, 0.037), Vector3(0.007, 0.007, 0.004), SILVER)
 	_box(_dash, Vector3(0, 0.079, 0), Vector3(0.024, 0.005, 0.076), BRASS)
+	_batch_fixed_parts(_dash)
 	for i in 12:
 		_leds.append(_box(_dash, Vector3((i - 5.5) * 0.016, 0.064, 0.042), Vector3(0.012, 0.01, 0.006), [LIME, Color.ORANGE_RED, Color.CYAN][i / 4]))
 	_gear = Label3D.new()

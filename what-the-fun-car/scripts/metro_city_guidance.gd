@@ -153,6 +153,18 @@ func _make_passenger_figure(actors: Actors, parent: Node3D, figure_name: String)
 	return figure
 
 
+func _queue_mesh(actors: Actors) -> ArrayMesh:
+	var palette := Image.create_empty(_passenger_coats.size() * _passenger_skins.size(), 4, false, Image.FORMAT_RGBA8)
+	for coat in _passenger_coats.size():
+		for skin in _passenger_skins.size():
+			var index := coat * _passenger_skins.size() + skin
+			palette.set_pixel(index, 0, _passenger_pants.albedo_color)
+			palette.set_pixel(index, 1, _passenger_coats[coat].albedo_color)
+			palette.set_pixel(index, 2, _passenger_skins[skin].albedo_color)
+			palette.set_pixel(index, 3, _passenger_hair.albedo_color)
+	return actors.waiting_passenger_mesh(palette)
+
+
 func build_bus_stops(anchors: Array, actors: Actors) -> void:
 	var root := Node3D.new()
 	root.name = "BusTransit"
@@ -161,6 +173,7 @@ func build_bus_stops(anchors: Array, actors: Actors) -> void:
 	_bus_dropoff_material = _highlight_material()
 	_bus_rush_material = _highlight_material()
 	var frame := _bus_highlight_mesh()
+	var queue_mesh := _queue_mesh(actors)
 	for anchor: Dictionary in anchors:
 		var stop := Node3D.new()
 		stop.name = "Stop_" + String(anchor.id)
@@ -168,17 +181,27 @@ func build_bus_stops(anchors: Array, actors: Actors) -> void:
 		var direction: Vector2 = anchor.dir
 		var right := Vector2(-direction.y, direction.x)
 		var queue: Array[Dictionary] = []
+		var batch := MultiMeshInstance3D.new()
+		var bodies := MultiMesh.new()
+		bodies.transform_format = MultiMesh.TRANSFORM_3D
+		bodies.use_custom_data = true
+		bodies.mesh = queue_mesh
+		bodies.instance_count = Transit.BusService.RUSH_QUEUE_CAP
+		bodies.visible_instance_count = 0
+		batch.multimesh = bodies
+		stop.add_child(batch)
 		for slot in Transit.BusService.RUSH_QUEUE_CAP:
-			var figure := _make_passenger_figure(actors, stop, "WaitingPassenger_%02d" % slot)
+			var figure := actors.make_waiting_passenger(stop, slot, _passenger_coats[0])
 			var point: Vector2 = anchor.curb_pos + right * QUEUE_OFFSET + direction * (1.6 - slot)
 			figure.node.position = Vector3(point.x, CURB_HEIGHT, point.y)
 			figure.node.rotation.y = atan2(right.x, right.y)
 			figure.node.hide()
+			bodies.set_instance_transform(slot, figure.node.transform)
 			queue.append(figure)
 		var highlight := _bus_highlight(stop, "BayHighlight", anchor, frame, _bus_next_material)
 		var accent := _bus_highlight(stop, "BayAccent", anchor, frame, _bus_dropoff_material)
 		accent.scale = Vector3(0.85, 1.0, 0.95)
-		_bus_visuals[anchor.id] = {"queue": queue, "highlight": highlight, "accent": accent}
+		_bus_visuals[anchor.id] = {"queue": queue, "bodies": bodies, "highlight": highlight, "accent": accent}
 	_bus_walker = _make_passenger_figure(actors, root, "TransferWalker")
 	_bus_walker.node.hide()
 
@@ -206,16 +229,25 @@ func sync_bus_stops(service: Transit.BusService, player_pose: Transform3D, marke
 		if accent.visible:
 			accent.material_override = _bus_rush_material if marker.rush else _bus_dropoff_material
 		var waving := bus_active and bus_position.distance_squared_to(stop.anchor.pos) <= WAVE_DISTANCE * WAVE_DISTANCE
+		var bodies: MultiMesh = visual.bodies
+		var visible_count := 0
 		for slot in visual.queue.size():
 			var figure: Dictionary = visual.queue[slot]
 			var node: Node3D = figure.node
 			node.visible = slot < stop.waiting.size() and not (slot == 0 and transfer.stop_id == stop_id and transfer.phase == Transit.BusService.Phase.BOARDING)
 			if node.visible:
 				var passenger := stop.waiting[slot]
-				_dress_passenger(figure, passenger.id, passenger.coat_idx, passenger.skin_idx)
+				var sleeve: MeshInstance3D = figure.sleeve
+				if sleeve.material_override != _passenger_coats[passenger.coat_idx]:
+					sleeve.material_override = _passenger_coats[passenger.coat_idx]
 				var idle := _bus_elapsed * 4.4 + passenger.id * 0.71
 				node.position.y = CURB_HEIGHT + 0.018 * (1.0 + sin(idle))
 				figure.right_arm.rotation.z = 2.35 + 0.34 * sin(idle * 2.1) if waving else 0.0
+				var palette_index := passenger.coat_idx * _passenger_skins.size() + passenger.skin_idx
+				bodies.set_instance_transform(visible_count, node.transform)
+				bodies.set_instance_custom_data(visible_count, Actors.pedestrian_instance_data(palette_index))
+				visible_count += 1
+		bodies.visible_instance_count = visible_count
 	_sync_transfer_walker(service, transfer, player_pose, bus_active)
 
 

@@ -195,7 +195,8 @@ func _sync_train(earned: int = 0) -> void:
 
 func _refresh_chase() -> void:
 	var offset := CHASE_OFFSET_EXPRESS if stock.cars.size() == 4 else CHASE_OFFSET_LOCAL
-	metro_camera.sample_clearance(network, camera, stock, reverse, chase_zoom, offset)
+	var bounds := AABB() if network.is_single_line else landscape.camera_bounds
+	metro_camera.sample_clearance(network, camera, stock, reverse, chase_zoom, offset, bounds)
 
 
 func _cab_active() -> bool:

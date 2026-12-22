@@ -56,6 +56,9 @@ const SHUTTLES := {
 	"surface": {"name": "Surface Shuttle", "edges": [0, 1, 3, 4, 6], "stops": ["alder", "orchard", "sunbrook", "meadow", "east"]}
 }
 const SINGLE_LINE_SHUTTLE := "line"
+const METRO_GRID_CELL := 24.0
+const METRO_STEP := 4.0
+const METRO_CORRIDOR_RADIUS := 20.0
 
 class Station:
 	var id: String
@@ -114,6 +117,17 @@ var _index := 0
 var _distance := 0.0
 var _diamonds: Array[Dictionary] = []
 var _single_line_shuttle: Dictionary
+var _station_by_id: Dictionary[String, Station] = {}
+var _stations_by_edge: Array[Array] = []
+var _shuttle_station_cache := {}
+var _metro_hall_ranges: Array[Vector2] = []
+var _metro_bounds := Rect2()
+var _metro_points := PackedVector3Array()
+var _metro_offsets := PackedFloat32Array()
+var _metro_grid: Dictionary[Vector2i, PackedInt32Array] = {}
+var _cached_terminal_shuttle := ""
+var _shuttle_terminal_forward_m := INF
+var _shuttle_terminal_reverse_m := INF
 var is_single_line: bool:
 	get:
 		return not _single_line_shuttle.is_empty()
@@ -124,6 +138,7 @@ func _init(line: Curve3D = null, stops: Array[Station] = [], line_name := "") ->
 		curves.append(line)
 		lengths.append(line.get_baked_length())
 		stations.assign(stops)
+		_build_station_caches()
 		_single_line_shuttle = {"name": line_name, "edges": [0], "stops": shuttle_station_ids("")}
 		configure(stations[0].id, SINGLE_LINE_SHUTTLE)
 		return
@@ -215,7 +230,59 @@ func _init(line: Curve3D = null, stops: Array[Station] = [], line_name := "") ->
 		LevelCrossingDef.new("valley_rd", "Valley Road", 15, lengths[15] * 0.24, 104.0, "rural", true)
 	])
 	selected.resize(JUNCTIONS.size())
+	_build_station_caches()
+	_build_metro_index()
 	reset()
+
+
+func _build_station_caches() -> void:
+	_station_by_id.clear()
+	_stations_by_edge.clear()
+	_stations_by_edge.resize(curves.size())
+	for index in curves.size():
+		_stations_by_edge[index] = []
+	_metro_hall_ranges.clear()
+	_shuttle_station_cache.clear()
+	for station in stations:
+		_station_by_id[station.id] = station
+		_stations_by_edge[station.edge].append(station)
+		if station.kind == "metro_underground":
+			_metro_hall_ranges.append(Vector2(station.stop_m - METRO_HALL_BEFORE_STOP, station.stop_m + METRO_HALL_AFTER_STOP))
+
+
+func _build_metro_index() -> void:
+	var curve := curves[METRO_EDGE]
+	var length := lengths[METRO_EDGE]
+	var count := ceili(length / METRO_STEP)
+	_metro_points.resize(count + 1)
+	_metro_offsets.resize(count + 1)
+	for index in count + 1:
+		var offset := minf(float(index) * METRO_STEP, length)
+		var point := curve.sample_baked(offset)
+		_metro_points[index] = point
+		_metro_offsets[index] = offset
+		if index == 0:
+			_metro_bounds = Rect2(Vector2(point.x, point.z), Vector2.ZERO)
+		else:
+			_metro_bounds = _metro_bounds.expand(Vector2(point.x, point.z))
+	_metro_bounds = _metro_bounds.grow(METRO_CORRIDOR_RADIUS)
+	_metro_grid.clear()
+	for index in count:
+		var a := _metro_points[index]
+		var b := _metro_points[index + 1]
+		var min_x := floori((minf(a.x, b.x) - METRO_CORRIDOR_RADIUS) / METRO_GRID_CELL)
+		var max_x := floori((maxf(a.x, b.x) + METRO_CORRIDOR_RADIUS) / METRO_GRID_CELL)
+		var min_z := floori((minf(a.z, b.z) - METRO_CORRIDOR_RADIUS) / METRO_GRID_CELL)
+		var max_z := floori((maxf(a.z, b.z) + METRO_CORRIDOR_RADIUS) / METRO_GRID_CELL)
+		for cx in range(min_x, max_x + 1):
+			for cz in range(min_z, max_z + 1):
+				var key := Vector2i(cx, cz)
+				if not _metro_grid.has(key):
+					_metro_grid[key] = PackedInt32Array([index])
+				else:
+					var bucket: PackedInt32Array = _metro_grid[key]
+					bucket.append(index)
+					_metro_grid[key] = bucket
 
 
 func configure(start_id: String, selected_shuttle: String) -> void:
@@ -227,20 +294,22 @@ func configure(start_id: String, selected_shuttle: String) -> void:
 
 
 func station_for_id(id: String) -> Station:
-	for station in stations:
-		if station.id == id:
-			return station
+	if _station_by_id.has(id):
+		return _station_by_id[id]
 	assert(false, "Unknown railway station: " + id)
 	return null
 
 
 func shuttle_station_ids(id: String) -> Array[String]:
+	if _shuttle_station_cache.has(id):
+		return _shuttle_station_cache[id]
 	var result: Array[String] = []
 	if id.is_empty():
 		for station in stations:
 			result.append(station.id)
 	else:
 		result.assign(shuttle_definition(id).stops)
+	_shuttle_station_cache[id] = result
 	return result
 
 
@@ -267,18 +336,26 @@ func reset() -> void:
 func remaining_to_terminal(reverse: bool) -> float:
 	if shuttle_id.is_empty():
 		return INF
-	var route := shuttle_definition(shuttle_id)
-	var stop_ids: Array = route.stops
-	var terminal := station_for_id(stop_ids[0] if reverse else stop_ids.back())
-	var target := terminal.stop_m
-	for edge: int in route.edges:
-		if edge == terminal.edge:
-			break
-		target += lengths[edge]
+	if _cached_terminal_shuttle != shuttle_id:
+		_cached_terminal_shuttle = shuttle_id
+		var route := shuttle_definition(shuttle_id)
+		var stop_ids: Array = route.stops
+		_shuttle_terminal_reverse_m = _shuttle_stop_distance(route.edges, station_for_id(stop_ids[0]))
+		_shuttle_terminal_forward_m = _shuttle_stop_distance(route.edges, station_for_id(stop_ids.back()))
+	var target := _shuttle_terminal_reverse_m if reverse else _shuttle_terminal_forward_m
 	var position := _distance
 	for index in _index:
 		position += lengths[_route[index]]
 	return maxf(0.0, position - target if reverse else target - position)
+
+
+func _shuttle_stop_distance(edges: Array, terminal: Station) -> float:
+	var target := terminal.stop_m
+	for edge: int in edges:
+		if edge == terminal.edge:
+			break
+		target += lengths[edge]
+	return target
 
 
 func set_consist_extents(rear: float, front: float) -> void:
@@ -371,11 +448,12 @@ func next_station(reverse: bool, departed_station_id := "") -> Dictionary:
 	var position := _distance
 	var terminal_distance := remaining_to_terminal(reverse)
 	var allowed := shuttle_station_ids(shuttle_id)
+	var filter_allowed := not shuttle_id.is_empty()
 	for step in 32:
 		var nearest: Station
 		var nearest_distance := INF
-		for station in stations:
-			if station.edge != edge or station.id not in allowed or station.id == departed_station_id:
+		for station: Station in _stations_by_edge[edge]:
+			if (filter_allowed and station.id not in allowed) or station.id == departed_station_id:
 				continue
 			var ahead := position - station.stop_m if reverse else station.stop_m - position
 			if ahead > 0.001 and ahead < nearest_distance:
@@ -576,8 +654,55 @@ func _point_occupied(point: int) -> bool:
 	return false
 
 
+func route_uses_metro() -> bool:
+	return _route.has(METRO_EDGE)
+
+
 func metro_mileage(world: Vector3) -> float:
-	return curves[METRO_EDGE].get_closest_offset(world)
+	if is_single_line:
+		return -1.0
+	if not _metro_bounds.has_point(Vector2(world.x, world.z)):
+		return -1.0
+	var key := Vector2i(floori(world.x / METRO_GRID_CELL), floori(world.z / METRO_GRID_CELL))
+	if not _metro_grid.has(key):
+		return -1.0
+	var segments: PackedInt32Array = _metro_grid[key]
+	var best_d2 := INF
+	var best_offset := -1.0
+	for seg_index in segments:
+		var a := _metro_points[seg_index]
+		var b := _metro_points[seg_index + 1]
+		var ab := b - a
+		var len2 := ab.length_squared()
+		var t := clampf((world - a).dot(ab) / len2, 0.0, 1.0) if len2 > 0.0 else 0.0
+		var d2 := world.distance_squared_to(a + ab * t)
+		if d2 < best_d2:
+			best_d2 = d2
+			best_offset = lerpf(_metro_offsets[seg_index], _metro_offsets[seg_index + 1], t)
+	if best_d2 > METRO_CORRIDOR_RADIUS * METRO_CORRIDOR_RADIUS:
+		return -1.0
+	var curve := curves[METRO_EDGE]
+	var lo := maxf(0.0, best_offset - METRO_STEP)
+	var hi := minf(lengths[METRO_EDGE], best_offset + METRO_STEP)
+	const INV_PHI := 0.6180339887498949
+	var c := hi - (hi - lo) * INV_PHI
+	var d := lo + (hi - lo) * INV_PHI
+	var fc := world.distance_squared_to(curve.sample_baked(c))
+	var fd := world.distance_squared_to(curve.sample_baked(d))
+	for _iter in 16:
+		if fc < fd:
+			hi = d
+			d = c
+			fd = fc
+			c = hi - (hi - lo) * INV_PHI
+			fc = world.distance_squared_to(curve.sample_baked(c))
+		else:
+			lo = c
+			c = d
+			fc = fd
+			d = lo + (hi - lo) * INV_PHI
+			fd = world.distance_squared_to(curve.sample_baked(d))
+	return (lo + hi) * 0.5
 
 
 func metro_frame(metres: float) -> Transform3D:
@@ -589,8 +714,8 @@ func inside_tunnel(metres: float) -> bool:
 
 
 func inside_metro_hall(metres: float) -> bool:
-	for station in stations:
-		if station.kind == "metro_underground" and metres >= station.stop_m - METRO_HALL_BEFORE_STOP and metres <= station.stop_m + METRO_HALL_AFTER_STOP:
+	for hall in _metro_hall_ranges:
+		if metres >= hall.x and metres <= hall.y:
 			return true
 	return false
 

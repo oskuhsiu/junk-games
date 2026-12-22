@@ -5,6 +5,7 @@ const SHELL := Color("eee9df")
 const GLASS := Color("465675")
 const SCARLET := Color("cf1f20")
 const CHARCOAL := Color("201e25")
+const CELL := 260.0
 const CROWD := [SHELL, SCARLET, LAPIS, GOLD, CHARCOAL, Color("ee6f28"), Color("618bb6")]
 
 
@@ -17,7 +18,17 @@ func build(track: Node3D) -> void:
 	_grandstands()
 	_barriers()
 	for batch: Dictionary in _batches.values():
-		_track._multimesh("CircuitDetail", batch.mesh, batch.transforms, batch.material)
+		_track._color_box_batch("CircuitDetail", batch.transforms, batch.colors)
+
+
+func _part(_kind: int, tint: Color, center: Vector3, size: Vector3, orientation := Basis.IDENTITY) -> void:
+	var cell := Vector2i(floori(center.x / CELL), floori(center.z / CELL))
+	if not _batches.has(cell):
+		var transforms: Array[Transform3D] = []
+		_batches[cell] = {"transforms": transforms, "colors": PackedColorArray()}
+	var batch: Dictionary = _batches[cell]
+	batch.transforms.append(Transform3D(orientation * Basis.from_scale(size), center))
+	batch.colors.append(tint)
 
 
 func _mountains() -> void:

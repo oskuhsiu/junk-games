@@ -698,7 +698,7 @@ func _verify_gameplay() -> bool:
 	_check(hud._metro_nav_panel.is_visible_in_tree(), "Tapping DEST starts landmark guidance")
 	_check(hud._metro_target_label.text == LANDMARK_NAMES[0] and hud._metro_turn_icon.texture == hud._metro_turn_icons["left"] and hud._metro_turn_text.text.begins_with("TURN LEFT") and hud._metro_turn_text.text.ends_with(" m"), "Banner shows the initial maneuver, metres and landmark")
 	_check(hud._map.nav_path.size() > 1 and hud._map.poi_markers.size() == 8 and hud._map.nav_color == city.nav_color, "Minimap shows the route and eight landmark markers")
-	_check(chevrons.is_visible_in_tree() and chevrons.multimesh.visible_instance_count > 0 and chevrons.multimesh.instance_count == 36 and guidance.find_children("*", "MultiMeshInstance3D", true, false).size() == 1, "Road uses one visible chevron batch with capacity 36")
+	_check(chevrons.is_visible_in_tree() and chevrons.multimesh.visible_instance_count > 0 and chevrons.multimesh.instance_count == 36 and guidance.find_children("*", "MultiMeshInstance3D", false, false).size() == 1, "Road uses one visible chevron batch with capacity 36")
 	_check(marker.is_visible_in_tree() and marker.get_child_count() == 2 and Vector2(marker.position.x, marker.position.z) == city.nav_target_pos, "Ring and beacon mark the selected landmark")
 	await _verify_layout(Vector2i(1280, 800), 360.0)
 	await _verify_layout(Vector2i(1024, 768), 266.0)
@@ -781,7 +781,7 @@ func _verify_stop_scenery(city: City) -> void:
 		var highlight := city.guidance._bus_visuals[anchor.id].highlight as Node3D
 		_check(Vector2(highlight.position.x, highlight.position.z) == anchor.pos and shelter.get_meta("curb_pos") == anchor.curb_pos \
 			and right.dot(sign_point - anchor.curb_pos) > 0.0 and right.dot(queue_point - anchor.curb_pos) > 0.0, "Sign, waiting queue and highlight share the service bay on the right at " + anchor.name)
-		_check(figures.size() == 6 and visible.size() == 3 and not city.guidance._bus_visuals[anchor.id].highlight.visible, "Decorative stop has three waiting passengers in a six-figure pool at " + anchor.name)
+		_check(figures.size() == 6 and visible.size() == 3 and city.guidance._bus_visuals[anchor.id].bodies.visible_instance_count == 3 and not city.guidance._bus_visuals[anchor.id].highlight.visible, "Decorative stop has three waiting passengers in a six-figure pool at " + anchor.name)
 
 
 func _verify_landmark_frontage(city: City) -> void:
@@ -906,7 +906,8 @@ func _verify_bus_driving(city: City) -> bool:
 	if not _check(service.phase == Transit.BusService.Phase.BOARDING and service.perfect_stop and service.current_stop_id == midtown.anchor.id and walker.visible, "Grounded Metro Bus begins a perfect stop and shows the boarding walker, phase %s at %s facing %s" % [service.phase, _car_point(), -game.car.global_basis.z]):
 		return false
 	var queue: Array = city.guidance._bus_visuals[midtown.anchor.id].queue
-	_check(not queue[0].node.visible and queue[1].node.visible and queue[1].right_arm.rotation.z > 2.0 and hud._metro_service_detail.text == "BOARDING", "Queue head walks while the other waiting passengers wave and the card shows boarding")
+	var waiting_bodies: MultiMesh = city.guidance._bus_visuals[midtown.anchor.id].bodies
+	_check(waiting_bodies.visible_instance_count == midtown.waiting.size() - 1 and not queue[0].node.visible and queue[1].node.visible and queue[1].right_arm.rotation.z > 2.0 and hud._metro_service_detail.text == "BOARDING", "Queue head walks while the other waiting passengers wave and the card shows boarding")
 	var start_walk := walker.position
 	await _frames(4)
 	_check(walker.position.distance_to(start_walk) > 0.05 and service.transfer_progress > 0.0, "Boarding walker advances from the queue toward the bus door")
@@ -938,7 +939,7 @@ func _verify_bus_driving(city: City) -> bool:
 	var door := game.car.global_position + game.car.global_basis.x * 1.45
 	_check(walker.position.distance_to(door) < 0.5, "Alighting walker starts at the right-side bus door")
 	var midtown_figures: Array = city.guidance._bus_visuals[midtown.anchor.id].queue
-	_check(midtown.rush_active and midtown.waiting.size() == 6 and midtown_figures.all(func(figure: Dictionary) -> bool: return figure.node.visible) \
+	_check(midtown.rush_active and midtown.waiting.size() == 6 and waiting_bodies.visible_instance_count == 6 and midtown_figures.all(func(figure: Dictionary) -> bool: return figure.node.visible) \
 		and city.guidance._bus_visuals[midtown.anchor.id].accent.visible \
 		and hud._map.poi_markers.any(func(marker: Dictionary) -> bool: return marker.kind == "bus_rush" and marker.pos == midtown.anchor.pos), "The in-drive Rush Hour surge shows six waiting actors, a bay accent and a minimap marker")
 	var waiting_before := financial.waiting.size()

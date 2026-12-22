@@ -5,6 +5,7 @@ const Road = preload("res://scripts/alder_rail_road.gd")
 const Water = preload("res://scripts/course_water.gdshader")
 const SIGN_FONT = preload("res://assets/type/BarlowCondensed-BlackItalic.ttf")
 const CELL_SIZE := 128.0
+const LANDSCAPE_CELL_SIZE := 256.0
 const CLEARANCE_CELL := 24.0
 const PLATFORM_CENTER := 18.0
 const PLATFORM_LENGTH := 56.0
@@ -18,12 +19,16 @@ const WOOD := Color("796451")
 const LEAF := Color("517b59")
 const STEEL := Color("b1bbb5")
 const GAUGE_HALF := 0.7575
+const CAMERA_CELL_SIZE := 64.0
 const CAMERA_MASK := 1 << 19
 const METRO_WALL := Color("34494d")
 const METRO_TILE := Color("c5d3ca")
 const METRO_LINE := Color("25857c")
 
 var _trench_polygons: Array[PackedVector2Array] = []
+var camera_bounds := AABB()
+var _camera_bodies: Dictionary[Vector2i, StaticBody3D] = {}
+var _box_shapes: Dictionary[Vector3, BoxShape3D] = {}
 var road: Road
 var _metro_glow_batches: Dictionary = {}
 var _stop_lines: Dictionary[String, MeshInstance3D] = {}
@@ -128,12 +133,13 @@ func _append(source: Array, transform: Transform3D, tint: Color, detail: bool) -
 
 
 func _append_mesh(mesh: ArrayMesh, transform: Transform3D, detail: bool) -> void:
-	var key := Vector3i(floori(transform.origin.x / CELL_SIZE), floori(transform.origin.z / CELL_SIZE), int(detail))
+	var span := CELL_SIZE if detail else LANDSCAPE_CELL_SIZE
+	var key := Vector3i(floori(transform.origin.x / span), floori(transform.origin.z / span), int(detail))
 	if not _cells.has(key):
 		var surface := SurfaceTool.new()
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_cells[key] = surface
-	var origin := Vector3((key.x + 0.5) * CELL_SIZE, 0, (key.y + 0.5) * CELL_SIZE)
+	var origin := Vector3((key.x + 0.5) * span, 0, (key.y + 0.5) * span)
 	transform.origin -= origin
 	_cells[key].append_from(mesh, 0, transform)
 
@@ -142,7 +148,8 @@ func _flush() -> void:
 	for key: Vector3i in _cells:
 		var instance := MeshInstance3D.new()
 		instance.name = "RailDetail_%d_%d" % [key.x, key.y] if key.z == 1 else "RailLandscape_%d_%d" % [key.x, key.y]
-		instance.position = Vector3((key.x + 0.5) * CELL_SIZE, 0, (key.y + 0.5) * CELL_SIZE)
+		var span := CELL_SIZE if key.z == 1 else LANDSCAPE_CELL_SIZE
+		instance.position = Vector3((key.x + 0.5) * span, 0, (key.y + 0.5) * span)
 		instance.mesh = _cells[key].commit()
 		instance.material_override = _material
 		if key.z == 1:
@@ -151,6 +158,10 @@ func _flush() -> void:
 		add_child(instance)
 	_cells.clear()
 	_primitives.clear()
+	for body in _camera_bodies.values():
+		add_child(body)
+	_camera_bodies.clear()
+	_box_shapes.clear()
 
 
 func _beam(tint: Color, start: Vector3, finish: Vector3, width: float, depth: float, detail := false) -> void:
@@ -1315,13 +1326,32 @@ func _metro_station(station) -> void:
 
 
 func _collision_box(center: Vector3, dimensions: Vector3, orientation: Basis, layer := CAMERA_MASK) -> void:
+	var shape: BoxShape3D = _box_shapes.get(dimensions)
+	if shape == null:
+		shape = BoxShape3D.new()
+		shape.size = dimensions
+		_box_shapes[dimensions] = shape
+	if layer == CAMERA_MASK:
+		var cell := Vector2i(floori(center.x / CAMERA_CELL_SIZE), floori(center.z / CAMERA_CELL_SIZE))
+		var camera_body: StaticBody3D = _camera_bodies.get(cell)
+		if camera_body == null:
+			camera_body = StaticBody3D.new()
+			camera_body.name = "CameraClearance_%d_%d" % [cell.x, cell.y]
+			camera_body.collision_layer = CAMERA_MASK
+			camera_body.collision_mask = 0
+			_camera_bodies[cell] = camera_body
+		var owner_id := camera_body.create_shape_owner(camera_body)
+		camera_body.shape_owner_set_transform(owner_id, Transform3D(orientation, center))
+		camera_body.shape_owner_add_shape(owner_id, shape)
+		var extent := orientation.x.abs() * (dimensions.x * 0.5) + orientation.y.abs() * (dimensions.y * 0.5) + orientation.z.abs() * (dimensions.z * 0.5)
+		var box_aabb := AABB(center - extent, extent * 2.0)
+		camera_bounds = box_aabb if not camera_bounds.has_volume() else camera_bounds.merge(box_aabb)
+		return
 	var body := StaticBody3D.new()
 	body.collision_layer = layer
 	body.collision_mask = 0
 	body.transform = Transform3D(orientation, center)
 	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = dimensions
 	collision.shape = shape
 	body.add_child(collision)
 	add_child(body)

@@ -28,6 +28,14 @@ var _markers := PackedVector2Array()
 var _segments: Array[Dictionary] = []
 var _portals := PackedVector2Array()
 var _panel := StyleBoxFlat.new()
+var _has_drawn := false
+var _drawn_edge := -2
+var _drawn_next_edge := -2
+var _drawn_point_id := -2
+var _drawn_position := Vector2.INF
+var _drawn_forward := Vector2.ZERO
+var _drawn_station_id := ""
+var _drawn_crossing_mask := -1
 
 func _ready() -> void:
 	_panel.bg_color = Color(0.055, 0.13, 0.16, 0.94)
@@ -136,7 +144,34 @@ func _project_lines() -> void:
 	for crossing in network.crossings:
 		var frame: Transform3D = network.edge_frame(crossing.edge, crossing.distance_m)
 		crossing_positions.append(map_point(Vector2(frame.origin.x, frame.origin.z)))
+	_has_drawn = false
 	queue_redraw()
+
+
+func sync_state(edge: int, branch_edge: int, active_point: int, pos: Vector2, forward: Vector2, station_id: String, redraw: bool) -> void:
+	current_edge = edge
+	next_edge = branch_edge
+	point_id = active_point
+	train_position = pos
+	train_forward = forward
+	next_station_id = station_id
+	if not redraw:
+		return
+	var crossing_mask := 0
+	for index in mini(crossing_positions.size(), crossing_states.size()):
+		var state: Dictionary = crossing_states[index]
+		if state.phase == Crossings.Phase.WARNING or state.phase == Crossings.Phase.CLOSED:
+			crossing_mask |= (1 if fmod(state.clock, 0.72) < 0.36 else 2) << (index * 2)
+	if not _has_drawn or current_edge != _drawn_edge or next_edge != _drawn_next_edge or point_id != _drawn_point_id or next_station_id != _drawn_station_id or crossing_mask != _drawn_crossing_mask or train_position.distance_squared_to(_drawn_position) > 0.25 or train_forward.dot(_drawn_forward) < 0.999:
+		_has_drawn = true
+		_drawn_edge = current_edge
+		_drawn_next_edge = next_edge
+		_drawn_point_id = point_id
+		_drawn_station_id = next_station_id
+		_drawn_crossing_mask = crossing_mask
+		_drawn_position = train_position
+		_drawn_forward = train_forward
+		queue_redraw()
 
 func map_point(point: Vector2) -> Vector2:
 	return projection_origin + point * projection_scale
@@ -164,6 +199,7 @@ func _draw() -> void:
 			if state.phase in [Crossings.Phase.WARNING, Crossings.Phase.CLOSED]:
 				tint = CORAL if fmod(state.clock, 0.72) < 0.36 else GOLD
 		draw_line(point - Vector2(2, 2), point + Vector2(2, 2), tint, 1.5, true)
+	var font := AppLocale.body_font() if detailed else null
 	for index in station_positions.size():
 		var point := station_positions[index]
 		var station = network.stations[index]
@@ -177,7 +213,6 @@ func _draw() -> void:
 			draw_circle(marker, 12.0, INK)
 			draw_arc(marker, 12.0, 0.0, TAU, 24, tint, 1.0, true)
 			var caption := str(index + 1)
-			var font := AppLocale.body_font()
 			var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			draw_string(font, marker + Vector2(-width * 0.5, 5), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, tint)
 	for point in _portals:

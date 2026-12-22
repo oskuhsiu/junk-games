@@ -27,23 +27,26 @@ const BODY := preload("res://assets/type/Barlow-SemiBold.ttf")
 class Throttle extends Control:
 	var selected_notch := 0
 	var minimum_notch := -3
+	var _panel := StyleBoxFlat.new()
+
+	func _init() -> void:
+		_panel.bg_color = Color(0.055, 0.13, 0.16, 0.9)
+		_panel.border_color = CREAM
+		_panel.set_border_width_all(1)
+		_panel.set_corner_radius_all(6)
 
 	func _draw() -> void:
-		var panel := StyleBoxFlat.new()
-		panel.bg_color = Color(0.055, 0.13, 0.16, 0.9)
-		panel.border_color = CREAM
-		panel.set_border_width_all(1)
-		panel.set_corner_radius_all(6)
-		draw_style_box(panel, Rect2(Vector2.ZERO, size))
-		draw_string(AppLocale.body_font(), Vector2(8, -9), AppLocale.t("Throttle"), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, CREAM)
+		draw_style_box(_panel, Rect2(Vector2.ZERO, size))
+		var font := AppLocale.body_font()
+		draw_string(font, Vector2(8, -9), AppLocale.t("Throttle"), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, CREAM)
 		for notch in range(minimum_notch, 9):
 			var y := 14.0 + (8 - notch) * (size.y - 28.0) / (8 - minimum_notch)
 			var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
 			var selected := notch == selected_notch
 			if selected:
-				draw_style_box(panel, Rect2(4, y - 11, size.x - 8, 22))
+				draw_style_box(_panel, Rect2(4, y - 11, size.x - 8, 22))
 				draw_rect(Rect2(52, y - 8, 47, 16), CORAL)
-			draw_string(AppLocale.body_font(), Vector2(13, y + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, GOLD if selected else CREAM)
+			draw_string(font, Vector2(13, y + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, GOLD if selected else CREAM)
 			draw_line(Vector2(58, y), Vector2(92, y), CREAM, 2.0)
 
 
@@ -105,6 +108,7 @@ var _paused := false
 var _opposite_bottom := false
 var _message_remaining := 0.0
 var _interface_scale := 1.0
+var _service_layout_dirty := true
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -318,6 +322,9 @@ func toggle_map() -> void:
 	_deck.visible = not map_open
 	if map_open:
 		_populate_legend()
+		_detail_map.queue_redraw()
+	else:
+		_map.queue_redraw()
 
 func _style(background: Color, border: Color = Color.TRANSPARENT) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -435,51 +442,69 @@ func set_train(train_id: int) -> void:
 		_resume.focus_neighbor_top = _resume.get_path_to(_train_buttons[train_id])
 
 func set_status(speed_kph: float, reverse: bool, current_edge: int, upcoming: Dictionary, train_pose: Transform3D, next_station: Dictionary) -> void:
-	_speed.text = str(roundi(absf(speed_kph)))
+	var speed_text := str(roundi(absf(speed_kph)))
+	if _speed.text != speed_text:
+		_speed.text = speed_text
 	var shuttle: bool = not _network.shuttle_id.is_empty()
-	var current_name: String = _network.shuttle_definition(_network.shuttle_id).name if shuttle else _network.EDGE_NAMES[current_edge]
-	_current_line.text = AppLocale.t(current_name)
+	var current_line_text: String
 	if not upcoming.is_empty():
 		var branch: String = _network.EDGE_NAMES[int(upcoming.branch)]
-		_current_line.text = "%s · %d m" % [AppLocale.t(branch), roundi(upcoming.distance)]
+		current_line_text = "%s · %d m" % [AppLocale.t(branch), roundi(upcoming.distance)]
+	else:
+		var current_name: String = _network.shuttle_definition(_network.shuttle_id).name if shuttle else _network.EDGE_NAMES[current_edge]
+		current_line_text = AppLocale.t(current_name)
+	if _current_line.text != current_line_text:
+		_current_line.text = current_line_text
+	var point_text: String
+	var dest_text: String
 	if not next_station.is_empty():
 		var station = _network.station_for_id(next_station.station_id)
-		_point_name.text = "%s · %d m" % [AppLocale.t("NEXT STATION"), roundi(next_station.distance_m)]
-		_destination.text = AppLocale.t(station.label)
+		point_text = "%s · %d m" % [AppLocale.t("NEXT STATION"), roundi(next_station.distance_m)]
+		dest_text = AppLocale.t(station.label)
 	else:
-		_point_name.text = AppLocale.t("TERMINAL") if shuttle else AppLocale.t("NEXT STATION")
-		_destination.text = AppLocale.t("CHANGE ENDS") if shuttle else ""
-	_map.current_edge = current_edge
-	_map.next_edge = int(upcoming.branch) if not upcoming.is_empty() else -1
-	_map.point_id = int(upcoming.id) if not upcoming.is_empty() else -1
-	_map.train_position = Vector2(train_pose.origin.x, train_pose.origin.z)
+		point_text = AppLocale.t("TERMINAL") if shuttle else AppLocale.t("NEXT STATION")
+		dest_text = AppLocale.t("CHANGE ENDS") if shuttle else ""
+	if _point_name.text != point_text:
+		_point_name.text = point_text
+	if _destination.text != dest_text:
+		_destination.text = dest_text
+	var map_next_text := point_text + "  " + dest_text
+	if _map_next.text != map_next_text:
+		_map_next.text = map_next_text
+	var next_edge := int(upcoming.branch) if not upcoming.is_empty() else -1
+	var active_point := int(upcoming.id) if not upcoming.is_empty() else -1
+	var train_pos := Vector2(train_pose.origin.x, train_pose.origin.z)
 	var forward := -train_pose.basis.z
-	_map.train_forward = Vector2(forward.x, forward.z).normalized() * (-1.0 if reverse else 1.0)
-	_map.next_station_id = next_station.station_id if not next_station.is_empty() else ""
-	_map.queue_redraw()
-	_detail_map.current_edge = _map.current_edge
-	_detail_map.next_edge = _map.next_edge
-	_detail_map.point_id = _map.point_id
-	_detail_map.train_position = _map.train_position
-	_detail_map.train_forward = _map.train_forward
-	_detail_map.next_station_id = _map.next_station_id
-	_detail_map.queue_redraw()
-	_map_next.text = _point_name.text + "  " + _destination.text
+	var train_fwd := Vector2(forward.x, forward.z).normalized() * (-1.0 if reverse else 1.0)
+	var next_id: String = next_station.station_id if not next_station.is_empty() else ""
+	_map.sync_state(current_edge, next_edge, active_point, train_pos, train_fwd, next_id, not map_open)
+	_detail_map.sync_state(current_edge, next_edge, active_point, train_pos, train_fwd, next_id, map_open)
 
 func set_direction_controls(can_reverse: bool, shuttle: bool) -> void:
-	_reverse_button.disabled = not can_reverse
-	_points.disabled = shuttle
-	_points.text = AppLocale.t("POINTS LOCKED" if shuttle else "POINTS  ⇄")
+	if _reverse_button.disabled != (not can_reverse):
+		_reverse_button.disabled = not can_reverse
+	if _points.disabled != shuttle:
+		_points.disabled = shuttle
+	var points_text := AppLocale.t("POINTS LOCKED" if shuttle else "POINTS  ⇄")
+	if _points.text != points_text:
+		_points.text = points_text
 
 func set_view(in_cab: bool, constrained: bool) -> void:
-	_view.text = AppLocale.t("DRIVER VIEW" if in_cab else "CHASE VIEW")
-	_view.disabled = constrained
+	var view_text := AppLocale.t("DRIVER VIEW" if in_cab else "CHASE VIEW")
+	if _view.text != view_text:
+		_view.text = view_text
+	if _view.disabled != constrained:
+		_view.disabled = constrained
 
 func set_chase_zoom(visible_controls: bool, can_zoom_in: bool, can_zoom_out: bool) -> void:
-	_zoom_out.visible = visible_controls
-	_zoom_in.visible = visible_controls
-	_zoom_in.disabled = not can_zoom_in
-	_zoom_out.disabled = not can_zoom_out
+	if _zoom_out.visible != visible_controls:
+		_zoom_out.visible = visible_controls
+	if _zoom_in.visible != visible_controls:
+		_zoom_in.visible = visible_controls
+	if _zoom_in.disabled != (not can_zoom_in):
+		_zoom_in.disabled = not can_zoom_in
+	if _zoom_out.disabled != (not can_zoom_out):
+		_zoom_out.disabled = not can_zoom_out
 
 
 func set_paused(paused: bool) -> void:
@@ -589,7 +614,10 @@ func _clear_inputs() -> void:
 func _process(delta: float) -> void:
 	if _earned_remaining > 0.0:
 		_earned_remaining -= delta
-		_earned.visible = _earned_remaining > 0.0
+		var show_earned := _earned_remaining > 0.0
+		if _earned.visible != show_earned:
+			_earned.visible = show_earned
+			_service_layout_dirty = true
 	if _message_remaining > 0.0:
 		_message_remaining -= delta
 		if _message_remaining <= 0.0:
@@ -597,10 +625,13 @@ func _process(delta: float) -> void:
 			_pause_message.hide()
 
 func set_drive_notch(notch: int, target_kph: float) -> void:
-	_throttle.selected_notch = notch
-	_throttle.queue_redraw()
+	if _throttle.selected_notch != notch:
+		_throttle.selected_notch = notch
+		_throttle.queue_redraw()
 	var caption := "F%d" % notch if notch > 0 else ("R%d" % -notch if notch < 0 else "0")
-	_target.text = "%s · %s km/h" % [caption, str(absf(target_kph))]
+	var target_text := "%s · %s km/h" % [caption, str(absf(target_kph))]
+	if _target.text != target_text:
+		_target.text = target_text
 
 func _draw_door_icon() -> void:
 	var frame_size := Vector2(48, 34)
@@ -614,10 +645,20 @@ func _draw_door_icon() -> void:
 		_door.draw_rect(Rect2(window, Vector2(6, 9)), CREAM)
 
 func update_service(station_text: String, status_text: String, passenger_text: String, fare_total: int, doors_open: bool, earned: int = 0) -> void:
-	_station.text = station_text
-	_service_status.text = AppLocale.t(status_text)
-	_passengers.text = passenger_text
-	_fare.text = "$%d" % fare_total
+	var layout_dirty := _service_layout_dirty
+	if _station.text != station_text:
+		_station.text = station_text
+		layout_dirty = true
+	var localized_status := AppLocale.t(status_text)
+	if _service_status.text != localized_status:
+		_service_status.text = localized_status
+		layout_dirty = true
+	if _passengers.text != passenger_text:
+		_passengers.text = passenger_text
+		layout_dirty = true
+	var fare_text := "$%d" % fare_total
+	if _fare.text != fare_text:
+		_fare.text = fare_text
 	if _doors_open != doors_open:
 		_doors_open = doors_open
 		_door.queue_redraw()
@@ -627,22 +668,30 @@ func update_service(station_text: String, status_text: String, passenger_text: S
 		if not OS.has_feature("mobile"):
 			_door.tooltip_text = "%s (O)" % door_action
 	if earned > 0:
-		_earned.text = "+%d" % earned
+		var earned_text := "+%d" % earned
+		if _earned.text != earned_text:
+			_earned.text = earned_text
 		_earned_remaining = 1.6
-		_earned.show()
+		if not _earned.visible:
+			_earned.show()
+			layout_dirty = true
 	elif fare_total == 0:
 		_earned_remaining = 0.0
-		_earned.hide()
-	var y := 7.0
-	for label: Label in [_station, _service_status, _passengers]:
-		label.visible = not label.text.is_empty()
-		if label.visible:
-			label.position.y = y
-			y += 20.0 * label.get_line_count() + 5.0
-	var compact := y == 7.0 and not _earned.visible
-	_service_board.size = Vector2(100.0 if compact else 292.0, y + 33.0)
-	_fare.position.y = y - 3.0
-	_earned.position.y = y - 3.0
+		if _earned.visible:
+			_earned.hide()
+			layout_dirty = true
+	if layout_dirty:
+		_service_layout_dirty = false
+		var y := 7.0
+		for label: Label in [_station, _service_status, _passengers]:
+			label.visible = not label.text.is_empty()
+			if label.visible:
+				label.position.y = y
+				y += 20.0 * label.get_line_count() + 5.0
+		var compact := y == 7.0 and not _earned.visible
+		_service_board.size = Vector2(100.0 if compact else 292.0, y + 33.0)
+		_fare.position.y = y - 3.0
+		_earned.position.y = y - 3.0
 
 func _handle_throttle(event: InputEvent) -> bool:
 	if _paused or map_open:
