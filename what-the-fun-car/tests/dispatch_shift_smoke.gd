@@ -28,7 +28,7 @@ func _run() -> void:
 	for id: String in RacingGame.METRO_JOBS:
 		if await _start_metro_drive(id):
 			metro_started += 1
-	_check(metro_started == 11, "All eleven Metro duty vehicles get their first order in Free Drive")
+	_check(metro_started == 18, "All eighteen automatic Metro duty vehicles get their first order in Free Drive")
 	await _freight_shift()
 	await _rescue_shift()
 	await _patrol_shift()
@@ -54,7 +54,7 @@ func _select_vehicle(id: String) -> int:
 	for step in posmod(index - game.vehicle_index, RacingGame.VEHICLE_IDS.size()):
 		_tap(game.hud._vehicle)
 	var tag := ""
-	if RacingGame.METRO_JOBS.has(id):
+	if RacingGame.METRO_JOBS.has(id) or RacingGame.METRO_CHALLENGES.has(id):
 		tag = "METRO DUTY"
 	_check(game.hud._vehicle_duty_label.text == AppLocale.t(tag) and game.hud._vehicle_duty_label.visible == (not tag.is_empty()),
 		id + " shows the supported duty region by the Garage vehicle selector")

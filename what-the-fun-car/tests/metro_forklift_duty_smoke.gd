@@ -58,27 +58,27 @@ func _run() -> void:
 	_press(KEY_N)
 	_press(KEY_F)
 	_check(duty._phase == ForkliftDuty.Phase.PICKUP and duty.quality == 0.0, "Work away from the pallet cannot pick it up")
-	if not _check(await _drive(_park_at(floor_a) - Vector2(0.75, 0.0)), "Drive to a stop just short of the pallet"):
+	if not _check(await _drive(city.nav_target_pos - Vector2(2.0, 0.0)), "Drive to a stop two metres short of the pallet"):
 		await _finish()
 		return
 	_press(KEY_F)
 	await _frames(5)
 	_check(duty._phase == ForkliftDuty.Phase.PICKUP and hud._duty_detail.text == "Move forward a little",
 		"Stopped short, Work keeps the pallet in place and the approach hint remains visible")
-	if not _check(await _drive(_park_at(floor_a), [], false, true), "Drive to pallet A and stop with the actual forks aligned"):
+	if not _check(await _drive(city.nav_target_pos, [], false, true), "Drive to the GPS marker at pallet A"):
 		await _finish()
 		return
 	_check(hud._duty_detail.text == "Ready to pick up pallet" and duty._fork_stop.visible
 		and duty._fork_stop.has_node("WorkDirection/Arrow") and _point(duty._fork_stop.global_position).distance_to(_park_at(floor_a)) < 0.1,
 		"The painted marks and arrow indicate where aligned forks are ready to pick up the pallet")
-	var shallow_insertion := floor_a.translated_local(Vector3(0, 0, 1.65)).rotated_local(Vector3.UP, deg_to_rad(12.5))
+	var shallow_insertion := floor_a.translated_local(Vector3(1.25, 0, PARK_OFFSET + 1.25)).rotated_local(Vector3.UP, deg_to_rad(-30.0))
 	shallow_insertion.origin.y = 0.76
 	car.reset_to(shallow_insertion)
 	await _frames(25)
 	_tap(hud._work_button)
 	await _frames(2)
 	_check(duty._phase == ForkliftDuty.Phase.CARRY and _navigation("Rack A Low") and _carrying(pallet_a),
-		"Touch Work picks up the original pallet with shallow, slightly angled forks and guides to Rack A Low")
+		"Touch Work picks up A from 1.25 m back and sideways at 30 degrees and guides to Rack A Low")
 	var route_chevrons := city.guidance._chevrons
 	_check(hud._map.nav_path.size() == 2 and ForkliftDuty.APRON.has_point(hud._map.nav_path[0])
 		and route_chevrons.visible and route_chevrons.multimesh.visible_instance_count > 0
@@ -95,11 +95,21 @@ func _run() -> void:
 		and _carrying(pallet_a), "Turn through the marked loading lane carrying the original pallet to Rack B"):
 		await _finish()
 		return
-	_check(hud._duty_detail.text == "Ready to adjust forks", "Aligned forks show a rack is available before Work")
+	_check(hud._duty_detail.text == "Wrong rack", "The wrong rack is identified before Work")
+	_tap(hud._work_button)
+	await _frames(2)
+	_check(duty.locked and car.freeze and hud._work_button.text.begins_with("CANCEL"), "Work can be cancelled before lifting")
+	_tap(hud._work_button)
+	_check(not car.freeze and _carrying(pallet_a) and duty.quality == 0, "Cancelling leaves the driver free to switch racks without a penalty")
 	_tap(hud._work_button)
 	await _frames(2)
 	var lift_park := car.global_position
-	_check(duty.locked and car.freeze and hud._work_button.text.begins_with("SET DOWN"), "Touch Work enters lift mode at a rack")
+	_key(KEY_W, true)
+	await _frames(90)
+	_key(KEY_W, false)
+	await _frames(3)
+	_check(absf(car.work_tip_world().y - rack_b_low.origin.y - ForkliftDuty.PALLET_BASE_OFFSET) < 0.035
+		and hud._work_button.text.begins_with("SET DOWN"), "Holding GO stops at the assigned height until released")
 	await _height(rack_b_low.origin.y + ForkliftDuty.PALLET_BASE_OFFSET + 0.19, true, false)
 	var raised := car.work_tip_world().y
 	await _height(rack_b_low.origin.y + ForkliftDuty.PALLET_BASE_OFFSET, false, true)
@@ -118,13 +128,25 @@ func _run() -> void:
 		await _finish()
 		return
 	if not _check(await _drive(Vector2(252.5, 246.5), [Vector2(269, 257.5), Vector2(266, 256), Vector2(262, 251.5), Vector2(258, 246.5)], true)
-		and await _drive(_park_at(rack_a), [Vector2(263, 246.5), Vector2(268, 246.5)]), "Reverse into the apron and drive A to the assigned rack"):
+		and await _drive(city.nav_target_pos - Vector2(1.2, 0.0), [Vector2(263, 246.5), Vector2(268, 246.5)]), "Drive to within 1.3 m of the assigned rack"):
 		await _finish()
 		return
+	_check(hud._duty_detail.text == "Ready to adjust forks", "The driver can enter lift mode over a metre short of the rack")
+	_key(KEY_SPACE, true)
+	await _frames(4)
 	_press(KEY_F)
-	await _height(rack_a.origin.y + ForkliftDuty.PALLET_BASE_OFFSET, true, true)
+	await _frames(4)
+	_check(car.freeze and hud._duty_objective.text == "Hold GO to raise forks", "The lift mode names the required pedal")
+	_key(KEY_W, true)
+	await _frames(100)
+	_check(hud._duty_objective.text == "Ready to set down" and absf(car.work_tip_world().y - rack_a.origin.y - ForkliftDuty.PALLET_BASE_OFFSET) < 0.035,
+		"GO raises and holds the low shelf even with the parking brake still pressed")
+	_key(KEY_SPACE, false)
 	_tap(hud._work_button)
 	await _frames(16)
+	_check(car.freeze and hud._duty_detail.text == "Release pedals", "Setting down with GO held keeps the forklift parked until release")
+	_key(KEY_W, false)
+	await _frames(3)
 	_check(duty.work_done == 0 and pallet_a.global_transform.is_equal_approx(rack_a) and game.car.work_tip_world().distance_to(rack_a.origin) < 0.8
 		and hud._duty_objective.text == "Reverse to clear forks", "A correctly seated pallet is visible while the inserted forks leave the count unchanged")
 	_key(KEY_S, true)
@@ -140,7 +162,7 @@ func _run() -> void:
 		await _finish()
 		return
 	if not _check(await _drive(Vector2(247.9, 257.5), [Vector2(268.5, 246.5), Vector2(264, 248), Vector2(259, 253), Vector2(254, 257.5)], true)
-		and await _drive(_park_at(floor_b)), "Turn in reverse across the lane and line up on pallet B"):
+		and await _drive(city.nav_target_pos), "Turn in reverse across the lane and line up on pallet B using GPS"):
 		await _finish()
 		return
 	_tap(hud._work_button)
@@ -165,7 +187,7 @@ func _run() -> void:
 	_check(duty.quality == 2 and duty.work_done == 1 and pallet_b.global_transform.is_equal_approx(rejected_b),
 		"Pressing Work at the occupied rack cannot retrieve B remotely or charge another fault")
 	if not _check(await _drive(Vector2(255.5, 252.0), [Vector2(269, 246.5), Vector2(265, 247.5), Vector2(261, 251.5), Vector2(259, 252)], true)
-		and await _drive(_park_at(rejected_b)), "Back away from Rack A and approach B in the recovery bay without contact"):
+		and await _drive(city.nav_target_pos), "Back away from Rack A and approach B at the recovery GPS marker"):
 		await _finish()
 		return
 	_tap(hud._work_button)
@@ -182,14 +204,28 @@ func _run() -> void:
 	_check(duty.quality == 3 and duty.work_done == 1 and pallet_b.global_transform.is_equal_approx(rack_b_low)
 		and hud._duty_objective.text == "Misplaced  ·  Rack B Low", "The correct rack at the wrong height records exactly one additional mistake")
 	_press(KEY_F)
-	if not _check(await _reverse_clear(rack_b_low) and _carrying(pallet_b) and await _drive(_park_at(rack_b)),
-		"B can be collected from the wrong shelf and driven back into the same rack"):
+	if not _check(await _reverse_clear(rack_b_low) and _carrying(pallet_b) and await _drive(city.nav_target_pos),
+		"B can be collected from the wrong shelf and driven back to the rack GPS marker"):
 		await _finish()
 		return
+	var wall := StaticBody3D.new()
+	car.resolve_free_drive_impact(car.mass * (4.0 + car.mass * 0.0009 + 0.90 * ArcadeCar.CRUSH_SPEED_RANGE), wall, car.global_basis.x)
+	wall.free()
 	_tap(hud._work_button)
-	await _height(rack_b.origin.y + ForkliftDuty.PALLET_BASE_OFFSET, true, true)
-	_check(absf(car.work_tip_world().y - rack_b.origin.y - ForkliftDuty.PALLET_BASE_OFFSET) < 0.035,
-		"The touch accelerator reaches the stated high rack height")
+	var gas := hud._accelerator
+	var pedal_center := gas.get_global_transform_with_canvas() * (gas.texture_normal.get_size() * 0.5)
+	_touch(pedal_center, true, 5)
+	await _frames(210)
+	_touch(pedal_center, false, 5)
+	_check(is_equal_approx(car.damage, 0.9) and absf(car.work_tip_world().y - rack_b.origin.y - ForkliftDuty.PALLET_BASE_OFFSET) < 0.035
+		and hud._duty_objective.text == "Ready to set down", "Touch GO holds the high shelf even with 90% damage")
+	_key(KEY_SPACE, true)
+	await _frames(60)
+	_key(KEY_SPACE, false)
+	await _frames(3)
+	var below_target := rack_b.origin.y + ForkliftDuty.PALLET_BASE_OFFSET - car.work_tip_world().y
+	_check(below_target > 0.85 and below_target < 1.0 and hud._duty_objective.text == "Ready to set down",
+		"The assigned high shelf takes priority when both shelves are within one metre")
 	_tap(hud._work_button)
 	if not _check(duty.work_done == 1 and pallet_b.global_transform.is_equal_approx(rack_b)
 		and await _reverse_clear(rack_b) and duty.work_done == 2 and not game.finished and _navigation("Handover"),
@@ -199,7 +235,7 @@ func _run() -> void:
 	_press(KEY_F)
 	_check(not game.finished, "Handover refuses Work outside the marked bay")
 	if not _check(await _drive(Vector2(251.5, 252.0), [Vector2(269, 257.5), Vector2(265, 255.5), Vector2(261, 252.5), Vector2(257, 252)], true)
-		and await _drive(_point(duty._handover.global_position)), "Drive into the handover bay from the rack"):
+		and await _drive(city.nav_target_pos - Vector2(1.4, 0.0)), "Drive into the handover bay and stop 1.4 m from its centre"):
 		await _finish()
 		return
 	_check(hud._duty_detail.text == "Ready to hand over" and not duty._fork_stop.visible, "The handover bay confirms readiness and clears the fork marks")
@@ -256,7 +292,7 @@ func _carrying(pallet: Node3D) -> bool:
 func _reverse_clear(socket: Transform3D) -> bool:
 	var target := _point(socket.origin + socket.basis.z * 2.9)
 	_key(KEY_S, true)
-	for frame in 100:
+	for frame in 180:
 		if _point(game.car.global_position).x <= target.x:
 			break
 		await process_frame

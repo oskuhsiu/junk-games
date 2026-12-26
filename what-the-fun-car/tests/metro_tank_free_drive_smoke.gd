@@ -33,8 +33,8 @@ func _run() -> void:
 	_tap(hud._pause_garage)
 	for index in RacingGame.VEHICLE_IDS.find("parade_tank") - game.vehicle_index:
 		_tap(hud._vehicle)
-	_check(not hud._metro_duty_button.is_visible_in_tree() and not hud._vehicle_duty_label.visible
-		and not RacingGame.METRO_JOBS.has("parade_tank"), "The tank has no assignment or duty badge in the Garage")
+	_check(hud._metro_duty_button.is_visible_in_tree() and hud._vehicle_duty_label.visible
+		and hud._metro_duty_button.text == "Balloon Cannon Parade", "The Garage offers an optional tank challenge")
 	_tap(hud._drive_button)
 	await _frames(25)
 	city = game.track as City

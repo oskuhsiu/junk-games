@@ -22,6 +22,7 @@ enum Kind {
 	METRO_BUS = 33,
 }
 
+const FORK_TIP_REACH := 1.65
 const CHASSIS := {
 	Kind.PASSENGER_VAN: {
 		"size": Vector3(2.08, 2.13, 4.95), "radius": 0.39, "front_axle": 1.52, "rear_axle": -1.52,
@@ -1069,13 +1070,13 @@ func _forklift() -> void:
 	for side: float in [-1.0, 1.0]:
 		for z: float in [-0.74, 0.27]:
 			PARTS.rail(body, Vector3(side * 0.63, 0.64, z), Vector3(side * 0.61, 1.91, z), 0.07, _trim)
-		_box(Vector3(side * 0.40, 1.02, 0.76), Vector3(0.10, 1.96, 0.14), _steel)
+		_piece(model, Vector3(side * 0.40, 1.02, 0.76), Vector3(0.10, 1.96, 0.14), _steel)
 	_box(Vector3(0, 1.96, -0.24), Vector3(1.36, 0.091, 1.23), accent)
-	joint = _joint(body, "ForkCarriage", Vector3(0, 0.15, 0.83))
+	joint = _joint(model, "ForkCarriage", Vector3(0, 0.15, 0.83))
 	_piece(joint,Vector3.UP * 0.23, Vector3(1.07, 0.48, 0.11), _trim)
 	for side: float in [-1.0, 1.0]:
 		_piece(joint, Vector3(side * 0.36, 0, 0.40), Vector3(0.13, 0.074, 0.87), _steel)
-	work_tip = _joint(joint, "ForkTips", Vector3(0, 0.02, 0.82))
+	work_tip = _joint(joint, "ForkTips", Vector3(0, 0.02, FORK_TIP_REACH - joint.position.z))
 
 
 func _tractor() -> void:

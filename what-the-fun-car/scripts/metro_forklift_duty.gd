@@ -23,19 +23,17 @@ const WORK_HINT_DISTANCE := 4.0
 const FORK_CENTER_DEPTH := 0.42
 const FORK_HALF_SPAN := 0.425
 const PALLET_BASE_OFFSET := Equipment.PALLET_DECK_BOTTOM - 0.02
-const INSERTION_TOLERANCE := 0.48
-const HEIGHT_TOLERANCE := 0.16
-const FORK_ALIGNMENT := cos(deg_to_rad(14.0))
+const PARK_TOLERANCE := 1.5
+const FORK_ALIGNMENT := cos(deg_to_rad(45.0))
 const ERROR_COLOR := Color("ff7766")
 
 enum Phase { PICKUP, CARRY, LIFT, RECOVER, WITHDRAW, HANDOVER }
 
 var _phase := Phase.PICKUP
-var _fork_height := 0.0
+var _lift := Lift.new()
 var _rack_index := 0
 var _carry_after_withdraw := false
 var _withdraw_socket := Transform3D.IDENTITY
-var _pickup_bays: Array[Node3D] = []
 var _racks: Array[Node3D] = []
 var _pallets: Array[Node3D] = []
 var _recovery_bay: Node3D
@@ -71,7 +69,6 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		var z: float = LANES[index]
 		var pickup := make_bay_at(Transform3D(FACING, Vector3(PICKUP_X, APRON_HEIGHT, z)), "", Vector2(3.5, 5.3))
 		_paint_bay(pickup, PALLET_LABELS[index])
-		_pickup_bays.append(pickup)
 		_pallets.append(equipment.pallet(pickup, index))
 		var rack_bay := make_bay_at(Transform3D(FACING, Vector3(RACK_X, APRON_HEIGHT, z)), "", Vector2(3.5, 5.3))
 		_paint_bay(rack_bay, RACK_LABELS[index][_rack_levels[index]])
@@ -129,50 +126,55 @@ func describe_quality(value: float) -> String:
 
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	var axis := tool_axis(brake_input)
 	_fork_stop.visible = _phase == Phase.PICKUP or _phase == Phase.CARRY
 	match _phase:
 		Phase.PICKUP:
 			var socket := _pallets[_pallet_index].global_transform
-			_place_fork_stop(car, socket)
 			var recovering := action_label == "RE-FORK"
 			_fork_hint(car, socket, "Ready to re-fork" if recovering else "Ready to pick up pallet", "Align forks and stop" if recovering else _assignment_detail())
 		Phase.CARRY:
 			_pose_pallet(car)
 			var socket := _rack_socket(_pallet_index, 0)
-			_place_fork_stop(car, socket)
 			var other := _rack_socket(1 - _pallet_index, 0)
 			if car.global_position.distance_squared_to(other.origin) < car.global_position.distance_squared_to(socket.origin):
-				socket = other
-			_fork_hint(car, socket, "Ready to adjust forks", _assignment_detail())
+				_fork_hint(car, other, "Wrong rack", _assignment_detail())
+			else:
+				_fork_hint(car, socket, "Ready to adjust forks", _assignment_detail())
 		Phase.LIFT, Phase.RECOVER:
-			var lift_input := throttle_input - brake_input
-			_fork_height = clampf(_fork_height + lift_input * delta * LIFT_RATE, 0.0, 1.0)
-			car.set_work_pose(_fork_height)
+			var target := _rack_socket(_pallet_index, _rack_levels[_pallet_index]) if _phase == Phase.LIFT else _pallets[_pallet_index].global_transform
+			var target_y := target.origin.y + PALLET_BASE_OFFSET
+			_lift.move(car, axis * delta * LIFT_RATE, target_y)
+			detail = "Gas up / Brake down  ·  %.1f / %.1f m" % [car.work_tip_world().y, target_y]
 			if _phase == Phase.LIFT:
 				_pose_pallet(car)
-			var target := _rack_socket(_pallet_index, _rack_levels[_pallet_index]) if _phase == Phase.LIFT else _pallets[_pallet_index].global_transform
-			detail = "Gas up / Brake down  ·  %.2f / %.2f m" % [car.work_tip_world().y, target.origin.y + PALLET_BASE_OFFSET]
-			if _phase == Phase.RECOVER and _recovery_height_matches(car):
+				var level := _drop_level(car)
+				action_label = "SET DOWN" if level >= 0 else "CANCEL"
+				if _rack_index != _pallet_index:
+					objective = "Wrong rack"
+				elif level == _rack_levels[_pallet_index]:
+					objective = "Ready to set down"
+				else:
+					objective = "Hold GO to raise forks" if car.work_tip_world().y < target_y else "Brake to lower forks"
+			elif _recovery_height_matches(car):
 				detail = "Ready to re-fork"
 		Phase.WITHDRAW:
+			if park_lock:
+				if throttle_input > 0.0:
+					return
+				park_lock = false
+				detail = ""
 			if _carry_after_withdraw:
 				_pose_pallet(car)
 			var tip := _withdraw_socket.affine_inverse() * car.work_tip_world()
 			var nearest_tip := tip.z - FORK_HALF_SPAN * absf(car.global_basis.x.dot(_withdraw_socket.basis.z))
-			if nearest_tip > Equipment.PALLET_HALF_DEPTH + 0.08 and car.reverse_gear and car.linear_velocity.dot(_withdraw_socket.basis.z) > 0.1:
+			if nearest_tip > Equipment.PALLET_HALF_DEPTH and car.reverse_gear:
 				if _carry_after_withdraw:
 					_carry_to_rack(car)
 				else:
 					_finish_placement(car)
 		Phase.HANDOVER:
-			var offset := car.global_position - HANDOVER_CENTER
-			if Vector2(offset.x, offset.z).length_squared() <= WORK_HINT_DISTANCE * WORK_HINT_DISTANCE:
-				if not _stopped(car):
-					detail = "Stop in handover bay"
-				else:
-					detail = "Ready to hand over" if _in_handover_bay(car) else "Fit the forklift inside the bay"
-			else:
-				detail = ""
+			detail = "Ready to hand over" if _stopped(car) and inside_bay(car, _handover, HANDOVER_SIZE) else ""
 
 
 func operate(car: ArcadeCar) -> void:
@@ -185,22 +187,31 @@ func operate(car: ArcadeCar) -> void:
 				play_tool("fork_pickup")
 		Phase.CARRY:
 			for index in _racks.size():
-				if _fork_alignment_issue(car, _rack_socket(index, 0)).is_empty():
+				var socket := _rack_socket(index, 0)
+				if _fork_alignment_issue(car, socket).is_empty():
+					var stop := _fork_stop_pose(socket)
+					stop.origin.y = car.global_position.y
+					car.global_transform = stop
 					_rack_index = index
 					_phase = Phase.LIFT
 					park_lock = true
-					objective = "Set pallet on shelf"
-					action_label = "SET DOWN"
+					objective = "Hold GO to raise forks"
+					action_label = "CANCEL"
 					break
 		Phase.LIFT:
-			_drop_pallet(car)
+			var level := _drop_level(car)
+			if level < 0:
+				park_lock = false
+				_carry_to_rack(car)
+			else:
+				_drop_pallet(car, level)
 		Phase.RECOVER:
 			if not _recovery_height_matches(car):
 				return
 			_begin_withdrawal(_pallets[_pallet_index].global_transform, true)
 			play_tool("fork_pickup")
 		Phase.HANDOVER:
-			if _in_handover_bay(car):
+			if inside_bay(car, _handover, HANDOVER_SIZE):
 				completed = true
 				objective = "Shift complete"
 				action_label = ""
@@ -208,17 +219,16 @@ func operate(car: ArcadeCar) -> void:
 
 func _show_pickup() -> void:
 	detail = _assignment_detail()
-	_set_city_target(_pickup_bays[_pallet_index], PALLET_LABELS[_pallet_index], "Align forks and stop", "FORK PALLET")
+	_set_fork_target(_pallets[_pallet_index].global_transform, PALLET_LABELS[_pallet_index], "Align forks and stop", "FORK PALLET")
 
 
 func _carry_to_rack(car: ArcadeCar) -> void:
 	_phase = Phase.CARRY
-	_fork_height = TRAVEL_LIFT
-	car.set_work_pose(_fork_height)
+	_lift.set_extension(car, TRAVEL_LIFT)
 	_pose_pallet(car)
 	drive_factor = 0.72
 	detail = _assignment_detail()
-	_set_city_target(_racks[_pallet_index], RACK_LABELS[_pallet_index][_rack_levels[_pallet_index]], "Carry to the marked rack", "CONTROL FORKS")
+	_set_fork_target(_rack_socket(_pallet_index, 0), RACK_LABELS[_pallet_index][_rack_levels[_pallet_index]], "Carry to the marked rack", "CONTROL FORKS")
 
 
 func _pose_pallet(car: ArcadeCar) -> void:
@@ -234,26 +244,19 @@ func _stopped(car: ArcadeCar) -> bool:
 	return car.grounded and car.linear_velocity.length_squared() <= PARK_SPEED * PARK_SPEED
 
 
-func _in_handover_bay(car: ArcadeCar) -> bool:
-	var size := Vector2(HANDOVER_SIZE.y, HANDOVER_SIZE.x)
-	var center := Vector2(HANDOVER_CENTER.x, HANDOVER_CENTER.z)
-	return Rect2(center - size * 0.5, size).encloses(car.road_footprint())
-
-
 func _recovery_height_matches(car: ArcadeCar) -> bool:
 	var tip := _pallets[_pallet_index].to_local(car.work_tip_world())
-	return absf(tip.y - PALLET_BASE_OFFSET) <= HEIGHT_TOLERANCE
+	return absf(tip.y - PALLET_BASE_OFFSET) <= WORK_TOLERANCE
 
 
-func _place_fork_stop(car: ArcadeCar, socket: Transform3D) -> void:
-	var reach := -(car.to_local(car.work_tip_world()).z + FORK_CENTER_DEPTH)
-	var center := socket.origin + socket.basis.z * reach
-	center.y = APRON_HEIGHT
-	_fork_stop.global_transform = Transform3D(socket.basis, center)
+func _fork_stop_pose(socket: Transform3D) -> Transform3D:
+	var stop := socket.translated_local(Vector3.BACK * (ArcadeCar.VEHICLE_BODYWORK.FORK_TIP_REACH - FORK_CENTER_DEPTH))
+	stop.origin.y = APRON_HEIGHT
+	return stop
 
 
 func _fork_hint(car: ArcadeCar, socket: Transform3D, ready: String, approach: String) -> void:
-	var offset := car.global_position - socket.origin
+	var offset := car.global_position - _fork_stop_pose(socket).origin
 	if Vector2(offset.x, offset.z).length_squared() > WORK_HINT_DISTANCE * WORK_HINT_DISTANCE:
 		detail = approach
 		return
@@ -265,13 +268,14 @@ func _fork_hint(car: ArcadeCar, socket: Transform3D, ready: String, approach: St
 
 
 func _fork_alignment_issue(car: ArcadeCar, socket: Transform3D) -> String:
-	var fork_center := car.work_tip_world() + car.global_basis.z * FORK_CENTER_DEPTH
-	var offset := socket.affine_inverse() * fork_center
-	if absf(offset.x) >= 0.30 or car.global_basis.z.dot(socket.basis.z) <= FORK_ALIGNMENT:
+	var offset := _fork_stop_pose(socket).affine_inverse() * car.global_position
+	if car.global_basis.z.dot(socket.basis.z) < FORK_ALIGNMENT:
+		return "Park facing the arrow"
+	if absf(offset.x) > PARK_TOLERANCE:
 		return "Center the forks on the opening"
-	if offset.z >= INSERTION_TOLERANCE:
+	if offset.z > PARK_TOLERANCE:
 		return "Move forward a little"
-	if offset.z <= -INSERTION_TOLERANCE:
+	if offset.z < -PARK_TOLERANCE:
 		return "Reverse a little"
 	return ""
 
@@ -280,53 +284,55 @@ func _rack_socket(index: int, level: int) -> Transform3D:
 	return _racks[index].global_transform.translated_local(Equipment.RACK_DECKS[level])
 
 
-func _drop_pallet(car: ArcadeCar) -> void:
+func _drop_level(car: ArcadeCar) -> int:
+	if _lift.extension <= TRAVEL_LIFT:
+		return -1
 	var base_y := car.work_tip_world().y - PALLET_BASE_OFFSET
-	var level := _rack_levels[_pallet_index]
-	var socket := _rack_socket(_rack_index, level)
-	var correct := _rack_index == _pallet_index and absf(socket.origin.y - base_y) <= HEIGHT_TOLERANCE
+	var assigned := _rack_levels[_pallet_index]
+	if absf(_rack_socket(_rack_index, assigned).origin.y - base_y) <= WORK_TOLERANCE:
+		return assigned
+	return 1 - assigned
+
+
+func _drop_pallet(car: ArcadeCar, level: int) -> void:
+	var correct := _rack_index == _pallet_index and level == _rack_levels[_pallet_index]
 	play_tool("pallet_landing")
 	if not correct:
 		quality += 1
-		level = 1
-		while level >= 0 and _rack_socket(_rack_index, level).origin.y > base_y + HEIGHT_TOLERANCE:
-			level -= 1
 		var first_pallet := _pallet_order[0]
 		var occupied := stage == 1 and _rack_index == first_pallet and level == _rack_levels[first_pallet]
-		if level < 0 or occupied:
+		if occupied:
 			_pallets[_pallet_index].global_transform = _recovery_bay.global_transform.translated_local(Vector3(0, 0.05, -2.0))
 			_phase = Phase.PICKUP
 			park_lock = false
 			drive_factor = 1.0
-			_fork_height = 0.0
-			car.set_work_pose(_fork_height)
+			_lift.set_extension(car, 0.0)
 			detail = "Align forks and stop"
-			_set_city_target(_recovery_bay, RECOVERY_LABEL, "Misplaced  ·  " + RECOVERY_LABEL, "RE-FORK", ERROR_COLOR)
+			_set_fork_target(_pallets[_pallet_index].global_transform, RECOVERY_LABEL, "Misplaced  ·  " + RECOVERY_LABEL, "RE-FORK", ERROR_COLOR)
 			return
-		socket = _rack_socket(_rack_index, level)
+	var socket := _rack_socket(_rack_index, level)
 	_pallets[_pallet_index].global_transform = socket
 	if correct:
 		_begin_withdrawal(socket, false)
 	else:
 		_phase = Phase.RECOVER
 		var location: String = RACK_LABELS[_rack_index][level]
-		_set_city_target(_racks[_rack_index], location, "Misplaced  ·  " + location, "RE-FORK", ERROR_COLOR)
+		_set_fork_target(socket, location, "Misplaced  ·  " + location, "RE-FORK", ERROR_COLOR)
 
 
 func _begin_withdrawal(socket: Transform3D, carrying: bool) -> void:
 	_phase = Phase.WITHDRAW
 	_carry_after_withdraw = carrying
 	_withdraw_socket = socket
-	park_lock = false
+	park_lock = throttle_input > 0.0
 	objective = "Reverse to clear forks"
-	detail = ""
+	detail = "Release pedals" if park_lock else ""
 	action_label = ""
 
 
 func _finish_placement(car: ArcadeCar) -> void:
 	play_tool("pallet_seated")
-	car.set_work_pose(0.0)
-	_fork_height = 0.0
+	_lift.set_extension(car, 0.0)
 	drive_factor = 1.0
 	stage += 1
 	work_done += 1
@@ -336,6 +342,11 @@ func _finish_placement(car: ArcadeCar) -> void:
 	else:
 		_phase = Phase.PICKUP
 		_show_pickup()
+
+
+func _set_fork_target(socket: Transform3D, label: String, instruction: String, action: String, color := LINE_COLOR) -> void:
+	_fork_stop.global_transform = _fork_stop_pose(socket)
+	_set_city_target(_fork_stop, label, instruction, action, color)
 
 
 func _set_city_target(marker: Node3D, label: String, instruction: String, action: String, color := LINE_COLOR) -> void:

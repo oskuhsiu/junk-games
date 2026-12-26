@@ -69,9 +69,9 @@ func _run() -> void:
 	if not _check(await _drive_to(0, [], true), "Drive from spawn into the Old Town bay and stop"):
 		await _finish()
 		return
-	game.car.reset_to(duty.site.bays[0].global_transform.translated_local(Vector3(1.15, 0.76, 2.25)))
+	game.car.reset_to(duty.site.bays[0].global_transform.translated_local(Vector3(1.6, 0.76, 2.25)))
 	await _frames(25)
-	_check(game.car.grounded and hud._duty_detail.text == "Ready to deploy", "A stopped truck near the widened bay corner is ready to deploy")
+	_check(game.car.grounded and hud._duty_detail.text == "Ready to deploy", "A truck parked with its centre in the bay can deploy even with a wheel outside")
 	var parked := game.car.global_position
 	_press(KEY_F)
 	await _frames(2)
@@ -84,6 +84,15 @@ func _run() -> void:
 	await _frames(105)
 	_check(absf(game.car.work_tip_world().y - heights[0]) < 0.05 and hud._duty_objective.text == "Ready to repair"
 		and not duty._boom_moving, "Holding GO stops the basket at the lamp and confirms the repair window")
+	_key(KEY_W, false)
+	await _frames(3)
+	_key(KEY_SPACE, true)
+	await _frames(25)
+	_key(KEY_SPACE, false)
+	await _frames(3)
+	_check(game.car.work_tip_world().y < heights[0] - 0.25, "The first brake press lowers the bucket after an automatic stop")
+	_key(KEY_W, true)
+	await _frames(60)
 	_key(KEY_W, false)
 	await _frames(3)
 	_key(KEY_W, true)

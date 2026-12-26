@@ -57,17 +57,17 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_show_order()
 
 
-func _aligned(car: ArcadeCar, bay: Node3D) -> bool:
-	var half_size := (TRANSFER_BAY_SIZE if bay == _bays[TRANSFER] else BIN_BAY_SIZE) * 0.5
-	var local := bay.to_local(car.global_position)
-	return car.grounded and car.speed_kph < 1.0 and absf(local.x) <= half_size.x and absf(local.z) <= half_size.y and car.global_basis.z.dot(bay.global_basis.z) >= PARK_ALIGNMENT
-
-
 func _parked_stop(car: ArcadeCar) -> int:
+	if not car.grounded or car.speed_kph >= 1.0:
+		return -1
 	for index in _bays.size():
-		if _aligned(car, _bays[index]):
+		if inside_bay(car, _bays[index], TRANSFER_BAY_SIZE if index == TRANSFER else BIN_BAY_SIZE):
 			return index
 	return -1
+
+
+func _facing_arrow(car: ArcadeCar, index: int) -> bool:
+	return car.global_basis.z.dot(_bays[index].global_basis.z) >= PARK_ALIGNMENT
 
 
 func _notification(what: int) -> void:
@@ -139,14 +139,21 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	var index := parked if parked in _choices else _active
 	objective = STOPS[_collection_route[index]][3]
 	action_label = "UNLOAD WASTE" if index == TRANSFER else "LIFT BIN"
-	if parked in _choices and _hint_time == 0.0:
-		detail = "Ready to unload" if parked == TRANSFER else "Ready to lift"
+	if parked in _choices:
+		_hint_time = 0.0
+		if _facing_arrow(car, parked):
+			detail = "Ready to unload" if parked == TRANSFER else "Ready to lift"
+		else:
+			detail = "Park facing the arrow"
 
 
 func operate(car: ArcadeCar) -> void:
 	if completed or locked:
 		return
 	var parked := _parked_stop(car)
+	if parked >= 0 and not _facing_arrow(car, parked):
+		_feedback("Park facing the arrow")
+		return
 	if parked not in _choices:
 		if parked in _collected:
 			_feedback("Bin collected")

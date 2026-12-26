@@ -109,7 +109,9 @@ func _run() -> void:
 	_check(duty.quality == 1.0 and not duty._carrying and old.global_position == old_origin
 		and hud._duty_detail.text == "Passenger drop-off lane is open" and _lane_is_clear(), "Lane refusal increments once and returns the unit to dry ground, leaving the lane open")
 	_press(KEY_F)
-	_check(not duty._carrying and duty.quality == 1.0, "Work cannot latch a unit with the hook away from the lifting points")
+	await _frames(2)
+	_check(not duty._carrying and duty.quality == 1.0 and hud._duty_detail.text in ["Brake to swing", "Gas to swing"],
+		"Trying to rehook from the wrong position restores the swing cue without another penalty")
 	await _slew_to(Crane.STAGING, false)
 	_press(KEY_F)
 	_check(not duty._carrying and replacement.global_position == replacement_origin and duty.quality == 1.0,

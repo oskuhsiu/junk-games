@@ -28,6 +28,15 @@ const MetroMobileCraneDuty = preload("res://scripts/metro_mobile_crane_duty.gd")
 const MetroCraneTowDuty = preload("res://scripts/metro_crane_tow_duty.gd")
 const MetroBoxTruckDuty = preload("res://scripts/metro_box_truck_duty.gd")
 const MetroPatrolDuty = preload("res://scripts/metro_patrol_duty.gd")
+const MetroMailDuty = preload("res://scripts/metro_mail_duty.gd")
+const MetroBaggageDuty = preload("res://scripts/metro_baggage_duty.gd")
+const MetroRollerDuty = preload("res://scripts/metro_roller_duty.gd")
+const MetroSnowplowDuty = preload("res://scripts/metro_snowplow_duty.gd")
+const MetroTractorDuty = preload("res://scripts/metro_tractor_duty.gd")
+const MetroMixerDuty = preload("res://scripts/metro_mixer_duty.gd")
+const MetroBroadcastDuty = preload("res://scripts/metro_broadcast_duty.gd")
+const MetroTankDuty = preload("res://scripts/metro_tank_duty.gd")
+const MetroFestivalDuty = preload("res://scripts/metro_festival_duty.gd")
 const MetroCityRail = preload("res://scripts/metro_city_rail.gd")
 const Formula = preload("res://f1/session.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
@@ -75,6 +84,15 @@ const METRO_JOBS := {
 	"fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty,
 	"street_sweeper": MetroSweeperDuty, "refuse_truck": MetroRefuseDuty, "bucket_truck": MetroBucketDuty,
 	"forklift": MetroForkliftDuty, "mobile_crane": MetroMobileCraneDuty, "box_truck": MetroBoxTruckDuty,
+	"mail_van": MetroMailDuty, "baggage_tug": MetroBaggageDuty, "road_roller": MetroRollerDuty,
+	"snowplow": MetroSnowplowDuty, "farm_tractor": MetroTractorDuty, "concrete_mixer": MetroMixerDuty,
+	"broadcast_truck": MetroBroadcastDuty,
+}
+const METRO_CHALLENGES := {
+	"parade_tank": MetroTankDuty,
+	"rally_pickup_v1": MetroFestivalDuty, "comet_gt_v1": MetroFestivalDuty, "offroad_pickup": MetroFestivalDuty,
+	"alder_locomotive": MetroFestivalDuty, "airfield_plane": MetroFestivalDuty, "biplane": MetroFestivalDuty,
+	"twin_turboprop": MetroFestivalDuty, "jet_airliner": MetroFestivalDuty,
 }
 const PAINTS := [Color("f8bb39"), Color("25b5ac"), Color("e45035"), Color("fff0cd"), Color("4f6050")]
 const PAINT_NAMES := ["GOLD", "LAGOON", "VERMILION", "IVORY", "OLIVE"]
@@ -440,11 +458,16 @@ func _cycle_vehicle(direction: int = 1) -> void:
 	_enter_grid()
 
 
-func _enter_metro_duty(rescue: bool) -> void:
+func _garage_job() -> GDScript:
 	var id: String = VEHICLE_IDS[vehicle_index]
-	if _started or not METRO_JOBS.has(id) or (rescue and id != "mobile_crane"):
+	return METRO_JOBS.get(id, METRO_CHALLENGES.get(id))
+
+
+func _enter_metro_duty(rescue: bool) -> void:
+	var job := _garage_job()
+	if _started or job == null or (rescue and job != MetroMobileCraneDuty):
 		return
-	_selected_job = MetroCraneTowDuty if rescue else METRO_JOBS[id]
+	_selected_job = MetroCraneTowDuty if rescue else job
 	hud.selected_free_drive_map = DrivingHud.Destination.METRO_CITY
 	_build_course()
 	_enter_grid()
@@ -556,9 +579,9 @@ func _build_duty() -> void:
 
 func _enter_grid() -> void:
 	_prepare_attempt()
-	var id: String = VEHICLE_IDS[vehicle_index]
-	var title: String = METRO_JOBS[id].TITLE if METRO_JOBS.has(id) else ""
-	hud.set_selection(VEHICLE_NAMES[vehicle_index], title, id == "mobile_crane", free_drive, car.is_aircraft)
+	var job := _garage_job()
+	var title: String = job.TITLE if job != null else ""
+	hud.set_selection(VEHICLE_NAMES[vehicle_index], title, job == MetroMobileCraneDuty, free_drive, car.is_aircraft)
 	best_lap = 0.0
 	if destination_trial != null:
 		best_lap = float(_record.get_value(_destination_section(), "best_seconds", 0.0))
@@ -1507,6 +1530,12 @@ func _update_camera(delta: float) -> void:
 		if duty is MetroCraneTowDuty:
 			target_position = car.global_position - chase_forward * 14.5 + Vector3.UP * 5.25
 			look_target = car.global_position + road_forward + Vector3.UP * 0.5
+		elif duty is MetroBaggageDuty and duty.work_done > 0:
+			target_position = car.global_position - chase_forward * 12.0 + Vector3.UP * 5.5
+			look_target = car.global_position + road_forward * 1.8
+		elif (duty is MetroMixerDuty or duty is MetroBroadcastDuty) and duty.locked:
+			target_position = car.global_position + right * 6.0 - forward * 7.0 + Vector3.UP * 4.0
+			look_target = car.global_position + Vector3.UP * 1.5
 		elif duty is MetroFireDuty and duty.pump_on:
 			var fire: Vector3 = duty.hose_focus()
 			var aim := (fire - car.global_position).slide(Vector3.UP).normalized()
@@ -1605,7 +1634,7 @@ func start_run() -> void:
 	if not _started and track is MetroCity:
 		var id: String = VEHICLE_IDS[vehicle_index]
 		(track as MetroCity).configure_vehicle(id)
-		if METRO_JOBS.has(id):
+		if _selected_job != null or METRO_JOBS.has(id):
 			_build_duty()
 			hud.set_duty_hud(true)
 			_update_duty_hud()

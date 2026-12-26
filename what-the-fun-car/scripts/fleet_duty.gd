@@ -2,10 +2,59 @@
 extends "res://scripts/dispatch_duty.gd"
 
 const BAY_PARTS = preload("res://assets/cars/rally_bodywork.gd")
+const MetroMap = preload("res://scripts/metro_city.gd")
 const LINE_COLOR := Color("ffd681")
+const WORK_TOLERANCE := 1.0
 
 var _tool_player := AudioStreamPlayer.new()
 var _tool_samples: Dictionary[String, AudioStreamWAV] = {}
+var _brake_overridden := false
+
+
+class Lift:
+	enum Stop { NONE, RAISING, LOWERING, RELEASED }
+
+	var extension := 0.0
+	var _stop := Stop.NONE
+
+	func set_extension(car: ArcadeCar, value: float) -> void:
+		extension = value
+		_stop = Stop.NONE
+		car.set_work_pose(extension)
+
+	func move(car: ArcadeCar, step: float, target_y: float) -> void:
+		if step == 0.0:
+			if _stop != Stop.NONE:
+				_stop = Stop.RELEASED
+			return
+		var direction := Stop.RAISING if step > 0.0 else Stop.LOWERING
+		if _stop == direction:
+			return
+		var can_stop := _stop == Stop.NONE
+		var previous := extension
+		var before := car.work_tip_world().y
+		set_extension(car, clampf(extension + step, 0.0, 1.0))
+		var after := car.work_tip_world().y
+		if can_stop and ((before < target_y and after >= target_y) or (before > target_y and after <= target_y)):
+			set_extension(car, lerpf(previous, extension, inverse_lerp(before, after, target_y)))
+			_stop = direction
+
+
+func tool_axis(brake_input: float) -> float:
+	if not park_lock or brake_input == 0.0:
+		_brake_overridden = false
+	elif throttle_input > 0.0:
+		_brake_overridden = true
+	return throttle_input if _brake_overridden else throttle_input - brake_input
+
+
+func inside_bay(car: ArcadeCar, bay: Node3D, size: Vector2) -> bool:
+	var offset := bay.to_local(car.global_position)
+	return absf(offset.x) <= size.x * 0.5 and absf(offset.z) <= size.y * 0.5
+
+
+func ready_in_bay(car: ArcadeCar, bay: Node3D, size: Vector2) -> bool:
+	return car.grounded and roundi(car.speed_kph) <= 15 and inside_bay(car, bay, size)
 
 
 func setup(_vehicle_id: String, track: RacingTrack) -> void:
@@ -39,6 +88,12 @@ func set_target(station: Node3D, instruction: String, action: String = "") -> vo
 	target_position = station.global_position
 	objective = instruction
 	action_label = action
+
+
+func guide_to(station: Node3D, instruction: String, action: String, other_markers: Array[Dictionary] = [], local_area := Rect2()) -> void:
+	set_target(station, instruction, action)
+	var point := Vector2(target_position.x, target_position.z)
+	(_track as MetroMap).set_activity_destination(point, instruction, LINE_COLOR, other_markers, local_area, target_position.y)
 
 
 func can_cycle_stop() -> bool:

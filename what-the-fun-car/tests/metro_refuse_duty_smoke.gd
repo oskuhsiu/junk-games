@@ -73,8 +73,14 @@ func _check_shift() -> void:
 	_check(game.car.grounded and not duty.locked and duty._collected.is_empty(), "Work rejects a stopped truck beyond the side of the bay")
 	game.car.reset_to(bay.translated_local(Vector3(0, 0.76, 0)).rotated_local(Vector3.UP, PI))
 	await _frames(25)
+	_check(hud._duty_detail.text.ends_with("Park facing the arrow"), "Parking backwards shows the required heading before Work")
 	_tap(hud._work_button)
-	_check(game.car.grounded and not duty.locked and duty._collected.is_empty(), "Work rejects the opposite direction inside the bay")
+	_check(game.car.grounded and not duty.locked and duty._collected.is_empty() and duty.quality == 0
+		and hud._duty_detail.text.ends_with("Park facing the arrow"), "Work explains the wrong direction without a penalty")
+	_press(KEY_L)
+	await _frames(2)
+	_check(city.nav_target_pos == _bay_point(1) and hud._duty_objective.text == "Market Bin 1" and hud._duty_detail.text.ends_with("Park facing the arrow"),
+		"The heading hint follows the parked bin even when GPS points elsewhere")
 	game.car.reset_to(bay.translated_local(Vector3(-0.35, 0.76, 3.10)).rotated_local(Vector3.UP, deg_to_rad(31.0)))
 	await _frames(25)
 	var bin_position := duty._items[0].global_position

@@ -100,10 +100,11 @@ func _parked_in(bay: Node3D, car: ArcadeCar) -> bool:
 
 func _over_bin(car: ArcadeCar) -> bool:
 	var point := _bins[stage].get_parent_node_3d().to_local(car.work_tip_world())
-	return absf(point.x) < 0.92 and absf(point.z) < 0.92 and point.y >= 1.15
+	return absf(point.x) <= WORK_TOLERANCE and absf(point.z) <= WORK_TOLERANCE and point.y >= 1.15
 
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	var axis := tool_axis(brake_input)
 	_phase_time += delta
 	match _closure:
 		Closure.CLEARING:
@@ -130,7 +131,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 				_swing = 0.0
 				detail = "GO to swing right" if _swing_target < 0.0 else "BRAKE to swing left"
 		Closure.SWING:
-			var step := (brake_input - throttle_input) * delta * SLEW_SPEED
+			var step := -axis * delta * SLEW_SPEED
 			var direction := signf(_swing_target)
 			var next := clampf(_swing + step * direction, -0.6, absf(_swing_target))
 			if next != _swing:

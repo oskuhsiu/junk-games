@@ -115,8 +115,8 @@ From **Rally Pickup**, tap the left arrow on **Car** three times to select **Off
 - **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. **Panorama** at Metro Plaza opens Photo Mode.
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Follow the road arrows into the yellow bay on your right and stop facing the direction of travel. Passengers get off before the waiting queue boards. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
-  - Choose a vehicle marked **Metro Duty** and tap its job title in the Garage, or enter Metro City with **Drive** or **Change Map**. Both start a continuous shift with a random first order.
-  - **Parade Tank** starts in free drive with no assignment. Tap **Fire** or press **F** to damage breakable scenery around the city. Restart to restore the city.
+  - Choose a vehicle marked **Metro Duty** and tap its job title in the Garage to start a continuous shift with a random first order. Work vehicles also receive orders when entering Metro City through **Drive** or **Change Map**.
+  - **Balloon Cannon Parade** and **Boulevard Light Show** start only from their Garage buttons. Choose **Drive** to explore freely with those vehicles. In free drive the **Parade Tank** can fire at breakable scenery with **Fire** or **F**. Restart to restore the city.
   - Cars without a job start without a destination. **Route Assist** shows road arrows, a minimap path and turn prompts when you select one. Press **N** or tap **GPS** to toggle it. Press **L** or tap the button below GPS to cycle the bus route, choose a waiting taxi fare or select a landmark in another vehicle. Cycle past the final landmark to clear it.
   - At 30% damage or more, choose **Repair GPS** or press **J** for directions to a reachable shop. Dispatch keeps your next stop on file until you finish the repair or cancel the detour. You can also drive directly to Midtown Repair or West End Repair with lighter damage. Stop with the whole vehicle in the marked bay and choose **Repair** or press **F**. Press it again to cancel a repair in progress.
   - At 70% damage or more, choose **Call Crane** or press **K** to have your vehicle carried to a repair bay. The crane can pick up a vehicle with a disabled engine. Choose **Repair** after unloading to continue the same drive.
@@ -162,11 +162,11 @@ With **Ambulance** selected, choose **Patient Transfer** in the Garage. Pull up 
 
 With **Street Sweeper** selected, choose **Market Cleanup**. When the right brush lines up with the curb strip, lower it with **F**. Follow the strip and raise the brush between curbs. Running it off the strip adds empty brush time. Raise it and wait at **Pause Work** while pedestrians cross. Return for any litter left behind.
 
-With **Refuse Truck** selected, choose **Night Market Collection**. Collect the three bins in any order. Unload one or two bins at a time at the transfer station. The truck accelerates more slowly when loaded. Tap **Next Stop** below GPS or press **L** to choose a bin or head to the station early. You can also work at any remaining bin without switching GPS.
+With **Refuse Truck** selected, choose **Night Market Collection**. Park facing the arrows at each stop. Collect the three bins in any order. Unload one or two bins at a time at the transfer station. The truck accelerates more slowly when loaded. Tap **Next Stop** below GPS or press **L** to choose a bin or head to the station early. You can also work at any remaining bin without switching GPS.
 
 With **Bucket Truck** selected, choose **Evening Light Repair**. Park in each marked bay and deploy the bucket. Hold **GO** to raise it or **Brake** to lower it. The basket stops at lamp height. Release and press again to adjust, or choose **Repair** and stow the bucket before moving on.
 
-With **Forklift** selected, choose **Harbor Pallet Storage** in the Garage. Align the forks with each pallet and pick it up. Place it in its marked low or high rack space, then back out until the forks clear the rack. A misplaced pallet can be picked up again.
+With **Forklift** selected, choose **Harbor Pallet Storage**. Stop near the arrow facing the pallet and choose **Fork Pallet**. At the marked rack, stop and choose **Control Forks**. The forklift lines up automatically within 1.5 m of the mark on each axis. Hold **GO** to raise the forks to the assigned shelf. Release and press again to adjust, or use **Brake** to lower them. Choose **Set Down** when ready, then reverse until the forks are clear. A drop within 1 m of the assigned height on the correct rack counts. You can pick up a misplaced pallet again. After both deliveries, park in the handover bay and choose **Hand Over**.
 
 With **Mobile Crane** selected, choose **Crane Rescue** or **Equipment Lift** to keep receiving that type of job. Entering Metro City through **Drive** or **Change Map** starts with a rescue and alternates between the two jobs.
 
@@ -174,6 +174,32 @@ With **Mobile Crane** selected, choose **Crane Rescue** or **Equipment Lift** to
 - **Equipment Lift** starts at Central Terminal. Stop in the marked bay facing the arrows and deploy the supports. Hold the indicated pedal to swing. The arm adjusts its reach and stops on the target. Follow the markers to recycle the old unit, install the replacement or do both. Stow the supports to finish.
 
 With **Box Truck** selected, choose **Exhibition Deliveries**. Choose **Load Cargo** at the assigned freight yard. Deliver the one to three crates to the marked docks in any order. Tap **Next Stop** or press **L** to change the route. At any pending dock, stop beside the platform and choose **Deliver Cargo**. Each delivery lightens the truck. The HUD tracks cargo damage from impacts.
+
+#### Deliveries and live events
+
+Approach these bays from any direction. The vehicle centre can be at least 6 m off the GPS marker on either axis. The tug, mixer and broadcast truck can start work at up to 15 km/h.
+
+| Vehicle and job | How to play |
+| --- | --- |
+| Mail Van · **Postcard Express** | Press **Post Card** while passing each of three mailboxes. Deliver in any order. A raised flag confirms delivery. **L** changes the GPS target. |
+| Baggage Tug · **Terminal Baggage Train** | Couple the gold and blue carts in turn. Tow the train to baggage claim and uncouple. Only the tug needs to enter the bay. |
+| Concrete Mixer · **Cast the Curbs** | Start each pour and watch the fill level. Choose **Stop Pour** when the numbers turn green. An automatic stop finishes the mold if you miss the cue. |
+| Broadcast Truck · **Metro Live** | Raise the dish at both venues. Hold the indicated pedal until the signal locks, then let go to finish recording. |
+
+#### Work on the move
+
+Use **F** to switch tools on or off. Cross the marked strips in either direction, up to 4.5 m to either side of centre. GPS points to unfinished sections.
+
+- **Road Roller · Rainbow Raceway** reveals a rainbow track. Roll at 35 km/h or less to add white dashes.
+- **Snowplow · Snow Shuttle** pushes snow to the sides. Choose **Lift / Test** to send a shuttle through the cleared lane.
+- **Farm Tractor · Bloom Festival** plants two flower beds in Uptown Park. Lift the drill to switch flower colours.
+
+#### Garage challenges
+
+- **Parade Tank · Balloon Cannon Parade** has three groups of balloons. Fire anywhere inside the yellow zone for automatic aim. Fire when all three bunch together to pop them in one shot, or fire twice.
+- **Boulevard Light Show** lights up each numbered gate you pass, even in reverse. For gold lights, drive the **Rally Pickup**, **Offroad Pickup** or **Comet GT** through at 25 km/h or more. In the **Alder Vale Locomotive**, choose **Signal** within 40 m before each gate. In any **aircraft**, taxi through at 45 km/h or less.
+
+### Driving controls
 
 | Action | iPad | Desktop |
 | --- | --- | --- |
@@ -307,6 +333,7 @@ godot --headless --path . --script res://tests/motion_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/car_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/game_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/dispatch_shift_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_fleet_duties_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/port_alder_terrain_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/free_drive_maps_smoke.gd

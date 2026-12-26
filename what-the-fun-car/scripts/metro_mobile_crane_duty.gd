@@ -18,7 +18,6 @@ const UNIT_SIZE := Vector2(0.86, 0.66)
 const LIFT_EYE := 1.11
 const SLEW_SPEED := 0.90
 const EXTENSION_SPEED := 4.0
-const ALIGN_RADIUS := 0.85
 const LEG_TRAVEL_SECONDS := 0.55
 const BASE := Vector2(-37.46, -370.32)
 const STAGING := Vector2(-39.30, -371.04)
@@ -127,6 +126,7 @@ func describe_quality(value: float) -> String:
 
 
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	var swing := -tool_axis(brake_input)
 	match _phase:
 		Phase.PARK:
 			if PARK_OUTLINE.grow(2.0).has_point(_planar(car.global_position)):
@@ -154,7 +154,6 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			var arm := _planar(car.work_tip_world() - pivot)
 			var target := _planar(target_position - pivot)
 			var remaining := target.angle_to(arm)
-			var swing := brake_input - throttle_input
 			if not is_zero_approx(swing):
 				_fault = ""
 				var step := SLEW_SPEED * swing * delta
@@ -174,7 +173,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 
 
 func _aligned(tip: Vector3) -> bool:
-	return _planar(tip).distance_to(_planar(target_position)) <= ALIGN_RADIUS and tip.y >= target_position.y + LIFT_EYE
+	return _planar(tip).distance_to(_planar(target_position)) <= WORK_TOLERANCE and tip.y >= target_position.y + LIFT_EYE
 
 
 func _parking_issue(car: ArcadeCar) -> String:
@@ -210,6 +209,8 @@ func operate(car: ArcadeCar) -> void:
 				_drop(car.work_tip_world())
 			elif _aligned(car.work_tip_world()):
 				_hook(car.work_tip_world())
+			else:
+				_fault = ""
 
 
 func _hook(tip: Vector3) -> void:

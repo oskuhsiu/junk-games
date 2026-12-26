@@ -50,12 +50,12 @@ func _run() -> void:
 		"The sweeping arrows mark the side of the trail and point along the street")
 	var lifted_y := game.car.work_tip_world().y
 	_check(await _drive_along(0, 8, 4) and duty.work_done == 0 and is_zero_approx(duty.quality), "Driving along the trail with the brush raised leaves it intact")
-	await _place(0, -9, Sweeper.CURB_OFFSET)
+	await _place(0, -9, BRUSH_LANE - 1.25)
 	_key(KEY_F)
 	await _frames(3)
 	_check(duty._brush_down and game.car.work_tip_world().y < lifted_y - 0.20 and game.car.to_local(game.car.work_tip_world()).x > 0.80
 		and hud._work_button.text.begins_with("RAISE BRUSH"), "F lowers the physical brush on the right")
-	_check(await _drive_along(0, 8, 4) and duty.work_done == 0 and duty.quality > 1.0, "A body-only pass leaves litter and accumulates empty brush time")
+	_check(await _drive_along(0, 8, 4) and duty.work_done == 0 and duty.quality > 1.0, "A pass outside the strip leaves litter and accumulates empty brush time")
 	_tap(hud._work_button)
 	await _frames(3)
 	_check(not duty._brush_down and game.car.work_tip_world().y > lifted_y - 0.08, "Touching the work button raises the same brush")
@@ -63,11 +63,12 @@ func _run() -> void:
 	_tap(hud._work_button)
 	_check(await _drive_along(0, -8, 4) and duty.work_done == 0, "A lowered brush in the legal opposing lane fails to reach the marked curb")
 	_key(KEY_F)
-	await _place(0, -9, BRUSH_LANE - 0.84)
+	await _place(0, -7, BRUSH_LANE - 0.95)
+	_check(hud._duty_detail.text == "Lower the brush now", "The road-side edge of the strip offers the brush cue")
 	_tap(hud._work_button)
 	if not _check(await _drive_along(0, 8, 4) and duty.work_done == 8 and _visible_trail(0) == 0 and _visible_trail(1) == 8
 		and hud._duty_objective.text == Sweeper.CURB_NAMES[1] and (game.track as City).nav_target_name == Sweeper.CURB_NAMES[1],
-		"A pass slightly wide of the first trail still clears it and advances the live target (%d cleaned)" % duty.work_done):
+		"A straight pass at the edge of the brush cue clears the first trail and advances the live target (%d cleaned)" % duty.work_done):
 		await _finish()
 		return
 	_key(KEY_F)
@@ -85,8 +86,9 @@ func _run() -> void:
 	_check(game.running and duty.stage == 0 and duty.work_done == 0 and _visible_trail(0) == 8 and _visible_trail(1) == 8 and not duty._brush_down
 		and is_zero_approx(duty.quality) and duty._pause_entries == 0 and duty._crossing_elapsed < 0 and not duty._crossing_sign.visible
 		and is_equal_approx(duty._walkers[0].node.position.x, Sweeper.CROSSING_SIDEWALK), "Restart restores both trails, the brush, counters and pedestrians")
+	await _place(0, -9, BRUSH_LANE + 0.95)
 	_check(await _drive_along(0, 8, 4, true) and duty.work_done == 8 and duty.quality == 0.0,
-		"Following the brush cue clears the first curb without empty time between pieces of litter")
+		"Following the cue near the sidewalk clears the first curb without empty time between pieces of litter")
 	_check(await _drive_along(1, -17, 7) and duty._paused and await _wait_until_clear() and duty._pause_entries == 0,
 		"Stopping outside the crossing with the brush up lets pedestrians finish with zero incidents")
 	_check(await _drive_along(1, 8, 4, true) and duty.completed and _result(0) and hud._duty_objective.text == "Clean job",

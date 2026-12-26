@@ -12,7 +12,6 @@ const BRUSH_LANE_OFFSET := 0.87
 const PATCHES_PER_CURB := 8
 const BRUSH_RADIUS := 0.36
 const LITTER_RADIUS := 0.22
-const ROAD_SIDE_COLLECTION_MARGIN := 0.40
 const PAUSE_HALF_LENGTH := 6.6
 const CROSSING_APPROACH := 24.0
 const CROSSING_SIDEWALK := 8.6
@@ -121,10 +120,10 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 			_update_work_directions()
 	var tip := car.work_tip_world()
 	var strip := -1
+	var brush: Vector3
 	for curb: int in _work_bays:
-		var brush := _work_bays[curb].to_local(tip)
-		var reach := BRUSH_RADIUS + LITTER_RADIUS
-		if car.grounded and absf(brush.z) <= 7.5 and brush.x >= -reach - ROAD_SIDE_COLLECTION_MARGIN and brush.x <= reach:
+		brush = _work_bays[curb].to_local(tip)
+		if car.grounded and absf(brush.z) <= 7.5 and absf(brush.x) <= WORK_TOLERANCE:
 			strip = curb
 			break
 	var brush_area := Rect2(Vector2(tip.x, tip.z) - Vector2.ONE * BRUSH_RADIUS, Vector2.ONE * BRUSH_RADIUS * 2.0)
@@ -154,27 +153,23 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		detail = "Pause entry counted · Raise brush"
 		quality += delta
 		return
-	var cleaned := false
-	if car.grounded:
-		for patch in _litter:
-			if not patch.visible:
-				continue
-			var patch_position := patch.global_position
-			if _paused and _pause_area.has_point(Vector2(patch_position.x, patch_position.z)):
-				continue
-			var offset := tip - patch_position
-			var reach := BRUSH_RADIUS + LITTER_RADIUS
-			if offset.dot(car.global_basis.x) < 0.0:
-				reach += ROAD_SIDE_COLLECTION_MARGIN
-			if absf(offset.y) > 0.14 or Vector2(offset.x, offset.z).length_squared() > reach * reach:
-				continue
-			patch.hide()
-			work_done += 1
-			cleaned = true
-	if not cleaned and strip < 0:
+	if strip < 0:
 		quality += delta
 		if not _paused:
 			detail = "Bring the right brush onto the litter"
+		return
+	var cleaned := false
+	for index in _litter.size():
+		var patch := _litter[index]
+		if _litter_curbs[index] != strip or not patch.visible:
+			continue
+		if _paused and _pause_area.has_point(Vector2(patch.global_position.x, patch.global_position.z)):
+			continue
+		if absf(brush.z - patch.position.z) > WORK_TOLERANCE:
+			continue
+		patch.hide()
+		work_done += 1
+		cleaned = true
 	if cleaned:
 		_show_next_patch()
 		if completed:
