@@ -7,7 +7,7 @@ from random import Random
 
 import numpy as np
 from PIL import Image
-from shapely import LineString, STRtree
+from shapely import LineString, Polygon, STRtree
 
 from zhushan_elevations import draw_elevation, measured_view
 
@@ -38,6 +38,88 @@ XIAHENG_AWNINGS = {
     "35-53-(-55.02+24.77j)": ("668a8f", .42),
     "35-53-(-51.84+29.88j)": ("447d97", .34),
 }
+
+
+def draw_flank(world, tags, a, b, road, distance, wall):
+    width = abs(b - a)
+    normal = 1j * (b - a) / width
+    rng = Random(f"{tags['id']}/{a}")
+    bay = dict(center=(a + b) / 2, normal=normal)
+    _, _, panel, shelf, block, polygon, post, disc = frontage_surfaces(world, bay)
+    height = tags["estimated_height_m"]
+    levels = tags["levels"]
+    low, high = -width / 2, width / 2
+    edge = tint(wall, .67)
+    trim = tint(wall, 1.14)
+    metal = rng.choice(METAL)
+    glass = rng.choice(GLASS)
+    school = tags["class"] in ("school", "kindergarten", "library")
+    garage = tags["class"] in ("industrial", "carport", "shed") or not school and rng.random() < .4
+    commercial = road in ("大明路", "集山路三段", "大禮路", "竹山路", "雲林路", "下橫街", "頂橫街")
+    count = max(1, round(width / rng.uniform(4.1, 6.2)))
+    span = width / count
+    access = rng.randrange(count)
+    tile = rng.choice(["8c6253", "787b78", "82695c", edge])
+    panel(low, high, .03, .66, .023, tile)
+    panel(low, high, .66, .734, .038, trim)
+    block(low, high, height - .23, height + .07, -.02, .14, trim, False)
+    pipe = low + .21 if rng.random() < .5 else high - .21
+    block(pipe - .06, pipe + .06, .18, height, .04, .16, metal)
+    for level in range(levels):
+        y = level * height / levels
+        panel(pipe - .09, pipe + .09, y + .43, y + .51, .19, edge)
+        if level and (school or commercial):
+            panel(low, high, y, y + .16, .03, edge)
+            shelf(low, high, 0, .24, y + .16, trim)
+        for index in range(count):
+            x = low + span * (index + .5)
+            if level == 0 and (index == access or commercial and distance < 4 and rng.random() < .52):
+                radius = min(span * .4, 2.21 if garage or commercial else 1.13)
+                left, right = x - radius, x + radius
+                lintel = min(height - .34, 2.91 if garage else 2.48)
+                panel(left, right, .08, lintel, .055, "363b39", False)
+                for p in (left, right):
+                    post(p, .04, lintel, .11, trim, .126)
+                if garage:
+                    roller = rng.choice(["849694", "968978", "798699", "676d6c", "425e6f"])
+                    panel(left + .06, right - .06, .17, lintel, .086, roller, False)
+                    for k in range(1, 15):
+                        v = .17 + k * (lintel - .17) / 15
+                        panel(left + .06, right - .06, v, v + .036, .105, tint(roller, .7))
+                else:
+                    for k in range(4):
+                        u = left + k * radius * .5
+                        panel(u + .05, u + radius * .5 - .04, .6, lintel - .24, .08, glass)
+                        post(u, .11, lintel, .103, metal, .071)
+                    panel(left, right, .96, 1.04, .12, metal)
+                    panel(left, right, 2.01, 2.12, .12, trim)
+                    for dx in (-.1, .1):
+                        post(x + dx, .93, 1.41, .15, trim)
+                reach = min(max(.21, distance - .13), 1.28)
+                shade = rng.choice(["4e8075", "9c5647", "877961", metal]) if commercial else metal
+                shelf(left - .16, right + .16, 0, reach, lintel + .23, shade, False, -.11)
+                panel(left - .16, right + .16, lintel, lintel + .12, reach, shade, False)
+                for u in (left + .12, right - .12):
+                    polygon([(u, lintel - .36, .1), (u, lintel - .27, .1),
+                             (u, lintel + .09, reach), (u, lintel + .01, reach)], edge)
+                continue
+            radius = min(span * .39, 1.77 if school else rng.uniform(.65, 1.36))
+            left, right = x - radius, x + radius
+            sill = y + (1.03 if school else rng.uniform(1.08, 1.49))
+            cap = min(height - .39, sill + 1.25)
+            panel(left, right, sill, cap, .052, glass, False)
+            panel(left, right, cap - .19, cap - .14, .09, metal)
+            post(x, sill, cap, .083, trim, .069)
+            shelf(left - .08, right + .08, 0, .23, sill, trim)
+            panel(left - .08, right + .08, sill - .08, sill, .23, edge)
+            if school or rng.random() < .48:
+                panel(left, right, sill + .17, sill + .21, .164, metal)
+                for k in range(7):
+                    post(left + radius * k / 3, sill, cap, .157, metal, .036)
+            elif span > 4 and rng.random() < .52:
+                u = right + .47
+                block(u - .36, u + .36, sill - .22, sill + .26, 0, .33, "b6b1a6")
+                disc(u - .06, sill + .02, .35, .18, "4d5857")
 
 
 def cameras(source, origin):
@@ -170,6 +252,8 @@ def assign_sections(bays, sections, nodes, parcels):
     owners = {}
     for index, bay in enumerate(bays):
         tags = bay["tags"]
+        if "side_count" in tags:
+            continue
         marker = tuple(tags["view"]) if "view" in tags else (tags["texture_node"], tags["texture_heading_deg"])
         measured_view(bay, marker, nodes)
         if "elevation" in bay or tags["id"] in IDENTITIES or tags["id"].startswith(("9add285a", "73bf80cc", "11d4a6e8", "c6edced0")):
@@ -209,13 +293,17 @@ def fit_front_details(bays, nodes, parcels):
             if "elevation" in bay or identifier in IDENTITIES or identifier.startswith(("9add285a", "73bf80cc", "11d4a6e8", "c6edced0")):
                 raise ValueError(f"Duplicate or protected front {identifier}/{row['bay']}")
             n, h = int(row["node"]), int(row["heading"])
-            camera = nodes[n][1]
-            axis = cmath.rect(1, math.radians(h - 90))
-            matched[sightline(bay, camera, axis, parcels)] += 1
+            if n == 0:
+                matched["street"] += 1
+            else:
+                camera = nodes[n][1]
+                axis = cmath.rect(1, math.radians(h - 90))
+                matched[sightline(bay, camera, axis, parcels)] += 1
+                bay["relative"] = (bay["center"] - camera) / axis
             if "sections" in bay:
+                bay["section_limits"] = [part[1] for part in bay["sections"][:-1]]
                 del bay["sections"], bay["section_view"]
             bay["elevation"] = n, h
-            bay["relative"] = (bay["center"] - camera) / axis
             bay["front_detail"] = row
     print(f"Local facade designs: {sum(matched.values())} {dict(matched)}")
 
@@ -244,9 +332,14 @@ def draw_frontages(world, source, bays, nodes, blocks):
             offset = (int(row["column"]) - 128) / 128
             observation = (view, camera, axis, offset, row)
             along[road].append(observation)
-            if row["front"] not in {"depot", "shrine", "shutter", "court"} and view not in IDENTITIES.values():
-                choices[row["front"] in COMMERCIAL].append(observation)
-                adjacent[camera.real // 44, camera.imag // 44].append(observation)
+            if row["front"] not in {"depot", "shrine"} and view not in IDENTITIES.values():
+                if row["front"] == "shutter":
+                    choices[True].append(observation)
+                    choices[False].append(observation)
+                else:
+                    choices[row["front"] in COMMERCIAL].append(observation)
+                if row["front"] not in {"shutter", "court"}:
+                    adjacent[camera.real // 44, camera.imag // 44].append(observation)
     photographed = [b for b in bays if "context" not in b["tags"]]
     assign_sections(photographed, measure_sections(photos, nodes), nodes, parcels)
     counts = Counter()
@@ -256,12 +349,29 @@ def draw_frontages(world, source, bays, nodes, blocks):
     fit_front_details(photographed, nodes, parcels)
     shutters = set()
     families = {}
+    modelled = defaultdict(list)
+    fronts = defaultdict(dict)
+    for bay in bays:
+        walls = fronts[bay["lot"]]
+        if bay["front"] not in walls:
+            walls[bay["front"]] = LineString([(p.real, p.imag) for p in bay["front"]])
     for bay in bays:
         tags = bay["tags"]
+        if "side_count" in tags or ("front_detail" in bay and bay["elevation"][0] == 0):
+            counts["street"] += 1
+            bay["roof_color"] = "89857c"
+            _, _, panel, shelf, block, polygon, post, disc = frontage_surfaces(world, bay)
+            draw_elevation(bay, panel, shelf, block, polygon, post, disc)
+            continue
         if "context" in tags:
             counts[tags["context"]] += 1
             _, _, panel, shelf, block, polygon, post, disc = frontage_surfaces(world, bay)
             draw_elevation(bay, panel, shelf, block, polygon, post, disc)
+            continue
+        if ("elevation" not in bay and "sections" not in bay
+                and tags["class"] in {"school", "kindergarten", "church", "library", "post_office", "office"}):
+            counts[tags["class"]] += 1
+            civic_front(world, bay)
             continue
         point = bay["center"]
         normal = bay["normal"]
@@ -323,18 +433,24 @@ def draw_frontages(world, source, bays, nodes, blocks):
         else:
             priority = 5
             pool = choices[bay["retail"]]
-            nearby = sorted(pool, key=lambda r: abs(r[1] - point)
-                            + 22 * (r[2] / normal).real
-                            + 54 * (nodes[r[0][0]][0] != tags["road"])
-                            + 42 * (tags["levels"] >= 3 and r[4]["upper"] == "shed"))
-            ref = rng.choice(nearby[:6])
+            def fit(observation):
+                source_view, position, axis, column, example = observation
+                separation = abs(position + axis * complex(7, 7 * column) - point)
+                same_street = nodes[source_view[0]][0] == tags["road"]
+                reused = modelled.get((source_view, column), ())
+                return (separation + 22 * (axis / normal).real + 54 * (not same_street)
+                        + 42 * (tags["levels"] >= 3 and example["upper"] == "shed")
+                        + 30 * any(abs(previous - point) < 14 for previous in reused))
+
+            ref = min(pool, key=fit)
         view, camera, axis, offset, row = ref
+        modelled[view, offset].append(point)
         direct = priority < 3
         counts[("supplemental" if inferred else "verified" if name else "projected") if direct else
                "corridor" if priority == 3 else "same view" if priority == 4 else "neighbourhood"] += 1
         seen.add((view, offset))
         front = row["front"]
-        if not direct and front in {"shutter", "court", "depot", "shrine"}:
+        if not direct and priority != 5 and front in {"shutter", "court", "depot", "shrine"}:
             front = rng.choice(["store", "workshop", "display"] if bay["retail"] else ["gate", "house", "carport"])
         upper = row["upper"]
         wall = row["wall"]
@@ -417,7 +533,7 @@ def draw_frontages(world, source, bays, nodes, blocks):
                 wall, accent = "4a403b", "303435"
             if site in {1, 188}:
                 wall = "dedfd2"
-        if front == "shutter":
+        if front == "shutter" and priority != 5:
             if view in surveyed_shutters or (view, offset) in shutters:
                 front = "carport"
             shutters.add((view, offset))
@@ -425,18 +541,40 @@ def draw_frontages(world, source, bays, nodes, blocks):
             distance = abs(point - nodes[marker[0]][1])
             if distance < 18 and (marker not in boards or distance < boards[marker][0]):
                 boards[marker] = distance, bay
-        family = identifier.split("-corner-")[0], bay["index"] // 4
+        family = bay["lot"], 0 if tags["class"] == "terrace" else bay["index"] // 4
         if priority == 5 and family in families:
             upper, wall = families[family]
         elif not bay["secondary"]:
             families[family] = upper, wall
+        if front in {"depot", "shrine"} and "sections" in bay:
+            del bay["sections"], bay["section_view"]
+        if "elevation" not in bay and "sections" not in bay and not name and upper not in {"bank", "bakery", "masonry"}:
+            if tags["class"] in {"industrial", "shed", "carport"}:
+                front = "workshop" if tags["class"] == "industrial" else "carport"
+                upper, fixture = "shed", "stock"
+            if (bay["retail"] and bay["width"] >= 7.45 and bay["depth"] > 3.8
+                    and cover != "fascia" and front not in {"shrine", "depot", "garage", "counter"}):
+                neighbours = [ref for ref in along[tags["road"]] if ref[4]["front"] not in {front, "depot", "shrine", "court"}
+                              and ref[0] not in IDENTITIES.values()]
+                if neighbours:
+                    bay["neighbour"] = min(neighbours, key=lambda r: abs(r[1] - point) + 14 * (r[2] / normal).real)[4]
+                    counts["divided"] += 1
+            if (bay["retail"] and tags["levels"] > 1 and bay["depth"] >= 4.2
+                    and bay["width"] >= 3.25 and front not in {"shrine", "depot", "garage"}):
+                depth = min(bay["depth"] * .46, rng.uniform(1.72, 2.58))
+                half = normal * 1j * (bay["width"] * .5 - .21)
+                base = point - .01 * normal
+                back = point - depth * normal
+                recess = Polygon([(p.real, p.imag) for p in (base + half, base - half, back - half, back + half)])
+                walls = fronts[bay["lot"]]
+                if (bay["lot"].covers(recess)
+                        and all(recess.distance(line) > 2.6 for edge, line in walls.items() if edge != bay["front"])):
+                    bay["arcade"] = depth
+                    bay["walkway"] = recess
         bay["wall_color"] = wall
         bay["metal_roof"] = upper == "shed" and tags["levels"] <= 2 and not name
         bay["roof_color"] = rng.choice(["8a5147", "566e79", "697a71"] if upper == "shed" else ["8d8b82", "787975", "85898b"])
-        if front in {"depot", "shrine"} and "sections" in bay:
-            del bay["sections"], bay["section_view"]
-        rich = (direct or front == "shrine" or upper in {"bank", "bakery", "masonry"} or abs(point) < 180
-                or (bay["retail"] and priority < 5) or marker[0] in {40, 108, 183, 235})
+        rich = direct or abs(point) < 180 or bay["width"] >= 2.85
         facade(world, bay, rng, front, upper, wall, cover, accent, fixture, rich)
     detailed = [b["sections"] for b in bays if "sections" in b]
     print(f"Surveyed openings: {sum(map(len, detailed))} on {len(detailed)} bays, {sum(len(parts) > 1 for parts in detailed)} subdivided")
@@ -458,6 +596,16 @@ def draw_frontages(world, source, bays, nodes, blocks):
 
 
 def facade(world, bay, rng, front, upper, wall, cover, accent, fixture, rich):
+    if "neighbour" in bay:
+        other = bay["neighbour"]
+        left = bay["width"] * rng.uniform(.42, .58)
+        right = bay["width"] - left
+        axis = -1j * bay["normal"]
+        part = dict(bay, width=left, center=bay["center"] - axis * right / 2, through="right")
+        draw_front(world, part, rng, front, upper, wall, cover, accent, fixture, True)
+        part = dict(bay, width=right, center=bay["center"] + axis * left / 2, through="left")
+        draw_front(world, part, rng, other["front"], upper, wall, other["cover"], other["accent"], other["fixture"], True)
+        return
     if "sections" not in bay:
         draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich)
         return
@@ -480,11 +628,11 @@ def frontage_surfaces(world, bay):
     def point(x, z):
         return origin + x * right + z * normal
 
-    def panel(a, b, y0, y1, z, color, detail=True):
-        world.wall(point(a, z), point(b, z), y0, y1, color, detail=detail)
+    def panel(a, b, y0, y1, z, color, detail=True, solid=False):
+        world.wall(point(a, z), point(b, z), y0, y1, color, detail=detail, solid=solid)
 
-    def side(x, a, b, y0, y1, color, detail=True):
-        world.wall(point(x, a), point(x, b), y0, y1, color, detail=detail)
+    def side(x, a, b, y0, y1, color, detail=True, solid=False):
+        world.wall(point(x, a), point(x, b), y0, y1, color, detail=detail, solid=solid)
 
     def shelf(a, b, z0, z1, y, color, detail=True, tilt=0):
         v = [point(a, z0), point(b, z0), point(b, z1), point(a, z1)]
@@ -514,6 +662,73 @@ def frontage_surfaces(world, bay):
         panel(x - size / 2, x + size / 2, y0, y1, z, color)
 
     return point, side, panel, shelf, block, polygon, post, disc
+
+
+def civic_front(world, bay):
+    tags = bay["tags"]
+    use = tags["class"]
+    identifier = tags["id"].split("-corner-")[0]
+    rng = Random(identifier)
+    _, _, panel, shelf, block, polygon, post, _ = frontage_surfaces(world, bay)
+    school = use in {"school", "kindergarten"}
+    church = use == "church"
+    wall, accent = {
+        "school": rng.choice([("dec6a5", "a96953"), ("e6d7be", "ba7e68"), ("c5b7a8", "698281")]),
+        "kindergarten": ("f4d8a2", "b87848"),
+        "church": ("e4d6c6", "995447"),
+        "post_office": ("d6d5bd", "19614d"),
+        "office": ("c7bdb1", "796f65"),
+        "library": ("cfbda8", "945349")
+    }[use]
+    bay.update(wall_color=wall, metal_roof=False, roof_color="95958a")
+    height = tags["estimated_height_m"]
+    levels = tags["levels"]
+    half = bay["width"] * .5
+    left, right = -half + .18, half - .18
+    entrance = bay["index"] == bay["count"] // 2
+    glass = rng.choice(GLASS)
+    reach = min(max(.24, bay["clearance"] * .7), 1.41 if school else .86)
+    panel(-half, half, 0, height, 0, wall, False)
+    for j in range(levels):
+        y = j * height / levels
+        top = (j + 1) * height / levels
+        doorstep = j == 0 and (entrance or school)
+        bottom = y + (.16 if doorstep else .87)
+        lintel = top - .52
+        count = max(2, round(bay["width"] / (1.37 if church else 1.06)))
+        step = (right - left) / count
+        for i in range(count):
+            a = left + i * step
+            b = a + step
+            sill = bottom + (.72 if doorstep and school and i >= 2 else 0)
+            opening = tint(glass, .66) if doorstep and i < 2 else glass
+            panel(a + .046, b - .046, sill, lintel, .046, opening, False)
+            if church and not doorstep:
+                polygon([(a + .036, lintel, .058), ((a+b)*.5, lintel+.35, .058), (b-.036, lintel, .058)], opening)
+            else:
+                panel(a, b, lintel - .39, lintel - .33, .082, "cfcec5")
+                post(a, sill, lintel, .077, "d5d2c3")
+        block(-half, half, top - .32, top - .13, 0, reach, accent, False)
+        shelf(-half, half, .01, reach, top - .32, "8c857a")
+        if school or j == 0 and entrance:
+            for x in (left, right):
+                block(x - .132, x + .132, y, top - .13, reach - .2, reach + .02, wall, False)
+                panel(x - .132, x + .132, y + .07, y + .47, reach + .04, accent)
+        if school and j:
+            block(left, right, y - .16, y + .68, reach - .13, reach, wall, False)
+            panel(left, right, y + .84, y + .91, reach, accent)
+            for k in range(count):
+                post(left + step * k, y + .68, y + .91, reach, accent)
+        if use == "kindergarten":
+            for i in range(count):
+                x = left + i * step
+                panel(x, x + step, top - .31, top - .13, reach + .02, ("b85a4d", "ddb457", "659d81", "578ca3")[i % 4])
+    if church and entrance and not bay["secondary"]:
+        block(-.19, .19, height - .1, height + 2.14, -.12, .21, accent, False)
+        block(-.87, .87, height + 1.18, height + 1.46, -.1, .23, accent, False)
+    if use == "post_office" and entrance:
+        panel(left, right, 2.58, 3.25, reach + .05, accent, False)
+        panel(left, right, 2.58, 2.66, reach + .07, "e7cf71")
 
 
 def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich):
@@ -570,17 +785,63 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
         draw_elevation(bay, panel, shelf, block, polygon, post, disc)
         return
 
-    panel(-half, left, 0, top, 0, wall, False)
-    panel(edge, half, 0, top, 0, wall, False)
-    side(left, 0, back, 0, top, paint, False)
-    side(edge, back, 0, 0, top, paint, False)
-    shelf(left, edge, back, .03, .09, paint, False)
+    arcade = "arcade" in bay
+    residential = (node != 0 and not survey and not identity and not arcade and width >= 3.45
+                   and front in {"house", "court", "gate", "carport", "hall"})
+    if arcade:
+        back = -bay["arcade"]
+    elif residential and front in {"carport", "hall", "gate"}:
+        back = -min(bay["depth"] * .38, rng.uniform(1.05, 1.92))
+    panel(-half, left, 0, top, 0, wall, False, arcade)
+    panel(edge, half, 0, top, 0, wall, False, arcade)
+    passage = bay.get("through") if arcade else None
+    side(left, 0, -.42 if passage == "left" else back, 0, top, paint, False, arcade)
+    side(edge, -.42 if passage == "right" else back, 0, 0, top, paint, False, arcade)
+    floor = rng.choice(["ae8f76", "a19e8d", "939f94", "a88478"]) if arcade else paint
+    shelf(left, edge, back, .03, .09, floor, False)
     panel(left, edge, 0, .09, .03, trim)
     band_height = 1.16 if node == 159 and tags["id"] in IDENTITIES else .74
     lintel = top - (band_height if identity or cover == "fascia" else .37)
-    panel(left, edge, lintel, top, 0, wall, False)
+    panel(left, edge, lintel, top, 0, wall, False, arcade)
     shelf(left, edge, 0, back, lintel, trim, False)
-    panel(left, edge, .09, lintel, back, rng.choice(["3e3432", "3f3932", "343439", "313b3e"]), False)
+    panel(left, edge, .09, lintel, back, rng.choice(["3e3432", "3f3932", "343439", "313b3e"]), False, arcade)
+    if passage:
+        a, b = (-half, left) if passage == "left" else (edge, half)
+        panel(a, b, 0, lintel, -.42, paint, False, True)
+        panel(a, b, .09, lintel, back, paint, False, True)
+        shelf(a, b, back, -.42, .09, floor, False)
+        shelf(a, b, back, -.42, lintel, trim, False)
+        if passage == "left":
+            side(-half, back, -1.45, .09, top, paint, False, True)
+    if arcade:
+        grout = tint(floor, .74)
+        tiles = max(3, round((edge - left) / .68))
+        for i in range(1, tiles):
+            x = left + (edge - left) * i / tiles
+            shelf(x, x + .019, back, .03, .102, grout)
+        for i in range(1, 4):
+            shelf(left, edge, back * i / 4, back * i / 4 + .021, .103, grout)
+        for x in (left, edge):
+            post(x, .12, lintel, .057, light, .082)
+        if tags["road"] in {"橫街", "竹山路"} and -222 < bay["center"].real < -130:
+            for x in (-half + pier / 2, half - pier / 2):
+                block(x - pier * .48, x + pier * .48, .28, lintel, -.05, .11, "ca9a5a")
+                panel(x - pier * .35, x + pier * .35, 1.24, 2.15, .13, "7b4934")
+        else:
+            x = rng.choice([-half + pier / 2, half - pier / 2])
+            case = rng.choice(["8a948b", "b7a894", "777e79"])
+            block(x - .115, x + .115, 1.25, 1.62, .02, .15, case)
+            panel(x - .069, x + .069, 1.42, 1.56, .172, "3a4744")
+            post(x, 1.62, lintel, .089, metal, .043)
+        if front in {"store", "display", "workshop", "market", "food", "clothing"}:
+            z = back * .71
+            bar = rng.uniform(.16, .46)
+            panel(left, edge, lintel - bar, lintel, z, metal)
+            for i in range(4):
+                y = lintel - bar * (i + 1) * .25
+                panel(left, edge, y, y + .019, z + .023, trim)
+            for x in (left + .069, edge - .069):
+                post(x, .12, lintel, z + .033, metal, .092)
     if upper == "bank":
         for x in (-half + .18, half - .18):
             for k in range(5):
@@ -755,6 +1016,23 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
                     for y in (.76, 1.36, 2.08, lintel - .29):
                         panel(a, b, y, y + .058, back + .21, mullion)
                     shelf(a - .06, b + .06, back + .01, back + .25, .75, "beb7a6")
+                elif residential and b - a >= .82 and rng.random() < .61:
+                    rails = max(4, round((b - a) / .24))
+                    projection = min(-.02, back + .41)
+                    shelf(a - .065, b + .065, back + .05, projection, .8, metal)
+                    shelf(a - .065, b + .065, back + .05, projection, lintel - .28, metal, tilt=-.08)
+                    for y in (.82, 1.35, lintel - .44):
+                        panel(a, b, y, y + .043, projection, metal)
+                    for j in range(rails + 1):
+                        post(a + (b - a) * j / rails, .8, lintel - .36, projection, metal, .033)
+        if residential:
+            hand = door + (.13 if door > 0 else -.13)
+            post(hand, .96, 1.39, back + .16, "c1b69e", .054)
+            if width >= 4.3 and rng.random() < .52:
+                u = left - pier * .5 if door > 0 else edge + pier * .5
+                block(u - .115, u + .115, 1.01, 1.34, .01, .13, metal)
+                panel(u - .087, u + .087, 1.24, 1.28, .146, "3f4543")
+                panel(u - .08, u + .08, 1.07, 1.12, .146, "d6c0a5")
         if rich and (survey in {(206, 91), (225, 85)} if survey else rng.random() < .35) and lintel > 2.63:
             for x in (door - span, door + span):
                 post(x, .8, 2.1, back + .14, "ac3027", .15)
@@ -762,10 +1040,24 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
             polygon([(door - .16, 1.57, back + .145), (door, 1.75, back + .145),
                      (door + .16, 1.57, back + .145), (door, 1.39, back + .145)], "bb382b")
         if front == "gate":
-            block(left, edge, .12, .61, back * .5, .04, trim)
-            for i in range(1, 10):
-                post(left + (edge - left) * i / 10, .58, 1.68, .06, metal, .065)
-            panel(left, edge, 1.61, 1.69, .07, metal)
+            if residential and rng.random() < .61:
+                top_rail = rng.uniform(1.55, 2.06)
+                stop = edge - rng.choice((.06, .96, 1.31))
+                leaves = max(2, round((stop - left) / 1.19))
+                for j in range(leaves):
+                    a, b = [left + (stop - left) * i / leaves for i in (j, j + 1)]
+                    panel(a, b, .14, .69, .011, wood)
+                    for x in (a + .034, b - .034):
+                        post(x, .09, top_rail, .06, metal, .062)
+                    for i in range(1, 5):
+                        post(a + i * (b - a) / 5, .66, top_rail, .056, metal, .04)
+                    for y in (.13, .65, top_rail - .07):
+                        panel(a, b, y, y + .07, .078, metal)
+            else:
+                block(left, edge, .12, .61, back * .5, .04, trim)
+                for i in range(1, 10):
+                    post(left + (edge - left) * i / 10, .58, 1.68, .06, metal, .065)
+                panel(left, edge, 1.61, 1.69, .07, metal)
     elif front in {"shutter", "garage"}:
         shutter = rng.choice(["5790ac", "8d948d", "779791", "879cac", "9d9486"])
         if "paint" in bay:
@@ -853,6 +1145,30 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
             panel(.07, edge - .22, 1.86, 1.91, back + .08, metal)
         if width > 7:
             block(-.12, .12, .1, lintel, back, -.16, paint)
+        if residential and front in {"carport", "hall"}:
+            west = rng.random() < .5
+            fraction = rng.uniform(.21, .46)
+            extent = (edge - left) * fraction
+            a, b = (left + .06, left + extent) if west else (edge - extent, edge - .06)
+            if rng.random() < .54:
+                panel(a, b, .15, 2.15, -.24, metal)
+                tinting = tint(metal, .63)
+                for i in range(1, 12):
+                    panel(a, b, .15 + i * .16, .19 + i * .16, -.21, tinting)
+                block(a, b, 2.11, 2.24, -.36, -.11, trim)
+            else:
+                for i in range(6):
+                    x1, x2 = a + i * (b - a) / 6, a + (i + 1) * (b - a) / 6
+                    for u, v in ((x1, x2), (x2, x1)):
+                        polygon([(u, .19, -.18), (u + .04, .19, -.18),
+                                 (v + .04, 1.93, -.18), (v, 1.93, -.18)], metal)
+                for y in (.14, .97, 1.91):
+                    panel(a, b, y, y + .083, -.145, metal)
+            for x in (a, b):
+                post(x, .09, 2.21, -.132, trim, .083)
+            step = min(.36, -back * .21)
+            shelf(left + .09, edge - .09, back, back + step, .17, paint)
+            panel(left + .09, edge - .09, .09, .17, back + step, trim)
         if identity and node == 163:
             for row in range(2):
                 for column in range(3):
@@ -1075,7 +1391,7 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
                 for x in (-1.34, 1.34):
                     post(x, .10, 2.1, .10, "ba8759", .08)
     if levels > 1:
-        panel(-half, half, top, height, 0, wall, False)
+        panel(-half, half, top, height, 0, wall, False, arcade)
         story = (height - top) / (levels - 1)
         count = 1 if width < 4.5 or upper in {"ribbon", "glass", "balcony", "rail", "grille"} else rng.choice([2, 2, 3])
         if upper == "bank":
@@ -1144,6 +1460,13 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
                 base = bottom - .29
                 block(left, edge, base - .15, base + (.48 if upper == "balcony" else .04), 0, z, light)
                 rail = cap if upper == "grille" else base + .94
+                if residential and upper == "balcony" and rng.random() < .54:
+                    color_band = tint(wall, .76)
+                    panel(left, edge, base + .12, base + .33, z + .026, color_band)
+                    for x in (left + .12, edge - .12):
+                        block(x - .13, x + .13, base, y + story, z - .28, z + .057, wall)
+                    shelf(left, edge, 0, z + .14, y + story - .097, trim)
+                    panel(left, edge, y + story - .097, y + story + .033, z + .14, light)
                 if front == "garage" and node in {129, 258}:
                     trim, mullion = "423c36", "484543"
                     for x in (-half, edge):
@@ -1154,6 +1477,10 @@ def draw_front(world, bay, rng, front, upper, wall, cover, accent, fixture, rich
                     panel(left, edge, base + .36, base + .42, z + .06, trim)
                 panel(left, edge, rail - .085, rail, z, trim)
                 gaps = rng.choice([5, 6, 8]) if rich else 3
+                if residential and upper == "grille":
+                    gaps = round((edge - left) / rng.uniform(.25, .37))
+                    for h in (base + .34, rail - .48):
+                        panel(left, edge, h, h + .046, z + .04, metal)
                 for k in range(gaps + 1):
                     post(left + (edge - left) * k / gaps, base, rail, z + .025, mullion, .06)
                 if rich:

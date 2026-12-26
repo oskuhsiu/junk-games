@@ -19,16 +19,29 @@ from shapely.geometry.polygon import orient
 from shapely.ops import substring
 
 from zhushan_elevations import CURVED_CORNERS
-from zhushan_facades import IDENTITIES, cameras, draw_frontages, tint
-from zhushan_landmarks import Frame, draw_landmarks
-from zhushan_yards import curb_details, planted_sites, foliage, verges, plant, view, bounds, tank
-from zhushan_neighborhoods import draw_neighborhoods, hatching
-from zhushan_corridors import inner_corridors, overhead, lane_details, market_flank, blue_rail
-from zhushan_bridge import river_sites
+from zhushan_facades import IDENTITIES, cameras, draw_frontages, draw_flank, tint
+from zhushan_shop_signs import draw_shop_signs
+from zhushan_fields import draw_fields, planting_stream
+from zhushan_landmarks import Frame, draw_landmarks, plot, turned
+from zhushan_yards import curb_details, planted_sites, foliage, verges, plant, view, bounds, tank, hatchback, scooter, planter
+from zhushan_neighborhoods import draw_neighborhoods, hatching, parking_canopy, glazing, rod
+from zhushan_corridors import inner_corridors, overhead, lane_details, market_flank, blue_rail, corner_mirror
+from zhushan_corridors import street_margins, median_details, dali_crossing, dazhi_crossing, heyu_crossing
+from zhushan_corridors import yunlin_crossing, zushi_crossing
+from zhushan_bridge import river_sites, pitched_sheets
+from zhushan_yanhe import ANNEX, SIDE_STREETS, draw_yanhe
 
 
 LIMIT = Point(0, 0).buffer(1050, quad_segs=24)
+BOUNDARY = LIMIT.union(ANNEX)
 WALKING = {"footway", "steps", "path", "cycleway"}
+SOUTHERN_ROOFS = {
+    "fe15a04d": (.71, "807163", "705b4f"), "19a26304": (.71, "ae5544", "863931"),
+    "15d85600": (.71, "ae5544", "863931"), "530fe9f8": (1.36, "786559", "764a3c"),
+    "d6d3fb71": (1.04, "878681", "66665c"), "5bef606d": (1.04, "c5aa6c", "9a4540"),
+    "b3ae28c6": (1.04, "996252", "73483a"), "84eb2368": (1.04, "ceaa80", "934e3f"),
+    "de85deff": (1.04, "c0bca7", "88867b"), "a5dc5cd3": (1.04, "859196", "71797a"),
+}
 WHITE = "fffdf0"
 YELLOW = "ffc832"
 FRONTS = ["竹山路", "集山路三段", "下橫街", "大明路", "大同街", "雲林路", "中山路", "林圯街", "橫街", "頂橫街"]
@@ -185,7 +198,6 @@ class District:
     def __init__(self):
         self.blocks = defaultdict(lambda: defaultdict(Surface))
         self.materials = {"plain": "", "paint": ""}
-        self.random = random.Random(20261219)
         self.architecture = False
         self.prototype = ""
         self.groves = defaultdict(lambda: defaultdict(list))
@@ -246,7 +258,7 @@ class District:
             blocks.append(dict(name=label, distance=distance, surfaces=surfaces, groups=groups))
         streets = [dict(points=list(r.line.coords), name=r.name, english=english(r.name)) for r in roads]
         self.blocks.clear()
-        data = dict(streets=streets, boundary=list(LIMIT.exterior.coords)[:-1], spawn=spawn,
+        data = dict(streets=streets, boundary=list(BOUNDARY.exterior.coords)[:-1], spawn=spawn,
                     materials=self.materials, blocks=blocks, collision=encoded(np.array(solids, dtype="<f4")))
         path.write_text(json.dumps(data, separators=(",", ":")))
         print(f"Triangles by material: {dict(counts)}; collision: {len(solids) // 3}")
@@ -264,8 +276,12 @@ def network(ways):
     roads = []
     paths = []
     clipped = 0
+    extensions = []
     for tags in ways:
         line = LineString([(x, -y) for x, y in tags.pop("polyline_xy_m")])
+        if tags["osm_id"] in (258127197, 393986170, 665277006, 665770186):
+            extension = line.intersection(BOUNDARY).difference(LIMIT)
+            extensions.append(Street(tags["name"] or "", tags, extension, street_width(tags)))
         clipped += not LIMIT.contains(line)
         for section in geo.get_parts(line.intersection(LIMIT)):
             name = tags["name"] or ""
@@ -279,7 +295,9 @@ def network(ways):
     a, b = [complex(*approach.interpolate(temple - d).coords[0]) for d in (84, 10)]
     spawn = [*plane(a), math.atan2(a.real - b.real, a.imag - b.imag)]
     print(f"{len(roads)} street lines, {sum(r.line.length for r in roads):.1f} m, {len(paths)} paths, {clipped} ways clipped")
-    return roads, paths, spawn
+    for osm_id, name, width, nodes in SIDE_STREETS:
+        extensions.append(Street(name, {"osm_id": osm_id}, LineString(nodes).intersection(BOUNDARY), width))
+    return roads, paths, spawn, extensions
 
 
 def bespoke(tags):
@@ -310,7 +328,13 @@ def lots(raw, roads, pavement):
     occupied = {}
     blocks = []
     counts = Counter()
-    heights = {"7f53afc5": (1, 4.24), "8cf59e66": (1, 4.11), "be8b0f8e": (2, 6.58),
+    heights = {"040b11d6": (2, 6.58), "7f53afc5": (1, 4.24), "8cf59e66": (1, 4.11), "be8b0f8e": (2, 6.58),
+               "5581f971": (3, 9.85), "a983fa5b": (3, 9.9),
+               "fe58439c": (1, 3.13), "566e8ef7": (3, 10.02),
+               "f1f3d72b": (4, 12.9), "a7e10517": (4, 12.9), "934b720e": (7, 22.16),
+               "e310bdf4": (2, 6.67), "a867afd7": (7, 22.4), "c49baebd": (7, 22.4),
+               "065da2af": (5, 16.4), "75be6d9e": (1, 3.64), "01e2794e": (1, 4.3),
+               "6ec9449e": (1, 4.05), "58f8b2ac": (3, 10.1), "e18ba360": (3, 9.86),
                "c50b9dbb": (1, 3.78), "cd0e8917": (1, 3.47), "a6953056": (1, 3.76),
                "cf895b9c": (1, 3.97), "1001cc43": (1, 3.94),
                "e5c298a0": (2, 6.68), "a275e801": (1, 3.65), "3f3495de": (1, 4.48),
@@ -324,8 +348,39 @@ def lots(raw, roads, pavement):
                "e1853371": (1, 4.41), "539309f4": (2, 6.17),
                "cefdd37d": (3, 9.9), "8ece92e1": (3, 9.85), "5579417c": (3, 9.73),
                "45afdbe2": (4, 12.92), "3e98531e": (4, 12.52), "11f6485b": (1, 3.51),
-               "33442dd2": (4, 12.8), "67b45485": (1, 4.75), "b78b52f1": (2, 6.47), "1c406209": (2, 6.15)}
+               "33442dd2": (4, 12.8), "67b45485": (1, 4.75), "b78b52f1": (2, 6.47), "1c406209": (2, 6.15),
+               "e111ecea": (1, 3.94), "e8644769": (1, 3.22), "c5c46f06": (2, 6.48),
+               "d3447514": (2, 6.3), "f5e2a1c9": (1, 3.55), "50c912cb": (1, 4.3),
+               "9bad1971": (1, 4.1), "9cb4054d": (2, 6.62), "a193c5ed": (1, 4.7),
+               "901f0c39": (3, 8.94), "cf0462ad": (1, 3.64), "222528c8": (1, 3.31),
+               "2ad173dd": (3, 9.8), "6537f9bd": (3, 9.84), "69571947": (3, 9.76),
+               "8ee5afcf": (1, 3.7), "2eb4165f": (2, 6.67), "429d3dd9": (1, 3.74),
+               "3dd119b0": (3, 9.49), "66b291f6": (3, 9.54), "df10c934": (1, 4.72),
+               "78b84355": (4, 12.62), "d5869f72": (1, 4.27), "65c7664b": (2, 5.95),
+               "74ce7879": (2, 6.66), "07e69ec3": (1, 3.72), "ec7e1b29": (1, 4.54),
+               "ea4c849a": (3, 9.83), "23f791fe": (1, 3.55), "54837c33": (1, 3.87),
+               "62b4c341": (1, 3.49), "db48749c": (2, 6.48), "d1aba312": (1, 3.62),
+               "90f054cc": (3, 9.74), "f177025c": (3, 9.81), "b1b11956": (1, 3.51),
+               "3d854094": (1, 3.63), "32245a0c": (5, 16.25), "4135a3cc": (1, 3.24),
+               "bfa7544e": (1, 3.73), "52c695d3": (1, 3.47), "3a581be1": (3, 10.45),
+               "f73b6663": (2, 6.75), "67e13cd8": (3, 9.87), "b4b5ce72": (3, 9.78),
+               "9e09033b": (2, 6.69), "2bcd75ff": (2, 6.52), "f210fba0": (1, 3.18),
+               "b6d752f2": (1, 4.25), "a8a14836": (1, 3.43),
+               "b756ba61": (3, 9.59), "a69e70ec": (3, 9.18), "73c916d6": (3, 9.71),
+               "43b1f46b": (2, 6.32), "0124ca90": (3, 9.85), "e55ea137": (4, 12.95),
+               "8dd14e40": (2, 7.64),
+               "e4b4038c": (3, 9.84), "530fe9f8": (2, 6.17), "ace7715b": (2, 6.36),
+               "3b7ffca4": (2, 6.53), "d48279fc": (2, 6.39), "9427d0af": (2, 6.37), "784a9272": (3, 9.74),
+               "15d85600": (1, 3.58), "c329f8fb": (2, 6.69),
+               "dfa4beb2": (2, 6.51), "76bf88fa": (2, 6.3), "fe15a04d": (1, 3.39),
+               "d3d52314": (2, 6.21), "88f16881": (1, 3.61), "19a26304": (1, 3.72),
+               "5bef606d": (1, 4.18), "d6d3fb71": (1, 3.59), "cfc7a415": (2, 6.48),
+               "b3ae28c6": (1, 3.81), "45779e52": (2, 6.53), "de85deff": (1, 3.88),
+               "74150df9": (1, 3.51), "84eb2368": (1, 3.64), "e52892d4": (1, 3.13),
+               "1881ffa0": (2, 6.42), "a5dc5cd3": (1, 3.82), "af6e0b98": (1, 3.84),
+               "b2745cb6": (5, 16.26)}
     surveyed_edges = {
+        "ace7715b": (1, (-632.492, 424.157), (-618.861, 445.519)),
         "07a3f05f": (4, (-364.839, 169.005), (-354.01, 157.762)),
         "02854113": (2, (-373.815, 178.242), (-366.183, 170.21)),
         "cefdd37d": (0, (590.923, -747.201), (598.808, -749.597)),
@@ -347,10 +402,23 @@ def lots(raw, roads, pavement):
         "4ab51f5f": (0, (192.05, -466.61), (198.50, -467.17)),
         "ea7ba84e": (0, (-367.4, 36.01), (-363.61, 32.35)),
         "e0e74813": (1, (-349.01, 153.14), (-328.6, 132.17)),
+        "8c91067b": (0, (622.39, -561.83), (629.69, -561.07)),
     }
     for i, (tags, shape) in enumerate(raw):
+        if tags["id"].startswith(("3dd33331", "0ed20167", "bb269411", "b0821cb3")):
+            counts["excluded"] += 1
+            continue
         if tags["id"][:8] in heights:
             tags["levels"], tags["estimated_height_m"] = heights[tags["id"][:8]]
+        if tags["id"].startswith("e111ecea"):
+            shape = Polygon([(-640.84, -53.06), (-648.48, -39.26), (-637.67, -33.27), (-630.03, -47.07)])
+        if tags["id"].startswith("3954c591"):
+            shape = Polygon([(358, 342.92), (362.32, 335.14), (361.74, 334.55),
+                             (365.35, 329.41), (358.70, 325), (350.22, 338.59)])
+        if tags["id"].startswith("a18dc1dc"):
+            shape = Polygon([(-368.32, -145.31), (-382.76, -140.87), (-371.47, -104.64), (-357.41, -108.35)])
+        if tags["id"].startswith("977c82aa"):
+            shape = shape.difference(box(-337, -101, -320.6, -88.5))
         if tags["id"].startswith("314bfec5"):
             shape = Polygon([(-110.955, 92.718), (-114.539, 94.341), (-112.474, 98.605), (-108.615, 96.302)])
         if tags["id"].startswith("18e6c28b"):
@@ -359,6 +427,8 @@ def lots(raw, roads, pavement):
         if tags["id"].startswith("1c406209"):
             yard = Polygon([(-164.38, 285.16), (-172.58, 277.23), (-184.96, 290.05), (-176.75, 297.97)])
             shape = shape.difference(yard)
+        if tags["id"].startswith("03e95764"):
+            shape = Polygon([(-491.73, 544.79), (-462.39, 543.74), (-462.59, 538.02), (-491.93, 539.07)])
         if tags["id"].startswith("d19f4e75"):
             shape = Polygon([(-443.57, 541.31), (-444.05, 534.53), (-451.63, 535.06), (-451.15, 541.84)])
         if tags["id"].startswith("11d4a6e8"):
@@ -407,6 +477,11 @@ def lots(raw, roads, pavement):
                     front, best = (a, b), score
             if bespoke(part_tags) or best <= .10 or abs(front[1] - front[0]) < 2:
                 front = None
+            if part_tags["id"].startswith("aa558456"):
+                yard = dict(part_tags, id=f"{part_tags['id']}-corner-3", view=(87, 331),
+                            road="菜園路", levels=1, estimated_height_m=3.23)
+                blocks.append((yard, Polygon([plane(p) for p in walls[1:7]]), (walls[3], walls[4])))
+                footprint = Polygon([plane(p) for p in walls[:2] + walls[6:]])
             blocks.append((part_tags, footprint, front))
         counts["extension" if tags["is_new_ext"] else "central"] += 1
     print(f"Footprints: {dict(counts)}")
@@ -449,6 +524,8 @@ def add_frontages(nodes, blocks, pavement, paths):
             levels = int(row["levels"])
             road, _ = nodes[node]
             eaves = 3.64 if (node, heading) == (21, 330) else levels * 3.2
+            if node == 102 and levels == 1:
+                eaves = 3.48
             tags = {"id": f"{node}-{heading}-{center}", "road": road, "class": row["class"],
                     "estimated_height_m": eaves, "levels": levels, "view": (node, heading)}
             blocks.append(frontage_lot(tags, center, float(row["azimuth"]), float(row["width_m"]), float(row["depth_m"])))
@@ -520,6 +597,10 @@ def frontages(blocks, strips, roads, nodes):
             if tags["id"].startswith("3c89fb6e"):
                 continue
             key = (tags["id"][:8], k)
+            if key == ("040b11d6", 4):
+                facing = dict(tags, id=f"{tags['id']}-corner-4", view=(149, 51), road="菜園路")
+                corners.append((facing, lot, (a, b)))
+                continue
             if key in {("6374798e", 0), ("a275e801", 3)} and front != (a, b):
                 corners.append((dict(tags, id=f"{tags['id']}-corner-{k}"), lot, (a, b)))
                 continue
@@ -553,6 +634,22 @@ def frontages(blocks, strips, roads, nodes):
                 _, node, heading, road = min(exposed)
                 facing = dict(tags, id=f"{tags['id']}-corner-{k}", view=(node, heading), road=road)
                 corners.append((facing, lot, (a, b)))
+    with Path(__file__).with_name("zhushan_front_details.tsv").open() as file:
+        sides = Counter(row["building"] for row in csv.DictReader(file, delimiter="\t") if "-side-" in row["building"])
+    parcels_by_id = {tags["id"]: (tags, lot) for tags, lot, _ in blocks}
+    fronts = {front for _, _, front in primary + corners}
+    for identifier, count in sides.items():
+        owner, edge = identifier.rsplit("-side-", 1)
+        tags, lot = parcels_by_id[owner]
+        k = int(edge)
+        a, b = [complex(*p) for p in lot.exterior.coords[k:k+2]]
+        if (a, b) in fronts:
+            raise ValueError(f"Already modelled street wall {identifier}")
+        road = roads[streets.nearest(Point(*plane((a + b) / 2)))]
+        facing = dict(id=identifier, side_count=count, road=road.name, levels=tags["levels"],
+                      estimated_height_m=tags["estimated_height_m"])
+        facing["class"] = tags["class"]
+        corners.append((facing, lot, (a, b)))
     print(f"Secondary street walls: {len(corners)}")
     bays = []
     for tags, lot, front in primary + corners:
@@ -560,7 +657,9 @@ def frontages(blocks, strips, roads, nodes):
         a, b = front
         retail = tags["class"] == "retail" if tags["class"] else tags["road"] in FRONTS
         count = max(1, round(abs(b - a) / 8))
-        if identifier.startswith("ca7b9341"):
+        if "side_count" in tags:
+            count = tags["side_count"]
+        elif identifier.startswith("ca7b9341"):
             count = 4
         elif identifier == "jishan-fork-gable":
             count = 2
@@ -568,7 +667,9 @@ def frontages(blocks, strips, roads, nodes):
         normal = unit(step) * 1j
         for i in range(count):
             profile = tags
-            if identifier.startswith("a275e801"):
+            if "side_count" in tags:
+                profile = tags
+            elif identifier.startswith("a275e801"):
                 profile = dict(tags, context="zushi-stall")
             elif identifier.startswith(("e5c298a0", "2b9d6cd7")):
                 profile = dict(tags, context="arcade")
@@ -622,9 +723,9 @@ def frontages(blocks, strips, roads, nodes):
                 edge = ray.intersection(lot.boundary)
                 if not edge.is_empty:
                     depth = min(depth, Point(*plane(p)).distance(edge))
-            bays.append(dict(tags=profile, index=i, count=count, center=mid, normal=normal, front=front,
+            bays.append(dict(tags=profile, index=i, count=count, center=mid, normal=normal, front=front, lot=lot,
                              width=abs(step), retail=retail, clearance=clearance, depth=depth,
-                             secondary="-corner-" in tags["id"]))
+                             secondary="-corner-" in tags["id"] or "side_count" in tags))
             if tags["id"].startswith("3831513f") and bays[-1]["secondary"]:
                 edge = int(tags["id"].rsplit("-", 1)[1])
                 if 1 <= edge <= 5:
@@ -632,7 +733,7 @@ def frontages(blocks, strips, roads, nodes):
     return bays
 
 
-def land(world, pavement, blocks, paths, bays, exclusions):
+def land(world, pavement, blocks, paths, bays, exclusions, extensions):
     rng = np.random.default_rng(82)
     for name, base, texture, veins in (("grain", 218, 16, 6), ("plain", 242, 6, 7), ("leaves", 207, 22, 14)):
         size = 192
@@ -645,6 +746,8 @@ def land(world, pavement, blocks, paths, bays, exclusions):
         world.materials[name] = webp(Image.fromarray(noise.clip(0, 255).astype(np.uint8)).convert("RGB"), 81)
     pads = [p.buffer(1.6, quad_segs=1) for _, p, _ in blocks]
     pads.extend(p.buffer(1.6, quad_segs=1) for p in exclusions)
+    pads.append(Polygon([(589.2, -251.7), (600.3, -254.7), (607.3, -242.7), (613.9, -241.1),
+                         (611.5, -237.4), (605.1, -236.5), (597.4, -230.1)]))
     for bay in bays:
         if bay["index"] or bay["clearance"] > 12:
             continue
@@ -653,11 +756,17 @@ def land(world, pavement, blocks, paths, bays, exclusions):
         pads.append(Polygon([plane(v) for v in (a, b, b + toward, a + toward)]))
     walks = [line.buffer(1.3, quad_segs=1) for _, line in paths]
     stone = geo.union_all([pavement.buffer(1.9, quad_segs=1), *pads, *walks]).simplify(.45)
+    lanes = geo.union_all([r.line.buffer(r.width / 2, quad_segs=3) for r in extensions])
+    shoulders = lanes.buffer(.78, quad_segs=2)
     for x in range(-1280, 1280, 256):
         for z in range(-1280, 1280, 256):
             tile = box(x, z, x + 256, z + 256)
             asphalt = pavement.intersection(tile)
-            paving = stone.intersection(tile).difference(asphalt)
+            paving = stone.intersection(tile)
+            if tile.intersects(shoulders):
+                asphalt = asphalt.union(lanes.intersection(tile))
+                paving = paving.union(shoulders.intersection(tile))
+            paving = paving.difference(asphalt)
             grass = tile.difference(paving).difference(asphalt)
             world.flat(asphalt, 0, "71716f", "grain", 3.89)
             world.flat(paving, 0, "999791", "grain", 4.4)
@@ -690,6 +799,10 @@ def survey(roads, nodes):
             center = "double" if road.width >= 8 else "single"
             if primary or road.tags["oneway"] == "yes":
                 center = "median" if primary else "oneway"
+            if road.tags["osm_id"] == 471844880:
+                center = "double"
+            if road.tags["osm_id"] == 660067892:
+                center = "plain"
             row = dict(center=center, edges="white", left="-", right="-", mark="-", light="-")
             sections.append((i, shape, row, None))
             continue
@@ -803,10 +916,12 @@ def paint_streets(world, roads, strips, sections):
     paint = "efe9d6"
     boxes = {
         "3": (0, -.34, 7.42, 6.57), "67": (0, -.73, 5.86, 6.82),
+        "12": (-1.22, -29.41, 5.72, 6.03), "192": (0, -7.9, 4.56, 5.04),
         "115": (1.35, -.65, 2.93, 5.41), "120": (0, 19.89, 6.9, 6.83),
+        "126": (-.09, 18.15, 7.34, 8.1),
         "137": (0, -2.24, 7.93, 10.36), "173": (0, 2.1, 8.1, 8.94),
         "198": (.24, .22, 5.42, 6.5), "246": (0, .95, 5.78, 7.35),
-        "253": (0, 8.83, 7.47, 5.88),
+        "253": (0, 8.83, 7.47, 5.88), "257": (0, 2.16, 6.62, 5.31),
     }
     market_turn = Frame(world, 77.15-28.43j, .88365-.46814j)
     hatching(market_turn, 0, -2.73, 4.84, 5.54)
@@ -825,7 +940,13 @@ def paint_streets(world, roads, strips, sections):
         plant(fork, "Hedge", .78, 25.13+i*1.67, .83+.08*math.sin(i))
     for i, lane, row, at in sections:
         r = roads[i]
-        if r.width < 5 and at is None:
+        if r.tags["osm_id"] == 665332054:
+            for t in (43, 163):
+                p, q = [complex(*lane.interpolate(d).coords[0]) for d in (t, t+1)]
+                glyph(world, p, unit(q-p), 0)
+        if r.tags["osm_id"] in (1135597688, 665309554, 448090487, 627812426, 448090486, 665309553):
+            continue
+        if r.width < 5 and at is None and r.tags["osm_id"] != 471844880:
             continue
         cuts = [strips[k] for k in nearby.query(strips[i], predicate="intersects")
                 if k != i and r.name != roads[k].name]
@@ -845,6 +966,21 @@ def paint_streets(world, roads, strips, sections):
                 x = .52*(j-9)
                 world.slab(gate.point(x, -.53), gate.point(x, 3.38), .51, .019,
                            paint if j%2==0 else "539c98", kind="paint")
+        if row.get("node") == "237":
+            bands.append(heyu_crossing(world))
+        if row.get("node") in ("115", "117", "137"):
+            bands.append(dazhi_crossing(world, int(row["node"])))
+        if row.get("node") == "11":
+            bands.append(dali_crossing(world))
+        if row.get("node") == "124":
+            bands.append(bounds(Frame(world, 897.81-386.74j, .96+.28j), -5.77, 5.77, -4.08, 4.06))
+        if row.get("node") == "162":
+            hatching(Frame(world, 516.6-720.48j, .939-.345j), 0, -2.55, 4.56, 5.1)
+        if row.get("node") == "192":
+            d = unit(complex(*lane.coords[-1]) - complex(*lane.coords[-2]))
+            glyph(world, complex(*lane.interpolate(at+14).coords[0]) - 1.24j*d, -d, 0)
+        if row.get("node") == "148":
+            bands.append(yunlin_crossing(world))
         if r.tags["osm_id"] == 258071770:
             continue
         if row["mark"] == "box":
@@ -855,6 +991,8 @@ def paint_streets(world, roads, strips, sections):
             bands.append(bounds(f, x-width/2, x+width/2, start, start+distance).buffer(.22, quad_segs=1))
         if r.tags["osm_id"] == 258099664:
             bands.append(Point(-33.22, -201.8).buffer(8.17, quad_segs=8))
+        if r.tags["osm_id"] == 627425392:
+            bands.append(zushi_crossing(world, hatching))
         if r.tags["osm_id"] in (150909508, 258099665):
             corner = Point(-156.25, -122.8)
             extent = 7.33 if r.tags["osm_id"] == 150909508 else 9.62
@@ -863,6 +1001,8 @@ def paint_streets(world, roads, strips, sections):
         if ((r.tags["oneway"] != "yes" or center == "median") and not r.name.endswith("橋")
                 and r.width >= 5.6 and (r.name in FRONTS or r.width >= 8)):
             for v in lane.coords:
+                if abs(complex(*v) - (140.51+236.74j)) < .1 or abs(complex(*v) - (631.9-501.48j)) < .1:
+                    continue
                 if r.tags["osm_id"] == 150909508 and abs(complex(*v)-complex(-156.25,-122.8)) < .1:
                     continue
                 if r.tags["osm_id"] == 1246283186 and abs(complex(*v) - complex(-179.33, 281.84)) < .1:
@@ -893,6 +1033,8 @@ def paint_streets(world, roads, strips, sections):
             if row.get("node") in {"19", "20", "21", "136"}:
                 offset = 1.73
             marks = [(-offset, paint), (offset, paint)]
+            if row.get("node") == "174":
+                marks[1] = (offset, YELLOW)
             if row["edges"] == "red":
                 marks = [(-offset, "c95446"), (offset, "c95446")]
             elif row["edges"] == "cycle":
@@ -919,10 +1061,6 @@ def paint_streets(world, roads, strips, sections):
             world.flat(cycle.buffer(.72, cap_style="flat").difference(junctions), .008, "489989", "paint")
             border = shoulder.offset_curve(-r.width / 2 + .1, quad_segs=2)
             world.flat(border.buffer(.068, cap_style="flat").difference(junctions), .012, "ce4837", "paint")
-        if row.get("node") == "183":
-            for side in (-1, 1):
-                edge = substring(lane, 28, 98).offset_curve(side*2.44, quad_segs=1)
-                world.flat(edge.buffer(.068, cap_style="flat").difference(junctions), .012, paint, "paint")
         if center == "double":
             marks += [(-.145, YELLOW), (.145, YELLOW)]
         if center == "single":
@@ -945,13 +1083,21 @@ def paint_streets(world, roads, strips, sections):
             for segment in geo.get_parts(line.difference(junctions)):
                 if segment.length > .5:
                     world.flat(segment.buffer(.068, cap_style="flat", join_style="mitre"), .012, color, "paint")
-        if at is not None and row["edges"] != "none" and center != "median":
+        if at is not None and (row["edges"] != "none" or row["node"] in {"102", "206", "207"}) and center != "median":
             for side in (-1, 1):
                 curb = lane.offset_curve(side * (r.width / 2 - .14), quad_segs=1)
                 drain_channel(world, curb.difference(junctions))
         if not school and (center in ("dash", "median") or r.width > 10):
-            for distance in range(4, int(lane.length-2), 10):
-                a, b = [complex(*lane.interpolate(distance + j).coords[0]) for j in (-1.6, 1.6)]
+            dashed = lane
+            if row.get("node") in {"102", "234"}:
+                split = at + (2.8 if row["node"] == "102" else 13.8)
+                approach, exit_lane = substring(lane, 0, split), substring(lane, split, lane.length)
+                double, dashed = (approach, exit_lane) if row["node"] == "102" else (exit_lane, approach)
+                for offset in (-.145, .145):
+                    line = double.offset_curve(offset, join_style="mitre").difference(junctions)
+                    world.flat(line.buffer(.068, cap_style="flat"), .012, YELLOW, "paint")
+            for distance in range(4, int(dashed.length-2), 10):
+                a, b = [complex(*dashed.interpolate(distance + j).coords[0]) for j in (-1.6, 1.6)]
                 if not junctions.is_empty and junctions.distance(Point(*plane(a))) < 3:
                     continue
                 if r.width > 10:
@@ -962,7 +1108,8 @@ def paint_streets(world, roads, strips, sections):
                     world.slab(a, b, .14, .012, YELLOW if center == "dash" else paint, kind="paint")
         if row["mark"] not in ("-", "box"):
             extent = 11 if row["mark"] in ("arrow", "lanes") else 5
-            for move in ([8, 13] if row["node"] == "20" else [13, 8, 2, 20, 26, -3]):
+            offsets = {"20": (8, 13), "92": (8, 25), "234": (10, 17)}
+            for move in offsets.get(row["node"], (13, 8, 2, 20, 26, -3)):
                 t = at + move
                 if not extent / 2 < t < lane.length - extent / 2:
                     continue
@@ -981,7 +1128,11 @@ def paint_streets(world, roads, strips, sections):
                         world.slab(p+d*5.1-rim, p+d*5.1+rim, .26, .026, paint, kind="paint")
                     world.face([vertex(p+d*v, .019) for v in (3.2-.7j,4.45,3.2+.7j)], paint, kind="paint")
                 elif row["mark"] == "slow":
+                    if row["node"] == "92" and move == 8:
+                        d = -d
                     glyph(world, p + .23j * d * r.width, d, 0)
+                    if row["node"] in {"92", "234"}:
+                        continue
                 elif row["mark"] in ("lanes", "limit"):
                     for sign in (1,-1):
                         pos = p + .23j * d * sign * r.width
@@ -1086,11 +1237,103 @@ def store_sign(world, bay):
 def rooftops(world, footprint, height, tags, front, rng):
     color = front["roof_color"] if front else "817e72"
     world.flat(footprint, height, color, solid=True)
-    if not front or footprint.area < 19:
+    zhongshan_shed = tags["id"].startswith("102-") and tags["levels"] == 1
+    if not front or (footprint.area < 19 and not zhongshan_shed):
         return
     a, b = front["front"]
     axis = unit(b - a)
     inward = -axis * 1j
+    if tags["id"].startswith("7f6affbf"):
+        return
+    if tags["id"] == "225-265-(-437.556+609.912j)":
+        row = Frame(world, a, inward)
+        quarter = abs(b - a) / 4
+        depth = front["depth"] - .2
+        for start, span, color, seams in ((0, 1, "b96056", "93433e"), (1, 2, "756f61", "5d5649"), (3, 1, "c77162", "98443c")):
+            pitched_sheets(row.turn(start * quarter + .34, 0), span * quarter - .68, depth, height, 1.18, color, seams)
+        for i in range(1, 13):
+            z = -.32 + (depth * .5 + .32) * i / 13
+            y = height + 1.18 * i / 13
+            row.wall(quarter, 3 * quarter, z, y, y + .038, "514d44", detail=True)
+        return
+    if tags["id"].startswith("a635ffdc"):
+        walls = [complex(*p) for p in footprint.exterior.coords]
+        for index, fraction, depth in ((2, 1, 9.28), (4, 2/3, 8.38)):
+            start, end = walls[index:index+2]
+            row = Frame(world, start, (end - start) * -1j)
+            pitched_sheets(row.turn(.35, 0), abs(end - start) * fraction - .7, depth, height, 2.61, "ab5139", "8c3e33")
+        return
+    if tags["id"].startswith("a69e70ec"):
+        frame = Frame(world, a, inward)
+        span = abs(b - a)
+        for x in (.16, span - .89):
+            for z in (.19, 3.91, 7.63):
+                frame.box(x, z, .12, .12, height, height + 1.37, "625e58")
+        pitched_sheets(frame, span, 7.82, height + 1.37, 1.28, "837569", "70514a")
+        return
+    key = tags["id"][:8]
+    if key in SOUTHERN_ROOFS:
+        rise, sheets, seams = SOUTHERN_ROOFS[key]
+        pitched_sheets(Frame(world, a, inward), abs(b-a), min(front["depth"], 11.6), height, rise, sheets, seams)
+        return
+    if tags["id"].startswith("f210fba0"):
+        pitched_sheets(Frame(world, a, inward), abs(b - a), front["depth"], height, .84, "a14e46", "813a36")
+        return
+    if tags["id"].startswith("2bcd75ff"):
+        span = abs(b - a)
+        shed = Frame(world, a, inward)
+        pitched_sheets(shed.turn(span, 0, -1j), front["depth"], span, height, 1.28, "a45243", "d4c09f")
+        for x in (0, span):
+            rod(shed, x, height, span / 2, height + 1.28, -.35, .15, "a45243")
+        return
+    if tags["id"].startswith("b6d752f2"):
+        shed = Frame(world, a, inward)
+        arch = [((abs(b - a) + .44) * i / 12 - .22, height + .12 + .8 * math.sin(math.pi * i / 12))
+                for i in range(13)]
+        for x, y in (arch[0], arch[-1]):
+            shed.face([(x, 0, height), (x, 0, y), (x, 26.84, y), (x, 26.84, height)], "776e60")
+        for (x, y), (u, v) in zip(arch, arch[1:]):
+            shed.face([(x, -.35, y), (u, -.35, v), (u, 26.97, v), (x, 26.97, y)], "a9a38f")
+            for z in (0, 26.84):
+                shed.face([(x, z, height), (x, z, y), (u, z, v), (u, z, height)], "d5cbb2")
+            shed.face([(x, -.35, y-.11), (x, -.35, y), (u, -.35, v), (u, -.35, v-.11)], "776e60")
+        return
+    if tags["id"].startswith("4135a3cc"):
+        depth = front["depth"]
+        tiled = Frame(world, (a + b) / 2 + inward * depth / 2, inward)
+        tiled.roof(abs(b - a) * .5 + .47, depth * .5 + .63, height, 1.97, "7d4338")
+        return
+    if tags["id"].startswith("52c695d3"):
+        shop = Frame(world, a, inward)
+        width = abs(b - a) * .5
+        depth = front["depth"]
+        pitched_sheets(shop, width - .42, depth - .62, height, .89, "979781", "944839")
+        upstairs = shop.turn(width, .69)
+        upstairs.box(width / 2, 5.21, width, 10.42, height, 9.92, "dbc8ac")
+        upstairs.box(width / 2, 5.21, width + .2, 10.68, 9.92, 10.21, "b8a890")
+        for y in (height, 6.62):
+            upstairs.box(width / 2, -.18, width, 1.59, y, y + .26, "af9c84")
+            glazing(upstairs, .64, width - .69, -.05, y + .44, y + 2.71, 5, "5a6460")
+            for i in range(33):
+                u = i * width / 32
+                upstairs.wall(u, u + .041, -.95, y + .25, y + 1.26, "68665e", detail=True)
+            upstairs.wall(0, width, -.95, y + 1.23, y + 1.31, "69685e")
+        return
+    if tags["id"].startswith("62b4c341"):
+        shop = Frame(world, a, inward)
+        width = abs(b - a)
+        depth = front["depth"]
+        pitched_sheets(shop, width, depth, height, 1.31, "a34c3d", "883e34")
+        for side, span in ((shop, width), (shop.turn(width, 0, -1j), depth)):
+            side.wall(0, span, -.15, height + 1.84, height + 1.93, "643c30")
+            for i in range(9):
+                x = span * i / 8
+                side.box(x, -.15, .095, .09, height, height + 1.91, "7f4134")
+                if i < 8:
+                    low, high = height + .05, height + 1.84
+                    start, end = (high, low) if i % 2 else (low, high)
+                    rod(side, x, start, x + span / 8, end, -.15, .10, "6b392e")
+        return
     if tags["id"].startswith(("c50b9dbb", "a6953056")):
         frame = Frame(world, (a+b)/2, inward)
         market = tags["id"].startswith("c50b9dbb")
@@ -1146,12 +1389,16 @@ def rooftops(world, footprint, height, tags, front, rng):
         return
     if tags.get("context") in CURVED_CORNERS or tags.get("context") == "xinglong-frame":
         return
-    if tags.get("view") == (21, 330) or tags["id"].startswith(("jishan-fork-eave-", "zushi-stall-", "zushi-scallop")):
+    if (zhongshan_shed or tags.get("view") == (21, 330)
+            or tags["id"].startswith(("a8a14836", "jishan-fork-eave-", "zushi-stall-", "zushi-scallop"))):
         depth = front["depth"]
+        if tags["id"].startswith("102-35-(367.47"):
+            a, b, depth = a + inward * depth, a, abs(b - a)
+            axis, inward = -inward, axis
         c, d = b+depth*inward, a+depth*inward
-        back = height+.37
+        back = height+(.72 if zhongshan_shed else .37)
         eave = height+.03
-        tin = rng.choice(("827f74", "86857c", "727875", "697477"))
+        tin = color if zhongshan_shed else rng.choice(("827f74", "86857c", "727875", "697477"))
         world.face([vertex(a, eave), vertex(b, eave), vertex(c, back), vertex(d, back)], tin)
         world.wall(d, c, height, back, tin)
         world.wall(a, b, height-.12, eave, "756b5e", detail=True)
@@ -1213,6 +1460,39 @@ def rooftops(world, footprint, height, tags, front, rng):
         return
     prominent = tags["id"].startswith("3831513f")
     if not prominent and rng.random() > (.43 if front["retail"] else .28):
+        if tags["levels"] < 2 or "context" in tags or "elevation" in front:
+            return
+        frame = Frame(world, (a + b) / 2, inward)
+        curb = rng.uniform(.26, .61)
+        finish = front["wall_color"]
+        frame.box(0, .10, abs(b - a), .21, height, height + curb, finish)
+        frame.box(0, .10, abs(b - a) + .07, .29, height + curb, height + curb + .11, tint(finish, 1.12))
+        half = span * rng.uniform(.31, .48)
+        start = rng.uniform(.58, 1.39)
+        rear = depth * .89
+        site = Polygon([plane(frame.point(x, z)) for x, z in
+                        ((-half, start), (half, start), (half, rear), (-half, rear))])
+        if not footprint.contains(site):
+            return
+        if rng.random() < .29 and rear - start > 2.4:
+            paint = rng.choice(["78827e", "758693", "934d42", "758172", "6e8082"])
+            steel = tint(paint, .71)
+            eave = height + rng.uniform(1.73, 2.31)
+            for z, y in ((start, eave), (rear, eave + .38)):
+                frame.wall(-half, half, z, y - .17, y, steel)
+                for x in (-half + .12, half - .12):
+                    frame.box(x, z, .082, .082, height, y, steel)
+            frame.face([(-half, start, eave), (half, start, eave), (half, rear, eave + .38),
+                        (-half, rear, eave + .38)], paint)
+            if tags["road"] in ("大智路", "前山路一段", "育英路", "中正巷", "頂林路", "過坑巷"):
+                frame.wall(-half, half, rear, height, eave + .37, paint)
+                for sign in (-1, 1):
+                    x = sign * half
+                    frame.face([(x, start, height), (x, start, eave), (x, rear, eave + .37), (x, rear, height)], paint)
+        elif rear - start > 1.67 and rng.random() < .26:
+            x = rng.choice([-1, 1]) * (half - .81)
+            frame.box(x, rear - .8, 1.47, 1.47, height, height + .37, "8e8980", detail=True)
+            tank(frame, x, rear - .8, height + .37)
         return
     width = span * (.88 if prominent else rng.uniform(.31, .62))
     center = (a + b) * .5 + inward * depth * .53
@@ -1322,9 +1602,17 @@ def tiled_side(world, a, b):
             world.wall(p - delta + normal * .03, p + right * .14 + normal * .03, base + .34, base + .79, "494e50", detail=True)
 
 
-def buildings(world, blocks, bays):
+def buildings(world, blocks, bays, roads):
+    def solid_wall(a, b, height):
+        wall = [vertex(a, 0), vertex(a, height), vertex(b, height), vertex(b, 0)]
+        world.batch(a, "plain").solids.extend(wall[i] for i in (0, 1, 2, 0, 2, 3))
+
     fronts = {}
+    arcades = {bay["front"] for bay in bays if "arcade" in bay}
     for bay in bays:
+        if bay["front"] in arcades and "arcade" not in bay:
+            half = bay["normal"] * .5j * bay["width"]
+            solid_wall(bay["center"] + half, bay["center"] - half, bay["tags"]["estimated_height_m"])
         if "identity" in bay:
             store_sign(world, bay)
         if "garage_apron" in bay:
@@ -1333,10 +1621,10 @@ def buildings(world, blocks, bays):
             offset = normal * bay["garage_apron"]
             edge = (center + half, center + half + offset, center - half + offset, center - half)
             for a, b in zip(edge, edge[1:]):
-                wall = [vertex(a, 0), vertex(a, 3.1), vertex(b, 3.1), vertex(b, 0)]
-                world.batch(a, "plain").solids.extend(wall[i] for i in (0, 1, 2, 0, 2, 3))
+                solid_wall(a, b, 3.1)
         fronts.setdefault(bay["front"], bay)
     lots_index = geo.STRtree([p for _, p, _ in blocks])
+    streets = geo.STRtree([r.line for r in roads])
     for tags, footprint, front in blocks:
         if bespoke(tags):
             continue
@@ -1350,20 +1638,26 @@ def buildings(world, blocks, bays):
         rooftops(world, footprint, height, tags, profile, rng)
         if tags["id"].startswith("a37dd203"):
             carports(world, front)
+        if tags["id"] == "225-265-(-437.556+609.912j)":
+            row = Frame(world, front[0], (front[1] - front[0]) * -1j)
+            scooter(row.turn(3.54, -1.37, 1 + .31j), "3d4556")
+            scooter(row.turn(10.88, -1.26, -.41 + 1j), "754332")
         for ring in [footprint.exterior, *footprint.interiors]:
             vertices = [complex(*v) for v in ring.coords]
             for a, b in zip(vertices, vertices[1:]):
                 width = abs(b - a)
                 if (a, b) in fronts:
-                    wall = [vertex(a, 0), vertex(a, height), vertex(b, height), vertex(b, 0)]
-                    world.batch(a, "plain").solids.extend(wall[i] for i in (0, 1, 2, 0, 2, 3))
+                    if (a, b) not in arcades:
+                        solid_wall(a, b, height)
                     if width >= 4:
                         rim = unit(b - a) * .18j
                         world.slab(a + rim / 2, b + rim / 2, .22, height + .1, "b4b2a2", detail=True)
                         world.wall(a + rim, b + rim, height - .07, height + .1, accent, detail=True)
                     continue
                 wall = tint(accent, rng.uniform(.79, .97))
-                if tags["id"].startswith("2039230f"):
+                if tags["id"].startswith(("2eb4165f", "a18dc1dc")):
+                    wall = "e1ded5"
+                elif tags["id"].startswith("2039230f"):
                     wall = "c9998b"
                 elif tags["id"] == "heng-market-ochre-1":
                     wall = "b9a37d"
@@ -1377,6 +1671,8 @@ def buildings(world, blocks, bays):
                     world.wall(a, b, 0, height, "dad1bc", solid=True)
                     continue
                 world.wall(a, b, 0, height, wall, solid=True)
+                if profile and b == front[0] and "front_detail" in profile and profile["front_detail"]["upper"] == "wrap":
+                    continue
                 if tags["id"].startswith("11d4a6e8") and width > 8 and a.imag < -644 and b.imag < -644:
                     tiled_side(world, a, b)
                     continue
@@ -1387,8 +1683,74 @@ def buildings(world, blocks, bays):
                 axis = unit(b - a)
                 normal = axis * 1j
                 mid = (a + b) / 2
+                if tags["id"].startswith("2bf41d1e") and b == front[0]:
+                    side = Frame(world, a, -normal)
+                    side.wall(0, width, -.02, .08, height, "a69787")
+                    for i in range(1, 38):
+                        u = width * i / 38
+                        side.wall(u, u + .033, -.044, .09, height, "897a6d", detail=True)
+                    for y in (3.17, 6.34, height - .18):
+                        side.wall(0, width, -.065, y, y + .12, "71685b")
+                    continue
+                if tags["id"] == "177-121-(-455.33+439.19j)" and b == front[0]:
+                    end = Frame(world, a, -normal)
+                    end.wall(0, width, -.02, 0, height, "d5d5c9")
+                    end.box(width/2, -.11, width-.72, .18, 5.24, 8.43, "748375")
+                    end.wall(.44, width-.44, -.22, 5.33, 8.34, "adc995")
+                    continue
+                if tags["id"].startswith("a69e70ec") and a == front[1]:
+                    side = Frame(world, a, -normal)
+                    side.wall(0, width, -.017, 0, height, "dfd7bd")
+                    for y in (1.04, 4.16, 7.24):
+                        for x in (3.51, 8.42, 15.96):
+                            glazing(side, x - .67, x + .67, -.041, y, y + 1.18, 2, "58574f", "bcb9a7")
+                        side.wall(0, width, -.034, y - .91, y - .84, "bfb6a0", detail=True)
+                    continue
+                if tags["id"].startswith("f1df87e3") and normal.real > .8:
+                    world.wall(a + normal * .024, b + normal * .024, 0, height, "ded6c8")
+                    continue
+                if tags["id"] == "143-155-(566.65-431.19j)" and normal.real < -.8:
+                    flank = Frame(world, a, -normal)
+                    flank.wall(0, width, -.02, 0, height, "9a5340")
+                    for j in range(1, 89):
+                        y = j * height / 89
+                        flank.wall(0, width, -.04, y, y + .018, "b67b67", detail=True)
+                    for level in range(1, 4):
+                        y = level * 3.2
+                        flank.wall(0, width, -.06, y - .21, y + .1, "93786b")
+                    for x in (.16, width * .49, width - .16):
+                        flank.box(x, -.08, .28, .19, 0, height, "846f62")
+                    continue
+                if tags["id"].startswith("aa558456") and tags["levels"] == 4 and normal.imag > .8:
+                    f = Frame(world, mid, -normal)
+                    f.wall(-width / 2, width / 2, -.02, 3.21, height, "a25b47")
+                    for level in range(1, 4):
+                        floor = 3.2 * level
+                        f.wall(-width / 2, width / 2, -.04, floor, floor + .28, "786959")
+                        for x in (-.32 * width, .04 * width, .33 * width):
+                            f.wall(x - .63, x + .63, -.08, floor + 1.1, floor + 2.35, "4e4b46")
+                            f.wall(x - .03, x + .03, -.11, floor + 1.1, floor + 2.35, "9a8c7b")
+                    tank(f, -width * .31, 1.17, height)
+                    continue
                 if len(lots_index.query(Point(*plane(mid + normal * .92)), predicate="within")):
                     continue
+                if width >= 3.5 and ring == footprint.exterior and not tags["id"].startswith("04c687fd"):
+                    point = Point(*plane(mid))
+                    sightlines = []
+                    for index in streets.query(point, predicate="dwithin", distance=20):
+                        street = roads[index]
+                        target = complex(*geo.shortest_line(point, street.line).coords[-1])
+                        distance = abs(target - mid) - street.width * .5
+                        facing = (unit(target - mid) / normal).real
+                        if distance > 14 or facing < .66:
+                            continue
+                        ray = LineString([plane(mid + normal * .07), plane(target)])
+                        if not len(lots_index.query(ray, predicate="intersects")):
+                            sightlines.append((distance / facing, index, distance))
+                    if sightlines:
+                        _, index, distance = min(sightlines)
+                        draw_flank(world, tags, a, b, roads[index].name, distance, wall)
+                        continue
                 world.wall(a + normal * .028, b + normal * .028, 0, .58, tint(wall, .61), detail=True)
                 if width > 5.5:
                     world.wall(a + normal * .12, b + normal * .12, height - .27, height + .01, tint(wall, .84))
@@ -1425,8 +1787,7 @@ def column(world, point, radius, y0, y1, color, solid=False):
         world.wall(a, b, y0, y1, color, solid=solid, detail=True)
 
 
-def canopy(world, p, bottom, crown, radius, color):
-    rng = world.random
+def canopy(world, rng, p, bottom, crown, radius, color):
     lower, upper = [], []
     for i in range(7):
         angle = i * math.tau / 7
@@ -1441,13 +1802,13 @@ def canopy(world, p, bottom, crown, radius, color):
         world.face([d, vertex(p + radius * .21j, crown), c], tint(color, rng.uniform(1, 1.13)), detail=True)
         if radius > 2:
             edge = complex(b[0], b[2]) - p
-            leaf = vertex(p + edge * (1.27 + .31j), b[1] - radius*.18)
+            leaf = vertex(p + edge * (1.27 + .31j), b[1] - radius*.08)
             world.face([a, d, leaf], tint(color, .86), detail=True)
 
 
-def tree(world, p, height, palm=False, solid=True):
-    name = "Palm" if palm else world.random.choice(("Camphor", "Banyan"))
-    world.groves[name][int(p.real // 192), int(p.imag // 192)].append([*plane(p), height / 6, world.random.uniform(0, 6.28)])
+def tree(world, rng, p, height, palm=False, solid=True):
+    name = "Palm" if palm else rng.choice(("Camphor", "Banyan"))
+    world.groves[name][int(p.real // 192), int(p.imag // 192)].append([*plane(p), height / 6, rng.uniform(0, 6.28)])
     if solid:
         corners = [p + height * .022 * c for c in (1+1j,1-1j,-1-1j,-1+1j)]
         for j in range(4):
@@ -1455,7 +1816,7 @@ def tree(world, p, height, palm=False, solid=True):
             world.trunks.extend([vertex(a, 0), vertex(a, 3), vertex(b, 3), vertex(a, 0), vertex(b, 3), vertex(b, 0)])
 
 
-def tree_model(world, name):
+def tree_model(world, rng, name):
     world.prototype = name
     p, height, palm = 0j, 6, name == "Palm"
     trunk = height * (.82 if palm else .54)
@@ -1472,11 +1833,11 @@ def tree_model(world, name):
             world.face([tip, r, l], "477047", detail=True)
         return
     color = "385834" if name == "Banyan" else "496b36"
-    canopy(world, p, height * .38, height, height * .35, color)
+    canopy(world, rng, p, height * .43, height, height * .35, color)
     for sign in (-1, 1):
         center = p + height * sign * (.19 + .09j)
         world.face([vertex(p - .087, 1.78), vertex(p + .10, 2.39), vertex(center, 3.85)], "695746")
-        canopy(world, center, height * .46, height * (.83 if sign == -1 else .92),
+        canopy(world, rng, center, height * .46, height * (.83 if sign == -1 else .92),
                height * .255, tint(color, 1.07 + sign*.1))
 
 
@@ -1648,7 +2009,10 @@ def roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes,
     for bay in bays:
         if "identity" in bay or "elevation" in bay:
             marker = bay["identity"] if "identity" in bay else bay["elevation"]
-            camera = nodes[marker[0]][1]
+            if marker[0] == 0:
+                camera = bay["center"] + bay["normal"] * (bay["clearance"] + 2)
+            else:
+                camera = nodes[marker[0]][1]
             half = .5j * bay["normal"] * bay["width"]
             corridors.append(Polygon([plane(camera), plane(bay["center"] - half), plane(bay["center"] + half)]).buffer(.45))
     built = geo.STRtree([p for _, p, _ in blocks] + exclusions + corridors)
@@ -1659,12 +2023,16 @@ def roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes,
     def empty(site, distance):
         return not clear.intersects(site) and not len(built.query(site, predicate="dwithin", distance=distance))
 
+    roadside_offsets = {129: 642, 130: 836, 103: 14360, 234: 14525, 246: 14993, 258: 18921, 260: 20081}
+    rng = planting_stream(0)
     for i, line, row, at in sections:
         if at is None:
             continue
         road = roads[i]
         radius = road.width / 2
         station = int(row["node"])
+        if station in roadside_offsets:
+            rng = planting_stream(roadside_offsets[station])
         for side, style in [(-1, row["left"]), (1, row["right"])]:
             if style == "-":
                 continue
@@ -1689,20 +2057,20 @@ def roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes,
                         point = front_a + (front_b - front_a) * t
                         world.wall(point, point + (front_b - front_a) * .02, 1.88, 2.61, "898f90", detail=True)
                     peak = (front_a + front_b) / 2 - normal * .04
-                    world.face([vertex(front_a - normal * .04, .06), vertex(peak, world.random.uniform(.56, 1.69)),
+                    world.face([vertex(front_a - normal * .04, .06), vertex(peak, rng.uniform(.56, 1.69)),
                                 vertex(front_b - normal * .04, .06)], "45868c", detail=True)
                 elif style in ("brick", "rail"):
                     rail(world, a, b, style)
                 elif station in (38,39,40,150):
                     rail(world, a, b, "circle")
                 if style in ("grove", "palms") or style == "brick" and j % 12 == 1:
-                    p = (a + b) * .5 + normal * world.random.uniform(1.25, 2.25)
+                    p = (a + b) * .5 + normal * rng.uniform(1.25, 2.25)
                     if empty(Point(*plane(p)).buffer(1.17), .52):
-                        tree(world, p, world.random.uniform(4.6, 8.8), palm=style == "palms")
+                        tree(world, rng, p, rng.uniform(4.6, 8.8), palm=style == "palms")
                         if style in ("grove", "palms"):
-                            shrub = p + normal * world.random.uniform(2.4, 4.7)
+                            shrub = p + normal * rng.uniform(2.4, 4.7)
                             if empty(Point(*plane(shrub)).buffer(.8), .32):
-                                tree(world, shrub, world.random.uniform(2.7, 4.6), solid=False)
+                                tree(world, rng, shrub, rng.uniform(2.7, 4.6), solid=False)
         if station == 33:
             axis = unit(1 + 1.27j)
             anchor = nodes[33][1] + axis * (1.6 + 3.1j)
@@ -1769,6 +2137,7 @@ def roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes,
                 world.wall(hub - tangent * .21j, hub + tangent * .21j, 5.86, 6.10, "34433d", detail=True)
             break
 
+    rng = planting_stream(21094)
     carriageways = [r.line for r in roads if r.tags["highway"] == "primary"]
     for line in carriageways:
         others = geo.STRtree([other for other in carriageways if other is not line])
@@ -1791,13 +2160,14 @@ def roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes,
                 rim = tangent * width * edge * .5j
                 world.wall(left + rim, right + rim, 0, .28, "938b75", solid=True, detail=True)
                 world.wall(left + rim*.85, right + rim*.85, .28, .79, "507638", detail=True)
-            world.slab(left, right, .88 * width, .79, world.random.choice(["759448","87a14f","637d36"]), detail=True)
+            world.slab(left, right, .88 * width, .79, rng.choice(["759448","87a14f","637d36"]), detail=True)
+            median_details(world, middle, tangent, width, distance)
             if abs(middle - (-633.2-81.1j)) < 45:
                 hedge = Frame(world, middle, tangent)
                 for j in range(5):
                     plant(hedge, "Hedge", 0, j*.78-1.56, .86 + .08*math.sin(j+distance))
             if distance % 16 == 3:
-                tree(world, middle, world.random.uniform(4.1, 6.3))
+                tree(world, rng, middle, rng.uniform(4.1, 6.3))
 
     supports = geo.STRtree(utility_poles)
     for r in roads:
@@ -1812,7 +2182,15 @@ def roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes,
                 for interval in geo.get_parts(beam.difference(pavement)):
                     posts = [complex(*v) for v in interval.coords]
                     for a, b in zip(posts, posts[1:]):
-                        if r.name == "桂林橋" and side < 0 and abs(b-a) > 1.9:
+                        if r.name == "桂林一號橋":
+                            bridge = Frame(world, a, (b-a)*-1j)
+                            width = abs(b-a)
+                            for y in (.32, .91):
+                                bridge.box(width/2, 0, width, .26, y, y+.19, "665f55", True)
+                            for j in range(6):
+                                bridge.box(j*width/5, 0, .31, .32, 0, 1.15, "777167", True)
+                            continue
+                        if (r.name == "桂林橋" and side < 0 or r.name == "仁美大橋" and side > 0) and abs(b-a) > 1.9:
                             blue_rail(world, a, b)
                             continue
                         world.wall(a, b, 0, .42, "bab4a1", solid=True)
@@ -1915,34 +2293,170 @@ def xiaping_channel(world, roads):
     return channel
 
 
+def dali_parking(world, nodes):
+    west = view(world, nodes, 16, 265)
+    yard = plot(west, -25.5, 6.7, 5.2, 26.2, "a9a89d")
+    west.box(-9.4, 5.48, 32.2, .23, 0, 1.59, "928e7f", True)
+    west.box(-9.4, 5.48, 32.3, .28, 1.59, 1.68, "b3ad9d")
+    parking_canopy(west.turn(-25.21, 5.9), 31.6, 6, 5.54, 2.72)
+    for i in range(13):
+        x = -25 + 2.6 * i
+        for z in (6.3, 17.4):
+            world.slab(west.point(x, z), west.point(x, z + 4.91), .081, .028, "f2ebd5")
+        plant(west, "Hedge", x, 23, 1.46)
+        if i % 3 == 1:
+            plant(west, "Camphor", x, 25, 1.66)
+    for x, z, color in ((-18.5, 8.82, "76787a"), (-8.1, 8.76, "dedfdf"), (-2.9, 8.94, "434544"),
+                        (2.3, 8.73, "202121"), (4.85, 19.9, "dbd8ce")):
+        hatchback(west.turn(x, z), color)
+    east = view(world, nodes, 16, 85)
+    drive = plot(east, -9, 8.9, 4.95, 19.4, "aaa89b")
+    parking_canopy(east.turn(-8.68, 8.12), 8.85, 2, 5.66, 2.94)
+    for x, tint_car in ((-6.55, "e0dfd9"), (-2.11, "4771a3")):
+        hatchback(east.turn(x, 9.48, -1), tint_car, True)
+    east.box(3.66, 10.37, 6.18, 5.62, 0, 3.46, "d5ac98", True)
+    east.box(3.66, 10.37, 6.54, 6.02, 3.46, 4.12, "ddb69e")
+    for x in (.86, 3.66, 6.46):
+        east.box(x, 7.83, .086, .083, 4.12, 4.78, "564b40")
+    east.box(3.66, 10.37, 6.44, 6.07, 4.74, 4.88, "9a5744")
+    east.face([(.35, 7.36, 4.83), (6.97, 7.36, 4.83), (6.97, 6.74, 4.51), (.35, 6.74, 4.51)], "c2c1af")
+    glazing(east, 4.1, 5.59, 7.53, 1.15, 3.25, 3, "515453", "ddd7c6")
+    for i in range(11):
+        x = 4.11 + .147 * i
+        east.wall(x, x + .033, 7.45, 1.13, 3.26, "d4d0c0")
+    plant(east, "Brush", 2.84, 6.55, 1.18)
+    return [yard, drive]
+
+
+def zhongshan_sheds(world, nodes):
+    yard = view(world, nodes, 104, 40)
+    gravel = bounds(yard, -8, 35, 6.9, 38.3)
+    world.flat(gravel, .021, "a49c88", "grain", 3.1)
+    for x, z, height in ((1.72, 29.58, 3.61), (19.61, 28.49, 3.56)):
+        shed = yard.turn(x, z, 1 + .054j)
+        parking_canopy(shed, 14.79, 3, 8.84, height)
+        for i in range(4):
+            plant(shed, "Brush", 2 + 3.5 * i, 8.46, 1.23)
+            plant(shed, "Camphor", .44 + 4.12 * i, 9.49, 1.09 + .32 * math.cos(i + x))
+    yard.wall(21.98, 28.72, 30.16, 1.27, 2.9, "495c75")
+    hatchback(yard.turn(8.93, 32.32), "353934")
+    hatchback(yard.turn(1.63, 25.81), "315881", True, True)
+    hatchback(yard.turn(-5.47, 21.76, .46 + 1j), "77786a", True)
+    for x, z in ((-6, 15), (-4.5, 16), (-7, 28), (3.7, 26), (25, 19), (24, 19.7), (32, 26)):
+        plant(yard, "Weeds", x, z, 1.05)
+    return gravel
+
+
+def linan_fork(world, nodes):
+    shop = view(world, nodes, 68, 195).turn(-.86, 22.31)
+    shop.box(0, 2.77, 4.92, 5.54, 0, 3.04, "845f47", True)
+    pitched_sheets(shop.turn(2.46, 0, -1j), 5.54, 4.92, 3.04, 1.03, "765344", "593e34")
+    shop.box(0, -.52, 4.52, 1.1, 0, .18, "a39a89")
+    shop.wall(-2.32, 2.32, -.04, .18, 2.64, "3e332b")
+    for x in (-2.34, -.81, .81, 2.34):
+        shop.box(x, -.09, .11, .18, .18, 2.83, "735140")
+    glazing(shop, -2.22, -.91, -.12, .94, 2.22, 3, "454741", "967560")
+    glazing(shop, .96, 2.21, -.12, .8, 2.12, 2, "514e41", "765643")
+    for z, width in ((1.69, 1.51), (4.18, 1.25)):
+        glazing(shop.turn(2.46, z, -1j), -width/2, width/2, -.04, 1.16, 2.21, 3, "574f45", "a58b71")
+    for start, drop, color in ((-2.46, .22, "3a69a3"), (-.82, .13, "406eb1"), (.82, .29, "315c96")):
+        edge = [(start + 1.64*i/8, -1.31, 2.47 - drop * math.sin(math.pi*i/8)) for i in range(9)]
+        for a, b in zip(edge, edge[1:]):
+            shop.face([(a[0], -.05, 2.88), a, b, (b[0], -.05, 2.88)], color)
+            shop.face([a, b, (b[0], -1.33, b[2]-.17), (a[0], -1.33, a[2]-.17)], "2a5281")
+    for x, z, size in ((-1.74, -1.37, .53), (-1.18, -1.32, .38), (1.71, -1.42, .61)):
+        planter(shop, x, z, size)
+        shop.tree(x, z, size*.86, size*3.41)
+    corners = [(-2.47, 5.56), (-2.47, -1.67), (-.36, -7.52), (2.47, -1.67), (2.47, 5.56)]
+    apron = Polygon([plane(shop.point(x, z)) for x, z in corners])
+    world.flat(apron, .015, "a29b8f")
+    return apron
+
+
+def xinhe_workshop(world):
+    shed = Frame(world, -601.81+469.97j, 1-.113j)
+    width, depth = 10.14, 4.54
+    shed.box(width/2, depth/2, width, depth, 0, 3.71, "9fa8a7", True)
+    pitched_sheets(shed, width, depth, 3.71, .55, "a8aeaf", "788588")
+    for face, span in ((shed, width), (shed.turn(0, depth, 1j), depth), (shed.turn(width, 0, -1j), depth)):
+        for j in range(math.ceil(span/.17)):
+            x = j*.17
+            face.wall(x, x+.037, -.029, .04, 3.67, "778387", detail=True)
+    shutters = [(.17, 2.83, 2.89, "b1b7b5"), (4.15, 7.03, 3.08, "c4c6c2"), (7.29, 9.98, 3.08, "b9bdbb")]
+    for left, right, high, steel in shutters:
+        shed.wall(left, right, -.065, .05, high, "4f5b5e")
+        shed.wall(left+.08, right-.08, -.083, .09, high-.08, steel)
+        for j in range(1, math.ceil((high-.08)/.112)):
+            y = j*.112
+            shed.wall(left+.08, right-.08, -.101, y, y+.023, "848d90", detail=True)
+        shed.box((left+right)/2, -.12, right-left+.1, .24, high, high+.22, "8e999d")
+    shed.wall(3.02, 3.96, -.059, .08, 2.25, "47555a")
+    shed.wall(3.09, 3.89, -.082, .1, 2.18, "849093")
+    shed.box(3.74, -.139, .074, .1, .89, 1.16, "d3d6cf")
+    for x, z, size in ((.25, -.61, .8), (.84, -.64, .31), (2.38, -.52, .41), (2.83, -.74, .49), (4.12, -.69, .66)):
+        planter(shed, x, z, size)
+        if size > .6:
+            shed.tree(x, z, size*.84, size*3.52)
+    corner_mirror(shed, 9.96, -.69)
+    for y in (.02, .24):
+        turned(shed, 9.36, -.76, [(y, .32, "30302e"), (y+.21, .33, "242626"),
+                                   (y+.22, .19, "1c1f1e"), (y, .19, "232524")], 12)
+    return plot(shed, -.25, 10.47, -4.32, 4.74, "a9a8a2")
+
+
+def dinglin_court(world, nodes):
+    court = view(world, nodes, 9, 263)
+    lawn = plot(court, -16.6, 23.4, 11, 46, "879954")
+    world.flat(bounds(court, -15.4, 15.4, 24.3, 41.7), .028, "b9725d")
+    world.flat(bounds(court, -12, 12, 27.5, 38.5), .036, "6d9781")
+    for z in (27.5, 28.9, 37.1, 38.5):
+        world.slab(court.point(-12, z), court.point(12, z), .082, .045, "eae7ca")
+    for x in (-12, -6.4, 6.4, 12):
+        world.slab(court.point(x, 27.5), court.point(x, 38.5), .08, .046, "eae7ca")
+    for z in (26.6, 39.4):
+        court.box(0, z, .094, .095, 0, 1.16, "465355")
+    for h in (.16, .41, .66, .91, 1.13):
+        world.slab(court.point(0, 26.6), court.point(0, 39.4), .042, h, "e9e4d9" if h == 1.13 else "536159")
+    for i in range(11):
+        x = -15.5 + 3.1 * i
+        court.box(x, 42.5, .095, .095, 0, 2.67, "bdbeb2")
+    for y in (.27, 1.18, 2.61):
+        court.wall(-15.5, 15.5, 42.5, y, y + .062, "c9c8b8")
+    return lawn
+
+
 def landscape(world, stone):
-    rng = world.random
     geo.prepare(stone)
     for variety in ("Brush", "Bamboo", "Hedge"):
-        for row in world.groves[variety].values():
+        for cell, row in world.groves[variety].items():
+            rng = random.Random(f"{variety}:{cell}")
             for x, z, scale, yaw in row[::3]:
                 axis = complex(math.cos(yaw), math.sin(yaw))
                 center = complex(x, z) + axis * rng.uniform(6.6, 14.7)
                 if stone.intersects(Point(*plane(center)).buffer(3.85, quad_segs=2)):
                     continue
                 for offset in (-3.2, 0, 3.2):
-                    tree(world, center + offset * axis, rng.uniform(4.1, 8.2), solid=False)
+                    tree(world, rng, center + offset * axis, rng.uniform(4.1, 8.2), solid=False)
     forest = ["4c864d", "689341", "447859", "53834b", "6f963c"]
-    for _ in range(1020):
-        p = complex(rng.uniform(-1140, 1140), rng.uniform(-1140, 1140))
-        if not stone.intersects(Point(*plane(p)).buffer(1.25, quad_segs=2)):
-            tree(world, p, rng.uniform(3.4, 7.8), solid=abs(p) < 1050)
+    for count, offset in ((171, 34020), (196, 35356), (160, 36846), (51, 38130), (442, 38527)):
+        rng = planting_stream(offset)
+        for _ in range(count):
+            p = complex(rng.uniform(-1140, 1140), rng.uniform(-1140, 1140))
+            if not stone.intersects(Point(*plane(p)).buffer(1.25, quad_segs=2)):
+                tree(world, rng, p, rng.uniform(3.4, 7.8), solid=abs(p) < 1050)
+    rng = planting_stream(41984)
     ridge = []
     for i in range(96):
         angle = math.tau * i / 96
         height = rng.uniform(68, 179) * (1 + .4 * math.cos(angle))
         p = complex(math.cos(angle), math.sin(angle))
-        ridge.append((p * 1100, p * rng.uniform(1280, 1480), height))
+        setback = 1260 / p.real - 1100 if 87 <= i <= 94 else 0
+        ridge.append((p * (1100 + setback), p * (rng.uniform(1280, 1480) + setback), height))
     for (a, peak, h), (b, other, k) in zip(ridge, ridge[1:] + ridge[:1]):
         color = rng.choice(["527a6d", "456957", "57735e"])
         world.face([vertex(a, -.5), vertex(peak, h), vertex(other, k)], color)
         world.face([vertex(a, -.5), vertex(other, k), vertex(b, -.5)], rng.choice(forest))
-    rim = [complex(*v) for v in LIMIT.exterior.coords]
+    rim = [complex(*v) for v in BOUNDARY.exterior.coords]
     stripe = Image.new("RGB", (128, 64), "#323237")
     draw = ImageDraw.Draw(stripe)
     for x in range(-64, 129, 64):
@@ -1960,7 +2474,7 @@ def build(source, output):
     if building_data["origin"] != origin:
         raise ValueError("Roads and buildings must use the same origin")
     world = District()
-    roads, paths, spawn = network(street_data["roads"])
+    roads, paths, spawn, extensions = network(street_data["roads"])
     strips = [r.line.buffer(r.width / 2, quad_segs=2) for r in roads]
     pavement = geo.union_all(strips)
     blocks = lots(list(footprints(source, building_data["buildings"])), roads, pavement)
@@ -1970,12 +2484,18 @@ def build(source, output):
     make_art(world)
     world.architecture = True
     draw_frontages(world, source, bays, nodes, blocks)
-    buildings(world, blocks, bays)
+    draw_shop_signs(world, bays, nodes)
+    buildings(world, blocks, bays, roads)
     world.architecture = False
     exclusions = draw_landmarks(world, source, blocks, roads, paths, pavement)
     exclusions.extend(river_sites(world, nodes, roads, paths, pavement, blocks))
     exclusions.append(play_park(world, nodes[257][1]))
     exclusions.extend(draw_neighborhoods(world, source, blocks, roads, paths, pavement, nodes))
+    exclusions.extend(dali_parking(world, nodes))
+    exclusions.append(zhongshan_sheds(world, nodes))
+    exclusions.append(linan_fork(world, nodes))
+    exclusions.append(xinhe_workshop(world))
+    exclusions.append(dinglin_court(world, nodes))
     sections = survey(roads, nodes)
     frontage_drains(world, roads, strips, sections, blocks, exclusions)
     market_signals(world, nodes)
@@ -1984,18 +2504,39 @@ def build(source, output):
     exclusions.extend(lane_details(world))
     utility_poles = overhead(world, nodes)
     exclusions.extend(utility_poles)
-    stone = land(world, pavement, blocks, paths, bays, exclusions)
+    stone = land(world, pavement, blocks, paths, bays, exclusions, extensions)
     paint_streets(world, roads, strips, sections)
     exclusions.extend(planted_sites(world,nodes))
     exclusions.append(xiaping_channel(world, roads))
     exclusions.extend(verges(world,nodes))
+    exclusions.extend(draw_fields(world, roads, paths, pavement, blocks, nodes, exclusions))
+    gravel = view(world, nodes, 72, 315)
+    world.flat(bounds(gravel, -3.18, 2.91, 5.32, 95.6), .022, "9e917c", "grain", 2.9)
+    for z, paint in ((14, "52758e"), (22, "a1a395"), (28, "35393a"), (31, "c1beb2"), (47, "797572"),
+                     (58, "b3b4b7"), (72, "d8d7cc"), (75, "434c5d"), (79, "d5d5d0"), (86, "b7b7b5")):
+        hatchback(gravel.turn(6.41, z, .23 + 1j), paint, z == 58, z == 14)
+    street_margins(world, roads, strips, sections, blocks, bays, exclusions, nodes)
     roadsides(world, roads, blocks, pavement, exclusions, sections, bays, nodes, utility_poles)
     landscape(world, geo.union_all([stone, *exclusions]))
+    walkways = geo.STRtree([bay["walkway"] for bay in bays if "arcade" in bay])
+    for species in ("Banyan", "Camphor"):
+        for group in world.groves[species].values():
+            for tree_data in group:
+                if tree_data[2] < .78 and len(walkways.query(Point(*tree_data[:2]), predicate="dwithin", distance=2)):
+                    tree_data[2] = .78
+    for cell, shrubs in list(world.groves["Brush"].items()):
+        shrubs[:] = [p for p in shrubs if not len(walkways.query(Point(*p[:2]), predicate="dwithin", distance=.88*p[2]))]
+        if not shrubs:
+            del world.groves["Brush"][cell]
+    draw_yanhe(world, extensions)
+    roads.extend(extensions)
+    trees = ("Palm", "Banyan", "Camphor")
     for name in world.groves:
-        if name in ("Palm", "Camphor", "Banyan"):
-            tree_model(world, name)
-        else:
+        if name not in trees:
             foliage(world, name)
+    rng = planting_stream(42664)
+    for name in trees:
+        tree_model(world, rng, name)
     world.save(output, roads, spawn)
 
 

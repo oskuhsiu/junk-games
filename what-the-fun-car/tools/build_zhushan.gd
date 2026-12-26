@@ -88,9 +88,10 @@ func _initialize() -> void:
 			group.clear()
 			vertices = 0
 	var slab := BoxShape3D.new()
-	var extent := district.destination_bounds().size
-	slab.size = Vector3(extent.x, 2, extent.y)
-	_body("Ground", slab, Vector3.DOWN).add_to_group(&"driving_terrain", true)
+	var bounds := district.destination_bounds()
+	var center := bounds.get_center()
+	slab.size = Vector3(bounds.size.x, 2, bounds.size.y)
+	_body("Ground", slab, Vector3(center.x, -1, center.y)).add_to_group(&"driving_terrain", true)
 	var solid := ConcavePolygonShape3D.new()
 	solid.backface_collision = true
 	solid.set_faces(Marshalls.base64_to_raw(data.collision).to_vector3_array())

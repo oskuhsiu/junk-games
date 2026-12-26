@@ -122,7 +122,7 @@ From **Rally Pickup**, tap the left arrow on **Car** three times to select **Off
   - At 70% damage or more, choose **Call Crane** or press **K** to have your vehicle carried to a repair bay. The crane can pick up a vehicle with a disabled engine. Choose **Repair** after unloading to continue the same drive.
   - Park in the **Metro Driver Entry** bay at Central Terminal and choose **Drive Metro** or press **F**. Serve five elevated stations from West End to East Shore. Use **Switch Ends** at a terminus to drive back. **Pause → Return to Road** brings you back to the parked car while the train resumes automatic service.
 - **Alder Vale Railway** starts on Orchard Lane. Follow the road over Orchard Gully Bridge and through Apple Mill Tunnel to the Sunbrook Road crossing. At either crossing, wait behind the stop line while the lights flash or the gates are down. Use **Pause → Restart** to return to Orchard Lane with the same vehicle.
-- **Zhushan Streets** (竹山街景) starts on Zhushan Road. Explore the market near Lianxing Temple, follow Route 3 or cross the bridges. The HUD shows local street names. Black-and-yellow barriers mark the edge of the map. **Pause → Photo Mode** opens the orbit camera.
+- **Zhushan Streets** (竹山街景) starts on Zhushan Road. Explore the market near Lianxing Temple, follow Route 3 or cross the bridges. Look for the row houses and covered parking on Jiazheng Lane 2 (加正二巷). The HUD shows local street names. Black-and-yellow barriers mark the edge of the map. **Pause → Photo Mode** opens the orbit camera.
 
 Choose **Ridge Ascent** or **Meadow Run** from the Free Drive map picker to take the Rally Pickup through timed gates. Park the whole pickup inside the finish lines to set a time. In desktop Port Alder Free Drive, a standard controller uses the left stick to steer, the right trigger for throttle and the left trigger to brake.
 
@@ -209,9 +209,18 @@ Tab moves between menu buttons. Enter activates the focused choice. The left and
 
 ## Updating Zhushan Streets
 
-The game loads `assets/zhushan.scn` offline. The scene contains compressed geometry, collision and the street network for the minimap. Windows, awnings, gates, shops, roofs, stalls and parked vehicles are modelled in 3D. Generated graphics supply lettering, surface grain, drain grates and barrier stripes. The district has soft daylight and a cloudy sky. Local X points east and Z points south, in metres. The playable area extends 1,050 m from the map origin on level ground.
+The game loads `assets/zhushan.scn` offline. The scene contains compressed geometry, collision and the street network for the minimap. Windows, awnings, gates, shops, roofs, stalls and parked vehicles are modelled in 3D. Generated graphics supply lettering, surface grain, drain grates and barrier stripes. The district has soft daylight and a cloudy sky. Local X points east and Z points south, in metres. The playable area covers a 1,050 m radius around Lianxing Temple and extends east around Yanhe Junior High School (延和國中). From Dazhi Road, follow Lushan Road past the school, turn right into Lane 56 and cross the stream to Heyu Lane 1.
 
-To rebuild, set `ZHUSHAN_SOURCE` to the absolute path of the directory containing `buildings_ext.geojson`, `streetview_nodes.csv`, `streetview_nodes_ext.csv` and the `streetview/` photos. Put `buildings_local_m_ext.json` and `roads_local_m_ext.json` in its parent directory. Both extracts must use the same Lianxing Temple (竹山連興宮) origin and measure distances east and north in metres. Run these commands from the imported game directory with Python 3, `zstd` and Godot 4.7 on your path.
+### Rebuild the scene
+
+Set `ZHUSHAN_SOURCE` to the absolute path of the external Zhushan data directory containing `buildings_ext.geojson`, `streetview_nodes.csv`, `streetview_nodes_ext.csv` and the `streetview/` JPEGs. Place the two local extracts below in its **parent directory**.
+
+To prepare the extracts from the extended data pack, preserve the GeoJSON feature order and properties. Set `origin` to `{"name":"竹山連興宮","lat":23.7563266,"lon":120.6852747}` and `axes` to `x_east_m, y_north_m` in both files. For each point, store east and north in metres as `[(lon - 120.6852747) * 101942.447, (lat - 23.7563266) * 110754.714]`, rounded to two decimal places.
+
+- `roads_local_m_ext.json` contains a `roads` array. Store each line from `roads_ext.geojson` in `polyline_xy_m`.
+- `buildings_local_m_ext.json` contains a `buildings` array. Store each outer ring from `buildings_ext.geojson` in `polygon_xy_m` and the remaining rings in `holes_xy_m`. Match `id` to `building_id` in `building_texture_index_ext.csv`. Copy `texture_node_road`, `texture_file` and `texture_grade`. Use integers for `texture_node` (from `texture_node_1based`) and `texture_heading_deg`, and a boolean for `is_new_ext`.
+
+Run these commands from the imported game directory with Python 3, `zstd` and Godot 4.7 on your path. The builder replaces `assets/zhushan.scn`. The final command checks Free Drive, including selected routes through Zhushan.
 
 ```sh
 work_dir="$(mktemp -d)"
@@ -222,19 +231,19 @@ godot --headless --path . --script res://tools/build_zhushan.gd -- "$ZHUSHAN_SOU
 godot --headless --fixed-fps 60 --path . --script res://tests/free_drive_maps_smoke.gd
 ```
 
-The builder projects the street views relative to the origin in the extracts. The minimap shows motor roads. Walking and cycling paths appear in the scenery. Road widths, lane profiles and dimensions are estimates. The scene uses 2,203 building outlines. The builder keeps each disconnected piece of at least 4 m² after clipping against streets and adjacent parcels. Most heights come from the storey estimates in the extracts. Selected heights and outlines use visible rooflines and adjacent buildings as references.
+### Edit the streets and buildings
 
-- `tools/zhushan_frontages.tsv` places 593 estimated building or shop sections on 45 streets. Each row records the reference node and heading, front centre in game metres, inward azimuth, dimensions, storeys and use. The builder checks for intersections with other footprints, roads and paths.
-- `tools/zhushan_arcades.tsv` adds 41 estimated sections between those reference points. Each row specifies the street, local architectural style, position, depth, width, orientation and storey count. These sections use the same clearance checks as the other estimated footprints. Individual shop boundaries and setbacks are approximate.
-- `tools/zhushan_infill.tsv` places 284 additional building sections along 33 streets. Positions and dimensions are estimates in local game metres. The same clearance checks apply to all three placement tables.
-- `tools/zhushan_facades.tsv` describes architecture from 650 street views. Each row gives the view, column on a 256-pixel preview, entrance, upper floors, wall tone, awning or fascia and fixtures. The builder matches walls using photo markers, street names and camera angles. It estimates other bays from nearby observations. Five identified storefronts use their grade A photo references. The scene contains no photographic wall textures.
-- `tools/zhushan_sections.tsv` measures shop widths, lintels and pavement edges in 178 camera views. Measurements use a 256 × 144 preview. `tools/zhushan_front_details.tsv` assigns 725 individual façade bays to specific views, with opening types, upper floors, colours, canopies and fixtures. `tools/zhushan_elevations.py` builds them in 3D.
-- `tools/zhushan_survey.tsv` describes road markings, verges and lights at 258 photographed locations. Left and right follow the recorded bearing. On roads without a camera profile, the builder estimates concrete drainage strips along built-up edges and leaves intersections and courtyards clear.
-- `tools/zhushan_verges.tsv` places vehicle, plant and fence groups on 49 streets. `tools/zhushan_overhead.tsv` lists estimated utility pole positions in connection order for each camera. Both use metres right and forward from the recorded viewpoint. `tools/zhushan_yards.py` and `tools/zhushan_corridors.py` model market displays, carports, gardens, overhead lines and the fuel station on Jishan Road.
+The minimap shows motor roads. Walking and cycling paths appear in the scenery. The builder clips footprints against streets and neighbouring parcels, retaining pieces of at least 4 m². It adjusts selected outlines and storey counts to match visible rooflines, yards and open spaces. Road widths, setbacks and building heights are estimates. Where a house is obscured or outside the available views, the model uses nearby buildings and the street layout as guides.
+
+- `tools/zhushan_frontages.tsv` places extra buildings by reference node and heading. `tools/zhushan_arcades.tsv` and `tools/zhushan_infill.tsv` use a street name and architectural style. All three specify the front centre in game metres, inward azimuth, width, depth, storeys and use. The builder checks for intersections with other footprints, roads and paths.
+- `tools/zhushan_facades.tsv` describes entrances, upper floors, wall colours, awnings and fixtures. `tools/zhushan_sections.tsv` marks opening widths, lintels and pavement edges on a 256 × 144 preview. `tools/zhushan_facades.py` matches views to walls by location, street, camera angle and sight line. It samples colours from the supplied photos.
+- `tools/zhushan_front_details.tsv` assigns individual designs by `building` and zero-based `bay`. A `-side-<edge>` suffix selects a side wall. A positive `node` and its `heading` identify a supplied view. Use `node` 0 for designs based on separate visual checks or neighbourhood estimates. A bay can contain several openings. For example, `hall+roller` in `ground` pairs a recessed entrance with a roller shutter.
+- `tools/zhushan_elevations.py` models doors, grilles, recessed arcades, balconies and bay fixtures. `tools/zhushan_shop_signs.py` draws signs for selected shops using the bundled fonts.
+- `tools/zhushan_survey.tsv` describes road markings, verges and lights. Left and right follow the recorded bearing. `tools/zhushan_verges.tsv` places vehicles, plants and fences. `tools/zhushan_overhead.tsv` lists utility poles in connection order. Both placement tables use metres right and forward from the recorded viewpoint.
+- `tools/zhushan_yards.py` and `tools/zhushan_corridors.py` model market displays, carports, gardens, overhead lines and the fuel station on Jishan Road. `tools/zhushan_fields.py` places vegetable plots, orchards, groves and grassland around the built-up areas.
 - `tools/zhushan_landmarks.py` models temples, gateways, footbridges and the bamboo sculpture. `tools/zhushan_neighborhoods.py` adds school grounds, the fire station, workshops and farmland. Lianxing Temple includes a lantern court, paired galleries, a brick incense furnace and an adjoining arched arcade. The park includes two slides and a suspended bridge.
+- `tools/zhushan_yanhe.py` models the school, track, creek, bridge, workshops and homes along Lushan Road (鹿山路), Heyu Lane (和育巷) and Heyu Lane 1 (和育一巷). The side streets use local X and Z coordinates in metres. Storeys, façades and setbacks are estimated from visible buildings.
 - `tools/zhushan_bridge.py` models Zhaode Bridge (昭德橋) across Dakeng Creek (大坑溪), the nearby yards, parking area and bamboo. The road remains level across the span.
-
-Building positions and sight lines are approximate. At intersections a reference view can face an adjoining street.
 
 [Street scene credits](ASSET_CREDITS.md)
 

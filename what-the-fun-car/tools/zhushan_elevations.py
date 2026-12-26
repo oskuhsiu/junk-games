@@ -1,4 +1,5 @@
 import math
+from random import Random
 
 
 CURVED_CORNERS = {
@@ -27,6 +28,237 @@ INFILL = {
     "brick-house": ("brick+home", "barred", "aa6758", "-", "ae5646", "terracotta"),
     "shed": ("workshop", "gable", "ada69c", "visor", "797f7b", "posts"),
     "workshop": ("hall+workshop", "metal", "a9b0a7", "awning", "57766c", "column"),
+}
+
+
+OBSERVED_INFILL = {
+    "zhushan-worn-eaves": ("steel", "metal", "988f7f", "visor", "7b654e", "posts"),
+    "sanping-blue-shutter": ("blue", "twin", "d6c4ac", "awning", "36826d", "lamp+pots"),
+    "zhaode-pink-recess": ("porch+steel", "tile", "d19380", "-", "a96256", "couplets+meters"),
+    "fangping-brick-lane": ("glass", "barred", "a66952", "fascia", "a04338", "pots"),
+    "huanhe-pair-south": ("hall", "glazed", "e4e0d5", "grid", "424445", "lamps+pots"),
+    "huanhe-pair-grille": ("garage", "glazed", "e4e0d5", "grid", "424445", "lamps+perforations"),
+    "huanhe-pair-tile": ("garage", "glazed", "e4e0d5", "grid", "424445", "lamps+meters+perforations"),
+    "huanhe-pair-veranda": ("ivory", "glazed", "e4e0d5", "-", "424445", "lamps"),
+    "huanhe-recess": ("half", "glazed", "e4e0d5", "grid", "424445", "lamps+meters"),
+    "huanhe-wall-meter": ("garage", "glazed", "e4e0d5", "-", "424445", "meters"),
+    "huanhe-box-garage": ("ivory", "glazed", "e4e0d5", "grid", "424445", "lamps+meters"),
+    "dali-service-pane": ("glass", "balcony", "ad6851", "visor", "aaa897", "lamp+pots"),
+    "dazhong-portico": ("porch", "bow", "d4c19e", "-", "a39d8e", "pots"),
+    "dazhong-windows": ("hall", "barred", "ae6450", "-", "769180", "ac"),
+    "dazhong-fan": ("porch+grille", "tile", "ae6450", "visor", "769180", "pots+ac"),
+    "dazhong-visor": ("half", "band", "ae6450", "-", "73888c", "blade+meters"),
+    "dali-striped": ("shop", "metal", "a15a46", "awning", "7699a8", "stock+pots"),
+    "huanhe-garden": ("gate", "bow", "ddd8c3", "-", "94785e", "garden"),
+    "dazhong-terracotta": ("grille", "arch", "e2dccc", "-", "ab6243", "terracotta+garden"),
+    "yuying-works-left": ("loading", "gable", "7d9799", "visor", "42688d", "posts"),
+    "daming-double-shutter": ("steel+steel", "twin", "bda688", "visor", "898079", "meters"),
+    "xiangxue-vines": ("home", "gable", "dcd8c2", "visor", "949784", "garden"),
+    "daming-mid-olive": ("wall+grille", "plain", "748653", "visor", "484d44", "ac"),
+    "daming-mid-garage": ("steel", "diamond", "d6cdbf", "-", "418559", "pots"),
+    "daming-mid-grate": ("steel", "diamond", "d6cdbf", "awning", "418559", "meters"),
+    "jishan-olive-works": ("loading+workshop", "metal", "a4a183", "fascia", "777d51", "column"),
+    "jishan-side-brick": ("brick+home", "gable", "b16049", "visor", "928675", "meters"),
+    "dahe-carport": ("hall", "band", "934c3a", "-", "916454", "pots"),
+    "dayi-shaded-entry": ("porch", "tile", "d7cec0", "awning", "508364", "column"),
+    "yanhe-balcony-south": ("shop", "rail", "c6ae87", "-", "785139", "pots"),
+    "yanhe-balcony-north": ("porch", "loggia", "b6ac95", "-", "5f5a50", "ac"),
+    "yanhe-office": ("loading", "tile", "bcc0ad", "fascia", "458969", "meters"),
+    "linyi-corner-house": ("grille", "balcony", "c99c89", "awning", "c5814c", "pots"),
+    "yuying-lane-works": ("siding+loading", "gable", "e0d3a0", "visor", "8f7867", "posts"),
+    "daming-grey-home": ("steel", "tile", "b2b1a8", "visor", "8e8983", "meters"),
+    "jishan-blue-stall": ("deli", "metal", "c3b192", "awning", "416796", "posts+bench"),
+    "jishan-tire-shed": ("repair+loading", "metal", "937c60", "-", "914432", "posts"),
+    "daming-cement-1": ("hall+loading", "blank", "e0e1d4", "-", "d7dacb", "column"),
+    "daming-cement-2": ("loading+siding", "metal", "e0e1d4", "visor", "999e93", "column"),
+    "putou-green": ("porch", "balcony", "beb399", "awning", "407659", "pots"),
+    "daren-side-rollup": ("ivory+ivory", "metal", "d8c4a2", "visor", "a19d89", "meters"),
+    "daming-lane-veranda": ("porch", "tile", "b3aba3", "awning", "507865", "lamp"),
+    "jianguo-gate-1": ("ivory+stair+ivory", "rail", "e6dbc8", "-", "7a5143", "lamps"),
+    "jianguo-gate-2": ("garage", "rail", "e6dbc8", "-", "7a5143", "lamps+meters"),
+    "jianguo-gate-3": ("ivory+half", "rail", "e6dbc8", "-", "7a5143", "lamps"),
+    "dazhi-balconies": ("hall", "balcony", "c4b995", "visor", "999380", "ac"),
+    "dazhi-tiles": ("porch", "tile", "c4b995", "visor", "999380", "meters+pots"),
+    "zhongzheng-twin-garage": ("garage+steel", "barred", "d6cbb1", "-", "8f7760", "ac"),
+    "datong-portico": ("hall+home", "twin", "817d73", "visor", "574f48", "column"),
+    "datong-green-wall": ("porch", "barred", "ccc0a4", "visor", "4b7659", "pots"),
+    "dazhi-tea-bay": ("loading+loading+ivory", "metal", "313638", "-", "2b3133", "boards"),
+    "zhongshan-white-pier": ("porch", "tile", "e1dfda", "-", "dad8d0", "column"),
+    "jiazheng-tin": ("steel", "metal", "b5ad97", "visor", "817b6f", "posts"),
+    "dazhi-green-siding": ("roller", "metal", "9eaca2", "visor", "728776", "meters"),
+    "dinglin-lane-villa": ("garage", "loggia", "e1ded0", "-", "726353", "lamps"),
+    "linan-low-shop": ("shop", "plain", "b7ab93", "visor", "928c79", "bench"),
+    "ziqiang-porch": ("porch+grille", "tile", "d2be9d", "visor", "3f8265", "pots"),
+    "linan-court-1": ("loading+hall", "glazed", "d4d1c8", "-", "484743", "forecourt+grate+meters"),
+    "linan-court-2": ("garage+porch", "glazed", "d4d1c8", "-", "474646", "forecourt+pots"),
+    "linan-court-3": ("loading+wood", "glazed", "d4d1c8", "-", "454849", "forecourt+ac"),
+    "linan-court-4": ("steel+grille", "glazed", "d4d1c8", "-", "434345", "forecourt+meters"),
+    "linan-court-5": ("grille+porch", "glazed", "d4d1c8", "-", "454547", "forecourt+grate"),
+    "linan-court-6": ("half+hall", "glazed", "d4d1c8", "-", "4a4946", "forecourt+lamp"),
+    "linan-court-7": ("porch+steel", "glazed", "d4d1c8", "-", "434345", "forecourt+pots+meters"),
+    "linan-court-8": ("wood+garage", "glazed", "d4d1c8", "-", "404446", "forecourt+ac+lamp"),
+    "linan-court-9": ("loading+gate", "glazed", "d4d1c8", "-", "494949", "forecourt+meters"),
+    "linan-shutter": ("steel", "rail", "bdaa93", "visor", "5277a0", "ac"),
+    "linan-side-shop": ("stall", "barred", "ba8877", "fascia", "ce8e8d", "stock"),
+    "jianguo-blue-roller": ("blue", "metal", "a4b698", "visor", "838e86", "posts"),
+    "dinglin-brick-yard": ("brick+siding", "gable", "995844", "visor", "4b4b43", "garden"),
+    "dinglin-lane-shop": ("steel", "band", "826650", "visor", "5b5954", "meters"),
+    "dazhong20-north-1": ("steel", "balcony", "dddace", "awning", "406995", "ac+meters"),
+    "dazhong20-north-2": ("grille", "balcony", "dddace", "awning", "627c93", "couplets+pots"),
+    "dazhong20-north-3": ("half", "balcony", "dddace", "awning", "4b8163", "garden"),
+    "dazhong20-north-4": ("wood+steel", "balcony", "dddace", "awning", "81aa88", "meters"),
+    "dazhong20-north-5": ("lattice", "balcony", "dddace", "-", "a7a699", "ac+pots"),
+    "dazhong20-north-6": ("porch", "balcony", "dddace", "visor", "a5a79e", "grate+lamp"),
+    "dazhong20-south-1": ("grille", "balcony", "e0dbcc", "-", "966748", "roundposts+meters"),
+    "dazhong20-south-2": ("teal+steel", "balcony", "e0dbcc", "-", "966748", "roundposts+fire"),
+    "dazhong20-south-3": ("wood+wall", "balcony", "e0dbcc", "-", "966748", "roundposts+couplets"),
+    "dazhong20-south-4": ("home", "balcony", "e0dbcc", "-", "966748", "roundposts+lamp"),
+    "dazhong20-south-5": ("grille+steel", "balcony", "e0dbcc", "-", "966748", "roundposts+ac"),
+    "dazhong20-south-6": ("porch+home", "balcony", "e0dbcc", "-", "966748", "roundposts+garden"),
+    "qianshan98-grey-1": ("wall+grille", "metal", "b7b8ac", "visor", "6d7878", "couplets+meters"),
+    "qianshan98-grey-2": ("home", "metal", "c4bfb2", "visor", "727977", "pots"),
+    "qianshan98-brick": ("brick+wood", "gable", "a35e4d", "-", "804b35", "couplets"),
+    "jishan1148-shed": ("siding+steel", "metal", "a5a69d", "visor", "7f8381", "posts"),
+    "jishan1148-brick-1": ("wood", "bowsill", "a35d48", "-", "984e3f", "column+tank"),
+    "jishan1148-brick-2": ("wood+steel", "bowsill", "a35d48", "-", "984e3f", "column+lamp+meters"),
+    "jishan1148-brick-3": ("hall", "bowsill", "a35d48", "-", "984e3f", "column+bench+pots"),
+    "jishan1148-brick-4": ("glass+porch", "bowsill", "a35d48", "-", "984e3f", "column+couplets"),
+    "jishan1148-east-1": ("steel+wall", "barred", "d9c18b", "visor", "525657", "meters"),
+    "jishan1148-east-2": ("wood", "barred", "d9c18b", "visor", "525657", "couplets"),
+    "jishan1148-east-3": ("glass", "barred", "d9c18b", "visor", "525657", "ac+lamp"),
+    "qianshan122-teal": ("teal+wall+wood", "balcony", "e2d6bb", "-", "925e48", "porcelain+bench+pots"),
+    "qianshan122-lattice": ("porch+wall", "balcony", "e2d6bb", "awning", "90bc91", "porcelain+couplets+grate+lamp"),
+    "qianshan122-stripe": ("porch+home", "balcony", "e2d6bb", "stripe", "507e5b", "porcelain+pots"),
+    "qianshan122-porch": ("wood", "balcony", "e2d6bb", "-", "925e48", "porcelain+couplets"),
+    "qianshan122-stock": ("loading+grille", "balcony", "e2d6bb", "-", "925e48", "porcelain+stock+ac"),
+    "jishan-west-shade": ("hall", "barred", "c0aa91", "awning", "a25144", "column"),
+    "jishan-west-balcony": ("porch", "rail", "c0aa91", "awning", "aa523e", "ac"),
+    "jishan-west-awning": ("garage", "barred", "c0aa91", "awning", "b35843", "pots"),
+    "jishan-west-blade": ("glass", "band", "cac297", "visor", "413830", "blade+ac"),
+    "jishan-west-frame": ("hall+glass", "band", "c6b9a1", "-", "9d8a70", "meters"),
+    "jishan-west-return": ("porch", "balcony", "d4d1c3", "awning", "a55542", "posts"),
+    "jishan-west-open": ("hall", "bayglass", "e0dbd2", "-", "8c877f", "ac"),
+    "jishan-west-red": ("hall", "tile", "a15b4b", "-", "827865", "column+meters"),
+    "jishan-west-tile": ("steel", "barred", "b0907b", "-", "8b8681", "ac"),
+    "jishan-west-blue": ("porch+home", "band", "a18171", "awning", "426287", "pots"),
+    "jishan-west-cream": ("porch", "tile", "c0b6a0", "-", "a19174", "column"),
+    "jishan-west-bay": ("hall", "barred", "bab4a5", "-", "846554", "meters+ac"),
+    "dazhong-square": ("porch+grille", "loggia", "e3e0d7", "visor", "759baf", "pots"),
+    "anding124-bronze": ("wood", "balcony", "b6bca8", "awning", "9c473e", "couplets+meters"),
+    "anding124-roll": ("roller", "balcony", "b6bca8", "-", "416656", "column+pots"),
+    "anding124-grate": ("grille+steel", "balcony", "b6bca8", "visor", "8b9080", "meters"),
+    "anding124-open": ("half", "balcony", "b6bca8", "-", "617566", "pots+ac"),
+    "anding-red-eave": ("wall+wall+wall", "gable", "a25e48", "-", "a14a3a", "-"),
+    "anding-red-return": ("wall+wall", "gable", "a25e48", "-", "a4493b", "-"),
+    "xiaping-brick-vines": ("wall+grille", "rail", "c08a79", "-", "94634f", "garden"),
+    "xiaping-brick-rail": ("porch+wall", "rail", "c08a79", "-", "94634f", "ironwork"),
+    "anding-orange-hall": ("ivory+wall", "metal", "d39165", "-", "877568", "garden"),
+    "anding-sheet-hall": ("roller", "metal", "dddfd9", "visor", "535654", "pots"),
+    "anding-arcade": ("porch+steel", "balcony", "d7c7af", "visor", "9e917b", "ac+meters"),
+    "daming-low-red": ("wall+brick+wall", "gable", "a68b6b", "-", "a64736", "garden"),
+    "daming-frames": ("hall+grille", "balcony", "d8d6d0", "-", "83827e", "ac+meters"),
+    "jishan-rear-garage": ("loading+carshade", "metal", "827c72", "-", "575657", "driveway"),
+    "xinglong-rear-bays": ("hall+porch", "band", "e2cea3", "-", "c2b79c", "column+ac"),
+    "jishan-board-gable": ("loading+hall", "gable", "a1a49c", "visor", "766f6f", "posts"),
+    "jishan-board-entry": ("glass+glass", "band", "aba49b", "-", "8e7b69", "blade"),
+    "jishan-low-tarpaulin": ("hall", "metal", "86827b", "awning", "71554a", "bench+pots"),
+    "yanhe-sage-shade": ("blue", "cage", "827976", "awning", "467859", "meters"),
+    "yanhe-slim-grille": ("grille", "cage", "d5bcb6", "-", "a69c8a", "ac+pots"),
+    "yanhe-lane-garage": ("garage", "cage", "d4bfbc", "-", "686969", "perforations"),
+    "yanhe-lane-hall": ("loading", "cage", "cbb6b0", "-", "777364", "ac+meters"),
+    "yanhe-lane-court": ("half", "cage", "d6c6bd", "-", "918d84", "pots"),
+    "yanhe-lane-meter": ("steel+wall", "cage", "847d77", "-", "8d7b76", "meters"),
+    "yanhe-lane-pots": ("porch", "cage", "858180", "-", "9d8c7f", "ac+pots"),
+    "zhongzheng-lantern": ("hall", "lattice", "c4b7a1", "-", "a09887", "column+lamp"),
+    "zhongzheng-cream": ("ivory", "lattice", "c6baa8", "-", "b09e83", "column"),
+    "zhongzheng-screen": ("porch", "lattice", "c5b8a6", "awning", "456a92", "grate"),
+    "zhongzheng-couplets": ("grille", "lattice", "a35c4b", "-", "497967", "couplets+meters"),
+    "zhongzheng-wood": ("wood+wood", "lattice", "c3b7a1", "-", "a09783", "column+pots"),
+    "jishan-yard-gable": ("loading", "gable", "d2c9b8", "-", "8b8f88", "posts+gravel"),
+    "heyu-wicket": ("porch", "balcony", "d8d2c5", "visor", "e4e4d9", "grate+column"),
+    "heyu-iron": ("glass+roller", "balcony", "d8d2c5", "-", "3e4140", "meters"),
+    "heyu-curtain": ("glass+home+half", "balcony", "d8d2c5", "-", "934937", "pots"),
+    "heyu-silver": ("steel+steel+loading", "balcony", "d8d2c5", "-", "9c5a47", "ac+bench"),
+    "heyu-pots": ("porch", "balcony", "d8d2c5", "-", "904e3c", "column+garden"),
+    "heyu-sage": ("hall+glass", "balcony", "d8d2c5", "awning", "79a78e", "meters"),
+    "heyu-shade": ("garage+wood", "balcony", "d8d2c5", "visor", "948c79", "column+couplets"),
+    "heyu-hall": ("porch+steel", "balcony", "d8d2c5", "-", "92513c", "column+meters"),
+    "heyu-gate": ("gate+hall", "balcony", "d8d2c5", "-", "935548", "pots+ac"),
+    "heyu-roll": ("half+grille", "balcony", "d8d2c5", "-", "994f42", "column"),
+    "heyu-work": ("loading", "balcony", "d0c8bb", "-", "934537", "bench+pots"),
+    "heyu-facing-window": ("hall+glass", "balcony", "cfc9bb", "visor", "8e4736", "column+ac"),
+    "heyu-facing-garage": ("steel+porch", "barred", "d1c5a9", "visor", "7b796e", "meters"),
+    "dahe-white-lean": ("wall", "metal", "deddd4", "-", "9a5d4b", "pots"),
+    "dahe-sheet-wall": ("siding", "blank", "dfcead", "-", "a45440", "ac"),
+    "dahe-brick-pair": ("blue+blue", "barred", "b58169", "visor", "8b837a", "meters"),
+    "hougou-teal": ("half", "arch", "d8d6cb", "grid", "628970", "meters"),
+    "hougou-frost": ("porch+glass", "arch", "d1d1c9", "grid", "71726e", "ac"),
+    "hougou-plant": ("hall", "arch", "d8d6cb", "visor", "87847c", "garden"),
+    "hougou-clear": ("ivory+grille", "arch", "d8d6cb", "grid", "9ca098", "meters"),
+    "hougou-gray": ("garage", "arch", "d8d6cb", "grid", "727c77", "pots+ac"),
+    "hougou-dark": ("loading+wood", "arch", "d8d6cb", "visor", "798979", "pots+meters"),
+    "hougou-veranda": ("porch+steel", "arch", "d8d6cb", "grid", "7f8684", "garden"),
+    "hougou-shade": ("carshade+grille", "arch", "d8d6cb", "-", "696965", "meters"),
+    "hougou-court": ("half+glass", "arch", "d8d6cb", "visor", "90918a", "pots"),
+    "hougou-green": ("hall+gate", "arch", "d8d6cb", "grid", "618c76", "garden+ac"),
+    "daxin-fins": ("grille+garage", "glazed", "87847f", "-", "45423d", "meters"),
+    "daxin-porch": ("porch", "glazed", "827f7a", "-", "494544", "lamps"),
+    "daxin-glass": ("half+home", "glazed", "898884", "-", "505251", "ac+meters"),
+    "daxin-screen": ("garage", "glazed", "858480", "-", "414446", "lamps+perforations"),
+    "daxin-black": ("garage", "glazed", "e2dfd6", "grid", "353837", "lamps"),
+    "daxin-pair": ("garage+grille", "glazed", "e2dfd6", "grid", "363736", "couplets+meters"),
+    "daxin-sage": ("wood+garage", "glazed", "e2dfd6", "visor", "4e7963", "couplets"),
+    "daxin-meter": ("garage", "glazed", "e2dfd6", "grid", "3c3d3d", "perforations+meters"),
+    "daxin-low": ("hall", "metal", "c6c2af", "visor", "82877e", "garden"),
+    "daxin-gray": ("carshade+steel", "barred", "cbc9bc", "-", "888478", "meters"),
+    "daxin-white": ("wood", "cage", "e2dfd6", "visor", "9e9d95", "couplets+garden"),
+    "daxin-rust": ("porch", "cage", "e2dfd6", "visor", "9a6048", "grate+garden"),
+    "daxin-blue": ("blue+grille", "rail", "d5c7b9", "visor", "627675", "pots+meters"),
+    "daxin-bow": ("half+wood", "bowsill", "cd9d91", "visor", "836454", "pots+couplets"),
+    "dahe-last": ("steel", "metal", "bdb4a3", "-", "767873", "-"),
+    "dinglin-crop-gray": ("grille+steel", "barred", "d5bf96", "awning", "746d61", "garden+couplets"),
+    "dinglin-crop-green": ("steel+half", "barred", "ccb795", "awning", "378568", "pots+meters"),
+    "dinglin-cage-flat": ("glass+grille", "rail", "dcd9ca", "fascia", "b38872", "ac+pots"),
+    "dinglin-court-south": ("grille+porch", "bowsill", "ede9da", "-", "b0aaa1", "couplets+ac"),
+    "dinglin-court-north": ("porch+home", "bowsill", "ebe8df", "-", "a79e92", "column+pots"),
+    "dinglin-florist": ("brick+glass", "metal", "ae634b", "visor", "b53d32", "pots+blade"),
+    "dinglin-east-gray": ("siding", "gable", "939691", "-", "5e6262", "garden"),
+    "dinglin-east-mint": ("wall+siding", "metal", "a4bbaa", "visor", "984b3d", "posts"),
+    "caiyuan-passage": ("loading", "cage", "88847e", "-", "78746d", "column"),
+    "caiyuan-pink-rollup": ("steel", "bowsill", "dfbab3", "-", "b33432", "ac+blade"),
+    "caiyuan-green-stall": ("deli+workshop", "cage", "e2e3da", "awning", "3b9e62", "posts"),
+    "caiyuan-white-porch": ("porch", "tile", "e5e2d7", "-", "93928b", "grate+couplets+column+ac"),
+    "caiyuan-glass-house": ("glass", "rail", "ebe9e1", "-", "865639", "terracotta"),
+    "zhongshan-old-1": ("teal+home+teal", "barred", "dac997", "visor", "aa4744", "couplets"),
+    "zhongshan-old-2": ("workshop+steel", "band", "d7cca8", "awning", "be6562", "stock"),
+    "zhongshan-old-3": ("loading+grille", "rail", "ddd6c3", "visor", "474847", "meters+pots"),
+    "zhongshan-old-4": ("shop", "tile", "af7058", "visor", "a64d42", "stock"),
+    "zhongshan-old-5": ("brick+home", "barred", "af7058", "visor", "a64d42", "terracotta"),
+    "zhongshan-stair-flat": ("porch+wall", "twin", "dfc094", "visor", "8f5347", "column+garden"),
+    "zhongzheng-brick-yard": ("hall+home+wall", "metal", "eae4d3", "visor", "aaa69a", "pots"),
+    "datong-frame-open": ("porch+hall", "terrace", "e4e1d8", "-", "494743", "meters+lamp"),
+    "xinhe-garage-flat": ("wall+loading", "twin", "e0d4bf", "visor", "655d53", "forecourt"),
+    "zhongshan-orchard-flat": ("glass+porch", "twin", "e6e5df", "-", "535353", "lamps"),
+    "jianguo-bend-1": ("grille+porch", "glazed", "e0ded6", "-", "4a4745", "lamp+meters"),
+    "jianguo-bend-2": ("hall+garage", "glazed", "e0ded6", "-", "4a4745", "forecourt+meters"),
+    "jianguo-bend-3": ("loading+hall", "glazed", "dbd7cb", "-", "494747", "forecourt+pots"),
+    "jianguo-bend-4": ("steel+gate", "glazed", "dfded7", "-", "4a4745", "forecourt+ac"),
+    "jianguo-bend-5": ("porch+loading", "glazed", "d9d6cc", "-", "4a4745", "forecourt+meters"),
+    "jianguo-west-1": ("grille+hall", "glazed", "d1d0ca", "-", "434243", "forecourt+lamp"),
+    "jianguo-west-2": ("loading+grille", "glazed", "d1d0ca", "-", "434243", "forecourt+posts"),
+    "jianguo-west-3": ("hall+wall", "glazed", "d1d0ca", "-", "434243", "forecourt+meters"),
+    "jianguo-north-1": ("gate+loading", "glazed", "e0ded9", "grid", "434648", "meters+ac"),
+    "jianguo-north-2": ("wood+hall", "glazed", "e0ded9", "grid", "434648", "grate+pots"),
+    "jianguo-court-1": ("wood+loading", "balcony", "d8d5cd", "-", "8c624a", "column+ac"),
+    "jianguo-court-2": ("loading+wall", "balcony", "d8d5cd", "-", "8c624a", "column+ac"),
+    "jianguo-court-3": ("wall+grille", "tile", "d19a93", "-", "9b766e", "meters+ac"),
+    "jianguo-cycle-wall": ("wall+grille", "plain", "e1dfd6", "visor", "4a4843", "meters"),
+    "jianguo-slate-entry": ("half+porch", "tile", "555761", "-", "424449", "lamps+pots"),
+    "datong-frame-1": ("hall", "terrace", "dfdbcf", "-", "4a4543", "lamp"),
+    "datong-frame-2": ("porch", "terrace", "dddacf", "-", "4b4643", "garden"),
+    "datong-frame-3": ("porch", "terrace", "e5e2d9", "-", "4a4745", "couplets+lamp"),
+    "datong-frame-4": ("hall", "terrace", "e2dfd7", "-", "464443", "couplets+pots"),
+    "datong-white": ("gate+wood", "terrace", "e1ded7", "-", "51504d", "pots"),
 }
 
 
@@ -219,7 +451,7 @@ def measured_view(bay, marker, nodes):
 
 
 def infill_profile(key, context, index):
-    ground, upper, wall, cover, accent, detail = INFILL[context]
+    ground, upper, wall, cover, accent, detail = OBSERVED_INFILL.get(key, INFILL[context])
     if key.startswith("zhushan-south-tiles"):
         ground, upper, detail = "porch", "tile", "mesh"
     elif key == "yunlin-tiled-1":
@@ -240,7 +472,11 @@ def infill_profile(key, context, index):
     elif key.startswith("zushi-low-"):
         accent = "697e8a"
     elif key.startswith("heng-shops-cream-"):
-        ground, upper, wall, cover, accent, detail = "market", "rail", "ddd4bb", "awning", "41668c", "posts"
+        ground, detail = (
+            ("bins", "posts"), ("market+steel", "lamp"), ("stall", "stock+posts"),
+            ("porch+shop", "pots"), ("deli", "bench"),
+        )[int(key[-1])-1]
+        upper, wall, cover, accent = "rail", "ddd4bb", "awning", "41668c"
     elif key.startswith("heng-shops-tile-"):
         wall, upper, cover, accent = "e2ded3", "tile", "fascia", "af4d4c"
     elif key.startswith("heng-market-yellow-"):
@@ -277,9 +513,6 @@ def infill_profile(key, context, index):
         ground, upper, wall, cover, accent = "siding", "metal", "c4c3b9", "-", "949587"
     elif key.startswith("zhongshan-light"):
         ground, upper, wall = "hall", "tile", "dedacb"
-    elif key.startswith("zhongshan-old"):
-        wall = "af7058" if key.endswith(("4", "5")) else "978f83"
-        cover, accent = "visor", "a64d42"
     elif key.startswith("zhongshan-lane-colonnade"):
         ground, upper, wall, accent = "porch+hall", "tile", "dabfa2" if key.endswith(("1", "3")) else "b56f59", "98573f"
     elif key.startswith(("da4e9492", "3b816d8c")):
@@ -336,8 +569,6 @@ def infill_profile(key, context, index):
         wall, ground, accent = "dfded9", "hall", "55565a"
     elif key.startswith("dazhong-lane-old"):
         ground, upper, accent = "brick+home", "arch", "ded5be"
-    elif key.startswith("datong-frame"):
-        ground, upper, wall, cover, accent = "porch", "balcony", "584946", "visor", "40423e"
     elif key == "yimin-red":
         wall, cover, accent = "aa5147", "visor", "af6c58"
     elif key == "yimin-cream":
@@ -433,14 +664,20 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
     def x(fraction):
         return left + width * fraction
 
-    def opening(color, ceiling, columns=(), pier=.18, inner="2d2928"):
+    def opening(color, ceiling, columns=(), pier=.18, inner="2d2928", arcade=False):
         bay["wall_color"] = color
         panel(left, right, 0, height, back, inner, False)
         shelf(left, right, back, .035, .065, "8f8882", False)
         shelf(left, right, .025, back, ceiling, "756d62", False)
         panel(left, right, ceiling, height, 0, color, False)
         for center in (left + pier / 2, right - pier / 2, *columns):
-            block(center - pier / 2, center + pier / 2, .04, ceiling, back, .025, color, False)
+            edge = center - pier / 2
+            block(edge, edge + pier, .04, ceiling, -pier * 1.47 if arcade else back, .025, color, False)
+            if arcade:
+                block(edge, edge + pier, .07, ceiling, back, back + .16, color)
+                panel(edge, edge + pier, .07, .52, .053, "756354")
+                for y in (.54, 1.13, 1.72, 2.31):
+                    panel(edge, edge + pier, y, y + .027, .048, "927e69")
         panel(left, right, .01, .07, .036, "716e67")
         panel(left, right, ceiling, ceiling + .095, .019, "827e75")
 
@@ -508,6 +745,18 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         for p in (a + .12, b - .12):
             polygon([(p, start - .74, .02), (p, start - .67, .02), (p, end, reach), (p, end - .059, reach)], "706860")
 
+    def arched_canopy(start, span, back, reach, eave, rise, sheet, trim):
+        for k in range(8):
+            a = start + span * k / 8
+            b = a + span / 8
+            y = eave + math.sin(k * math.pi / 8) * rise
+            top = eave + math.sin((k + 1) * math.pi / 8) * rise
+            color = sheet if sheet else "393a40" if k in {2, 3, 4} else "303137"
+            polygon([(a, y, back), (a, y, reach), (b, top, reach), (b, top, back)], color)
+            polygon([(a, y, reach), (a, y - .093, reach), (b, top - .093, reach), (b, top, reach)], trim)
+            if sheet:
+                shelf(a - .018, a + .018, back, reach, y - .016, "776e60")
+
     def condenser(u, y, z=0):
         block(u - .46, u + .46, y, y + .62, z, z + .35, "cac4ba")
         disc(u - .11, y + .32, z + .38, .25, "595859")
@@ -515,7 +764,29 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             panel(u - .35, u + .13, y + .115 + k * .10, y + .143 + k * .10, z + .4, steel)
         post(u + .33, y + .07, y + .54, z + .38, "b3aa97", .074)
 
-    def plants(u, v, scale=1):
+    def plants(u, v, scale=1, form="agave"):
+        if form == "shrub":
+            block(u - .21, u + .21, .07, .38, v - .22, v + .19, "6b6860")
+            block(u - .24, u + .24, .34, .41, v - .25, v + .22, "959286")
+            top = .59 + scale * .45
+            post(u, .39, top, v, "63513d", .069)
+            for i, color in enumerate(("405e3e", "527244", "608344", "456239", "718f48")):
+                theta = i * math.tau / 5
+                p = u + .17 * math.cos(theta) * scale
+                q = top + .2 * math.sin(theta) * scale
+                for z in (-.1, .1):
+                    polygon([(p - .18, q, v), (p, q + .2, v + z), (p + .18, q, v), (p, q - .2, v - z)], color)
+            return
+        if form == "flowers":
+            block(u - .34, u + .34, .07, .26, v - .17, v + .11, "cac1a8")
+            block(u - .36, u + .36, .22, .3, v - .19, v + .13, "aca996")
+            for j in range(5):
+                p = u - .258 + j * .129
+                y = .26 + (.23 + .12 * (j % 2)) * scale
+                polygon([(p - .069, .29, v), (p - .13, y, v - .08),
+                         (p + .11, y - .09, v + .071), (p + .061, .29, v)], "507142" if j % 2 else "718548")
+                disc(p, y - .027, v + .04, .052, "c74948" if j % 2 else "eab673")
+            return
         block(u - .22 * scale, u + .22 * scale, .075, .45 * scale, v - .24, v + .11, "934c33")
         block(u - .26 * scale, u + .26 * scale, .4 * scale, .51 * scale, v - .28, v + .14, "b36f4c")
         for k, tint in enumerate(("627738", "436237", "738e49", "50692e", "395633", "7a9340")):
@@ -549,6 +820,14 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             panel(a, b, y - t * drop - .11, y - t * drop - .045, reach * t, frame)
         for u in (a + .14, b - .14):
             polygon([(u, y - .73, .03), (u, y - .63, .03), (u, y - drop - .10, reach - .13), (u, y - drop - .19, reach - .13)], frame)
+
+    def grid_eave(y, v, color):
+        for j in range(9):
+            u = x(.07 + j * .107)
+            shelf(u - .032, u + .032, .06, v, y, color)
+        for j in range(5):
+            shelf(x(.07), x(.93), v * j / 4, v * j / 4 + .058, y + .015, color)
+        panel(x(.07), x(.93), y - .077, y + .025, v + .06, color)
 
     def blade(u, depth, low, high, color, trim, round_panel=False):
         radius = (high - low) / 2
@@ -993,9 +1272,13 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             wall = "9f5940" if old_brick else "c5bca9"
             back = -min(1.79, bay["depth"] * .44)
             opening(wall, 3.29, pier=.21)
-            window(x(.049), x(.94), .18, 2.64, back + .06, 5, "414344", "837962")
-            panel(x(.12), x(.4), .12, 2.29, back + .17, "2d302d")
-            post(x(.37), .92, 1.27, back + .21, steel)
+            if position == 4:
+                shutter(left + .24, x(.72), 2.78, "83817a", "555356", back + .13)
+                window(x(.77), x(.94), .13, 2.44, back + .06, 1, "373832", "827567")
+            else:
+                window(x(.049), x(.94), .18, 2.64, back + .06, 5, "414344", "837962")
+                panel(x(.12), x(.4), .12, 2.29, back + .17, "2d302d")
+                post(x(.37), .92, 1.27, back + .21, steel)
             storeys(3.29, ((.06, .48), (.59, .92)), bars=not old_brick)
             if old_brick:
                 for i in range(1, layers):
@@ -1007,15 +1290,26 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             reach = min(bay["clearance"] - .095, 1.89)
             if position in {1, 2}:
                 shade(left, right, 3.49, 2.76, reach, "818646", edge="c9b887", stripe="c4ad58")
-                block(x(.49), x(.92), .12, .94, back + .24, -.1, "845c3b")
-                goods(x(.51), x(.9), .965, -.13, 2, 5, ("8a7350", "a89168", "86664a", "ad7352"))
+                if position == 1:
+                    block(x(.49), x(.92), .12, .94, back + .24, -.1, "845c3b")
+                    goods(x(.51), x(.9), .965, -.13, 2, 5, ("8a7350", "a89168", "86664a", "ad7352"))
+                else:
+                    goods(x(.64), x(.91), .39, -.29, 4, 4, ("7d684e", "c5a556", "87563c", "c09966"))
+                    for i in range(3):
+                        u = x(.10 + .14 * i)
+                        block(u, u + .73, .12, .62 - .08 * i, -.61, -.06, ("988468", "6d7466", "805d4b")[i])
             else:
                 paint = "517970" if position == 3 else "ada08b"
                 block(left, right, 2.82, 3.58, .03, .23, paint)
                 pitched_eave(left, right, 3.14, reach, .32, "777264", "5c584b")
                 if position in {3, 5}:
                     blade(x(.18), min(1.28, reach + .35), 3.79, min(6.91, height - .13), paint, white)
-                plants(x(.76), -.15, .96)
+                if position == 3:
+                    clothing_rail(x(.53), x(.91), -.39, ("705537", "c9b4a4", "626d83", "ab8d71", "76665d"))
+                elif position == 5:
+                    goods(x(.51), x(.92), .47, -.32, 3, 5, ("9d6041", "958562", "63834e"))
+                else:
+                    plants(x(.76), -.15, .96)
             if position in {1, 4}:
                 condenser(x(.5), 3.84, .056)
         elif context in {"yunlin-arcade", "daming-balconies"}:
@@ -1034,8 +1328,11 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             divisions = 2 if width > 8 else 1
             for i in range(divisions):
                 a, b = x(i / divisions), x((i + 1) / divisions)
-                window(a + .14, b - .14, .16, 2.83, back + .066, 4, "444641", "81786b")
-                panel(a + .37, (a + b) / 2, .14, 2.3, back + .14, "2d302f")
+                if pink and position in {1, 6}:
+                    shutter(a + .31, b - .31, 2.93, "949088", "666563", back + .18, bottom=.14 if position == 6 else .67)
+                else:
+                    window(a + .14, b - .14, .16, 2.83, back + .066, 4, "444641", "81786b")
+                    panel(a + .37, (a + b) / 2, .14, 2.3, back + .14, "2d302f")
                 shelf(a + .33, b - .33, -1.08, -.91, 3.44, "e9dcba")
             for i in range(divisions + 1):
                 u = left + .18 if i == 0 else right - .18 if i == divisions else 0
@@ -1045,10 +1342,31 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     y = .54 + j * .221
                     panel(u - .179, u + .179, y, y + .019, .109, accent)
             block(left, right, 3.14, 3.66, -.39, .133, wall, False)
-            if not arcade and position in {2, 4, 5}:
+            if key.startswith("07a3f05f"):
+                shade(left, right, 3.48, 2.91, 1.41, "4d9174", edge="a8bd9c")
+                if number == 1:
+                    goods(x(.58), x(.93), .35, -.48, 4, 6, ("8b5645", "a17747", "ad9865", "b9a66a"))
+                    block(x(.12), x(.29), .11, .79, -.79, -.15, "a56a42")
+                else:
+                    for k in range(4):
+                        plants(x(.17 + .17 * k), -.46, (.85, 1.32, .73, 1.12)[k])
+                    goods(x(.65), x(.91), .39, -1.22, 3, 5, ("627542", "506939", "a95f4f"))
+            elif pink and position == 6:
+                block(left, right, 2.93, 3.68, .04, .24, "7eabbc")
+                panel(left, right, 3.48, 3.63, .27, "e1dcd0")
+            elif pink and position == 4:
+                folding_grille(x(.08), x(.31), .12, 2.84, back + .24)
+                blade(x(.83), 1.42, 3.83, 7.94, "254637", "dddabc")
+                goods(x(.47), x(.9), .38, -.68, 4, 5, ("98724d", "9b964a", "ae8e65"))
+            elif not arcade and position == 2:
                 block(x(.57), x(.91), .15, .96, back + .21, -.44, "765540")
                 goods(x(.58), x(.89), 1.02, -.48, 2, 4, ("916949", "847757", "ae8562"))
                 panel(left, right, 2.77, 3.22, .048, accent)
+                if pink:
+                    blade(x(.15), 1.29, 3.86, 7.46, "34413a", "bc9b6e")
+            elif pink and position == 3:
+                window(x(.52), x(.92), .75, 2.26, -.72, 3, "605344", "928763")
+                block(x(.51), x(.93), .12, .95, back + .27, -.51, "887d6f")
             step = (height - ceiling) / (layers - 1)
             for i in range(layers - 1):
                 y = ceiling + i * step
@@ -1064,7 +1382,7 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     panel(left, right, y + 1.14, y + 1.19, face + .043, "65605a")
                     for j in range(12):
                         post(x((j + .5) / 12), y + .83, y + 1.16, face + .037, steel, .044)
-            if not arcade and position in {1, 3, 6}:
+            if not arcade and position in {1, 3}:
                 plants(x(.21), -.45, 1.17)
         elif context == "dahe-balconies" and not bay["secondary"] and key.startswith(("5579417c", "cefdd37d")):
             wall = "ccb693"
@@ -1183,13 +1501,43 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     window(x(.17), x(.56), height - 1.55, height - .79, .085, 4, "46564f", steel)
                 block(left, right, height - .17, height, .036, .225, trim, False)
                 pitched_eave(left, right, lintel + .35, min(1.38, bay["clearance"] - .099), .271, wall, trim)
-            else:
-                back = -min(1.65, bay["depth"] * .43)
+            elif key.endswith(("-right-4", "-right-5")):
+                garage = key.endswith("-right-4")
+                back = -2.97 if garage else -1.24
                 opening("c5baac", 3.23, pier=.25)
-                window(x(.08), x(.92), .12, 2.67, back + .068, 4, "3d4040", steel)
-                storeys(3.23, ((.07, .45), (.56, .92)), bars=True, balcony=key.endswith("-right-4"))
-                panel(left, right, 2.96, 3.21, .071, "9e584d")
-                plants(x(.84), -.43, 1.17)
+                storeys(3.23, ((.07, .45), (.56, .92)), bars=True, balcony=garage)
+                shade(left, right, 3.48, 2.91, 1.31, "4e876a", edge="acbd9a")
+                if garage:
+                    window(x(.57), x(.88), .16, 2.54, back + .096, 3, "453d36", "947965")
+                    folding_grille(left + .28, x(.21), .1, 2.61, -.63)
+                    plants(x(.89), -.48, 1.13)
+                else:
+                    shutter(left + .27, x(.69), 2.73, "704b3c", "52382f", -.36)
+                    window(x(.72), x(.93), .11, 2.61, back + .07, 2, "403d37", "927655", True)
+                    post(x(.65), 2.18, 3.09, .89, dark, .031)
+                    disc(x(.65), 2.44, .93, .23, "b73625")
+            else:
+                garage = key.startswith("97cf367b")
+                back = -3.36 if garage else -1.61
+                opening("dfdbcf", 3.23, pier=.37, arcade=True)
+                storeys(3.23, ((.07, .45), (.56, .92)), bars=True, balcony=True)
+                for y in (3.68, 6.87):
+                    panel(x(.09), x(.91), y, y + .16, .51, "a05842")
+                    for j in range(23):
+                        u = x(.11 + j * .035)
+                        polygon([(u - .061, y + .08, .53), (u, y + .15, .53),
+                                 (u + .061, y + .08, .53), (u, y + .01, .53)], "603d36")
+                if garage:
+                    window(x(.28), x(.84), .11, 2.58, back + .12, 4, "403a35", "8f7560")
+                    block(left + .04, left + .32, 1.36, 1.77, .05, .17, "92958b")
+                    disc(left + .17, 1.61, .19, .082, "424746")
+                    for u in (.71, .82, .93):
+                        plants(x(u), -.51, .62 + .61 * u)
+                else:
+                    shutter(x(.09), x(.68), 2.87, "a77a44", "7d532e", -.81)
+                    window(x(.72), x(.92), .09, 2.57, back + .06, 2, "3f4237", steel)
+                    pitched_eave(x(.69), right, 3.23, .94, .26, "799678", "56675c")
+                    condenser(x(.79), 3.88, .54)
         elif context == "dazhi-trellis":
             wall = "e4e1d5"
             back = -min(1.46, bay["depth"] * .41)
@@ -1252,17 +1600,64 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
     if "front_detail" in bay:
         row = bay["front_detail"]
         wall, accent = row["wall"], row["accent"]
+        shuita_house = tags["id"].startswith("d3d52314") and bay["index"] == 0
+        linan_corner = tags["id"] == "177-301-(-484.464+464.117j)"
+        dinglin_cottages = tags["id"] == "225-265-(-437.556+609.912j)"
+        dinglin_west = tags["id"] == "3f1cc519-e270-4fcf-80e4-f0f79e883eca"
         doors = row["ground"].split("+")
         upper, cover = row["upper"], row["cover"]
+        fixtures = row["detail"].split("+")
+        layout = Random(f"{tags['id']}/{bay['index']}")
         count = len(doors)
         ceiling = min(height - .29, 3.28 if layers > 1 else 2.72)
         if tags["id"] in {"dazhi-factory-hall", "zhaode-showroom"}:
             ceiling = height-.77
-        deep = any(d in {"porch", "hall", "market", "garage", "workshop"} for d in doors)
-        back = -min(bay["depth"] * .45, 1.97 if deep else .74)
-        pier = min(.24, width / count * .09)
-        opening(wall, ceiling, [x(i / count) for i in range(1, count)], pier)
-        bay["metal_roof"] = upper in {"gable", "metal"}
+        if tags["id"] == "dazhi-tea-bay":
+            ceiling = 3.5
+        deep = any(d in {"porch", "hall", "market", "garage", "workshop", "loading", "repair", "deli", "bins", "stall", "half", "wood", "carshade"} for d in doors)
+        recess = layout.uniform(1.65, 2.63) if deep else layout.uniform(.51, 1.16)
+        back = -min(bay["depth"] * .45, recess)
+        arcade = back < -1.25 and "column" not in fixtures and upper not in {"metal", "gable"}
+        pier = min(layout.uniform(.19, .39) if arcade else layout.uniform(.14, .28), width / count * .09)
+        if dinglin_cottages:
+            cuts = [left, 0, right]
+        elif "section_limits" in bay and len(bay["section_limits"]) == count - 1:
+            cuts = [left, *bay["section_limits"], right]
+        elif doors == ["ivory", "stair", "ivory"]:
+            cuts = [left, -.55, .55, right]
+        elif doors == ["teal", "steel"]:
+            cuts = [left, x(.76), right]
+        elif tags["id"] == "zhaode-pink-recess":
+            cuts = [left, x(.74), right]
+        else:
+            cuts = [left]
+            for i in range(1, count):
+                cuts.append(x(i / count) + layout.uniform(-.16, .16) * (width / count - 1.6))
+            cuts.append(right)
+        opening(wall, ceiling, cuts[1:-1], pier, arcade=arcade)
+        if arcade:
+            block(left, right, ceiling - .22, ceiling, -.5, .071, wall, False)
+            shelf(left, right, -.51, .068, ceiling - .225, "70675e")
+        threshold = layout.choice(("867669", "9b8372", "827d72", "958b83", "85695c"))
+        if deep and back < -.8:
+            joint = "686058"
+            if tags["id"].startswith("43b1f46b"):
+                threshold, joint = "457e68", "487362"
+            if tags["id"].startswith("234-132-"):
+                threshold, joint = "8fab97", "88a68d"
+            if tags["id"] == "zhaode-pink-recess":
+                threshold, joint = "914e3e", "e0d5ba"
+            shelf(left + pier, right - pier, back, .032, .081, threshold)
+            spacing = layout.choice((.41, .52, .64))
+            for j in range(1, round((width - 2 * pier) / spacing)):
+                u = left + pier + j * spacing
+                shelf(u, u + .025, back, .034, .087, joint)
+            for j in range(1, round(-back / spacing)):
+                shelf(left + pier, right - pier, -j * spacing, .025 - j * spacing, .089, joint)
+        tiled_gable = upper == "pediment" or upper == "gable" and "ironwork" in fixtures
+        bay["metal_roof"] = upper in {"gable", "metal"} and not tiled_gable
+        if tiled_gable:
+            bay["roof_color"] = "a5513d" if upper == "pediment" else accent
         if bay["metal_roof"]:
             bay["roof_color"] = accent if cover != "awning" else "7b7c71"
         if tags["id"].startswith("guokeng-sheds-") and tags["id"] != "guokeng-sheds-back":
@@ -1270,6 +1665,59 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         if tags["id"] == "zhongshan-metal":
             for i in range(26):
                 post(x((i+.5)/26), ceiling, height, .05, "a19f92", .032)
+        if tags["id"] == "zhongshan-stair-flat":
+            end = -bay["depth"]
+            flank = right + .17
+            polygon([(flank, 0, 0), (flank, height, 0), (flank, height, end), (flank, 0, end)], wall)
+            panel(right - .05, flank, 0, height, .032, wall)
+            panel(right - .05, flank, 0, height, end - .015, wall)
+            polygon([(flank, height, 0), (flank, height + 1.28, end * .48),
+                     (flank, height + 1.28, end * .74), (flank, height, end * .74)], wall)
+            block(right - 3.4, flank - .04, height, height + 1.28, end * .74, end * .48, wall)
+            for level in range(5):
+                y = 3.47 + level * 1.47
+                z = end * (.41 if level % 2 else .54)
+                size = .48 if level % 2 else .31
+                for u, radius, half, color in ((.02, .4, size, "54453e"), (.04, .32, size - .09, "536163"), (.06, .03, size, "594a42")):
+                    polygon([(flank + u, y - half, z - radius), (flank + u, y + half, z - radius),
+                             (flank + u, y + half, z + radius), (flank + u, y - half, z + radius)], color)
+        if tags["id"] == "zhongzheng-brick-yard":
+            edge = bay["clearance"] - .82
+            shelf(left, right, 0, edge, .052, "938d82")
+            for u in (left + .13, *cuts[1:-1], right - .13):
+                block(u - .096, u + .096, .04, height, -.18, .147, "9c4834")
+            for a, b in ((left, x(.39)), (x(.67), right)):
+                block(a, b, .06, .83, edge - .18, edge - .012, "a25a42")
+                block(a, b, .83, .91, edge - .21, edge + .03, "784734")
+                panel(a, b, .06, .83, edge, "a25a42", solid=True)
+                for i in range(1, 6):
+                    y = i * .13
+                    panel(a, b, y, y + .017, edge + .02, "d19a7e")
+            block(x(.022), x(.188), .07, 1.61, edge - 3.3, edge - 1.21, "373839")
+            for u in (.046, .163):
+                post(x(u), .07, 1.61, edge - 1.19, "77736b")
+        if tags["id"].startswith("dazhong20-"):
+            for u in (left + .086, right - .086):
+                post(u, height - .16, height + .86, .1, "777675", .107)
+            pitched_eave(left, right, height + .87, .73, .14, "867d73", "686565")
+        if upper == "glazed":
+            for u in (left, right - .31):
+                block(u, u + .31, .08, ceiling, -.25, .14, "cbbca0")
+                for j in range(10):
+                    y = .17 + .29 * j
+                    panel(u, u + .31, y, y + .02, .161, "a49076")
+            pitched_eave(left, right, height, .61, .17, "565553", "424344")
+        if tags["id"].startswith(("jishan1148-brick-", "773cdc30-")):
+            for u in (left, right - pier):
+                for j in range(14):
+                    y = .26 + j * .20
+                    panel(u, u + pier, y, y + .016, .133, "c19675")
+        if tags["id"].startswith("237-43-"):
+            for u in (left + .17, right - .17):
+                block(u - .17, u + .17, .06, ceiling, -.33, .094, "975c4a", False)
+                for j in range(15):
+                    y = .12 + .205 * j
+                    panel(u - .17, u + .17, y, y + .014, .115, "cea994")
         if tags["id"].startswith(("c50b9dbb", "cd0e8917", "qianshan-junction-")):
             bay["roof_color"] = "a04236"
         if tags["id"] == "dali-peach":
@@ -1278,96 +1726,403 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         if tags["id"].startswith("78c70880"):
             for u in (left + .118, 0, right - .118):
                 block(u-.12, u+.12, .07, ceiling, -.16, .068, accent)
-        if tags["id"].startswith("datong-frame"):
-            panel(left, right, 3.44, 3.73, .049, "d5c9ac")
-            reach = min(1.88, bay["clearance"]-.09)
-            shelf(left, right, 0, reach, 3.12, accent, tilt=-.35)
-            for u in (left+.16, right-.16):
-                post(u, .04, 2.79, reach-.04, accent, .11)
+        if upper == "terrace":
+            outer = bay["clearance"] - .24
+            shelf(left, right, 0, outer, 3.12, charcoal)
+            panel(left, right, 3.01, 3.14, outer, charcoal)
+            for u in (left + .1, right - .1):
+                block(u - .05, u + .05, .04, 3.12, outer - .15, outer - .04, charcoal)
+            if tags["id"] == "datong-frame-4":
+                shelf(right, right + 3.5, -bay["depth"] - .7, outer, .046, "c09777")
+            if tags["id"] in {"datong-frame-2", "datong-white"}:
+                timber = tags["id"] == "datong-frame-2"
+                paint = "815f45" if timber else charcoal
+                for k in range(22):
+                    post(x(.05 + k * .027), .11, 1.18, outer - .23, paint, width * .02)
+                for y in (.21, 1.06):
+                    panel(x(.036), x(.63), y, y + .079, outer - .19, paint)
+                if timber:
+                    for u in (.09, .19, .41, .49):
+                        plants(x(u), outer - .44, 1.74)
+        if tags["id"] in {"jianguo-cycle-wall", "datong-frame-2"}:
+            z = min(1.36, bay["clearance"] - .39)
+            for center, paint in ((x(.33), "444346"), (x(.55), "454f5b")):
+                for u in (center - .52, center + .52):
+                    for j in range(12):
+                        a, b = j * math.pi / 6, (j + 1) * math.pi / 6
+                        polygon([(u + r * math.cos(t), .398 + r * math.sin(t), z)
+                                 for t, r in ((a, .334), (b, .334), (b, .29), (a, .29))], "242527")
+                for start, low, end, high in ((-.52, .4, -.16, .82), (-.52, .4, -.07, .34),
+                                              (-.21, .94, -.07, .34), (-.07, .34, .34, .82),
+                                              (-.16, .78, .36, .78), (.52, .39, .28, 1.05)):
+                    polygon([(center + start, low, z), (center + end, high, z),
+                             (center + end + .035, high + .04, z), (center + start + .035, low + .04, z)], paint)
+                panel(center - .36, center - .086, .92, .99, z, dark)
+                panel(center + .16, center + .39, 1.02, 1.07, z, charcoal)
+                z += .28
         for i, door in enumerate(doors):
-            a = x(i / count) + pier
-            b = x((i + 1) / count) - pier
+            a = cuts[i] + (pier if i == 0 else pier / 2)
+            b = cuts[i + 1] - (pier if i == count - 1 else pier / 2)
             middle = (a + b) / 2
             span = b - a
-            cap = ceiling - .21
-            if door in {"roller", "garage", "steel", "ivory"}:
-                color = {"roller": accent, "garage": "b2ab98", "steel": "737e7b", "ivory": "e7e1cf"}[door]
+            cap = ceiling - layout.uniform(.21, .39)
+            frame = layout.choice(("b9b3a5", "93816a", "67615b", "847f75", "b29d77"))
+            glass = layout.choice(("3e4142", "374445", "423c37", "454a43", "42403d"))
+            if tags["id"] in {"datong-frame-3", "datong-frame-4"}:
+                frame = white if tags["id"] == "datong-frame-3" else "2d2b28"
+            if tags["id"] == "qianshan122-teal" and door == "wall":
+                frame = "d7ac55"
+            if tags["id"] == "qianshan122-stock":
+                frame = "536e91"
+            if "grate" in fixtures or tags["id"] == "jishan1148-brick-4":
+                glass = "386254"
+            if door in {"roller", "garage", "steel", "ivory", "blue", "teal", "half", "lattice"}:
+                color = {"roller": accent, "garage": "e2d7bd", "steel": "94948b", "ivory": "e7e1cf",
+                         "blue": "315879", "teal": "3e7b7a", "half": "b8af9e", "lattice": "a5a295"}[door]
                 if tags["id"].startswith("xiaheng-shops-low-"):
                     color = "33778a"
                 if tags["id"] == "zushi-counter":
                     color = "75889b"
-                shutter(a, b, cap, color, "59574e", max(back + .106, -.73), lower="5c564c" if door == "garage" else None)
-            elif door in {"porch", "glass", "shop", "market", "workshop", "hall"}:
+                z = max(back + .106, layout.uniform(-.86, -.16))
+                base = .11
+                lower = "564d42" if door == "garage" else None
+                if upper == "scallop":
+                    color, lower, z = "bbbdb1", "343538", -.73
+                if tags["id"] == "huanhe-pair-veranda":
+                    cap = ceiling - .13
+                if tags["id"].startswith("6964772c") and door == "half":
+                    color = "3a6084"
+                if door == "half":
+                    base = layout.uniform(.63, 1.66)
+                    window(a, b, .12, cap, back + .04, 3, glass, frame)
+                    if dinglin_west:
+                        color = "48877f"
+                    if dinglin_cottages:
+                        color, base = "617774", 1.89
+                        folding_grille(a + .04, middle, .15, base, back + .19)
+                if door == "lattice":
+                    folding_grille(a, b, 1.14, cap, z)
+                    cap = 1.16
+                shutter(a, b, cap, color, "213d50" if door == "blue" else "65605a", z, base, lower)
+                if door == "roller" and "couplets" in fixtures and tags["id"].startswith("4af7a9fc-"):
+                    for u in (a, b):
+                        post(u, .43, cap - .14, .138, "ac3529", .12)
+                    panel(middle - .56, middle + .56, cap, cap + .16, .14, "c23d2d")
+                if "perforations" in fixtures:
+                    n = max(5, round(span / .284))
+                    for j in range(3):
+                        for k in range(n):
+                            u = a + span * (k + .13 + .24 * (j % 2)) / n
+                            y = cap - .21 - j * .121
+                            panel(u, u + span * .53 / n, y, y + .068, z + .077, "504e4c")
+                if span > 2.3 and door != "half":
+                    u = middle if door == "garage" else a + span * layout.choice((.18, .38, .83))
+                    panel(u - .093, u + .093, .78, .87, z + .066, "494643")
+                    panel(u - .081, u + .081, .829, .85, z + .077, "c5c4b7")
+            elif door == "carshade":
+                canopies = max(1, round(span / 3.01))
+                v = min(2.22, bay["clearance"] - .15)
+                metal = tags["id"].startswith("2fadce97-")
+                panel(a, b, .12, cap, back + .033, "28262a", False)
+                for j in range(canopies):
+                    start = a + span * j / canopies
+                    w = span / canopies
+                    arched_canopy(start, w, back, v, cap - .35, .29, accent if metal else None, steel if metal else "25252b")
+                    if metal:
+                        panel(start, start + w, cap - .54, cap - .49, v, steel)
+                        for k in range(4):
+                            u = start + k * w / 4
+                            y0, y1 = (cap - .53, cap - .13) if k % 2 == 0 else (cap - .13, cap - .53)
+                            polygon([(u, y0, v), (u + w / 4, y1, v), (u + w / 4, y1 + .061, v), (u, y0 + .061, v)], steel)
+                    for u in (start + .054, start + w - .054):
+                        block(u - .026, u + .026, .08, cap - .35, v - .13, v - .063, steel)
+                        polygon([(u, .07, back), (u, .12, back), (u, cap - .35, v), (u, cap - .41, v)], steel)
+            elif door == "stair":
+                window(a, b, .1, cap, back + .05, 2, glass, frame)
+                for k in range(8):
+                    u = a + span * (k + .5) / 8
+                    post(u, .11, 2.06 - .045 * k, -.17, "694d42", span * .108)
+            elif door == "wood":
+                z = back + .14
+                wide = min(span * .43, 1.02)
+                window(a, b, .12, cap, back + .04, max(2, round(span / .81)), "343738", "775d46")
+                for side in (-1, 1):
+                    u = middle + side * wide / 2
+                    panel(u - wide * .49, u + wide * .49, .12, cap - .29, z, "654432")
+                    panel(u - wide * .39, u + wide * .39, .76, cap - .43, z + .02, "393535")
+                    panel(u - wide * .39, u + wide * .39, .27, .66, z + .02, "533420")
+                    post(u, .76, cap - .43, z + .04, "725740", .04)
+                    post(middle + side * .061, .97, 1.21, z + .06, "c3aa68", .036)
+                if shuita_house:
+                    tile = middle + wide * .46
+                    polygon([(tile+u, 1.53+h, z+.081) for u,h in ((0, .32), (.3, 0), (0, -.32), (-.3, 0))], "a63028")
+                    for l, r, low, high in ((-.13,-.1,.108,.15), (-.16,-.062,.061,.079),
+                                             (-.131,-.113,-.127,.065), (-.033,.131,.112,.128),
+                                             (-.011,.113,.042,.088), (-.034,.139,-.121,.002)):
+                        panel(tile+l, tile+r, 1.53+low, 1.53+high, z+.086, "d7ac62")
+                    for u in (-.024,.064):
+                        for y in (1.428,1.492):
+                            panel(tile+u, tile+u+.061, y, y+.032, z+.092, "a63028")
+                if "couplets" in fixtures:
+                    for u in (middle - wide, middle + wide):
+                        post(u, .27, cap - .46, z + .07, "b23524", .105)
+                    panel(middle - wide, middle + wide, cap - .29, cap - .14, z + .07, "b23524")
+            elif door in {"repair", "loading"}:
+                panel(a, b, .09, cap, back + .044, "302f2d", False)
+                window(a + span * .08, a + span * .64, .94, cap - .33, back + .082, 3, glass, frame)
+                panel(a, b, cap, ceiling, -.14, "575454")
+                shelf(a + .2, b - .2, back * .46, back * .46 + .14, ceiling - .05, "f3e7c8")
+                if door == "repair":
+                    block(a + .1, middle, .09, .84, back + .16, back + .61, "6c6859")
+                    goods(a + .14, middle - .04, .85, back + .57, 2, 4, ("b15a43", "d7cba1", "676f72", "9c8039"))
+                    for level in range(4):
+                        block(b - .76, b - .11, .1 + .175 * level, .25 + .175 * level, -.83, -.19, "313239")
+                else:
+                    post(b - .08, .09, ceiling, .05, frame, .095)
+                    for j in range(layout.randint(2, 4)):
+                        panel(a, b, cap - .125 * j, cap - .125 * j + .05, -.113, frame)
+            elif door in {"porch", "glass", "shop", "market", "workshop", "hall", "deli", "bins", "stall"}:
                 z = back + .08
-                window(a + .06, b - .06, .12, cap, z, max(2, round(span / 1.28)), "414140", "919488" if door != "hall" else "524b40")
-                panel(a, b, .89, .94, z + .08, "a99d79")
-                if door in {"porch", "glass", "shop"}:
-                    size = min(.76, span * .26)
-                    panel(middle - size, middle + size, .13, 2.19, z + .11, "303735")
-                    for q in (middle - size, middle, middle + size):
-                        post(q, .14, 2.21, z + .13, "ada99d", .044)
-                    panel(middle - size, middle + size, 2.14, 2.20, z + .14, "b7b1a4")
-                    post(middle + .085, 1, 1.37, z + .16, "d7c6a8", .044)
-                if door in {"market", "shop", "workshop"}:
-                    edge = a + .57 * span
-                    block(a + .08, edge, .12, .95, back + .17, -.09, "886649" if door != "workshop" else "6c726d")
-                    panel(a + .12, edge - .06, .28, .83, -.067, "544438" if door == "shop" else accent)
-                    for k in range(4):
-                        u = a + .13 + span * .119 * k
-                        panel(u, u + span * .093, .97, 1.14 + .083 * (k % 3), -.121, ("af6444", "dec584", "748775", "966b4b")[k])
+                panes = max(2, round(span / layout.uniform(.82, 1.32)))
+                window(a + .06, b - .06, .12, cap, z, panes, glass, frame)
+                rail = layout.uniform(.69, .98)
+                panel(a, b, rail, rail + .054, z + .08, frame)
+                if door in {"porch", "glass", "shop", "hall"}:
+                    size = min(layout.uniform(.59, .95), span * .26)
+                    offset = .5 if "grate" in fixtures else .92 if door == "shop" else layout.choice((.16, .47, .81))
+                    if upper == "terrace":
+                        offset = .93
+                    pivot = a + size + (span - 2 * size) * offset
+                    head = min(cap - .22, layout.uniform(2.11, 2.43))
+                    panel(pivot - size, pivot + size, .13, head, z + .11, "2b2d2d")
+                    for q in (pivot - size, pivot, pivot + size):
+                        post(q, .14, head, z + .13, frame, .058)
+                    panel(pivot - size, pivot + size, head - .06, head, z + .14, frame)
+                    for q in (pivot - .078, pivot + .078):
+                        post(q, .93, 1.28, z + .16, "d7c6a8", .037)
+                    if "grate" in fixtures:
+                        folding_grille(pivot - size, pivot + size, .13, head, z + .23)
+                    if door in {"porch", "hall"} and "couplets" in fixtures:
+                        panel(pivot - size - .08, pivot + size + .08, head + .04, head + .19, z + .17, "a8352c")
+                        for q in (pivot - size - .06, pivot + size + .06):
+                            post(q, .23, head, z + .17, "b64531", .108)
+                    if door == "porch":
+                        panel(pivot - size, pivot + size, .15, .54, z + .142, frame)
+                        for side in (-1, 1):
+                            post(pivot + side * (size - .08), .53, head - .08, z + .154, steel, .024)
+                    if door == "glass":
+                        for j in range(panes):
+                            u = a + span * (j + .11) / panes
+                            w = span * .64 / panes
+                            polygon([(u, 1.4, z + .18), (u, 1.69, z + .18),
+                                     (u + w, 2.01, z + .18), (u + w, 1.72, z + .18)], "505c5d")
+                if door in {"market", "shop", "workshop", "stall", "deli"}:
+                    edge = a + layout.uniform(.43, .64) * span
+                    metal = door in {"workshop", "deli"}
+                    block(a + .08, edge, .12, .95, back + .17, -.09, "92938d" if metal else "886649")
+                    panel(a + .12, edge - .06, .28, .83, -.067, "4e5552" if metal else "755039")
+                    shelf(a + .046, edge + .035, -.57, -.033, .977, "c1b8a7")
+                    if door == "deli":
+                        if tags["id"].startswith("122-315-"):
+                            for u, v in ((a, middle), (b, middle)):
+                                polygon([(u, 2.62, .28), (v, 2.44, .33), (v, 2.08, .35), (u, 2.22, .31)], "c77783")
+                        for u in (a + .11, edge - .03):
+                            post(u, .98, 1.78, -.112, steel)
+                        block(a + .07, edge + .01, 1.69, 1.79, -.67, -.083, "b3afa2")
+                        for j in range(2):
+                            panel(a + .11, edge - .03, 1 + .28 * j, 1.25 + .28 * j, -.46, "473d32")
+                            panel(a + .11, edge - .03, 1 + .28 * j, 1.05 + .28 * j, -.09, steel)
+                            for k in range(4):
+                                u = a + .12 + (edge - a - .16) * k / 4
+                                panel(u, u + (edge - a - .16) * .22, 1.05 + .28 * j, 1.17 + .3 * j,
+                                      -.22, ("b3834b", "deb96e", "978054", "ab5536")[(j + k) % 4])
+                    else:
+                        goods(a + .13, edge - .07, 1, -.14, 2 if door == "stall" else 1,
+                              layout.randint(3, 6), ("af6444", "dec584", "748775", "966b4b"))
+                if door == "bins":
+                    trays = max(2, round(span * .61))
+                    for j in range(3):
+                        v = .06 - .31 * j
+                        y = .52 + .18 * j
+                        block(a + .06, middle, .11, y, v - .32, v, "90674a")
+                        for k in range(trays):
+                            u = a + .09 + (span / 2 - .12) * k / trays
+                            w = (span / 2 - .12) / trays
+                            panel(u, u + w - .025, y, y + .16, v + .02, "d1c4a6")
+                            shelf(u, u + w - .025, v - .32, v + .02, y + .27,
+                                  ("985239", "dca645", "885c4b", "908546")[(k + 2 * j) % 4], tilt=-.109)
+                    if "stock" not in fixtures:
+                        goods(a + span * .69, b - .08, .34, -.19, 4, 3, ("bb9567", "76583a", "d7bd8b"))
                 if door in {"hall", "porch", "workshop"}:
-                    shelf(a, b, back + .05, .05, .085, "aaa194")
-                    shelf(a + .21, b - .21, -.60, -.48, ceiling - .04, "ece5c6")
-                    panel(a, b, ceiling - .179, ceiling, -.09, "79756a")
+                    v = back * .51
+                    shelf(a + .21, b - .21, v, v + .12, ceiling - .04, "ece5c6")
+                    panel(a, b, ceiling - .179, ceiling, -.09, frame)
+            elif shuita_house and door == "home":
+                panel(a, b, .07, ceiling, back+.06, wall)
+                panel(a, b, .07, .89, back+.094, "975d46")
+                for k in range(6):
+                    panel(a, b, .12+k*.131, .133+k*.131, back+.105, "d0b495")
+                window(a+.12, b-.12, .89, 2.58, back+.11, 4, "899694", "e3e0d5")
+                panel(a+.1, b-.1, .81, .91, back+.19, "e0dfd6")
             elif door in {"grille", "home", "gate"}:
                 panel(a, b, .08, ceiling, back + .04, wall)
-                pivot = a + span * .38
-                window(a + .06, pivot, .11, cap, back + .09, 2, "47433b", steel, door == "grille")
-                window(pivot + .14, b - .078, .84, cap - .12, back + .09, 3, "534e47", steel, True)
+                size = min(1.95, span * layout.uniform(.29, .49))
+                if "couplets" in fixtures or layout.choice((True, False)):
+                    entry, sill = (a + .06, a + size), (a + size + .14, b - .078)
+                else:
+                    entry, sill = (b - size, b - .06), (a + .078, b - size - .14)
+                courtyard = tags["id"].startswith("bcd457a5") and door == "home"
+                if courtyard:
+                    frame, glass = "b59a67", "678e80"
+                    cap = 2.28
+                window(*entry, .11, cap, back + .09, 2, glass, frame, door == "grille")
+                if courtyard:
+                    panel(*entry, .45, .88, back + .18, "88b0a0")
+                    for y in (.82, 1.91, 2.21):
+                        panel(*entry, y, y+.052, back + .21, frame)
+                    for u in entry:
+                        post(u, .12, cap, back + .2, frame, .084)
+                panel(*entry, .11, .44, back + .16, frame)
+                window(*sill, layout.uniform(.78, 1.19), cap - .12, back + .09, 3, "534e47", frame, True)
+                if "couplets" in fixtures:
+                    panel(entry[0] - .07, entry[1] + .07, cap, cap + .14, back + .23, "a8352c")
+                    for p in entry:
+                        panel(p - .054, p + .054, .24, cap - .04, back + .236, "b64531")
                 if door == "gate":
-                    block(a, b, .06, .5, back, .03, "665f55")
-                    for k in range(14):
-                        post(a + span * (k + .5) / 14, .48, 1.6, .06, "675847", .053)
-                    panel(a, b, 1.51, 1.61, .07, "554e46")
-            elif door in {"siding", "brick", "wall"}:
+                    block(*sill, .06, .5, back, .03, "665f55")
+                    n = max(4, round((sill[1] - sill[0]) / .162))
+                    for k in range(n):
+                        post(sill[0] + (sill[1] - sill[0]) * (k + .5) / n, .48, 1.6, .06, "675847", .053)
+                    panel(*sill, 1.51, 1.61, .07, "554e46")
+            elif door in {"siding", "brick", "wall", "timber"}:
                 panel(a, b, .06, ceiling, .03, wall)
                 panel(a, b, .07, .44, .056, "7a7268")
                 if door == "siding":
-                    for k in range(19):
-                        post(a + span * (k + .5) / 19, .07, ceiling, .06, "817f74", .025)
-                elif door == "brick":
-                    for k in range(16):
-                        y = .14 + k * (ceiling - .21) / 16
-                        panel(a, b, y, y + .019, .063, "734936")
+                    seam = layout.uniform(.19, .34)
+                    sill = layout.choice((.17, .45, .87))
+                    panel(a, b, .08, sill, .067, frame)
+                    for k in range(round(span / seam)):
+                        post(a + seam * (k + .5), sill, ceiling, .06, "817f74", .025)
+                    panel(a, b, sill, sill + .07, .094, "695e52")
+                    if span > 4.4 and upper != "blank":
+                        u = a + span * layout.choice((.23, .54, .76))
+                        window(u - .74, u + .74, cap - .69, cap - .12, .103, 3, glass, frame)
+                elif door in {"brick", "timber"}:
+                    rows = layout.randint(14, 20)
+                    for k in range(rows):
+                        y = .14 + k * (ceiling - .21) / rows
+                        panel(a, b, y, y + .019, .063, "734936" if door == "brick" else "473e32")
+                    if door == "timber":
+                        window(middle - .61, middle + .61, 1.11, 2.25, .083, 2, "393333", frame, True)
                 else:
-                    window(middle - span * .165, middle + span * .165, 1.29, 2.27, .065, 2, "635e54", steel, True)
+                    size = min(span * .21, layout.uniform(.52, .95))
+                    u = a + span * layout.choice((.33, .5, .67))
+                    window(u - size, u + size, layout.uniform(.97, 1.42), 2.27, .065, 2, "635e54", frame, True)
+                    block(u - size - .06, u + size + .06, 2.29, 2.36, .038, .31, frame)
             else:
                 raise ValueError(door)
-        if upper in {"gable", "metal"}:
-            for k in range(22):
-                post(x((k + .5) / 22), ceiling + .08, height, .046, "776f63", .028)
-            if upper == "gable":
-                rise = min(1.18, width * .157)
-                polygon([(left, height, .08), (0, height + rise, .08), (right, height, .08)], wall)
+        if upper in {"gable", "metal", "pediment"}:
+            if tiled_gable:
+                for u in (left + .14, right - .14):
+                    block(u - .14, u + .14, ceiling, height, .01, .19, wall)
+                block(left, right, height - .14, height, .02, .21, "bfb8a8")
+            else:
+                ribs = max(9, round(width / .28))
+                for k in range(ribs):
+                    post(x((k + .5) / ribs), ceiling + .08, height, .046,
+                         "434647" if tags["id"] == "dazhi-tea-bay" else "776f63", .028)
+            if upper == "pediment" and tags["id"].endswith("-side-4") and tags["id"].startswith("a635ffdc-"):
+                p, q = (height, height + 2.7) if bay["index"] == 0 else (height + 2.7, height)
+                polygon([(left, height, .97), (left if p > q else right, height + 2.7, .97), (right, height, .97)], white)
+                polygon([(left, p, 1), (left, p + .14, 1), (right, q + .14, 1), (right, q, 1)], "97442e")
+                polygon([(left, p + .14, 1), (left, p + .14, -1.68), (right, q + .14, -1.68), (right, q + .14, 1)], "a5513d")
+                shelf(left, right, .04, .97, height, "af9d87")
+            elif upper != "metal":
+                pediment = upper == "pediment"
+                rise = min(1.81, width * .29) if pediment else min(1.18, width * .157)
+                edge = .97 if pediment else .08
+                roof = bay["roof_color"] if tiled_gable else accent
+                polygon([(left, height, edge), (0, height + rise, edge), (right, height, edge)], white if pediment else wall)
+                if pediment:
+                    panel(x(.38), x(.62), height + .18 * rise, height + .5 * rise, edge + .023, "3c3b3c")
+                    for j in range(6):
+                        post(x(.38 + j * .048), height + .18 * rise, height + .5 * rise, edge + .045, "585652", .047)
+                    block(left, right, height - .12, height, .04, edge + .06, white)
+                    shelf(left, right, .04, edge + .06, height - .124, "998e7d")
+                elif tiled_gable:
+                    panel(-.12, .12, height, height + rise - .11, .13, "c6bfaf")
                 for a, b, p, q in ((left - .08, 0, height, height + rise), (0, right + .08, height + rise, height)):
-                    polygon([(a, p - .08, .11), (a, p + .04, .11), (b, q + .04, .11), (b, q - .08, .11)], accent)
-                    polygon([(a, p + .04, .11), (a, p + .04, -1.68), (b, q + .04, -1.68), (b, q + .04, .11)], accent)
+                    z = edge + .035
+                    polygon([(a, p - .08, z), (a, p + .04, z), (b, q + .04, z), (b, q - .08, z)], roof)
+                    polygon([(a, p + .04, z), (a, p + .04, -1.68), (b, q + .04, -1.68), (b, q + .04, z)], roof)
+        if tags["id"].startswith("a635ffdc-") and tags["id"].endswith(("-side-2", "-side-4")) and upper in {"pediment", "balcony"}:
+            dormer = upper == "balcony"
+            y, z, r = (height + .71, -.68, 1.03) if dormer else (height - 1.14, .93, 1.09)
+            for j in range(12):
+                a, b = j * math.pi / 12, (j + 1) * math.pi / 12
+                u, low = r * math.cos(a), y + r * math.sin(a)
+                v, high = r * math.cos(b), y + r * math.sin(b)
+                polygon([(0, y, z), (u, low, z), (v, high, z)], "3c484c")
+                polygon([(0, y, z + .03), (u, low, z + .03), (u + .044, low + .044, z + .03)], "1e211f")
+                polygon([(u, low, z + .04), (u, low + .14, z + .04), (v, high + .14, z + .04), (v, high, z + .04)], "d7bc87")
+                polygon([(u, low + .14, z + .04), (u, low + .14, z - 1.91),
+                         (v, high + .14, z - 1.91), (v, high + .14, z + .04)], "bba677")
+            panel(-r, r, y - .11, y + .014, z + .04, "726f67")
         if layers > 1:
             step = (height - ceiling) / (layers - 1)
+            opening_width = layout.uniform(.77, .91)
+            mullion = layout.uniform(.84, 1.41)
+            split = layout.choice((.29, .45, .57, .69)) if width >= 4.6 else None
+            balcony_depth = min(layout.uniform(.49, .95), bay["clearance"] + .09)
+            upper_frame = layout.choice(("aca498", "ccc3b6", "807567", "6a635f"))
+            if tags["id"].startswith("dinglin-crop-"):
+                opening_width, split, upper_frame = .96, None, "826456"
+                pitched_eave(left, right, height + .09, .94, .23, "727164", "554e43")
+                for u in (left + .06, right - .06):
+                    post(u, ceiling, height, .25, "995940", .12)
+            if tags["id"] == "dinglin-cage-flat":
+                opening_width, upper_frame = .93, "ceccc1"
+            dinglin_row = (dinglin_west and bay["index"] < 4) or tags["id"] in {
+                "4af7a9fc-cacf-4f01-809c-2c4a4421a3fb-corner-1", "4af7a9fc-cacf-4f01-809c-2c4a4421a3fb-corner-2"}
+            if dinglin_row:
+                opening_width, balcony_depth = .99, .61
+                pitched_eave(left, right, height + .12, 1.03, .16, "777469", "4d4743")
             for floor in range(layers - 1):
                 y = ceiling + floor * step
                 bottom = y + .27 * step
                 cap = y + .84 * step
                 if upper in {"band", "tile", "balcony", "rail", "arch", "barred"}:
-                    a, b = x(.065), x(.935)
-                    window(a, b, bottom, cap, .035, max(3, round(width / 1.34)), "516063", "aca498", upper == "barred")
+                    a, b = -width * opening_width / 2, width * opening_width / 2
+                    if split and upper in {"tile", "barred", "balcony"}:
+                        sections = ((a, x(split) - .12), (x(split) + .12, b))
+                        block(x(split) - .089, x(split) + .089, bottom - .12, cap + .12, .012, .17, wall)
+                    else:
+                        sections = ((a, b),)
+                    for start, end in sections:
+                        window(start, end, bottom, cap, .035, max(2, round((end - start) / mullion)), "516063", upper_frame, upper == "barred")
                     block(left, right, y + .08, y + .21, .021, .24, wall)
                     if upper in {"balcony", "rail", "arch"}:
-                        depth = min(.74, bay["clearance"] + .09)
+                        depth = balcony_depth
                         block(a, b, y + .19, y + (.89 if upper == "balcony" else .43), .03, depth, wall)
                         panel(a, b, y + 1.14, y + 1.2, depth + .026, "6b655d")
-                        for k in range(10):
-                            post(a + (b - a) * k / 9, y + .41, y + 1.15, depth + .039, "756c60", .04)
+                        n = max(5, round((b - a) / (.38 * mullion)))
+                        for k in range(n + 1):
+                            post(a + (b - a) * k / n, y + (.88 if upper == "balcony" else .41), y + 1.15, depth + .039, upper_frame, .043)
+                        if tags["id"] == "f177025c-7074-47c6-8214-df8129ee1c3b-side-3":
+                            block(a, b, y + .08, y + .235, .04, depth + .06, "b96442")
+                            shelf(a, b, .04, depth + .06, y + .078, "b65e3d")
+                        if tags["id"] == "f73b6663-9708-460a-a0f7-f00d2bd7014d" or tags["id"].startswith("heyu-"):
+                            block(a, b, y + .14, y + .42, depth, depth + .1, "aa503f")
+                            for u in (a, b - .14):
+                                block(u, u + .14, y + .41, y + step, depth, depth + .09, "aa503f")
+                            if tags["id"].startswith("heyu-") and floor == 0:
+                                pitched_eave(left, right, height + .11, 1.22, .18, "717571", "8d493b")
+                            if (bay["index"] == 4 or tags["id"] == "heyu-curtain") and floor == 0:
+                                folding_grille(a + .15, b - .15, y + .86, cap + .18, depth + .08)
+                        if upper == "balcony":
+                            panel(a, b, y + .78, y + .84, depth + .017, upper_frame)
+                            for u in (a, b - .135):
+                                block(u, u + .135, y + .72, y + step, .022, depth, wall)
                     if upper == "arch":
                         for k in range(10):
                             p = a + (b - a) * k / 10
@@ -1378,6 +2133,149 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     if upper == "tile":
                         for k in range(4):
                             panel(left, right, y + .21 + .13 * k, y + .23 + .13 * k, .048, "a49685")
+                    if dinglin_row:
+                        panel(left, right, y - .11, y + .91, balcony_depth + .054, wall)
+                        panel(left, right, y - .11, y + .012, balcony_depth + .071, accent)
+                        for j in range(12):
+                            post(x((j + .5) / 12), y + .91, y + 1.22, balcony_depth + .074, wall, .092)
+                        panel(left, right, y + 1.15, y + 1.28, balcony_depth + .082, wall)
+                    if dinglin_row and (floor == 0 or dinglin_west) or tags["id"] == "dazhong20-south-2" and floor == 0:
+                        cage = ("476b82" if dinglin_west else "888e81") if dinglin_row else "93523f"
+                        bars = round(width * 4.5) if dinglin_row else 18
+                        for j in range(bars + 1):
+                            u = a + (b - a) * j / bars if dinglin_row else x(.068 + .048 * j)
+                            post(u, y + .83, y + step - .13, balcony_depth + .11, cage, .031)
+                        for dy in (.89, 1.26, 2.47, step - .15):
+                            panel(a, b, y + dy, y + dy + .047, balcony_depth + .128, cage if dinglin_row else "96533b")
+                    if tags["id"] == "dazhong20-north-6" and floor == 0:
+                        block(a, b, y + .88, y + step - .13, .09, balcony_depth, "50798e")
+                elif upper == "terrace":
+                    inset = floor == layers - 2
+                    edge = .21 if inset else .93
+                    frame = white if tags["id"] == "datong-frame-3" else "565958"
+                    window(x(.054), x(.605), y + .17, cap + .11, .057, 4, "3e4c50", frame)
+                    block(left, x(.036), y, y + step, .02, edge, wall)
+                    block(x(.64), right, y, y + step, .02, edge, accent)
+                    for k in range(9):
+                        panel(x(.64), right, y + .35 * k, y + .35 * k + .014, edge + .009, "706863")
+                    panel(x(.735), x(.823), y + .56, cap, edge + .03, wall)
+                    panel(x(.748), x(.81), y + .62, cap - .06, edge + .044, "303941")
+                    block(left, x(.64), y, y + .17, .02, 1.11, wall)
+                    panel(x(.04), x(.64), y + .17, y + 1.06, 1.04, "728383")
+                    for k in range(5):
+                        post(x(.04 + .15 * k), y + .17, y + 1.12, 1.063, charcoal, .042)
+                    panel(x(.04), x(.64), y + 1.05, y + 1.11, 1.07, charcoal)
+                    if inset:
+                        block(left, right, height - .18, height, .03, .51, wall)
+                elif upper == "lattice":
+                    window(x(.047), x(.953), bottom, cap, .04, 5, "4e4d4b", white)
+                    folding_grille(x(.029), x(.971), bottom - .25, cap + .15, .37)
+                    pitched_eave(left, right, height + .07, .71, .12, "8a8c83", "74776e", 7)
+                elif upper == "cage":
+                    a, b = x(.087), x(.913)
+                    window(a, b, bottom, cap, .04, 4, "484f4e", white)
+                    shelf(a, b, .03, .54, bottom - .18, steel)
+                    for u in (a, b):
+                        for j in range(3):
+                            block(u - .022, u + .022, bottom - .18, cap + .08, .07 + j * .16, .11 + j * .16, steel)
+                    for j in range(19):
+                        post(a + (b - a) * j / 18, bottom - .18, cap + .08, .52, white, .034)
+                    for h in (bottom - .18, bottom + .35, cap - .32, cap + .05):
+                        panel(a, b, h, h + .045, .545, white)
+                    pitched_eave(a - .09, b + .09, cap + .26, .69, .12, "4c7763", "38624e")
+                elif upper == "pediment":
+                    a, b = x(.115), x(.885)
+                    window(a, b, y + .31, cap, .051, 4, "4b4c46", "857869", floor == 0)
+                    block(a - .11, b + .11, y + .06, y + .86, .093, .91, wall, False)
+                    for j in range(4):
+                        panel(a - .11, b + .11, y + .23 + .17 * j, y + .246 + .17 * j, .933, "b1977b")
+                    for u in (a, b):
+                        block(u - .092, u + .092, y + .78, y + step - .09, .63, .87, white)
+                    panel(a - .11, b + .11, y + .84, y + .909, .943, "908776")
+                    panel(a, b, y + 1.11, y + 1.16, .95, "534e49")
+                    for j in range(9):
+                        post(a + (b - a) * j / 8, y + .88, y + 1.14, .944, "746c65", .043)
+                elif upper == "glazed":
+                    a, b = x(.09), x(.91)
+                    window(a, b, y + .4, cap, .022, 4, "3e4848", "565655")
+                    block(a, b, y + .14, y + .39, .04, .68, wall)
+                    panel(a, b, y + .39, y + .96, .66, "3c4a4d")
+                    for j in range(5):
+                        post(x(.09 + .205 * j), y + .4, y + 1.01, .693, "343335", .059)
+                    panel(a, b, y + .97, y + 1.04, .695, "313233")
+                    for u in (left + .04, b):
+                        block(u, u + width * .076, y, y + step, 0, .68, wall)
+                    if tags["id"].startswith(("jianguo-bend-", "jianguo-north-", "jianguo-west-", "linan-court-")):
+                        block(left, a, y, y+step, .69, .83, "646264")
+                        for j in range(9):
+                            panel(left, a, y+j*step/9, y+j*step/9+.041, .84, "858486")
+                    if tags["id"].startswith("daxin-"):
+                        for j in range(5):
+                            u = a + .092 * j
+                            block(u, u + .038, y + .2, y + step, .73, .91, "474447")
+                    p = left + width * .045
+                    mid = y + step * .59
+                    polygon([(p, mid - .102, .704), (p + .069, mid, .704), (p, mid + .102, .704), (p - .069, mid, .704)], "403c3b")
+                elif upper == "bayglass":
+                    if floor == 0:
+                        a, b = x(.22), x(.78)
+                        block(a, b, y + .25, height - .73, .025, .48, "d2b199")
+                        window(a + .15, b - .15, y + .44, height - .93, .5, 3, "679a97", "796558")
+                        for k in range(1, 2 * (layers - 1)):
+                            level = y + .44 + (height - y - 1.37) * k / (2 * (layers - 1))
+                            panel(a + .15, b - .15, level, level + .06, .574, "635453")
+                        polygon([(a, height - .69, .51), (0, height - .17, .51), (b, height - .69, .51)], "923f33")
+                        block(a - .14, b + .14, height - .82, height - .69, .03, .54, "e5c6b0")
+                    for u in (.13, .87):
+                        block(x(u) - .082, x(u) + .082, y, y + step, .01, .16, "b27f69")
+                elif upper == "bowsill":
+                    window(x(.085), x(.915), y + .37, cap, .046, 5, "464345", "ada398")
+                    block(left, right, y + .05, y + .53, .035, .52, wall)
+                    pitched_eave(left, right, cap + .22, .82, .17, "8b8b86", "706b69")
+                    for k in range(11):
+                        a, b = x(.06 + k * .08), x(.14 + k * .08)
+                        za, zb = (.55 + .22 * math.sin(i * math.pi / 11) for i in (k, k + 1))
+                        for v in (.56, 1.09):
+                            polygon([(a, y + v, za), (b, y + v, zb),
+                                     (b, y + v + .066, zb), (a, y + v + .066, za)], "c3c1b8")
+                        for j in (0, .5):
+                            post(a + j * (b - a), y + .53, y + 1.14, za + j * (zb - za), "c7c5bc", .037)
+                elif upper == "washed":
+                    window(x(.057), x(.943), bottom, cap, .059, 6, "393a39", "534d45", True)
+                    block(left, right, y + .12, y + .26, .04, .21, "968d7b")
+                    for u in (.05, .95):
+                        block(x(u) - .094, x(u) + .094, y + .23, y + step, .01, .24, "88806e")
+                    for j in range(3):
+                        panel(left, right, y + .35 + j * .11, y + .375 + j * .11, .032, "827c71")
+                    pitched_eave(left, right, cap + .17, .59, .14, "747a73", "665e54")
+                elif upper == "scallop":
+                    a, b = x(.064), x(.936)
+                    window(a, b, y + .3, cap, .032, 4, "3b3c40", "5b5151")
+                    block(a, b, y + .04, y + .71, .036, .79, accent)
+                    for u in (left, b):
+                        block(u, u + .064 * width, y, y + step, .015, .81, wall)
+                    for u, side in ((a, 1), (b, -1)):
+                        for j in range(5):
+                            t, v = j * math.pi / 10, (j + 1) * math.pi / 10
+                            polygon([(u, cap, .79), (u + side * .47 * (1 - math.cos(t)), cap + .46 * math.sin(t), .79),
+                                     (u + side * .47 * (1 - math.cos(v)), cap + .46 * math.sin(v), .79)], wall)
+                        panel(u + side * .24, u + side * width * .36, y + .33, y + .409, .815, "724f50")
+                    panel(a, b, y + .66, y + .75, .822, "624449")
+                    block(a, b, cap + .43, y + step, .015, .8, wall)
+                    shelf(a, b, .015, .8, cap + .426, "813e36")
+                    condenser(x(.83), y + .91, .11)
+                elif upper == "diamond":
+                    for u in (.22, .71):
+                        a, b = x(u - .09), x(u + .09)
+                        window(a, b, bottom, cap - .28, .04, 2, "52565b", steel, True)
+                        shelf(a - .13, b + .13, .04, .56, cap - .21, "796e58", tilt=-.08)
+                    cy = y + .39
+                    for j in range(8):
+                        a, b = x(j / 8), x((j + 1) / 8)
+                        for s in (-1, 1):
+                            for u in (a, b):
+                                polygon([(u, cy, .049), (u, cy + .042, .049),
+                                         ((a + b) / 2, cy + .042 + s * .26, .049), ((a + b) / 2, cy + s * .26, .049)], "776e67")
                 elif upper == "wrap":
                     if floor == 0:
                         end = -.92 * bay["depth"]
@@ -1422,12 +2320,23 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     polygon([(left - .8, y, path[0][1]), (left - .8, y + step, path[0][1]),
                              (left, y + step, path[0][1]), (left, y, path[0][1])], wall)
                 elif upper == "bow":
+                    inset = .17 if linan_corner else .035
+                    pane = (1 - inset * 2) / 12
+                    if linan_corner:
+                        bottom = y + 1.19
+                        for j in range(1, 24):
+                            post(x(j / 24), y, y + step, .021, "844c3c", .018)
                     for i in range(12):
-                        a, b = x(.035 + i*.0775), x(.035 + (i+1)*.0775)
+                        a, b = x(inset + i * pane), x(inset + (i + 1) * pane)
                         za, zb = (.045 + .62*math.sin(t*math.pi/12) for t in (i, i+1))
                         for u, v, c in ((y+.07, bottom, wall), (bottom, cap, "586966"), (cap, y+step, wall)):
                             polygon([(a,u,za), (a,v,za), (b,v,zb), (b,u,zb)], c)
-                        polygon([(a,bottom,za+.018), (a,cap,za+.018), (a+.04,cap,za+.018), (a+.04,bottom,za+.018)], "b8b7ab")
+                        if linan_corner:
+                            post(a, y + .07, bottom, za + .02, "784331", .023)
+                            for v in (bottom, cap - .46, cap):
+                                polygon([(a,v,za+.04), (a,v+.064,za+.04), (b,v+.064,zb+.04), (b,v,zb+.04)], white)
+                        if not linan_corner or i % 3 == 0:
+                            polygon([(a,bottom,za+.018), (a,cap,za+.018), (a+.04,cap,za+.018), (a+.04,bottom,za+.018)], "b8b7ab")
                         for level in (y+.07, y+step):
                             polygon([(a,level,.01), (a,level,za), (b,level,zb), (b,level,.01)], wall)
                 elif upper == "juliet":
@@ -1451,36 +2360,240 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     for k in range(10):
                         post(end + k * (right - end) / 9, y + .69, y + 1.02, 1.275, steel, .037)
                 elif upper in {"twin", "plain", "gable", "metal"}:
-                    centers = (.23, .73) if upper == "twin" else (.39,)
+                    if tags["id"].startswith("43b1f46b"):
+                        if bay["index"] == 0:
+                            window(x(.29), right-.07, bottom-.35, cap, .081, 6, "717977", "e6e5de")
+                        else:
+                            window(left+.07, x(.24), bottom-.35, cap, .081, 2, "717977", "e6e5de")
+                            for j in range(18):
+                                u = x(.68 + j*.017)
+                                panel(u, u + width*.019, .17, ceiling, .137 + .045*(j%2), "383b3b" if j%2 else "292b2b")
+                        continue
+                    if tags["id"].startswith("234-132-"):
+                        count = 4 if bay["index"] == 0 else 3
+                        for k in range(count):
+                            u = x((k+.5)/count)
+                            window(u-.62, u+.62, bottom+.38, cap-.04, .086, 2, "34403f", "bebeb5")
+                        pitched_eave(left, right, height+.04, .41, .14, "9b4b3e", "864037")
+                        continue
+                    if tags["id"] == "dazhi-tea-bay":
+                        continue
+                    if tags["id"] == "xinhe-garage-flat":
+                        for u in (.24, .58):
+                            window(x(u) - .36, x(u) + .36, bottom, cap - .33, .04, 1, "393b3b", "645f57")
+                        panel(left, right, y, y + .033, .03, "b2a593")
+                        continue
+                    centers = (.19, .5, .81) if tags["id"] == "qianshan98-brick" else (.23, .73) if upper == "twin" else (split or .48,)
                     for u in centers:
-                        window(x(u - .135), x(u + .135), bottom + .21, cap - .17, .068, 2, "565c5d", steel)
+                        window(x(u - .135), x(u + .135), bottom + .21, cap - .17, .068, 2, "565c5d", upper_frame)
                 elif upper != "blank":
                     raise ValueError(upper)
-        reach = min(1.62, bay["clearance"] - .075)
-        if cover in {"awning", "stripe", "cloth", "visor"}:
-            if cover == "visor":
-                pitched_eave(left, right, ceiling + .14, reach, .18, accent, dark)
+        reach = min(layout.uniform(.91, 1.93), bay["clearance"] - .075)
+        if tags["id"].startswith("hougou-") and cover == "grid":
+            reach = bay["clearance"] - .48
+            shelf(left, right, 0, reach, .069, "9a9186")
+            shelf(x(.07), x(.93), .07, reach, ceiling - .31, accent)
+            for i in (2, 6):
+                shelf(x(.07 + .107 * i), x(.177 + .107 * i), .07, reach, ceiling - .32, "aaaead")
+        if dinglin_cottages:
+            if bay["index"] == 0:
+                shade(left, 0, 2.89, 2.68, .64, "276575")
             else:
-                shade(left, right, ceiling + .09, ceiling - .31, reach, accent, edge="e2d8bc", stripe="dbd4bf" if cover == "stripe" else None)
+                shade(left, 0, 2.86, 2.61, .75, accent)
+                block(-1.63, -.38, .69, .76, -.19, .42, "91684e")
+                for u in (-1.51, -.47):
+                    post(u, .06, .69, .31, steel, .064)
+        if linan_corner:
+            shade(left, right, 3.34, 2.91, 2.14, accent)
+        elif cover == "grid":
+            level = ceiling - (.29 if tags["id"].startswith("hougou-") else layout.uniform(.04, .41))
+            grid_eave(level, reach, accent)
+            for u in (.07, .93):
+                post(x(u), .13, level, reach, accent, .056)
+        elif cover in {"awning", "stripe", "cloth", "visor"}:
+            if cover == "visor":
+                pitched_eave(left, right, ceiling + .14, reach, layout.uniform(.13, .29), accent, dark, max(3, round(width / 1.29)))
+            else:
+                drop = layout.uniform(.19, .47)
+                shade(left, right, ceiling + .09, ceiling - drop, reach, accent, edge="e2d8bc", stripe="dbd4bf" if cover == "stripe" else None)
                 if cover == "cloth":
-                    panel(left + .05, right - .05, ceiling - 1.14, ceiling - .36, reach + .036, accent)
+                    panel(left + .05, right - .05, ceiling - 1.14, ceiling - drop, reach + .036, accent)
                     for u in (.12, .49, .85):
                         post(x(u), ceiling - 1.14, ceiling - .21, reach + .051, steel, .032)
         elif cover in {"fascia", "banner", "sign"}:
             level = min(ceiling + .59, height)
             block(left, right, ceiling - .49, level, .02, .23, accent, False)
             panel(left, right, level - .096, level, .256, white)
+            if tags["id"].startswith("df10c934"):
+                panel(left, right, ceiling - .49, ceiling - .26, .26, "426b99")
+                panel(left, right, ceiling - .26, ceiling - .13, .26, white)
             if cover == "banner":
                 shade(left, right, ceiling - .34, ceiling - .61, reach, "aaa288", edge="d3cbb7")
             if cover == "sign":
                 blade(x(.72), 1.09, ceiling + .57, max(ceiling + 1.84, min(7.12, height - .25)), accent, "b59874")
         elif cover != "-":
             raise ValueError(cover)
-        for item in row["detail"].split("+"):
-            if item == "-":
+        if tags["id"] == "jishan-tire-shed":
+            block(x(.02), x(.98), 2.23, 3.2, .025, .23, "d7bc56", False)
+            panel(x(.02), x(.98), 2.23, 2.37, .25, "ad513a")
+            shelf(left, right, 0, reach, 2.28, accent, tilt=-.07)
+        for item in fixtures:
+            if item in {"-", "couplets", "grate", "perforations"}:
                 continue
-            if item == "ac":
-                condenser(x(.78), min(height - .77, ceiling + .68), .23)
+            if item in {"forecourt", "lawn"}:
+                v = min(bay["clearance"] - .74, 7.21)
+                if item == "lawn":
+                    shelf(left, right, .02, v, .052, "78864e")
+                    for u in (.13, .22, .36, .79, .91):
+                        plants(x(u), v - .84, layout.uniform(.74, 1.41))
+                else:
+                    shelf(left, right, .02, v, .052, threshold)
+                    if tags["id"].startswith("a635ffdc-") and tags["id"].endswith("-side-2") and 2 <= bay["index"] <= 4:
+                        arched_canopy(left, width, .02, v, 2.99, .58, "689f92", "9eaaa5")
+                    elif tags["id"].startswith("a635ffdc-"):
+                        pitched_eave(left, right, 3.31, v, .34, "e1ce94", "8f8877", 7)
+                        for k in range(1, 4):
+                            y = 3.18 - k * .085
+                            panel(left, right, y, y + .075, v * k / 4, "8f8877")
+                    else:
+                        pitched_eave(left, right, 3.31, v, .34, "a49f96", "505052", 5)
+                for u in (left + .21, right - .21):
+                    block(u - .18, u + .18, .04, 1.57, v - .59, v - .19, "726b61", False)
+                    panel(u - .18, u + .18, .07, 1.57, v - .17, "8b8479", solid=True)
+                    for y in (.27, .53, .79, 1.05, 1.31):
+                        panel(u - .18, u + .18, y, y + .029, v - .15, "b8b1a4")
+                    block(u - .21, u + .21, 1.57, 1.66, v - .63, v - .14, "b2ab9b")
+                    if item == "forecourt":
+                        block(u - .059, u + .059, 1.66, 3, v - .43, v - .31, "393e41")
+                        block(u - .08, u + .08, 1.87, 2.21, v - .29, v - .08, "303335")
+                        panel(u - .061, u + .061, 1.95, 2.14, v - .055, "d6c59d")
+                if item == "forecourt":
+                    for y in (2.72, 2.82, 2.92):
+                        panel(left + .13, right - .13, y, y + .052, v - .17, "34373b")
+                    for k in range(9):
+                        post(x((k + .5) / 9), 2.72, 2.95, v - .16, "393e41", .042)
+            elif item == "gravel":
+                shelf(left - 3.7, right + 1.38, .2, 19.6, .047, "9e9b86")
+                for i in range(78):
+                    u = layout.uniform(left - 3.5, right + 1.28)
+                    v = layout.uniform(.41, 19.29)
+                    shelf(u, u + layout.uniform(.08, .45), v, v + layout.uniform(.05, .15), .055, "837e6e" if i % 3 else "b4ac92")
+            elif item == "driveway":
+                shelf(left, right + 3.43, 0, 1.72, .062, "8d867b")
+                shelf(-.21, right + 3.43, 1.72, 15.57, .049, "9e9587")
+                shelf(right + .11, right + 3.43, 1.72, 15.57, .056, "bdb7a9")
+                for v in (4.84, 8.19, 11.54, 14.89):
+                    shelf(right + .11, right + 3.43, v, v + .046, .061, "766f64")
+            elif item == "roundposts":
+                supports = [left + .176, right - .176]
+                shuita = tags["id"].startswith(("d48279fc", "9427d0af", "224-266-"))
+                if shuita:
+                    supports.extend(cuts[1:-1])
+                joint = "d8cdbe" if accent == "eee7da" else "c89978"
+                for u in supports:
+                    for j in range(8):
+                        a, b = math.pi * j / 4, math.pi * (j + 1) / 4
+                        shade = accent if j in {1, 2} else "c4b9aa" if accent == "eee7da" else "775642"
+                        bands = []
+                        low = .06
+                        if shuita and j < 4:
+                            for k in range(1, 14):
+                                y = .18 + .204 * k
+                                bands.extend(((low, y, shade), (y, y+.016, joint)))
+                                low = y+.016
+                        bands.append((low, ceiling, shade))
+                        for bottom, top, color in bands:
+                            polygon([(u + .176 * math.cos(t), y, .176 * math.sin(t) + .1)
+                                     for t, y in ((a, bottom), (a, top), (b, top), (b, bottom))], color)
+                    if not shuita:
+                        for j in range(14):
+                            y = .18 + .204 * j
+                            panel(u - .152, u + .152, y, y + .016, .277, joint)
+                    block(u - .195, u + .195, .073, .29, -.105, .29, "6f6154")
+            elif item == "brickband":
+                for floor in range(layers - 1):
+                    y = ceiling + floor * step + .51
+                    v = balcony_depth + .053 if upper == "balcony" else .26
+                    panel(x(.09), x(.91), y, y + .16, v, "a05842")
+                    for j in range(23):
+                        u = x(.11 + j * .035)
+                        polygon([(u - .061, y + .08, v + .014), (u, y + .15, v + .014),
+                                 (u + .061, y + .08, v + .014), (u, y + .01, v + .014)], "603d36")
+            elif item == "fire":
+                u = cuts[1] if count > 1 else left + pier / 2
+                block(u - .081, u + .081, .81, 1.23, .05, .19, "be3526")
+                post(u, 1.21, 1.29, .19, dark, .042)
+                panel(u - .06, u + .06, .93, 1.06, .205, white)
+                for u in (left + .084, right - .084):
+                    post(u, .59, 2.39, .29, "b53620", .113)
+            elif item == "trellis":
+                v = min(1.96, bay["clearance"] - .17)
+                for u in (x(.09), x(.91)):
+                    block(u - .15, u + .15, .1, height, .02, .41, "676760")
+                grid_eave(height + .21, v, "424441")
+                for u in (.07, .93):
+                    post(x(u), ceiling, height + .24, v, "555758", .076)
+            elif item == "porcelain":
+                for u in (left + .154, right - .154):
+                    block(u - .153, u + .153, .09, ceiling, -.28, .086, "926044")
+                    panel(u - .153, u + .153, .1, .61, .109, "44725a")
+                    for j in range(10):
+                        y = .63 + .245 * j
+                        panel(u - .153, u + .153, y, y + .025, .111, "ce9b72")
+                for floor in range(layers - 1):
+                    y = ceiling + floor * step
+                    panel(x(.06), x(.94), y + .67, y + .75, balcony_depth + .055, "845947")
+            elif item == "tank":
+                u = x(.22)
+                for k in range(12):
+                    a, b = math.pi * k / 6, math.pi * (k + 1) / 6
+                    for y, h, r, tint in ((.09, 1.39, .55, "a6a9a5" if k in {1, 4} else "c9cdca"),
+                                          (.21, .27, .56, "8e928f"), (.84, .89, .56, "8e928f"), (1.33, 1.42, .57, "e5e3d9")):
+                        polygon([(u + r * math.cos(t), h1, r * math.sin(t) - .38)
+                                 for t, h1 in ((a, y), (a, h), (b, h), (b, y))], tint)
+                    polygon([(u, 1.54, -.38), (u + .56 * math.cos(a), 1.42, .56 * math.sin(a) - .38),
+                             (u + .56 * math.cos(b), 1.42, .56 * math.sin(b) - .38)], white)
+            elif item == "ac":
+                if tags["id"] == "heyu-silver":
+                    condenser(x(.57), ceiling - .46, .23)
+                    condenser(x(.78), ceiling - .46, .23)
+                else:
+                    condenser(x(.78), min(height - .77, ceiling + .68), .23)
+            elif item == "hardware":
+                panel(left, right, ceiling - .49, ceiling - .38, .256, "334a73")
+                for u in (left + .14, right - .14):
+                    block(u - .12, u + .12, .06, ceiling - .49, -.13, .14, white)
+                shade(left, right, ceiling - .48, ceiling - .72, reach, "477e5e")
+                goods(x(.068), x(.4), .35, .07, 5, 5, ("b24037", "e1cf9b", "547766", "e69743"))
+            elif item == "machines":
+                for j in range(3):
+                    u = x(.046) + .81 * j
+                    block(u, u + .76, .09, 1.86, -.83, -.17, "cb932d")
+                    panel(u + .06, u + .7, .65, 1.62, -.14, "3d4043")
+                    for k in range(4):
+                        p = u + .14 + .144 * k
+                        disc(p, .78 + .07 * (k % 2), -.103, .073, ("dd7076", "d39436", "9da05d", "cba08d")[k])
+                    panel(u + .06, u + .7, .11, .54, -.14, "98653c")
+                for u in (left + .24, right - .24):
+                    post(u, height, height + .87, .015, dark, .12)
+                pitched_eave(left, right, height + 1.16, .52, .24, "69584a", "4e4940")
+            elif item == "boards":
+                for u in (.06, .13, .38, .44, .53):
+                    v = x(u)
+                    polygon([(v, .09, -.56), (v + .38, .09, -.56),
+                             (v + .26, 2.24, back + .2), (v - .12, 2.24, back + .2)], "886744")
+                for j in range(5):
+                    block(x(.46), x(.62), .1 + .09 * j, .17 + .09 * j, -.81, -.13, "b3875a")
+            elif item == "offering":
+                v = x(.19)
+                panel(v, v + 1.46, 1.97, 2.59, -.35, "b23d2b")
+                for y in (1.99, 2.51):
+                    panel(v, v + 1.46, y, y + .055, -.31, "eeb74d")
+                for u in (v, v + 1.42):
+                    post(u, 2.5, ceiling, -.36, "885b36", .028)
+                for j in range(7):
+                    u = v + .08 + .187 * j
+                    polygon([(u, 2.28, -.31), (u + .081, 2.42, -.31), (u + .16, 2.28, -.31), (u + .081, 2.14, -.31)], "e1942e")
             elif item == "appliances":
                 for j in range(4):
                     condenser(left + .68 + j, .15, .16)
@@ -1529,12 +2642,6 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                         disc(a + .15, .79 + j * 3.2, z + .06, .066, "66605e")
                 for y in (1.27, 3.78, 6.23, 8.91):
                     panel(left, x(.44), y, y + .052, .137, "bab3a9")
-            elif item == "perforations":
-                for j in range(3):
-                    for k in range(18):
-                        a = x(.094 + .045 * k + .018 * (j % 2))
-                        y = ceiling - .55 - j * .121
-                        panel(a, a + .176, y, y + .068, -.66, "504e4c")
             elif item == "portico":
                 for u in (.09, .62, .91):
                     block(x(u) - .139, x(u) + .139, .06, ceiling, -.018, 1.11, wall)
@@ -1567,33 +2674,53 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                         u = a + k * (b - a) / 12
                         polygon([(u, y + .01, .635), (u, y + .22, .027), (u + .053, y + .22, .027),
                                  (u + .053, y + .01, .635)], "d48960")
-            elif item == "couplets":
-                a, b = left + pier, left + pier + (width - pier * 2) * .38
-                panel(a - .06, b + .17, ceiling - .19, ceiling, back + .23, "a8352c")
-                for p in (a, b + .055):
-                    panel(p, p + .094, .24, ceiling - .23, back + .236, "b64531")
-                panel(b + .15, right - pier, .16, .82, back + .08, "a25748")
             elif item == "stock":
-                goods(x(.64), x(.92), .33, -.12, 4, 4, ("b78663", "a44539", "8e9656", "cab986"))
-            elif item == "pots":
-                plants(x(.14), apron * .46, .89)
-                plants(x(.83), apron * .54, 1.36)
+                a, b = x(layout.uniform(.54, .71)), x(.93)
+                goods(a, b, .33, -.12, layout.randint(3, 5), max(3, round((b - a) / .31)),
+                      ("b78663", "a44539", "8e9656", "cab986"))
+            elif item in {"pots", "garden"}:
+                if bay["clearance"] < .69:
+                    continue
+                side = layout.choice((-1, 1))
+                for j in range(layout.randint(2, 4) if item == "garden" else layout.choice((1, 1, 2))):
+                    inset = .76 + .82 * (j // 2)
+                    if right - inset < .39:
+                        break
+                    u = (right - inset) * (side if j % 2 else -side)
+                    v = min(bay["clearance"] - .28, layout.uniform(.37, .69))
+                    plants(u, v, layout.uniform(.72, 1.24), layout.choice(("agave", "shrub", "flowers")))
             elif item == "screen":
                 folding_grille(x(.13), x(.86), .11, ceiling - .39, .14)
             elif item == "column":
                 for s in (.032, .968):
-                    block(x(s) - .12, x(s) + .12, .08, ceiling, back, .11, accent)
+                    u = x(s)
+                    block(u - .15, u + .15, .08, ceiling, max(-.49, back), .11, accent)
+                    panel(u - .15, u + .15, .11, .53, .126, threshold)
+                    for y in (.78, 1.61, 2.44):
+                        panel(u - .15, u + .15, y, y + .023, .124, dark)
+            elif item == "lamps":
+                for u in (left + .11, right - .11):
+                    block(u - .085, u + .085, 1.76, 2.12, .043, .21, "e0ca95")
+                    for y in (1.71, 2.12):
+                        block(u - .106, u + .106, y, y + .065, .041, .25, "51473d")
             elif item == "lamp":
                 for u in (.13, .86):
                     post(x(u), 2.34, ceiling, .03, "9c8869", .036)
                     disc(x(u), 2.41, .12, .16, "b34131")
+                    panel(x(u)-.08, x(u)+.08, 2.24, 2.28, .141, "d5a348")
+                    post(x(u), 2.09, 2.26, .14, "c34825", .031)
             elif item == "meters":
                 block(right - .31, right - .05, .93, 1.87, .02, .128, "938d80")
                 for i in range(3):
                     disc(right - .18, 1.14 + .243 * i, .146, .076, "4b473f")
                 post(right - .19, 1.84, height, .11, "665e56", .068)
             elif item == "blade":
-                blade(x(.18), 1.12, 3.39, 5.89, accent, "c5ae84")
+                if tags["id"].startswith(("233-37-", "73c916d6")) or tags["id"] == "caiyuan-pink-rollup":
+                    blade(x(.98), .88, 3.72, 5.47, accent, "c5ae84")
+                elif tags["id"] == "dinglin-florist":
+                    blade(x(.14), .97, 2.81, 4.31, accent, "bcb0a0")
+                else:
+                    blade(x(.18), 1.12, 3.39, 5.89, accent, "c5ae84")
             elif item == "bench":
                 block(x(.53), x(.87), .41, .49, back + .13, -.05, "906546")
                 for u in (.56, .83):
@@ -1608,7 +2735,7 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                         disc(u, v, back + .258, .127, "ada69d")
             elif item == "posts":
                 for u in (.076, .91):
-                    post(x(u), .06, ceiling - .15, reach - .04, steel, .074)
+                    post(x(u), .06, 2.21 if tags["id"] == "jishan-tire-shed" else ceiling - .15, reach - .04, steel, .074)
             else:
                 raise ValueError(item)
         return
@@ -2454,29 +3581,47 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         return
 
     if node == 21 and heading == 330:
-        opening("ccc2ad", 3.43, pier=.23)
-        panel(left, right, 3.41, 3.55, .117, "635b50")
-        panel(left, right, 3.55, 3.619, .105, "a99980")
+        bay["roof_color"] = "875142"
+        bay["wall_color"] = "d1c2a8"
         if bay["secondary"]:
-            panel(left, right, .16, 2.93, back + .06, "504b3c")
-            window(x(.21), x(.89), .18, 2.71, back + .09, 4, "493b35", "967968")
-            shade(left, right, 3.18, 2.81, 1.45, "448f8e")
+            panel(left, right, .02, height, 0, "dfd1b5", False)
+            panel(left, right, .02, .47, .032, "a39885")
+            pitched_eave(left, right, height, .4, .19, "894b35", "6c4234")
+            return
+        opening("a3563f", 3.29, pier=.34)
+        pitched_eave(left, right, height, .52, .29, "994f38", "723f30", 8)
+        for u in (left, right - .34):
+            for j in range(16):
+                y = .16 + j * .188
+                panel(u, u + .34, y, y + .02, .045, "bf8465")
+        if tags["id"].startswith("21-330-(-21."):
+            shutter(left + .34, right - .34, 2.78, "657b8d", "475867", -.47)
+            radius = width / 2 - .34
+            for j in range(14):
+                t, v = math.pi * j / 14, math.pi * (j + 1) / 14
+                a, b = radius * math.cos(t), radius * math.cos(v)
+                p, q = 2.13 + .68 * math.sin(t), 2.13 + .68 * math.sin(v)
+                polygon([(a, p, .025), (a, 3.31, .025), (b, 3.31, .025), (b, q, .025)], "a3563f")
+                polygon([(a, p, .047), (a, p + .21, .047), (b, q + .21, .047), (b, q, .047)],
+                        "8d4737" if j % 2 else "be765a")
+            return
+        window(x(.16), x(.92), .13, 2.57, back + .13, 4, "4d4340", "7a6854")
+        if tags["id"].startswith("21-330-(-25."):
+            shade(left, right, 3.24, 2.79, 1.51, "376d95", edge="b8cfdf")
             block(x(.08), x(.66), .13, .92, back, -.16, "998768")
             panel(x(.08), x(.66), .35, .85, -.12, "4d6261")
             goods(x(.09), x(.62), .99, -.12, 2, 5, ("857347", "bc8762", "c59973"))
-            block(left, right, 3.12, 3.55, 0, .26, "376957")
             plants(x(.86), .06, 1.19)
-            return
-        window(x(.16), x(.92), .13, 2.57, back + .13, 4, "4d4340", "7a6854")
-        goods(x(.05), x(.49), .59, back + .59, 3, 4, ("8c7259", "a38058", "b9ab87"))
-        if bay["relative"].imag > -15:
-            shade(left, right, 3.24, 2.79, 1.72, "3b9289", edge="b8cfbf")
-            block(left, right, 3.08, 3.59, .015, .26, "3a6e5c")
+        elif tags["id"].startswith("21-330-(-31."):
+            shade(left, right, 3.17, 2.67, 1.52, "d7ba62", "ddcf9a", "618351")
+            goods(x(.07), x(.52), .49, -.26, 4, 6, ("b27347", "b94534", "c5a453"))
+            for k in range(7):
+                u = x(.68) + k * .18
+                post(u, .29, 1.76 + .08 * (k % 3), -.19, "ab7541", .144)
+                post(u, .65, 1.18, -.17, "b53125", .15)
         else:
-            offset = bay["relative"].imag
-            blue = "317fb0" if offset < -27 else "346993" if offset < -21 else "598598"
-            shade(left, right, 3.19, 2.81, min(1.36, bay["clearance"] - .08), blue,
-                  "e0dfcb", "b6ced3" if -27 <= offset < -21 else None)
+            goods(x(.05), x(.49), .59, back + .59, 3, 4, ("8c7259", "a38058", "b9ab87"))
+            shade(left, right, 3.19, 2.81, min(1.36, bay["clearance"] - .08), "317fb0", "e0dfcb")
         return
 
     if node == 142 and heading == 208:
@@ -2532,24 +3677,50 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         red = left_row and distance < 13
         blue = not left_row and distance < 10
         wall = "ac5f49" if red else "b1ca6a" if blue else "adad99"
-        back = -min(2.5, bay["depth"] * .41)
+        back = -4.09 if red else -min(2.5, bay["depth"] * .41)
         opening(wall, 3.31, pier=.18)
         if blue:
             shutter(left + .22, right - .22, 2.82, "314c76", "223854", -.31)
             shade(left, right, 3.39, 3.14, .89, "714d3d")
             for u in (.1, .25, .38):
                 block(x(u) - .18, x(u) + .18, .07, .47, -.23, .09, "804b3a")
+        elif red:
+            panel(left, right, .08, 3.30, back + .04, "d6c9af")
+            if distance < 9:
+                window(x(.14), x(.59), .86, 2.57, back + .12, 3, "52463e", "746451", True)
+                window(x(.67), x(.92), .14, 2.78, back + .11, 2, "493f37", "867155")
+                disc(x(.38), 2.91, back + .13, .13, "a33d2f")
+                post(x(.64), 1.58, 2.67, back + .13, "a33d2f", .13)
+            else:
+                folding_grille(x(.13), x(.91), .13, 2.61, back + .11)
+                plants(x(.66), -.62, 1.12)
+            for p in (left + .11, right - .11):
+                block(p - .13, p + .13, .06, 3.42, back, .064, "e1dccb")
+            shade(left, right, 3.36, 3.09, 1.04, "8c654d")
+        elif left_row:
+            if distance < 25:
+                panel(left, right, .07, 3.27, -.16, "8d8579", False)
+                window(x(.16), x(.62), 1.56, 2.57, -.11, 4, "383c3b", steel, True)
+                block(left, right, .07, 1.19, -.28, .11, "918874")
+                for u in (.19, .42, .76):
+                    plants(x(u), .25, 1.43 + u * .58)
+            else:
+                window(x(.11), x(.76), .16, 2.71, back + .10, 3, "454541", "b3a795")
+                folding_grille(x(.64), x(.95), .09, 2.78, -.24)
+                shade(left, right, 3.43, 3.08, .96, "817560")
+        elif width > 9:
+            shutter(x(.03), x(.46), 2.79, "858784", "6c6861", -.43)
+            block(x(.47), x(.51), .08, 3.31, back, .09, "beb4a4")
+            shutter(x(.51), x(.98), 2.97, "3c5279", "293856", -.21, bottom=2.64)
+            window(x(.69), x(.94), .15, 2.56, back + .09, 3, "413f3b", "786857")
+            goods(x(.57), x(.74), .35, -.96, 2, 5, ("8a4236", "797870", "687565"))
+            for u in (.26, .38, .43, .52, .91):
+                plants(x(u), -.22, .81 + .32 * u)
         else:
             window(x(.12), x(.84), .16, 2.74, back + .082, 4, "52463e", "846e55")
-            if red:
-                for p in (left + .11, right - .11):
-                    block(p - .13, p + .13, .06, 3.42, back, .064, "e1dccb")
-                disc(x(.45), 2.91, back + .13, .13, "a33d2f")
-                shade(left, right, 3.36, 3.09, 1.04, "8c654d")
-            elif not left_row:
-                shade(left, right, 3.67, 2.99, 1.03, "8a968a")
-                for u in (.12, .23, .81):
-                    plants(x(u), .04, .99 + .34 * u)
+            shade(left, right, 3.67, 2.99, 1.03, "8a968a")
+            for u in (.12, .23, .81):
+                plants(x(u), .04, .99 + .34 * u)
         for j in range(1, layers):
             base = 3.34 + (j - 1) * (height - 3.34) / (layers - 1)
             if red:
@@ -2706,10 +3877,24 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         return
 
     if node == 41 and layers > 1:
+        near = bay["relative"].real < 15
+        back = -2.67 if near else -1.38
         opening("ac8e84", 3.17, pier=.19)
-        shutter(x(.08), x(.67), 2.69, "8b8571", "63564d", -.23)
-        window(x(.73), right - .18, .16, 2.45, -.12, 2, "45433e")
-        shade(left, right, 3.19, 2.91, 1.08, "a75f42")
+        if near:
+            window(x(.08), x(.57), .14, 2.53, back + .11, 3, "423c33", "8b7b68")
+            pitched_eave(left, right, 3.23, 1.39, .25, "ad5847", "8e453b")
+            panel(x(.63), right, .08, 2.91, -.12, "c5bb9e")
+            for i in range(11):
+                post(x(.64 + .033 * i), .11, 2.89, -.08, "a29b85", .039)
+            for i in range(4):
+                u = x(.64 + .068 * i)
+                polygon([(u, .07, .68), (u + .31, .07, .68), (u + .31, 1.92, .07),
+                         (u, 1.92, .07)], ("8e7560", "ba987a", "a68963", "be9f84")[i])
+        else:
+            shutter(x(.08), x(.67), 2.69, "8b8571", "63564d", -.23)
+            window(x(.73), right - .18, .16, 2.45, -.12, 2, "45433e")
+            plants(x(.81), .17, .88)
+            shade(left, right, 3.19, 2.91, 1.08, "a75f42")
         for j in range(1, layers):
             y = 3.28 + (j - 1) * (height - 3.28) / (layers - 1)
             for u in (.09, .43):
@@ -3160,15 +4345,30 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
 
     if node == 189 and heading == 47:
         depth = bay["relative"].real
-        opening("ede3cd" if depth < 24 else "a99781", 3.21)
-        storeys(3.22, ((.09, .43), (.58, .91)), bars=depth < 24)
+        back = -3.8 if depth < 25 else -2.69
+        wall = "d8d3c8" if depth < 19 else "8c8986"
+        opening(wall, 3.21, pier=.31, inner="58504a")
+        storeys(3.22, ((.12, .44), (.56, .88)))
+        block(left, right, 3.15, 3.73, -.08, .20, wall, False)
         if depth < 18:
-            shutter(left + .21, right - .16, 2.83, "938b79", "645d54", -.11)
+            window(x(.60), x(.92), .11, 2.62, back + .06, 2, "393c3c", steel)
+            shutter(left + .33, x(.53), 2.73, "958e80", "696457", back + .12, bottom=2.11)
+            block(x(.53), x(.57), .08, 3.21, back, back + .31, "aeaca5")
+        elif depth < 25:
+            window(x(.08), x(.34), .16, 2.50, back + .06, 2, "333033", dark)
+            window(x(.44), x(.87), 1.17, 2.53, back + .07, 3, "4b4845", steel, True)
+            panel(left, right, 3.28, 3.34, .23, "585455")
+            plants(x(.89), -.57, .79)
+        elif depth < 31:
+            window(x(.16), x(.86), .13, 2.55, back + .12, 4, "404040", "73716c")
+            shutter(left + .32, right - .32, 2.94, "81807a", "625f59", -.41, bottom=2.40)
+            for u in (.09, .19, .78):
+                plants(x(u), -.07, .72 + u * .31)
         else:
-            window(x(.12), x(.81), .13, 2.25, back + .15, 4, "444345")
-            plants(x(.15), .15, .91)
-        shade(left, right, 3.28, 3.03, 1.43, "797e74")
-        block(left, right, height - .26, height + .11, 0, .24, "b6a88e")
+            window(x(.19), x(.59), .10, 2.61, back + .08, 2, "413d39", "826e54")
+            folding_grille(x(.67), x(.94), .12, 2.76, -.13)
+            pitched_eave(left, right, 3.29, .91, .14, "707a74", "485755")
+        block(left, right, height - .26, height + .11, 0, .24, "bdb8ae")
         return
 
     if node == 189 and heading == 137:
@@ -3206,9 +4406,12 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             block(x(.61), x(.69), y + .48, y + 2.61, .04, .29, "ccbb8e")
             for k in range(6):
                 panel(left, x(.57), y + k * .45, y + k * .45 + .037, .046, "4e5457")
-        shutter(left + .17, x(.49), 2.61, "6b7274", "434847", -.14)
-        shutter(x(.54), right - .17, 2.61, "838480", "50565a", -.16)
-        block(x(.48), x(.55), .09, 2.98, back, .04, "686869")
+        if offset < 7:
+            shutter(left + .17, x(.49), 2.61, "6b7274", "434847", -.14)
+            shutter(x(.54), right - .17, 2.61, "838480", "50565a", -.16)
+            block(x(.48), x(.55), .09, 2.98, back, .04, "686869")
+        else:
+            shutter(left + .18, right - .18, 2.74, "958f81", "5a564d", -.18)
         shade(left, right, 3.12, 2.99, 1.32, "455053")
         for i in range(7):
             u = x(i / 6)
@@ -3252,13 +4455,27 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             if offset < 0:
                 plants(left + .58, -.11, .68)
         elif node == 145:
-            window(x(.28), x(.8), .1, 2.19, back + .04, 3, "53473f", steel, True)
-            shade(left, right, 2.72, 2.39, 1.16, roof)
+            panel(left, right, .09, 2.29, back + .03, "a3947a")
             panel(left, right, .04, 1.31, .24, "70675e", False)
             for k in range(5):
                 panel(left, right, .18 + k * .25, .207 + k * .25, .27, "4d4940")
-            block(x(.59), x(.78), .08, 1.72, .18, .31, "924236")
-            condenser(x(.23), 1.39, -.35)
+            if offset < 0:
+                window(x(.63), x(.91), .09, 2.21, back + .09, 3, "53473f", steel)
+                pitched_eave(left, x(.52), 2.69, 1.27, .39, "bdbfbd", "a7b2b8", 8)
+                pitched_eave(x(.52), right, 2.92, 1.25, .27, "ac5e52", "b5b8af", 8)
+                block(x(.21), x(.31), .07, 1.72, .18, .31, "854237")
+                clothing_rail(x(.57), x(.92), -.57, ("6e4850", "79847e", "676970", "b99691", "beb5a2"))
+            else:
+                window(x(.07), x(.27), .76, 2.23, back + .09, 2, "514a44", steel, True)
+                window(x(.48), x(.77), .69, 2.20, back + .11, 3, "644f3d", steel, True)
+                pitched_eave(left, x(.57), 2.92, 1.25, .27, "ac5e52", "b5b8af", 9)
+                pitched_eave(x(.57), right, 2.67, .94, .23, "874438", "793a33", 5)
+                for y in (.92, 1.63):
+                    condenser(x(.37), y, -.52)
+                block(x(.24), x(.44), .06, 1.27, .18, .32, "9a4133")
+                block(x(.70), right, .08, 1.78, .21, .39, "8d6657")
+                for i in range(10):
+                    post(x(.72 + .03 * i), .08, 1.78, .42, "886f64", .068)
         elif node == 146:
             if offset < 0:
                 for u in (.07, .57, .94):
@@ -3583,10 +4800,14 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                 c, s = .153 * math.cos(a), .153 * math.sin(a)
                 polygon([(x(.24), 1.47, .175), (x(.24) + c, 1.47 + s, .175), (x(.24) + .63 * c + .45 * s, 1.47 + .63 * s - .45 * c, .175)], white)
         elif node == 107 and offset < -2:
-            shade(left, right, 3.6, 2.26, 1.26, "d7c795", "ded8bc", "8fa176")
+            shade(left, right, 3.6, 2.26, 1.26, "dcc079", "ded8bc", "598865")
             for k in range(3):
                 block(x(.12 + .26 * k), x(.35 + .26 * k), .08, .72, back, .03, "6e5d3e")
                 block(x(.12 + .26 * k), x(.35 + .26 * k), .72, .91, back * .56, .04, ("b88342", "879242", "c26d3b")[k])
+            for u in (left + .15, right - .15):
+                for j in range(5):
+                    post(u - .12 + j * .06, .13, 3.14, .08, ("c59956", "9d753f")[j%2], .058)
+            goods(x(.14), x(.52), .93, .04, 2, 5, ("b0763e", "cdad59", "988051", "ba764f"))
         elif node == 107:
             window(x(.34), x(.84), .16, 2.61, back + .029, 4, "4d4740", "857563")
             block(x(.28), right, 3.03, 3.32, -.08, .81, "666c70")
@@ -3613,7 +4834,9 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                 panel(x(u) - .13, x(u) + .13, .89, 1.36, -.12, "8e6a59")
                 for k in range(4):
                     post(x(u) - .14 + k * .09, .26, .86, -.09, ("ba8470", "eee2d1", "e1bdaa", "a4867c")[k], .071)
-            panel(x(.33), x(.89), 3.43, 4.03, .069, "cdb8af")
+            panel(x(.33), x(.89), 3.43, 4.03, .069, "e2c3b9")
+            panel(x(.33), x(.89), 3.43, 3.55, .079, "bb7a89")
+            shutter(x(.945), right, 2.86, "315f83", "2b4d65", .04)
         elif node == 153:
             panel(left, right, ceiling, height, .024, "416c3f", False)
             block(left, right, 3.19, height - .14, 0, .19, "345a35")
@@ -3714,19 +4937,18 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
 
     if node in {99, 163}:
         arch = node == 99
-        narrow = node == 163
-        section = round(bay["relative"].real / 6)
-        hand = int(offset > 0)
-        tint = ("8f6960", "785e59", "b08774", "937571", "916359")[(section + 2 * hand) % 5] if arch else "b4775e"
-        if node == 163 and offset < -2.5:
-            tint = "d5d3ca"
-        if narrow:
-            back = -min(bay["depth"] - .2, 4.26)
-        opening(tint, 3.25, pier=.19)
-        windows = ((.08, .91),) if not arch or section % 2 else ((.06, .47), (.54, .92))
-        storeys(3.28, windows, bars=arch, balcony=True)
-        window(left + .32, right - .32, .2, 2.51, back + .08, 4, "383d3c", "787369", True)
         if arch:
+            section = round(bay["relative"].real / 6)
+            hand = int(offset > 0)
+            tint = ("8f6960", "785e59", "b08774", "937571", "916359")[(section + 2 * hand) % 5]
+        else:
+            back = -4.73 if layers == 3 else -4.46
+            tint = "d2cbc1" if layers == 3 else "aa9681"
+        opening(tint, 3.25, pier=.19)
+        if arch:
+            windows = ((.08, .91),) if section % 2 else ((.06, .47), (.54, .92))
+            storeys(3.28, windows, bars=True, balcony=True)
+            window(left + .32, right - .32, .2, 2.51, back + .08, 4, "383d3c", "787369", True)
             reach = min(.9, apron + .44)
             shelf(left, right, 0, reach, 3.37, "797978", False, -.14)
             panel(left, right, 3.12, 3.24, reach, "9b9488")
@@ -3735,7 +4957,6 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                 polygon([(u, 3.04, 0), (u, 3.13, 0), (u, 3.24, reach), (u, 3.17, reach)], "665d51")
             for u in (.05, .95):
                 block(x(u) - .045, x(u) + .045, .09, 3.15, reach - .12, reach - .04, "b6b3a9")
-        if arch:
             block(left, right, 3.31, 3.56, -.12, .51, "4e433f")
             color = ("836b5f", "96796b", "a37c66", "887469")[(section + hand) % 4]
             for k in range(9):
@@ -3773,11 +4994,55 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                     post((gate + .66) + (right - gate - .66) * k / 12, 1.10, 2.35, .085, dark, .035)
                 panel(gate + .66, right, 2.32, 2.4, .08, dark)
             plants(x(.49), .02, .72)
+        elif layers == 3:
+            window(x(.27), x(.94), .13, 2.66, back + .08, 4, "544e45", "c8b999")
+            for j in range(20):
+                y = .09 + j * .125
+                polygon([(left + .21, y, back + .37), (left + .21, y, -.83),
+                         (left + .21, y + .104, -.83), (left + .21, y + .104, back + .37)], "493f3b")
+            folding_grille(x(.48), x(.93), .16, 2.19, back + .19)
+            post(x(.23), 1.16, 2.43, back + .1, "9e3b35", .12)
+            panel(x(.47), x(.82), 2.78, 2.91, back + .08, "8e372d")
+            shelf(left + .2, right - .2, back, .06, .082, "a9a59c")
+            panel(left + .19, right - .19, .07, .11, .066, "a26350")
+            for j in range(2):
+                y = 3.2 + j * 3.2
+                window(x(.21), x(.93), y + .63, y + 2.85, .06, 4, "413b39", "b7a78f")
+                block(left, right, y, y + 1.17, 0, .59, tint, False)
+                for i in range(8):
+                    panel(left, right, y + .14 * i, y + .14 * i + .024, .61, "89837b")
+                for i in range(15):
+                    post(x(i / 15), y + .02, y + 1.18, .62, "968982", .022)
+            condenser(x(.72), 4.45, .56)
         else:
-            block(left, right, 3.12, 3.37, -.09, .41, "963f35")
-            condenser(x(.7), 4.27, .46)
-            post(left + .02, 2.7, height, .26, "d9c9bb", .092)
-            panel(left, right, 2.82, 3.06, -.15, "807d75")
+            garage = offset < 3
+            pitched_eave(left, right, 3.29, .86 if garage else .66, .20, "96463e", "78352f")
+            pitched_eave(left, right, height, .74, .19, "554c41", "71372d")
+            window(x(.33), x(.56), 3.74, 5.96, .06, 2, "464544", "884e43", True)
+            window(x(.75), x(.87), 4.18, 5.79, .07, 1, "383432", "544d49", True)
+            if garage:
+                window(x(.08), x(.68), .16, 2.40, back + .08, 3, "33353a", dark)
+                panel(left, right, 2.58, 3.06, .79, "bea37c", False)
+                for i in range(29):
+                    post(x(i / 29), 2.58, 3.04, .81, "9b865f", .03)
+                block(x(.75), x(.79), .08, 2.61, .59, .78, "b9c0c2")
+                block(right - .12, right, .08, 3.06, .09, .85, "853d32")
+                plants(x(.87), .26, .83)
+                for i in range(8):
+                    post(x((i + .5) / 8), 3.38, 6.04, .46, "778fa1", .036)
+                for y in (3.42, 4.24, 4.83, 5.37, 6.01):
+                    panel(left, right, y, y + .047, .49, "7f95aa")
+            else:
+                window(x(.14), x(.48), .17, 2.44, back + .07, 2, "4c4136", "635240")
+                window(x(.56), x(.92), .93, 2.41, back + .06, 2, "393b38", "695e4c", True)
+                block(x(.52), x(.56), .07, 3.08, -.53, -.35, "796f64")
+                block(x(.74), x(.91), .09, .72, -1.57, -.78, "835642")
+                shelf(x(.73), x(.92), -1.62, -.74, .72, "a87569")
+                panel(x(.73), x(.92), .29, .73, -.74, "c5908b")
+                folding_grille(left, right, 3.42, 4.47, .54)
+                for u, y in ((.16, 3.68), (.62, 4.42), (.64, 3.5)):
+                    condenser(x(u), y, .49)
+            post(left + .08, 2.71, height - .19, .73, "d9c9bb", .094)
         return
 
     if node == 28:
@@ -3829,7 +5094,10 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             return
         if node == 14:
             section = round(bay["relative"].real / 5.8)
-            stone = ("afa999", "ab6953", "bfb8a5", "a39282")[section % 4] if offset > 0 else "dedad0"
+            if offset < 0:
+                stone = ("e0ded7", "bbb4a6", "d8c18d", "a39877", "cba8a0")[section - 1]
+            else:
+                stone = ("bfb8a5", "dbd5cb", "aa6248", "a39282")[section - 2]
             opening(stone, 3.12, pier=.22)
             if offset < 0 and section == 1:
                 panel(left, right, .14, height, .057, "e0ded7")
@@ -3839,27 +5107,75 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
                 block(left, right, height - .14, height + .03, -.03, .28, "bdb6a3")
                 post(right - .16, .17, height, .19, "908d84", .084)
                 return
+            if offset < 0:
+                if section == 2:
+                    shutter(left + .24, right - .24, 2.82, "70695a", "4d493e", -.46)
+                    shade(left, right, 3.26, 2.94, 1.36, "489483", edge="35655c")
+                    storeys(3.21, ((.06, .94),), bars=True, balcony=True)
+                    plants(x(.90), -.06, .82)
+                elif section == 3:
+                    panel(left + .23, right - .23, .08, 3.08, back + .03, "d5c493")
+                    window(x(.10), x(.42), .68, 2.66, back + .09, 2, "51493d", "d3c496")
+                    window(x(.49), x(.90), .11, 2.66, back + .09, 3, "605449", "e3d6aa", True)
+                    for u in (.06, .94):
+                        post(x(u), 1.19, 2.61, back + .07, "a0362f", .14)
+                    panel(x(.48), x(.9), 2.72, 2.86, back + .07, "a43d2c")
+                    shade(left, right, 3.24, 2.98, 1.02, "c9b890")
+                    storeys(3.24, ((.10, .90),), bars=True)
+                    plants(x(.11), .12, 1.32)
+                    plants(x(.88), .16, 1.56)
+                elif section == 4:
+                    window(x(.61), x(.94), .15, 2.59, back + .08, 2, "403a34", "785d49")
+                    folding_grille(left + .27, x(.19), .10, 2.65, -.37)
+                    pitched_eave(left, right, 3.46, 1.78, .46, "72816b", "485342")
+                    for u in (left + .12, right - .12):
+                        block(u - .06, u + .06, .08, 2.96, 1.56, 1.69, "545448")
+                    storeys(3.48, ((.14, .51), (.58, .87)), bars=True)
+                else:
+                    window(x(.11), x(.83), .17, 2.55, back + .08, 5, "383432", steel, True)
+                    block(left, x(.31), .07, 1.12, -.32, .16, stone)
+                    for u in (.34, .94):
+                        block(x(u) - .19, x(u) + .19, .09, 1.41, -.29, .19, stone)
+                    panel(x(.37), x(.91), .11, 1.23, .12, "beb9ad", False)
+                    post(x(.64), .12, 1.23, .16, "686962", .041)
+                    storeys(3.24, ((.08, .36), (.54, .93)))
+                    pitched_eave(left, right, height, .68, .32, "934835", "823d31")
+                return
             spans = ((.07, .43), (.57, .93)) if section % 2 else ((.12, .83),)
-            storeys(3.17, spans, bars=True, balcony=offset > 0)
-            window(left + .32, x(.72), .13, 2.57, back + .041, 3, "49413a", "8b8272", True)
-            post(x(.81), .2, height, .17, "a1885d", .095)
-            if offset > 0:
-                condenser(x(.76), 3.69, .51)
-                if section in {1, 2, 4}:
-                    panel(x(.59), right, 4.53, height - .10, .17, "aa6248")
-                    for k in range(10):
-                        y = 4.64 + .16 * k
-                        panel(x(.59), right, y, y + .018, .184, "c89377")
-                    for u in (.61, .92):
-                        post(x(u), .14, height, .22, "887569", .10)
+            storeys(3.17, spans, bars=True, balcony=True)
+            if section == 2:
+                window(left + .32, x(.89), .13, 2.57, back + .041, 3, "49413a", "8b8272", True)
+                condenser(x(.64), 2.29, .33)
                 block(x(.08), x(.88), .04, .51, -.14, .25, "827764")
                 panel(x(.08), x(.88), 1.99, 2.12, .232, "797567")
                 for k in range(15):
                     post(x(.11 + k * .052), .47, 2.01, .219, "8a857a", .05)
                 for j in range(3):
                     disc(x(.94), 1.28 + .25 * j, .16, .094, "797875")
-                for u in (.17, .42, .71):
-                    plants(x(u), .24, .56 + u * .79)
+                for u in (.17, .28, .42, .71):
+                    plants(x(u), .42, .56 + u * .79)
+            elif section == 3:
+                shutter(x(.07), x(.70), 2.84, "82796a", "595449", -.62)
+                window(x(.76), x(.94), .16, 2.54, back + .08, 1, "393831", steel)
+                block(x(.71), x(.75), .09, 3.10, back, .15, "d6d3c9")
+                block(x(.71), x(.75), 1.31, 1.64, .16, .29, "a33a33")
+                condenser(x(.78), 3.69, .51)
+                plants(x(.11), -.28, .82)
+            elif section == 4:
+                window(x(.22), x(.64), .15, 2.51, back + .11, 2, "443937", "9a7453")
+                window(x(.69), x(.93), .87, 2.61, back + .08, 2, bars=True)
+                for u in (.18, .67):
+                    post(x(u), 1.08, 2.64, back + .12, "9b2c25", .15)
+                pitched_eave(left, right, 3.29, .84, .26, "b24934", "853c2d")
+                post(x(.89), 2.28, 3.04, .62, dark, .04)
+                disc(x(.89), 2.48, .63, .20, "b5372c")
+                for i in range(3):
+                    plants(x(.09 + .11 * i), .09, .64 + .28 * i)
+            else:
+                window(x(.21), x(.81), .17, 2.62, back + .08, 3, bars=True)
+                folding_grille(left + .23, x(.58), .14, 2.19, -.15)
+                block(x(.63), right, .08, .73, -.09, .31, "78604d")
+                plants(x(.77), .45, 1.67)
             return
         opening("d7d4be", 3.36, pier=.17, inner="a6a691")
         block(left, right, .04, height, back + .04, -.04, "cecbb7", False)
@@ -4010,6 +5326,31 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
             plants(x(.71), .08, 1.5)
             return
         storeys(3.51, ((.075, .48), (.52, .91)), bars=True)
+        if node == 102:
+            for a, b in ((left + .25, x(.15)), (x(.866), right - .25)):
+                shutter(a, b, 2.78, steel, "65655f", back + .16)
+            window(x(.16), x(.35), .79, 2.62, back + .16, 3, "4a4644", "b4aea0")
+            folding_grille(x(.16), x(.35), .79, 2.61, back + .25)
+            window(x(.36), x(.48), .13, 2.68, back + .17, 2, "70665a", "c3bcb0", True)
+            window(x(.52), x(.85), .13, 2.69, back + .19, 3, "3b3430", "bbb7ac")
+            for a, b in ((.52, .61), (.76, .85)):
+                folding_grille(x(a), x(b), .48, 2.71, back + .27)
+                panel(x(a), x(b), .12, .53, back + .31, "48605f")
+            panel(x(.52), x(.85), 2.66, 2.95, back + .31, "285261")
+            for u in (.15, .35, .49, .858):
+                post(x(u), .31, 2.57, back + .34, "ac3830", .094)
+            panel(x(.19), x(.32), 2.29, 2.54, back + .33, "aa422e")
+            panel(x(.635), x(.738), 2.69, 2.82, back + .34, "a54d46")
+            block(-.18, .18, .06, 3.51, back, .21, white)
+            block(left, right, 3.04, 3.71, .03, .24, white)
+            shelf(left, right, .04, .24, 3.04, "aea89e")
+            for k in range(24):
+                y = .12 + k * .122
+                panel(-.18, .18, y, y + .012, .24, "827e76")
+            for k in range(5):
+                y = 3.1 + k * .125
+                panel(left, right, y, y + .015, .253, "797670")
+            return
         for u in (.06, .29, .55, .82):
             if u != .55:
                 window(x(u), x(u + .15), .81, 2.28, back + .04, 3, "4b4640", "897761", True)
@@ -4019,26 +5360,21 @@ def draw_elevation(bay, panel, shelf, block, polygon, post, disc):
         post(x(.51), 2.57, 3.49, .05, charcoal, .028)
         disc(x(.51), 2.7, .13, .17, "a53624")
         panel(x(.55), x(.73), 2.38, 2.59, back + .18, "a43629")
-        if node == 113:
-            panel(left, right, 3.45, 4.68, .06, "b6ada0")
-            panel(left, right, 4.27, 4.39, .09, "764b37")
-            shade(left, right, 3.39, 3.31, .98, "716860")
-            panel(x(.59), x(.85), 2.47, 2.92, -.13, "975536")
-            panel(x(.61), x(.84), 2.52, 2.79, -.085, "bc854b")
-            block(x(.31), x(.74), .07, .79, back + .32, -.19, "733e32")
-            block(x(.29), x(.76), .75, .86, back + .28, -.13, "d8c9b6")
-            for i in range(8):
-                u = x(.31 + i * .053)
-                block(u, u + .20, .86, 1.02 + (i % 3) * .04, -.51, -.23, "7d8059" if i % 2 else "9a6242")
-            for u in (.19, .74, .82, .91):
-                plants(x(u), .04, 1.26 if u > .77 else .86)
-            for i in range(14):
-                y = 3.54 + i * .119
-                panel(left, right, y, y + .016, .11, "837267")
-        else:
-            block(x(.43), x(.48), .04, 3.56, back, .21, white)
-            for k in range(9):
-                panel(x(.43), x(.48), .16 + k * .36, .18 + k * .36, .24, "87857d")
+        panel(left, right, 3.45, 4.68, .06, "b6ada0")
+        panel(left, right, 4.27, 4.39, .09, "764b37")
+        shade(left, right, 3.39, 3.31, .98, "716860")
+        panel(x(.59), x(.85), 2.47, 2.92, -.13, "975536")
+        panel(x(.61), x(.84), 2.52, 2.79, -.085, "bc854b")
+        block(x(.31), x(.74), .07, .79, back + .32, -.19, "733e32")
+        block(x(.29), x(.76), .75, .86, back + .28, -.13, "d8c9b6")
+        for i in range(8):
+            u = x(.31 + i * .053)
+            block(u, u + .20, .86, 1.02 + (i % 3) * .04, -.51, -.23, "7d8059" if i % 2 else "9a6242")
+        for u in (.19, .74, .82, .91):
+            plants(x(u), .04, 1.26 if u > .77 else .86)
+        for i in range(14):
+            y = 3.54 + i * .119
+            panel(left, right, y, y + .016, .11, "837267")
         return
 
     if node in {64, 144, 87, 196, 249}:

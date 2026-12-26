@@ -19,6 +19,12 @@ PLAQUES = [
     ("宮德福", "dfb052", "9d3024"),
     ("了來爾", "222754", "ffda8a"),
     ("爺眾大", "a44239", "f8ddb1"),
+    ("院坪三", "45332f", "ebcc89"),
+    ("三坪院", "65483c", "f5d596"),
+    ("陰權貶惡", "252342", "e3bb6a"),
+    ("地獄遺殃", "252342", "e3bb6a"),
+    ("忠賢", "252342", "e3bb6a"),
+    ("天", "252342", "e3bb6a"),
 ]
 
 
@@ -72,6 +78,17 @@ class Frame:
         top, bottom = (index + .025) / len(PLAQUES), (index + .975) / len(PLAQUES)
         self.world.wall(self.point(x - width / 2, z), self.point(x + width / 2, z), low, high, "ffffff",
                         kind="plaques", uvs=[(.01, bottom), (.01, top), (.99, top), (.99, bottom)])
+
+    def vertical_plaque(self, index, x, z, width, low, high):
+        top, bottom = (index + .11) / len(PLAQUES), (index + .89) / len(PLAQUES)
+        text = PLAQUES[index][0]
+        step = (high - low) / len(text)
+        for j in range(len(text)):
+            u = .5 + (j - len(text) * .5) * 57 / 256
+            v = u + 57 / 256
+            self.world.wall(self.point(x - width / 2, z), self.point(x + width / 2, z),
+                            high - step * (j + 1), high - step * j, "ffffff", kind="plaques",
+                            uvs=[(u, bottom), (u, top), (v, top), (v, bottom)])
 
     def lantern(self, x, z, y, radius, tassel):
         sides = [(x + radius * cos(i * pi / 3), z + radius * sin(i * pi / 3)) for i in range(6)]
@@ -239,6 +256,84 @@ def arcade(frame, span, n, start, bottom, shoulders, peak, top, color, z=0):
     frame.box(start + span * n, z, .36, .38, bottom, top, color, solid=bottom == 0)
 
 
+def arcade_shops(row):
+    from zhushan_yards import planter
+
+    for i, (floor, lintel, paint) in enumerate((("ae9e83", 2.81, "796451"), ("997867", 3.13, "4b4039"),
+                                               ("949080", 2.92, "605345"), ("a2937d", 2.74, "524d43"))):
+        x = (i + .5) * 4.75
+        row.box(x, 1.29, 4.73, 2.36, .02, .079 + .016 * i, floor, detail=True)
+        row.wall(x - 2.34, x + 2.34, 2.43, .03, 3.64, paint)
+        row.box(x, 2.31, 4.49, .246, lintel, lintel + .18, "a39782", detail=True)
+        for side in (-1, 1):
+            row.box(x + side * 2.118, 2.22, .22, .47, .04, lintel, "b6ac9a")
+        for j in range(1, 6):
+            z = j * .4
+            row.world.slab(row.point(x - 2.31, z), row.point(x + 2.31, z), .014,
+                           .09 + .016 * i, "766452", detail=True)
+    row.wall(.39, 4.36, 2.18, .16, 2.8, "384a40")
+    row.wall(.43, 3.09, 2.16, 1.67, 2.78, "607367")
+    for k in range(9):
+        y = 1.72 + k * .12
+        row.wall(.44, 3.08, 2.14, y, y + .024, "95a090", detail=True)
+    row.box(1.76, 1.77, 2.65, .82, .08, .86, "8c826b")
+    row.box(1.76, 1.74, 2.77, .92, .82, .91, "cbc4a6", detail=True)
+    for x in (.54, 1.51, 2.48):
+        row.wall(x, x + .46, 1.34, .17, .72, "514c3d", detail=True)
+    for i in range(7):
+        x = 1.08 + i * .23
+        turned(row, x, 1.7, [(.9, .099, "784333" if i % 2 else "a16a3e"),
+                             (1.12, .098, "d1b682"), (1.18, .078, "866035")], 6)
+    row.box(3.16, 1.85, .08, .86, .08, 2.8, "aea68b", detail=True)
+    row.wall(3.23, 4.28, 2.14, .12, .76, "76523d")
+    row.wall(3.41, 3.48, 2.1, .94, 1.41, "cec8ad", detail=True)
+    row.wall(5.12, 9.15, 2.39, .11, 3.13, "2e2722")
+    for x in (5.19, 5.8, 6.41, 8.5):
+        row.box(x + .28, 2.26, .57, .111, .12, 3.11, "6f4839")
+        row.wall(x + .046, x + .51, 2.19, .24, .84, "573528", detail=True)
+        row.wall(x + .046, x + .51, 2.19, .98, 2.83, "3b3b31")
+        for j in range(4):
+            u = x + .107 + j * .112
+            row.wall(u, u + .032, 2.163, .98, 2.84, "a7835d", detail=True)
+    row.wall(7.07, 8.45, 2.34, .12, 2.93, "1b1716")
+    row.box(7.76, 1.97, 1.45, .51, .12, .22, "887262", detail=True)
+    row.box(5.73, 1.33, .98, .47, .58, .64, "705342", detail=True)
+    for x in (5.34, 6.12):
+        row.box(x, 1.33, .081, .21, .1, .58, "5b4433", detail=True)
+    row.wall(9.89, 13.94, 2.39, .1, 2.92, "283531")
+    row.wall(9.94, 12.47, 2.34, .1, .93, "a69880")
+    for x in (9.91, 10.75, 11.59, 12.43, 13.14, 13.85):
+        row.wall(x, x + .07, 2.3, .13, 2.91, "b4b09c", detail=True)
+    for y in (.34, .89, 2.28, 2.75):
+        row.wall(9.92, 13.89, 2.28, y, y + .062, "b3a996", detail=True)
+    for i in range(12):
+        x = 10 + i * .203
+        row.wall(x, x + .027, 2.24, .92, 2.27, "9d9c87", detail=True)
+    row.box(10.94, 1.72, 1.76, .49, .16, .45, "736d57", detail=True)
+    for x in (10.36, 10.87, 11.46, 14.78, 18.48):
+        planter(row, x, 1.14 if x < 12 else .58, .38 + .11 * cos(x))
+    row.wall(14.61, 18.59, 2.41, .14, 2.73, "202321")
+    for i in range(5):
+        x = 14.63 + i * .14
+        row.box(x, 2.1, .09, .58, .11, 2.74, "857767", detail=True)
+    for x in (16.92, 18.44):
+        row.box(x, 1.83, .081, .55, .12, 2.5, "95856e", detail=True)
+    for i in range(4):
+        y = .27 + i * .52
+        row.box(17.68, 1.82, 1.48, .6, y, y + .07, "988a73", detail=True)
+        for j in range(3 - i % 2):
+            x = 17.22 + j * .45
+            tone = ("786047", "73796d", "b9a481", "7d5841")[(i + j) % 4]
+            row.box(x, 1.85, .39, .47, y + .07, y + .36 - .09 * sin(x + i), tone, detail=True)
+            row.wall(x - .098, x + .096, 1.59, y + .14, y + .21, "d5c5a2", detail=True)
+    row.box(15.94, 2.13, .53, .18, 1.04, 1.7, "8e8374", detail=True)
+    for x in (4.75, 14.25, 19):
+        row.wall(x - .105, x + .105, -.205, 1.74, 1.89, "435b71", detail=True)
+        for j in range(3):
+            u = x - .08 + j * .054
+            row.wall(u, u + .024, -.222, 1.78, 1.85, "f0e6cf", detail=True)
+
+
 def opposite_arcade(world):
     from zhushan_yards import hatchback, scooter
 
@@ -251,18 +346,19 @@ def opposite_arcade(world):
     row.box(9.5, 1.21, width, 2.54, 3.59, 4.68, cream)
     row.box(9.5, 1.21, width, 2.54, 7.09, 8.08, "dfd1b1")
     row.wall(0, width, -.218, 4.61, 4.74, "a1967c")
+    arcade_shops(row)
     for i in range(4):
         x = (i + .5) * 4.75
-        row.wall(x - 2.24, x + 2.24, 2.41, 0, 3.69, "887562" if i == 0 else "554b40")
-        row.wall(x - 1.8, x + 1.8, 2.38, .16, 2.91, "353a33")
-        row.wall(x - 1.45, x + 1.44, 2.34, 2.3, 2.69, "6b776d")
-        for dx in (-1.78, -1.11, 0, .79, 1.78):
-            row.wall(x + dx - .034, x + dx + .034, 2.28, .11, 2.96, "a6957d", detail=True)
-        row.wall(x - 2.2, x + 2.2, .042, 4.56, 6.65, "435f58" if i > 1 else "484a46")
+        row.wall(x - 2.2, x + 2.2, .18, 4.56, 6.65, ("65655c", "484a46", "435f58", "526963")[i])
+        if i > 1:
+            for j in range(5):
+                u = x - 2.17 + j * .85
+                row.wall(u, u + .76, .104, 5.02, 5.82, ("4e605a", "668076", "777b6b")[(i + j) % 3])
+            row.box(x, -.11, 4.31, .27, 4.59, 4.71, "9b8875", detail=True)
         for j in range(-11, 12):
             a = x + j * .188
             if i < 2 or j % 4 == 0:
-                row.wall(a, a + (.033 if j % 4 else .085), 0, 4.56, 6.55, "a9a799", detail=True)
+                row.wall(a, a + (.033 if j % 4 else .085), -.09 if i < 2 else 0, 4.56, 6.55, "a9a799", detail=True)
         for y in (4.91, 5.82, 6.07):
             row.wall(x - 2.2, x + 2.2, -.04, y, y + .064, "9b9d8f", detail=True)
         row.wall(x - 1.56, x + 1.56, -.211, 3.94, 4.04, "ad9d82", detail=True)
@@ -587,10 +683,9 @@ def temple_paving(frame):
             if j in (8, 9):
                 tint = "c38a76" if i % 2 else "cc9278"
             frame.world.slab(frame.point(x - .715, z), frame.point(x + .715, z), 1.414, .027, tint, detail=True)
-            corners = [(x + .199 * cos(k * pi / 4), z + .199 * sin(k * pi / 4), .039) for k in range(8)]
-            for k in (0, 2, 4, 6):
-                frame.face([corners[k], corners[k + 1], corners[(k + 2) % 8], (x, z, .039)],
-                           "887565" if (i + j) % 3 else "987b65", True)
+            if i in (0, 10) or j in (1, 7):
+                frame.world.slab(frame.point(x - .717, z), frame.point(x + .717, z), .166, .038,
+                                 "ac9a87" if i % 2 else "988d7c", detail=True)
     for j in range(22):
         z = -27.61 + j * .72
         frame.world.slab(frame.point(-6.26, z), frame.point(10.08, z), .014, .034, "bd9d8a", detail=True)
@@ -816,43 +911,141 @@ def forecourt(frame):
         rail.wall(-.61, .62, -.011, .58, .603, "88504b", detail=True)
 
 
+def sanping_burner(lane):
+    furnace = lane.turn(5.16, 3.98)
+    furnace.box(0, 0, 1.28, 1.04, .03, .53, "754c39", True)
+    furnace.box(0, 0, 1.4, 1.16, .52, .61, "b78953")
+    furnace.box(0, 0, 1.19, .97, .6, 1.91, "ae5f38")
+    furnace.box(0, 0, .86, .76, 2, 2.71, "4b4033")
+    for direction in (1, 1j, -1j):
+        panel = furnace.turn(0, 0, direction)
+        r = .49 if direction == 1 else .595
+        panel.wall(-.447, .447, -r-.021, .68, 1.84, "f4cf8a")
+        panel.wall(-.389, .389, -r-.041, .74, 1.77, "badae3")
+        for y, tint in ((.78, "3f7868"), (.89, "496c94"), (1.5, "f5e3b8")):
+            path = [(j * .063, -r-.061, y + .065 * sin(j * .87)) for j in range(-6, 7)]
+            molding(panel, path, .105, tint)
+        panel.dragon(-.112, -r-.083, 1.06, .222)
+        panel.wall(-.32, .32, -.447, 2.2, 2.66, "9e4c26")
+        panel.dragon(-.12, -.49, 2.29, .205)
+    for y, width in ((1.83, .86), (2.67, .69)):
+        furnace.roof(width, width * .86, y, .31, "ca7436")
+        for side in (-1, 1):
+            furnace.dragon(side * width * .79, -.26, y + .33, -.24 * side)
+        for k in range(-6, 7):
+            x = k * width / 6.87
+            h = y + .45 * max(0, abs(x) - width * .68)
+            furnace.face([(x - .055, -width * .87, h - .08), (x + .055, -width * .87, h - .08),
+                          (x, -width * .87, h - .17)], "efa14f", True)
+    turned(furnace, 0, 0, [(2.91, .26, "675043"), (3.14, .235, "4e8b79"), (3.66, .224, "945433"),
+                           (3.81, .26, "767570"), (6.41, .21, "868786")], 10)
+    for h in (3.15, 3.49, 3.73, 4.88):
+        turned(furnace, 0, 0, [(h, .246, GOLD if h < 3.8 else "b8b8b0"), (h + .04, .246, JADE)], 10)
+    sign = lane.turn(6.37, 3.89, 1j)
+    sign.box(0, 0, .88, .16, 3.21, 5.92, "a89578")
+    sign.vertical_plaque(6, 0, -.109, .78, 3.3, 5.83)
+    for y in (3.27, 5.84):
+        sign.box(-.41, 0, .98, .08, y, y + .06, "705748", detail=True)
+
+
 def covered_temple(world):
+    from zhushan_yards import planter
+
     lane = Frame(world, 97.12 - 56.43j, -1 - 1j)
     lot = plot(lane, -3.2, 6.86, 4.11, 25.17, "aaa7a0")
-    shrine(lane.turn(1.77, 17.5), 5.42, 7.36, 4.45, True)
+    hall = lane.turn(1.77, 17.5)
+    hall.box(0, 4.41, 5.18, 5.62, .32, 4.65, "a2735b", True)
+    hall.turn(0, 2.61).roof(2.96, 3.33, 4.3, 1.02, "88402a", True)
+    hall.box(0, 3.11, 5.24, 6.44, 0, .34, "6a503d", True)
+    for i in range(3):
+        hall.box(0, -.55 + .18 * i, 3.85, .19, .1 * i, .11 * (i + 1), "a7967d")
+    hall.wall(-2.41, 2.41, 1.58, .35, 4.2, "211918")
+    hall.box(0, .18, 5.1, .38, 3.42, 4.16, "552d23")
+    hall.plaque(5, 0, -.04, 1.83, 3.49, 3.97)
+    hall.box(0, .93, 1.82, .82, .34, 1.02, "8a2722")
+    hall.box(0, .93, 1.98, .87, .99, 1.09, "b08747")
+    turned(hall, 0, .97, [(1.08, .2, "a98044"), (1.26, .31, "d1a656"), (1.4, .31, "4c3425")])
+    for s in (-1, 1):
+        hall.box(s * 2.28, .79, .57, 1.59, .34, 4.19, "904638", True)
+        hall.box(s * 1.17, .12, .37, .42, .34, 3.61, "463b37")
+        hall.wall(s * 1.04, s * 1.30, -.121, .72, 3.31, "38221c")
+        for k in range(9):
+            h = .85 + .276 * k
+            x = 1.17 * s
+            hall.wall(x - .078, x + .078, -.148, h, h + .031, "deba60", detail=True)
+            hall.wall(x - .026, x + .026, -.152, h - .043, h + .136, "c09247", detail=True)
+        hall.box(s * 1.74, 1.03, .49, .31, 1, 2.68, "733029")
+        hall.lantern(s * 1.7, .19, 3.1, .17, .23)
+    planter(hall, .45, -1.33, .47)
     lane.box(1.79, 24.11, 9.35, 1.71, 0, 5.2, "dcbf9a", True)
-    lane.box(-2.6, 11.17, 1.16, 13.85, 0, 6.36, "bdb8ac", True)
+    lane.box(-2.6, 11.17, 1.16, 13.85, 0, 6.36, "d3cdbd", True)
     lane.box(5.67, 14.4, 2.23, 20.22, 0, 7.3, "bea27a", True)
     lane.box(1.81, 10.42, 10.18, 12.78, 6.08, 6.36, "858681")
+    lane.wall(-3.24, 6.79, 4, 5.84, 6.12, VERMILION)
+    for i, color in enumerate(("389761", "429fd5", "cd416b") * 2):
+        y = 5.82 + i * .126
+        lane.wall(-3.24, 6.79, 3.964, y, y + .126, color)
+        for j in range(74):
+            x = -3.23 + j * .135
+            lane.face([(x, 3.946, y), (x + .12, 3.946, y),
+                       (x + .053, 3.911, y - .084 - .034 * cos(j))], color, True)
+    for j in range(35):
+        x = -1.95 + j * .19
+        lane.world.slab(lane.point(x - .024, 10.37), lane.point(x + .024, 10.37), 12.51,
+                        6.059, "656564", detail=True)
+    for x in (-1.94, .07, 2.39, 4.47):
+        lane.box(x, 10.3, .13, 12.52, 5.87, 6.09, "7d3124")
+    counters = {3: "716653", 5: "655141"}
     for i in range(6):
         z = 4.32 + i * 2.25
-        lane.box(1.72, z, 8.02, .11, 5.91, 6.1, LACQUER)
-        lane.box(-2, z, .17, .18, 0, 5.92, VERMILION)
-        lane.row(6.43, z, 5.68, 7, .117)
+        lane.box(1.32, z, 6.64, .11, 5.79, 5.94, LACQUER)
+        lane.box(-1.96, z, .17, .18, 0, 5.92, VERMILION)
+        lane.turn(1.27, z).row(6.39, 0, 5.43, 7, .101, .22)
         side = lane.turn(4.54, z, 1j)
-        side.wall(-.92, .92, 0, .5, 2.71, "342928")
-        side.wall(-.62, .62, 0, 3.92, 4.84, "52453c")
-        side.wall(-.94, .94, -.07, 2.55, 2.68, "436460")
-        side.wall(-.94, .94, -.07, .48, .94, "644936")
-        side.wall(-.78, .78, -.09, .95, 1.06, "a68467")
+        side.wall(-1.09, 1.09, 0, .17, 2.71, "2d2623" if i % 3 else "433127")
+        side.wall(-.6, .38, 0, 4.02, 4.57 + .17 * (i % 2), "443c32")
+        if i:
+            side.box(0, -.17, 2.18, .47, 2.44, 2.73, "284341" if i < 3 else "695347")
+        side.box(-1.09, -.069, .19, .24, .02, 2.67, "ddd1b0", detail=True)
+        if i in counters:
+            side.box(.08, -.34, 1.62, .68, .04, .79, counters[i])
+            side.box(.08, -.34, 1.74, .72, .78, .88, "b8aa8d", detail=True)
+            for u in (-.53, -.12, .29):
+                side.wall(u, u + .28, -.71, .21, .64, "564638", detail=True)
+        elif i == 4:
+            for k in range(13):
+                side.wall(-.92, .92, -.04, .17 + .16 * k, .22 + .16 * k, "805b4d", detail=True)
+        else:
+            side.wall(-.82, -.38, -.03, .69, 1.74, "964134", detail=True)
         left = lane.turn(-2.0, z, -1j)
         left.wall(-1.08, 1.12, 0, .23, 2.37, STONE)
-        left.wall(-.74, .76, -.03, .62, 1.98, "434d49")
+        left.wall(-.74, .76, -.03, .74, 1.98, "434d49")
         for j in range(7):
             u = -.66 + j * .22
-            left.wall(u, u + .044, -.06, .62, 1.98, "d0d1c8", detail=True)
+            left.wall(u, u + .044, -.06, .74, 1.98, "d0d1c8", detail=True)
+        for h in (1.31, 1.73):
+            left.wall(-.77, .77, -.075, h, h + .042, "e0e0ca", detail=True)
         for h in (2.35, 3.61, 4.83):
             left.wall(-1.14, 1.14, -.07, h, h + .071, "4b413d")
-    for x in (-1.51, .23, 1.97):
-        for u in (-.62, .62):
-            lane.wall(x + u, x + u + .069, 4.4, 0, .76, "7c7f7a")
-        lane.wall(x - .62, x + .69, 4.4, .71, .79, "7c7f7a")
+    for x in (-.54, .99, 2.58):
+        path = [(x-.47, 5.87, .05)]
+        for sign in (-1, 1):
+            for i in range(5):
+                a = (8 - i) * pi / 8 if sign < 0 else (4 - i) * pi / 8
+                path.append((x + sign * .35 + .12 * cos(a), 5.87, .57 + .12 * sin(a)))
+            lane.box(x + sign * .47, 5.87, .13, .12, .01, .07, "74736d", detail=True)
+        path.append((x+.47, 5.87, .05))
+        molding(lane, path, .073, "a0a199")
+        molding(lane, [(u, v-.017, h+.016) for u, v, h in path], .022, "dfdfd7")
     lane.box(-2.26, 3.7, .64, .57, 0, .61, STONE)
     lane.tree(-2.26, 3.7, .47, 1.57)
+    sanping_burner(lane)
     return lot
 
 
 def temple_court(world):
+    from zhushan_yards import hatchback, scooter
+
     yard = Frame(world, 50.46 + 181.46j, 1 - 1j).turn(-.71, 1.36)
     grounds = plot(yard, -29.66, 11.27, 4.1, 23.52, "bcb4a7")
     shrine(yard.turn(-13.65, 9.32), 18.41, 13.86, 6.23, True)
@@ -863,39 +1056,80 @@ def temple_court(world):
     yard.wall(-2.38, -2.29, 4.035, .94, 2.26, "916855")
     yard.wall(-3.28, -1.29, 4.035, 1.91, 2, "916855")
     yard.turn(-4.56, 6.69).roof(3.39, 2.54, 3.37, 2.0, "ad5140", True)
-    for i in range(14):
-        yard.wall(-7.61, -.49, 4.075, .21 * i, .21 * i + .019, "ab705a", detail=True)
-        for j in range(7):
-            x = -7.48 + j + .5 * (i % 2)
-            yard.wall(x, x + .025, 4.075, .21 * i, .21 * (i + 1), "ab705a", detail=True)
-    for i in range(17):
-        x = -7.66 + .443 * i
-        yard.wall(x, x + .074, 4.03, 3.22, 4.05, STONE)
-    for y in (3.27, 3.92):
-        yard.wall(-7.65, -.38, 4, y, y + .061, STONE)
-    yard.box(-.24, 4.43, .44, .43, 0, 5.19, "80382d", True)
-    yard.box(9.98, 4.43, .44, .43, 0, 5.19, "80382d", True)
-    for i in range(12):
-        x1, x2 = -.24 + i * .85, .61 + i * .85
-        h1, h2 = (4.65 + .98 * sin(j * pi / 12) for j in (i, i + 1))
+    for i in range(24):
+        y = .13 * i
+        yard.wall(-7.61, -.49, 4.075, y, y + .013, "bb8468", detail=True)
+        for j in range(15):
+            x = -7.48 + j * .47 + .235 * (i % 2)
+            yard.wall(x, x + .014, 4.075, y, y + .13, "b98567", detail=True)
+    opening = [(-5.21 + .999 * cos(t), 4.048, 2.18 + .62 * sin(t)) for t in (pi * i / 12 for i in range(13))]
+    for p, q in zip(opening, opening[1:]):
+        yard.face([(-5.21, 4.048, 2.18), p, q], SHADOW, True)
+    yard.box(-4.03, 4.05, 7.38, .47, 3.03, 3.22, "eedcc0")
+    for i in range(22):
+        x = -7.55 + .326 * i
+        yard.wall(x, x + .043, 3.971, 3.22, 3.73, STONE)
+        hoop = [(x + .163 + .163 * cos(t), 3.964, 3.73 + .188 * sin(t))
+                for t in (j * pi / 5 for j in range(6))]
+        molding(yard, hoop, .03, "d6ccaf")
+    for y in (3.27, 3.74):
+        yard.wall(-7.65, -.38, 3.949, y, y + .052, STONE)
+    for x in (-.24, 9.98):
+        yard.box(x, 4.43, .24, .27, 0, 5.06, "55372f", True)
+        yard.box(x, 4.39, .49, .58, 0, 1.13, "84382e")
+        yard.box(x, 4.39, .55, .63, 1.08, 1.16, "8c7464", detail=True)
+        yard.box(x, 4.21, .36, .19, 1.14, 4.21, "c9a968")
+        yard.wall(x - .163, x + .163, 4.1, 1.17, 4.18, "252342")
+        if x < 0:
+            yard.vertical_plaque(7, x, 4.067, .26, 3.01, 4.027)
+            yard.vertical_plaque(8, x, 4.067, .26, 1.27, 2.29)
+        else:
+            yard.vertical_plaque(9, x, 4.067, .28, 3.14, 3.82)
+            yard.vertical_plaque(10, x, 4.067, .28, 1.48, 1.83)
+        for s in (-1, 1):
+            molding(yard, [(x, 4.061, 2.41), (x + .112 * s, 4.061, 2.642),
+                           (x, 4.061, 2.91)], .024, "d1a453")
+            molding(yard, [(x, 4.071, 2.56), (x + .057 * s, 4.071, 2.64),
+                           (x, 4.071, 2.72)], .018, "f1c675")
+        for h in (4.57, 4.81):
+            yard.box(x, 4.43, .96, .86, h, h + .1, "51352d")
+            for s in (-1, 1):
+                yard.face([(x + .43 * s, 4, h), (x + .62 * s, 4, h + .08),
+                           (x + .62 * s, 4, h + .19), (x + .43 * s, 4, h + .1)], "57382d")
+        for j in (-1, 0, 1):
+            yard.box(x + j * .23, 4.31, .19, .17, 5.01, 5.17, "4c4c43", detail=True)
+            yard.wall(x + j * .23 - .079, x + j * .23 + .079, 4.21, 5.033, 5.149, "c4bea2", detail=True)
+    for i in range(28):
+        x1 = -.24 + i * .365
+        x2 = x1 + .365
+        h1, h2 = (4.19 + .79 * sin(j * pi / 28) for j in (i, i + 1))
         yard.face([(x1, 4.06, h1), (x2, 4.06, h2), (x2, 4.92, h2), (x1, 4.92, h1)], "665146")
-        yard.face([(x1, 4.07, h1), (x2, 4.07, h2), (x2, 4.07, h2 - .14), (x1, 4.07, h1 - .14)], "412b29")
-        if i not in (4, 5, 6, 7):
-            yard.lantern(x1 + .43, 4.08, h1 - .47, .215, .29)
-    yard.box(4.9, 4.17, 2.67, .17, 4.47, 5.41, "5c4233")
-    yard.plaque(3, 4.9, 4.04, 2.62, 4.48, 5.38)
-    yard.wall(-.48, -.01, 4.18, 1.27, 4.33, "292448")
-    yard.box(-.21, 4.19, .6, .54, 0, 1.19, "884230")
-    for i in range(11):
-        y = 1.44 + i * .25
-        yard.wall(-.32, -.17, 4.158, y, y + .136, GOLD, detail=True)
+        yard.face([(x1, 4.07, h1), (x2, 4.07, h2), (x2, 4.07, h2 - .08), (x1, 4.07, h1 - .08)], "412b29")
+        molding(yard, [(x1, 4.12, h1 - .221), (x2, 4.12, h2 - .221)], .045, "473b2e")
+        molding(yard, [(x1, 4.12, h1 - .08), (x2, 4.12, h2 - .221)], .032, "493d35")
+        if i % 2 == 0 and (i < 10 or i >= 18):
+            yard.lantern(x2, 4.08, h2 - .43, .209, .39)
+    yard.box(4.87, 4.17, 2.35, .17, 3.92, 4.72, "5c4233")
+    yard.plaque(3, 4.87, 4.04, 2.31, 3.96, 4.68)
     yard.box(1, 21.66, 10.4, 3, 0, 3.38, "74533f", True)
     yard.wall(-4, 6, 20.13, 0, 2.96, SHADOW)
-    yard.face([(-4.41, 15, 3.27), (6.57, 15, 3.27), (6.57, 21, 3.94), (-4.41, 21, 3.94)], "b94736")
+    for j in range(6):
+        a, b = j * pi / 6, (j + 1) * pi / 6
+        z, w = 18.1 - 3.1 * cos(a), 18.1 - 3.1 * cos(b)
+        y, h = 3.27 + 1.02 * sin(a), 3.27 + 1.02 * sin(b)
+        yard.face([(-4.41, z, y), (6.57, z, y), (6.57, w, h), (-4.41, w, h)], "a54338")
+        for k in range(36):
+            x = -4.36 + k * .308
+            yard.face([(x, z, y + .026), (x + .052, z, y + .026), (x + .052, w, h + .026),
+                       (x, w, h + .026)], "c56148", True)
     yard.turn(1, 15).row(10.77, 0, 3.01, 17, .13)
     yard.tree(-.76, 12.42, 2.93, 8.33)
     for x in (-3.79, 1.12, 5.99):
         yard.box(x, 15.35, .16, .16, 0, 3.25, VERMILION)
+    for i, color in enumerate(("272929", "9c3b30", "d5d1c6", "313538", "413733")):
+        scooter(yard.turn(-3.39 + i * .87, 16.07 + .29 * (i % 2), -1 + .149j), color)
+    for x in (2.28, 4.63):
+        hatchback(yard.turn(x, 17.78, -1), "d9d6cd", van=True)
     pagoda(yard.turn(8.27, 18.65), 1.58, 3, 1.95)
     return grounds
 
@@ -909,6 +1143,16 @@ def fangping(world):
     hall.turn(0, 7.98).roof(7.94, 5.16, 13.95, 1.88, "dc7738")
     yard.box(-11.72, 15.92, 17.71, 7.61, 0, 5.15, "7f4c39", True)
     yard.box(-11.72, 15.92, 18.31, 7.79, 5.09, 5.5, "627f70")
+    for j in range(10):
+        x = -20.48 + j * 1.94
+        yard.box(x, 12.11, .16, .22, 5.4, 6.42, "8c997f")
+        yard.box(x, 12.11, .21, .26, 6.37, 6.48, "b1ad93", detail=True)
+        if j < 9:
+            yard.wall(x, x + 1.94, 12.16, 5.52, 5.89, "72866e")
+            yard.wall(x, x + 1.94, 12.04, 6.12, 6.23, "9ca487")
+            for k in range(5):
+                u = x + .31 + k * .32
+                yard.wall(u, u + .064, 12.13, 5.89, 6.19, "91a185", detail=True)
     for x in (-16.7, -7.1):
         tower = yard.turn(x, 15.68)
         for dx in (-2.14, 2.14):
@@ -920,19 +1164,49 @@ def fangping(world):
     wing = yard.turn(9.57, 10.4)
     wing.box(0, 8, 9.31, 16, 0, 6.91, "aa9e89", True)
     wing.box(0, 7.8, 10.42, 16.9, 6.76, 7.32, "948f80")
+    wing.box(.08, .06, 9.42, .41, 2.97, 3.15, "c2baa8")
     for k in range(4):
         x = k * 2.16 - 3.24
         wing.wall(x - .74, x + .74, -.04, .96, 2.64, "383933")
-        wing.wall(x - .64, x + .64, -.04, 3.61, 5.86, "495458")
+        wing.wall(x - .64, x + .64, -.04, 3.61, 5.67, "495458")
+        arc = [(x + .64 * cos(t), -.045, 5.66 + .46 * sin(t)) for t in (j * pi / 8 for j in range(9))]
+        for p, q in zip(arc, arc[1:]):
+            wing.face([(x, -.045, 5.66), p, q], "3d4342")
+        molding(wing, arc, .074, "cec5ac")
+        wing.box(x, -.11, 1.53, .25, 3.48, 3.65, "c5bda7", detail=True)
         wing.box(x - .94, -.067, .15, .44, 0, 6.8, "c2b5a0")
-        for dx in (-.31, .31):
-            wing.wall(x + dx, x + dx + .053, -.09, 3.61, 5.86, STONE)
-        wing.wall(x - .64, x + .64, -.091, 5.08, 5.17, STONE)
-    for i, c in enumerate(["d56446", "d6a440", "398481", "ce7769", "405d80", "b24a34"]):
-        y = 2.13 + i * .221
-        z = 6.72 + i * .227
-        yard.face([(-.61, z, y), (4.47, z, y), (4.47, z + .228, y + .223), (-.61, z + .228, y + .223)], c)
+        for dx in (-.66, -.25, .2, .608):
+            wing.wall(x + dx, x + dx + .053, -.09, 3.61, 5.67, STONE)
+        for h in (5.08, 5.62):
+            wing.wall(x - .64, x + .64, -.091, h, h + .08, STONE)
+    for x in (-.56, 4.43):
+        yard.box(x, 7.02, .063, .082, .04, 3.64, "857e6e", detail=True)
+        molding(yard, [(x, 6.74, 2.38), (x, 7.04, 3.57), (x, 9.36, 4.22)], .062, "a39c88")
+    yard.box(1.93, 7.03, 5.08, .07, 3.53, 3.64, "868879", detail=True)
+    for i, c in enumerate(("496093", "cf6047", "d6a444", "398481", "b6494a", "3e6695", "bd4c3c")):
+        def cloth(j, k):
+            x = j / 8
+            v = k / 7
+            sag = sin(pi * x) * (1 - v)
+            return -.61 + 5.08 * x, 6.72 + 1.34 * v + .19 * sag, 2.38 + 1.06 * v - .31 * sag
+
+        for j in range(8):
+            yard.face([cloth(j, i), cloth(j + 1, i), cloth(j + 1, i + 1), cloth(j, i + 1)], c)
     yard.face([(-.61, 8.06, 3.44), (4.47, 8.06, 3.44), (4.47, 16.91, 3.52), (-.61, 16.91, 3.52)], "425948")
+    yard.wall(-.61, 4.47, 16.91, 0, 3.52, "3e423c", True)
+    yard.wall(-.24, 1.62, 16.88, .16, 2.67, "2a2823")
+    for i in range(4):
+        x = .09 + i * .416
+        yard.wall(x, x + .052, 16.85, .16, 2.68, "867956", detail=True)
+    for j in range(3):
+        z = 8.91 + j * 2.65
+        yard.box(-.65, z, .19, 2.74, .13, 3.42, "394339" if j != 1 else "2b3431", True)
+        yard.box(-.62, z - 1.28, .19, .13, .03, 3.61, "828274")
+        yard.box(4.54, z, .16, 2.71, .12, 3.4, "465045", True)
+        yard.box(4.45, z - 1.25, .18, .147, .03, 3.57, "808373")
+    for x in (2.69, 3.23, 3.79):
+        turned(yard, x, 12.64, [(.06, .21, "827a6c"), (.88, .236, "a19b8e"),
+                                (.99, .123, "786044"), (1.13, .12, "5e5c50")])
     for x in (-.54, 4.43):
         yard.box(x, 8.09, .125, .125, 0, 3.55, "7d7870")
     for x, z, r, h in [(-4.71, 9.47, 2.52, 5.41), (-9.62, 9.55, 2.95, 5), (-19.44, 9.52, 2.66, 4.58)]:
@@ -943,6 +1217,13 @@ def fangping(world):
         front.box(0, 0, 3.26, .23, 0, 2.13, "954637", True)
         front.wall(-1.48, 1.48, -.13, .34, 2.01, "e6ebe5")
         front.box(0, 0, 3.33, .31, 2.12, 2.24, "797268")
+        for j in range(10):
+            h = .07 + j * .211
+            front.wall(-1.62, 1.62, -.124, h, h + .016, "b17b68", detail=True)
+        for s in (-1, 1):
+            front.wall(s * 1.52, s * 1.56, -.147, .05, 2.12, "c67757", detail=True)
+            molding(front, [(s * 1.46, -.143, .67), (s * 1.22, -.143, .43),
+                            (s * .09, -.143, .43)], .028, "b0bcc0")
         front.face([(-.64, -.16, .81), (-1.02, -.16, 1.62), (1.02, -.16, 1.62), (.64, -.16, .81)], "632d25")
         front.face([(-.57, -.19, .86), (-.88, -.19, 1.53), (.88, -.19, 1.53), (.57, -.19, .86)], "22473a")
         for j in range(-2, 3):
@@ -991,29 +1272,41 @@ def temple_sites(world, blocks):
 
 
 def market_arch(frame):
-    rust = "83604b"
-    shade = "48352d"
-    for sign in (-1, 1):
-        x = sign * 3.24
-        frame.box(x, 0, .68, .53, 0, 6.72, rust, True)
-        for i in range(11):
-            y = .03 + .6 * i
-            frame.face([(x - .11, -.28, y + .28), (x, -.28, y + .43), (x + .11, -.28, y + .28),
-                        (x, -.28, y + .13)], shade, True)
-            for side in (-1, 1):
-                frame.face([(x, -.3, y + .6), (x + side * .27, -.3, y + .29),
-                            (x + side * .24, -.3, y + .24), (x, -.3, y + .54)], "c4a67c", True)
-    for j in range(18):
-        x = -3.57 + j * 7.14 / 18
-        x2 = x + 7.14 / 18
-        y, y2 = (5.98 + 1.65 * (1 - (u / 3.57) ** 2) for u in (x, x2))
-        for z in (-.27, .27):
-            frame.face([(x, z, y), (x, z, y + .8), (x2, z, y2 + .8), (x2, z, y2)], rust)
-            frame.face([(x, z * 1.09, y + .41), (x + .17, z * 1.09, y + .57),
-                        (x2, z * 1.09, y2 + .41), (x + .17, z * 1.09, y + .18)], shade, True)
-        for lift in (0, .8):
-            frame.face([(x, -.27, y + lift), (x, .27, y + lift), (x2, .27, y2 + lift),
-                        (x2, -.27, y2 + lift)], shade)
+    bronze = "866046"
+    for s in (-1, 1):
+        frame.box(s * 3.24, 0, .68, .53, 0, .23, "614937", True)
+        for dx in (-.31, .31):
+            frame.box(s * 3.24 + dx, 0, .058, .53, .23, 6.17, bronze, True)
+    leg = [complex(3.24, .23 + .51 * j) for j in range(11)]
+    crown = [complex(3.24 * cos(t), 5.84 + 1.74 * sin(t)) for t in (pi * j / 16 for j in range(17))]
+    spine = leg + crown + [-p.conjugate() for p in reversed(leg)]
+    offsets = []
+    for j in range(len(spine)):
+        d = spine[min(j + 1, len(spine) - 1)] - spine[max(j - 1, 0)]
+        offsets.append(.34j * d / abs(d))
+    for j, (a, b) in enumerate(zip(spine, spine[1:])):
+        def point(u, v, z):
+            p = (a + offsets[j] * u) * (1 - v) + (b + offsets[j + 1] * u) * v
+            return p.real, z, p.imag
+
+        for sign in (-1, 1):
+            if len(leg) <= j < len(leg) + len(crown) - 1:
+                frame.face([point(sign, 0, -.265), point(sign, 1, -.265), point(sign, 1, .265),
+                            point(sign, 0, .265)], "674832")
+            z = .27 * sign
+            for u in (-.94, -.68, .68, .94):
+                molding(frame, [point(u, 0, z), point(u, 1, z)], .031, bronze)
+            for i in range(4):
+                u = -1 + .5 * i
+                molding(frame, [point(u, 0, z), point(u + .5, .5, z), point(u, 1, z)], .025, "ad8961")
+                molding(frame, [point(u + .5, 0, z), point(u, .5, z), point(u + .5, 1, z)], .027, "69412c")
+            molding(frame, [point(-1, .5, z), point(1, .5, z)], .028, bronze)
+            if j % 2 == 0:
+                ring = [point(.38 * cos(t), .5 + .246 * sin(t), z * 1.15)
+                        for t in (k * tau / 10 for k in range(11))]
+                molding(frame, ring, .03, "cb9c65")
+                for p, q in zip(ring, ring[1:]):
+                    frame.face([p, q, point(0, .5, z * 1.03)], "342a20", True)
 
 
 def lean_to(frame, width, depth, low, high, tint, seam, post="555653"):
@@ -1029,17 +1322,40 @@ def lean_to(frame, width, depth, low, high, tint, seam, post="555653"):
 
 
 def annexes(lane, arch, gate):
+    from zhushan_yards import planter, vendor
+
     shed = lane.turn(5.35, 9.39)
     shed.box(0, 5.38, 3.86, 5.75, 0, 3.83, "a26a4b", True)
-    shed.wall(-1.89, 1.89, 2.48, .05, 2.7, "343337")
-    shed.wall(-1.89, -.67, 2.43, .05, 2.7, "323d4a")
-    shed.wall(.28, .48, 2.43, .05, 2.7, "333e4d")
-    shed.wall(-.62, .23, 2.34, 2.18, 2.52, VERMILION)
+    shed.wall(-1.89, 1.89, 2.48, .05, 3.71, "252123")
+    shed.box(-.93, 2.39, 1.17, .11, .08, 2.53, "362d26")
+    for x in (-1.49, -.93):
+        shed.wall(x + .037, x + .51, 2.31, .86, 2.08, "454443")
+        for h in (1.17, 1.53, 1.84):
+            shed.wall(x, x + .55, 2.27, h, h + .041, "8b7452", detail=True)
+    for x in (-1.83, -.22, 1.55):
+        shed.box(x, 2.21, .31, .19, .04, 2.79, "2f3c57")
+        for k in range(16):
+            y = .15 + .158 * k
+            shed.wall(x - .15, x + .15, 2.098, y, y + .023, "45577a", detail=True)
+    for x in (-1.57, -.43):
+        shed.wall(x - .074, x + .074, 2.08, 1.34, 2.35, "bf2925", detail=True)
+    shed.wall(-1.45, -.58, 2.08, 2.23, 2.51, VERMILION)
+    shed.box(.12, 1.29, .16, 2.39, .06, 2.92, "5f6874")
+    shed.box(.12, .17, .168, .14, 1.32, 1.57, "b73125", detail=True)
+    shed.box(.67, 1.47, .85, .64, .07, .75, "736453", detail=True)
+    shed.box(.67, 1.47, .91, .69, .74, .81, "af977b", detail=True)
+    shed.lantern(.87, 1.72, 2.39, .112, .18)
+    vendor(shed, 1.36, .64, "b64231", True)
+    planter(shed, -.16, .14, .48)
     lean_to(shed, 4.03, 3.23, 2.85, 4.03, "d3a384", "a4765f")
-    for i in range(3):
-        x = -.69 + .84 * i
-        shed.box(x, -.82, .79, .66, 0, .46, "dcd1c1")
-        shed.box(x, -.82, .79, .66, .46, .52, "b7623b")
+    flank = shed.turn(-1.94, 5.33, 1j)
+    for i in range(20):
+        y = .16 * i + .115
+        flank.wall(-2.86, 2.8, -.018, y, y + .019, "b88364", detail=True)
+    flank.wall(-1.28, .41, -.045, .87, 2.4, "483b33")
+    for k in range(8):
+        x = -1.24 + k * .22
+        flank.wall(x, x + .03, -.069, .88, 2.42, "897160", detail=True)
     side = gate.turn(4.2, .08)
     side.box(0, 8.61, 3.85, 4.84, 0, 3.62, "916454", True)
     side.wall(-1.9, 1.9, 6.16, 0, 2.63, "3d2a23")
@@ -1185,35 +1501,77 @@ def xiaping_shelter(world):
     return [ground, drive, plot(workshop, -4.17, 4.17, -7.69, 12.54, "91897d")]
 
 
+def deer_statue(f, side):
+    turned(f, 0, .08, [(.18, .08, "986832"), (.23, .24, "c58739"), (.51, .29, "d59549"),
+                       (.67, .21, "e0a248"), (.82, .13, "d99739")], 10)
+    turned(f, 0, -.19, [(.62, .06, "b67733"), (.67, .22, "de9940"), (.86, .36, "f2bc4f"),
+                        (1.04, .32, "e7aa44"), (1.21, .21, "d1923d"), (1.27, .075, "c68334")], 12)
+    for s in (-1, 1):
+        for z in (-.16, .24):
+            turned(f, s * .176, z, [(.027, .104, "835131"), (.095, .12, "ebd99d"),
+                                    (.26, .093, "d1954a"), (.43, .101, "be884b")])
+        x = s * .183
+        turned(f, x, -.448, [(.879, .022, "352921"), (.928, .067, "322721"),
+                             (1.012, .053, "453023"), (1.045, .018, "453023")])
+        f.wall(x - .039, x - .008, -.514, .958, .992, "fff8eb", detail=True)
+        f.face([(x, -.453, .789), (x + .077 * s, -.395, .871), (x + .115 * s, -.367, .804),
+                (x + .053 * s, -.399, .78)], "d16e4d", True)
+        ear = [(s * .16, -.183, 1.12), (s * .26, -.157, 1.32),
+               (s * .52, -.136, 1.41), (s * .409, -.194, 1.186)]
+        for a, b in zip(ear, ear[1:] + ear[:1]):
+            f.face([a, b, (s * .32, -.26, 1.24)], "f6d275", True)
+            f.face([a, b, (s * .32, -.06, 1.24)], "bf8340", True)
+        f.face([(s * .246, -.269, 1.201), (s * .285, -.231, 1.304),
+                (s * .456, -.188, 1.36)], "e89d72", True)
+        turned(f, s * .114, -.197, [(1.16, .074, "a66b36"), (1.39, .049, "ac7b4c"),
+                                    (1.44, .022, "c68c5a")])
+    turned(f, 0, -.43, [(.627, .065, "a95138"), (.711, .184, "f6dfa5"),
+                        (.829, .199, "f5d393"), (.88, .058, "c5924c")], 10)
+    turned(f, 0, -.604, [(.78, .032, "653522"), (.839, .083, "61321d"), (.876, .043, "63341f")])
+    molding(f, [(-.103, -.609, .755), (0, -.645, .699), (.103, -.609, .755)], .033, "763429")
+    if side > 0:
+        turned(f, 0, -.195, [(1.2, .298, "aa3833"), (1.24, .255, "db4739"),
+                              (1.34, .163, "d33833"), (1.39, .027, "c43626")], 10)
+        f.box(0, -.394, .45, .363, 1.177, 1.221, "e65348", detail=True)
+    else:
+        for s in (-1, 1):
+            f.face([(0, -.433, 1.21), (s * .16, -.422, 1.36), (s * .217, -.391, 1.16)],
+                   "cf443b", True)
+        turned(f, 0, -.452, [(1.174, .049, "c83837"), (1.226, .069, "ef6753"), (1.284, .03, "c93735")])
+
+
 def bamboo_art(world):
     crossing = Frame(world, 19.2 - 116.76j, 44.68 - 29.8j).turn(6.81, 11.37, 1 + .57j)
     for side in (-1, 1):
         frame = crossing.turn(side * 2.24, 0)
-        upper = [(0, .41, 0), (1, .55, 0), (2.1, .77, -.1), (3.36, 1.43, -.25),
+        upper = [(0, .48, 0), (1, .59, 0), (2.1, .77, -.1), (3.36, 1.43, -.25),
                  (3.81, .79, -.12), (4.43, .53, -.13), (4.97, .28, .22), (5.29, .035, .87)]
-        for j in range(12):
-            def at(q, i, rise=0):
-                y, r, offset = q
-                a = i * tau / 12
-                return r * cos(a) - side * offset, r * sin(a), y + rise
 
-            for k, (a, b) in enumerate(zip(upper, upper[1:])):
-                frame.face([at(a, j), at(b, j), at(b, j + 1), at(a, j + 1)],
-                           ("b46b38", "edab5c", "d58742")[j % 3], solid=k < 2)
-                if k < 6:
-                    frame.face([at(a, j, -.055), at(a, j, .027), at(a, j + 1, .027), at(a, j + 1, -.055)],
-                               "734c32", True)
-        for band in range(3):
-            for j in range(12):
-                p, q = upper[band:band + 2]
-                frame.face([at(p, j), at(p, j + .13), at(q, j + .13), at(q, j)], "8e4e2e", True)
-        mascot = frame.turn(side * .84, -.59)
-        mascot.box(0, 0, .47, .63, .12, .58, "dc9c4a")
-        mascot.box(0, -.22, .65, .52, .54, 1.06, "ffcb5a")
-        for dx in (-.18, .18):
-            mascot.box(dx, 0, .18, .58, 0, .22, "eac98c")
-            mascot.wall(dx - .061, dx + .061, -.49, .75, .84, "392c22")
-            mascot.box(dx, -.12, .17, .15, 1.05, 1.19, "ed912a")
+        def at(q, i, rise=0, radius=0):
+            y, r, offset = upper[q]
+            a = i * tau / 12
+            if q == 3:
+                y += .59 * side * cos(a)
+            return (r + radius) * cos(a) - side * offset, (r + radius) * sin(a), y + rise
+
+        for j in range(12):
+            for k in range(len(upper) - 1):
+                frame.face([at(k, j), at(k + 1, j), at(k + 1, j + 1), at(k, j + 1)],
+                           ("ab6537", "ce8c4b", "b97740")[j % 3], solid=k < 2)
+                frame.face([at(k, j, -.024, .024), at(k, j, .036, .024), at(k, j + 1, .036, .024),
+                            at(k, j + 1, -.024, .024)], "604532", True)
+                if k < 3:
+                    for i in range(4):
+                        u = j + i * .25
+                        frame.face([at(k, u), at(k, u + .078), at(k + 1, u + .078), at(k + 1, u)],
+                                   "754323" if i % 2 else "d28c51", True)
+                elif k in (4, 5):
+                    diamond = []
+                    for u, t in ((.31, .42), (.5, .56), (.69, .42), (.5, .28)):
+                        a, b = at(k, j + u), at(k + 1, j + u)
+                        diamond.append(tuple(p + (q - p) * t for p, q in zip(a, b)))
+                    frame.face(diamond, "492f20", True)
+        deer_statue(frame.turn(side * .74, -.69, 1 + side * .21j), side)
     crossing.wall(-2.24, 2.24, 0, 3.04, 3.16, "60412c")
     crossing.tree(.69, 4, 3.08, 6.36)
     crossing.tree(4.63, 4.6, 2.64, 5.72)

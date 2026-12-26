@@ -64,7 +64,6 @@ node	heading	column	front	upper	wall	cover	accent	fixture
 17	47	227	store	tile	ebe9df	-	-	cooler
 18	319	128	store	ribbon	e6dbc2	-	-	cooler
 18	139	128	shutter	glass	ebe9df	-	-	display
-18	49	227	hall	small	ebe9df	-	-	plants
 19	329	64	store	tile	bdb08c	fascia	e2ca90	plants
 19	329	192	store	glass	bdb08c	fascia	a23c31	plants
 19	149	64	market	tile	cdaf88	stripe	b53d38	plants

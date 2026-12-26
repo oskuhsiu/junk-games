@@ -5,7 +5,7 @@ from random import Random
 
 from shapely.geometry import Polygon
 
-from zhushan_landmarks import Frame
+from zhushan_landmarks import Frame, turned
 
 
 def view(world, nodes, n, heading):
@@ -209,12 +209,229 @@ def scooter(frame, paint):
         frame.box(side*.29, .44, .16, .064, 1.27, 1.37, "839394", detail=True)
 
 
+def mesh_fence(f, start, end, z, height):
+    count = math.ceil((end-start)/2.1)
+    for i in range(count+1):
+        x = start+(end-start)*i/count
+        f.box(x, z, .042, .042, 0, height+.06, "696d66", True)
+    for y in (.07, height):
+        f.wall(start, end, z, y, y+.028, "959992", detail=True)
+    for i in range(1, math.ceil((end-start+height)/.239)):
+        x = start+i*.239
+        a, b = min(x, end), max(x-height, start)
+        for low, high in ((x-a, x-b), (height-x+a, height-x+b)):
+            f.face([(a, z, low), (a, z, low+.013), (b, z, high+.013), (b, z, high)], "7f827b", True)
+
+
+def canvas_parking(f, count):
+    for i in range(count):
+        x = i*2.86
+        shade = ("394236", "363d43", "484c3f", "2c3336")[i%4]
+        for j in range(6):
+            a, b = x+j*.478, x+(j+1)*.478
+            y, h = [1.96+.391*math.sin(k*math.pi/6) for k in (j, j+1)]
+            f.face([(a, 0, y), (a, 5.13, y), (b, 5.13, h), (b, 0, h)], shade)
+            f.face([(a, 0, y), (b, 0, h), (b, 0, h-.12), (a, 0, y-.12)], "262b2e", True)
+            f.face([(a, -.011, y), (b, -.011, h), (b, -.011, h-.036), (a, -.011, y-.036)], "939a90", True)
+        for u in (x, x+2.86):
+            f.box(u, 0, .051, .051, 0, 1.96, "828881", True)
+        f.wall(x, x+2.86, 5.13, .08, 2.21, "303633", True)
+        if i in (1, 3):
+            hatchback(f.turn(x+1.43, 2.35, -1), "aeb0b1" if i == 1 else "423b39")
+    for x in (0, count*2.86):
+        f.box(x, 2.58, .051, 5.14, .03, 1.96, "495042", True)
+
+
+def dali_yards(world, nodes):
+    f = view(world, nodes, 264, 157)
+    frame = f.turn(-1.83, 6.15)
+    garden(frame, -16.3, 3.66, 33.9, 11.45, "846653")
+    frame.box(-16.45, 4.24, 33.31, 9.24, .021, .27, "9d978b", True)
+    frame.box(-16.45, 8.24, 33.31, .27, .26, 3.26, "766f66", True)
+    for j in range(8):
+        x = -j*4.68
+        frame.box(x, .073, .51, .63, .24, 3.38, "b4ae9f", True)
+        frame.box(x, 4.09, .42, .47, .24, 3.38, "a6a196", True)
+        if j == 7:
+            break
+        frame.wall(x-4.44, x-.23, 7.95, .31, 3.22, "756e66" if j%2 else "504d4a")
+        for dz in (1.23, 2.29, 3.15):
+            frame.box(x-1.91, dz, 2.2, .79, .28, .58+dz*.14, "71665a" if j%2 else "8e8880", detail=True)
+    frame.box(-16.34, 3.91, 33.51, 9.35, 3.32, 16.14, "867d71")
+    for face, length, color in ((frame.turn(.33, -.84), 33.47, "a49a90"),
+                                (frame.turn(.42, 8.72, -1j), 9.58, "497969")):
+        face.wall(-length, 0, 0, 3.33, 16.41, color)
+        panels = round(length/2.1)
+        for k in range(panels+1):
+            x = -k*length/panels
+            face.box(x, -.053, .045, .046, 3.16, 16.52, "656259", detail=True)
+            if k == panels:
+                break
+            face.box(x-.14, -.04, .067, .14, 3.07, 3.34, "805d46", detail=True)
+            for j in range(9):
+                h = 3.58+j*1.37
+                for u in (x-.34, x-.98, x-1.64):
+                    face.wall(u, u+.087, -.023, h, h+.108, "635f59", detail=True)
+        for k in range(9):
+            h = 3.25+k*1.42
+            face.wall(-length, 0, -.077, h, h+.035, "5c6259", detail=True)
+        face.wall(-length, 0, -.08, 15.71, 17.25, "3d7866")
+    frame.box(.021, 4.36, .16, 8.15, .31, 3.38, "68877b", True)
+    f.box(8.44, 5.31, 15.65, .122, 0, 2.24, "c2c0b8", True)
+    for j in range(99):
+        x = .68+j*.157
+        f.wall(x, x+.051, 5.23, .09, 2.24, "969890", detail=True)
+    across = view(world, nodes, 264, 337)
+    mesh_fence(across, 10.74, 34.91, 5.92, 1.41)
+    for x, color in ((14.75, "2e4567"), (20.69, "c3bfae"), (25.31, "8a9092")):
+        hatchback(across.turn(x, 4.37, 1j), color)
+    lot = view(world, nodes, 10, 355)
+    garden(lot, 3.42, 11.66, 27.41, 15.1, "817b70")
+    canvas_parking(lot.turn(2.76, 5.03), 4)
+    canvas_parking(lot.turn(-6.58, 12.99), 4)
+    mesh_fence(lot, -10.18, -2, 4.2, 1.07)
+    mesh_fence(lot, 1.92, 12.56, 4.21, 1.07)
+    for x in (-8.43, -6.26, -3.13, 15.31):
+        plant(lot, "Brush", x, 6.91, 1.46)
+    for x in (-11.12, 1.83, 5.1, 9.3, 15.2):
+        plant(lot, "Canopy", x, 19.33, 1.66)
+    for i in range(4):
+        planter(lot, 8.24+i*.59, 3.76, .45+.12*math.sin(i))
+    fence = view(world, nodes, 11, 210)
+    fence.box(-1.68, 7.13, 16.84, .14, .025, 1.34, "b5b6ae", True)
+    for i in range(103):
+        x = -10.06+i*.164
+        fence.wall(x, x+.031, 7.052, .025, 1.34, "8b8e88", detail=True)
+    fence.box(-18.23, 7.13, 16.25, .13, .022, .23, "7e7568", True)
+    fence.wall(-26.35, -10.11, 7.12, 1.23, 1.29, "605a51")
+    for i in range(83):
+        x = -26.34+i*.197
+        fence.wall(x, x+.032, 7.12, .22, 1.27, "514d46", detail=True)
+    for i in range(8):
+        plant(fence, "Canopy", -25+i*4.31, 9.74+.75*math.sin(i), 1.41+.14*math.cos(i))
+    return [bounds(f, -35.1, -.24, 3.98, 15.54), bounds(f, .59, 16.27, 5.11, 5.41),
+            bounds(across, 10.61, 35.11, 3.12, 6.03), bounds(lot, -10.41, 17.31, 3.53, 20.31),
+            bounds(fence, -26.35, 6.76, 7.01, 10.94)]
+
+
+def double_gate(wall, center):
+    for side in (-1, 1):
+        leaf = wall.turn(center+side*2.78, .06, 1+.35j*side)
+        for y in (.17, .43, 1.62):
+            leaf.wall(0, -2.65*side, 0, y, y+.057, "4b4845")
+        for j in range(15):
+            x = -side*(.1+j*.18)
+            leaf.wall(x, x+.046, 0, .17, 1.93-.012*j, "343831", detail=True)
+        for i in range(12):
+            ring = [(r*math.cos(t)-side*2, -.04, 1+r*math.sin(t))
+                    for t, r in ((i*math.pi/6, .52), ((i+1)*math.pi/6, .52),
+                                 ((i+1)*math.pi/6, .46), (i*math.pi/6, .46))]
+            leaf.face(ring, "948458", True)
+
+
+def residential_gates(world, nodes):
+    f = view(world, nodes, 228, 134)
+    wall = f.turn(0, 14.24, 1-.446j)
+    for a, b in ((-17.21, -4.04), (1.96, 13.87)):
+        wall.box((a+b)/2, 0, b-a, .23, .02, 1.82, "c3ae85", True)
+        wall.box((a+b)/2, 0, b-a, .32, 1.82, 1.91, "a59981", detail=True)
+        for i in range(9):
+            y = .17+i*.185
+            wall.wall(a, b, -.129, y, y+.019, "a6906f", detail=True)
+            for j in range(int(b-a)):
+                x = a+.15+j+.43*(i%2)
+                wall.wall(x, x+.022, -.128, y, y+.185, "ad9979", detail=True)
+        for x in (a, b):
+            wall.box(x, 0, .46, .45, 0, 2.07, "89867e", True)
+            wall.box(x, 0, .54, .55, 2.06, 2.19, "a9a697", detail=True)
+            turned(wall, x, 0, [(2.19, .091, "c2bfaf"), (2.31, .176, "e1dccd"),
+                                (2.44, .11, "d2cbb9"), (2.49, 0, "e4dfd1")])
+        for j in range(5):
+            plant(wall, "Hedge", a+1.06+j*2.47, 2.51, 2.17+.13*math.cos(j))
+    double_gate(wall, -1.04)
+    for offset in (-2.02, 2.02):
+        world.slab(wall.point(-17.23, -3.12+offset), wall.point(14.39, -3.12+offset),
+                   .106, .023, "c45249", kind="paint")
+    gravel = Polygon([(p.real, p.imag) for p in (f.point(-8.41, 3.14), f.point(11.65, 3.14), f.point(11.65, 13.27))])
+    world.flat(gravel, .025, "a79d87", "grain", 2.4)
+    world.slab(f.point(-8.32, 2.91), f.point(11.8, 2.91), .111, .023, "c05447", kind="paint")
+    for x in (5.11, 7.43, 8.18, 10.73):
+        plant(f, "Weeds", x, 4.13+.26*x, 1.04)
+    row = view(world, nodes, 228, 314)
+    for x in (11.96, 17.6):
+        row.box(x, 4.46, 4.92, .21, .03, 1.31, "c6b798", True)
+        row.box(x, 4.46, 4.98, .29, 1.3, 1.39, "e1d7c4", detail=True)
+        for j in range(34):
+            u = x-2.4+j*.146
+            row.wall(u, u+.024, 4.42, 1.38, 1.84, "716c5d", detail=True)
+        row.wall(x-2.41, x+2.41, 4.42, 1.82, 1.86, "97978a", detail=True)
+        plant(row, "Hedge", x+.69, 6.69, 1.76)
+    f = view(world, nodes, 83, 39)
+    side = f.turn(-.62, 5.41, .43-1j)
+    side.box(3.13, 0, 6.52, .18, .025, 1.27, "92918c", True)
+    side.box(3.13, 0, 6.58, .26, 1.26, 1.32, "ada9a1", detail=True)
+    for j in range(10):
+        side.wall(-.12, 6.37, .094, .1+j*.119, .114+j*.119, "6f7273", detail=True)
+    for x in (-4.99, -.62):
+        f.box(x, 5.41, .52, .49, .025, 1.69, "a9a8a5", True)
+        for k in range(4):
+            u = x-.19+k*.124
+            f.wall(u, u+.012, 5.151, .032, 1.68, "75716f", detail=True)
+        f.box(x, 5.41, .55, .52, 1.69, 1.76, "cac6b9", detail=True)
+        for y, h, width, color in ((1.76, 1.89, .111, "464743"), (1.89, 2.17, .193, "e6dfbd"),
+                                   (2.17, 2.24, .247, "444741"), (2.24, 2.35, .096, "575855")):
+            f.box(x, 5.41, width, width, y, h, color, detail=True)
+    turned(f, -.39, 4.71, [(.015, .22, "346699"), (.23, .242, "508abd"), (.261, .244, "3263a1"),
+                         (.68, .227, "305587"), (.713, .248, "5487b9"), (.74, .249, "578acf"), (.743, 0, "4673b2")], 10)
+    for x in (-4.12, -3.72):
+        planter(f, x, 5.97, .43)
+    villa = view(world, nodes, 61, 41)
+    low = villa.turn(4.29, 5.27, 1j)
+    garden(low, -1.99, 1.19, 4.18, 2.48, "78884d")
+    low.box(-2.03, 0, 4.12, .21, .03, .56, "736f67", True)
+    for x in (-4.04, -2.03, -.02):
+        low.box(x, 0, .27, .28, 0, 1.16, "918c82", True)
+        low.box(x, 0, .33, .33, 1.16, 1.23, "a8aa9f", detail=True)
+    for y in (.61, 1.04):
+        low.wall(-4.03, 0, 0, y, y+.049, "a4a7a1", detail=True)
+    for i in range(23):
+        x = -3.91+i*.172
+        low.wall(x, x+.032, 0, .56, 1.05, "949992", detail=True)
+    plant(low, "Hedge", -1.52, 1.33, 1.34)
+    bank = view(world, nodes, 174, 43).turn(8.76, 6.51)
+    bank.box(13.45, 0, 26.9, .28, 0, 1.41, "985446", True)
+    for y in (.08, 1.39):
+        bank.box(13.45, 0, 26.91, .41, y, y+.133, "cac5b8", detail=True)
+    for k in range(10):
+        x = k*2.97
+        bank.box(x, 0, .125, .151, 1.39, 2.57, "838984", detail=True)
+        plant(bank, "Canopy", x+.84, 3.58+.47*math.cos(k), 1.34+.21*math.sin(k))
+    for y in (1.78, 2.13, 2.51):
+        bank.wall(0, 26.73, 0, y, y+.043, "a1a5a1", detail=True)
+    for i in range(11):
+        x = 1.41*i
+        bank.wall(x, x+1.42, -.151, .16, 1.39, "557579" if i%3 else "456985", detail=True)
+        for j, color in enumerate(("7598b1", "b8c57c", "759879")):
+            y = .79-j*.23
+            bank.face([(x, -.172-j*.014, .13), (x+1.41, -.172-j*.014, .13),
+                       (x+1.41, -.172-j*.014, y+.19*math.sin(i+j+1)),
+                       (x, -.172-j*.014, y+.19*math.sin(i+j))], color, True)
+    for x, paint in ((2.27, "373a3c"), (3.39, "572d30"), (4.21, "aea698")):
+        scooter(bank.turn(x, -1.18, -.94+.21j), paint)
+    return [bounds(bank, -.22, 27.16, -2.09, 5.73), bounds(wall, -17.53, 14.12, -.31, 2.64),
+            gravel, bounds(row, 9.38, 20.11, 4.21, 6.87),
+            bounds(f, -5.27, -.15, 4.42, 5.72), bounds(side, -.16, 6.48, -.12, .16),
+            bounds(low, -4.19, .21, -.2, 2.52)]
+
+
 def curb_details(world, nodes):
     areas = [bounds(view(world, nodes, 107, 330), -7, 6, 1.72, 7)]
     corner_stores(world, nodes)
     areas.extend(market_lanes(world, nodes))
     areas.extend(side_lanes(world, nodes))
     areas.extend(street_fronts(world, nodes))
+    areas.extend(dali_yards(world, nodes))
+    areas.extend(residential_gates(world, nodes))
     lane = view(world, nodes, 99, 239)
     for sign in (-1, 1):
         for i in range(2):
@@ -260,8 +477,7 @@ def curb_details(world, nodes):
     hatchback(row.turn(1.18, 7.42), "525557")
     scooter(row.turn(5.37, 6.41, complex(1, .42)), "6e7469")
     scooter(row.turn(6.72, 6.71, complex(1, .13)), "393a3d")
-    for y, color in [(0, "905e4a"), (.51, "718743")]:
-        row.box(-1.08, 6.15, .55, .47, y, y+.4, color, detail=True)
+    planter(row, -1.07, 4.83, .52)
     row.box(-1.03, 4.12, .23, .23, 0, 9.3, "858278", True)
     for j in range(4):
         row.box(-1.03, 4.12, .242, .242, .36+j*.42, .54+j*.42, "d4a638", detail=True)
@@ -295,14 +511,12 @@ def curb_details(world, nodes):
     shed.wall(5.04, 9.16, 9.98, .064, 9.53, "d9dcda", detail=True)
     shed.box(7.09, 10.18, 4.27, .58, 9.38, 9.61, "cbc6b7", detail=True)
     shed.box(9.17, 11.94, .16, 3.85, 3.51, 3.71, "bdb2a0", detail=True)
-    for x in (-4.34, 4.66):
-        for i in range(4):
-            mid = 4.55+i*7
-            shed.box(x, mid, .107, .095, .15, 4.91, "777667", detail=True)
-            shed.face([(x, mid, 4.87), (x, mid+3.5, 4.52), (x, mid+3.5, 4.55), (x, mid, 4.90)], "424045", True)
-            shed.face([(x, mid+7, 4.87), (x, mid+3.5, 4.52), (x, mid+3.5, 4.55), (x, mid+7, 4.90)], "424045", True)
-    for x in (-4.34, 4.66):
-        shed.box(x, 32.55, .107, .095, .15, 4.91, "777667", detail=True)
+    for x in (-3.92, 4.29):
+        for i in range(3):
+            z = 9.90 + i * 11.6
+            shed.box(x, z, .107, .095, .02, 4.91, "777667", detail=True)
+            if i:
+                suspended_line(shed, (x, z - 11.6, 4.87), (x, z, 4.87), .48, .03)
     for x, z in ((-5.33, 33.8), (6.31, 35.8), (12.8, 26.6), (11.85, 24.3)):
         plant(shed, "Canopy", x, z, 1.09)
     for j in range(12):
@@ -450,6 +664,10 @@ def planted_sites(world, nodes):
         plant(f, "Brush", x, 6.88 if x < -5.4 else 8.82, 1.47)
     scooter(f.turn(-2.64, 5.22, complex(1, .37)), "3a3c45")
     areas.append(bounds(f, -7.6, 1.78, 5.7, 13.44))
+    f = view(world, nodes, 189, 47)
+    hatchback(f.turn(-7.62, 16.12, 1j), "34363e", True)
+    hatchback(f.turn(-7.63, 22.73, complex(-.13, .99)), "47494e")
+    areas.append(bounds(f, -9.85, -5.26, 14.72, 24.04))
     f = view(world, nodes, 195, 2)
     garden(f, -6.1, 8.1, 4.9, 7.4, "82735d")
     for i in range(9):
@@ -594,7 +812,8 @@ def planted_sites(world, nodes):
     areas.append(bounds(f, -10, 10, 4.9, 27))
 
     f = view(world, nodes, 11, 30)
-    garden(f, 0, 10.6, 11.4, 12.8, "6e6657")
+    f = f.turn(-4.16, 0)
+    garden(f, 0, 10.6, 10.81, 12.8, "6e6657")
     for side in [-1, 1]:
         for i in range(6):
             if side < 0 or i > 3:
@@ -606,25 +825,13 @@ def planted_sites(world, nodes):
         plant(f, "Hedge", rng.choice([-1, 1])*rng.uniform(2.49, 6.3), rng.uniform(14.8, 19), rng.uniform(2.12, 3.86))
     for i in range(4):
         plant(f, "Canopy", -3.7+i*3, 18, 1.85)
-    f.box(10.94, 10.8, 10.5, 11, 0, 11.8, "a96c4d", True)
-    for z in (3.76, 6.82, 10.02):
-        f.wall(6.12, 15.75, 5.27, z-1.82, z, "4f5e5c")
-        f.wall(6.05, 15.76, 5.19, z, z+.23, "c1b4a0")
-    side = f.turn(5.67, 16.21, 1j)
-    for j in range(3):
-        side.wall(j*3.56, j*3.56+3.55, 0, 3.22, 11.77, "beb6a4", detail=True)
-        for y in (1.01, 4.49, 7.67):
-            side.wall(.43+j*3.56, 2.98+j*3.56, -.039, y, y+1.48, "364746", detail=True)
-            side.wall(1.62+j*3.56, 1.69+j*3.56, -.092, y, y+1.48, "a89f94", detail=True)
-            side.box(1.72+j*3.56, 0, 2.89, .48, y-.143, y, "938674", detail=True)
-        side.wall(j*3.56, j*3.56+.122, -.044, 1.03, 11.81, "a29486", detail=True)
     for i in range(9):
         plant(f, "Hedge", -5.36-i*.66, 4.85+i*.16, rng.uniform(1.03, 2.27))
     f.box(-3.93, 4.55, .095, .095, 0, 1.86, "747369", True)
     f.wall(-4.41, -3.45, 4.49, 1.08, 1.96, "eaaa37")
     for y in [-1, 1]:
         f.face([(-3.93, 4.46, 1.52), (-3.58, 4.46, 1.52+y*.4), (-3.90, 4.46, 1.52+y*.4), (-4.29, 4.46, 1.52)], "303237")
-    areas.append(bounds(f, -9, 17, 3.35, 19))
+    areas.append(bounds(f, -9, 5.54, 3.35, 19))
     return areas
 
 
@@ -656,44 +863,105 @@ def covered_passage(f):
 
 def corner_stores(world, nodes):
     junction = view(world, nodes, 19, 329)
-    for facing, side, start, end, finish in [(329, -2.86, 3.44, 9.37, "9c8b7b"), (329, 3.70, 3.97, 8.37, "952124"),
-                                         (149, -3.21, 3.11, 10.83, "6c8364"), (149, 3.74, 5.13, 10.43, "424874")]:
+    for shop, facing, side, start, end, finish in [
+        ("watch", 329, -2.86, 3.44, 9.37, "9c8b7b"), ("gold", 329, 3.70, 3.97, 8.37, "952124"),
+        ("grill", 149, -3.21, 3.11, 10.83, "e2d8c2"), ("herbs", 149, 3.74, 5.13, 10.43, "787061")
+    ]:
         base = view(world, nodes, 19, facing)
         sign = math.copysign(1, side)
-        axis = complex(1, .061) if side == -3.21 else 1
+        axis = complex(1, -.021) if shop == "grill" else 1
         f = base.turn(side-sign*.066, start, axis)
         length = end-start
         face = f.turn(0, 0, sign*1j)
         left, right = sorted((0, -sign*length))
         face.wall(left, right, 0, .12, 2.89, "302d2b", detail=True)
-        for i in range(3):
-            x = left+(right-left)*(i+.5)/3
-            face.wall(x-.54, x+.54, -.041, .33, 2.56, "3b4345", detail=True)
-            for y in (.43, 1.13, 1.72):
-                face.box(x, -.12, 1.04, .24, y, y+.044, "685044", detail=True)
-                for j in range(4):
-                    u = x-.39+j*.23
-                    face.wall(u, u+.18, -.145, y+.047, y+.24, ["a98971", "8c645a", "908568", "c2b69f"][j], detail=True)
-            face.box(x-.62, -.07, .086, .17, .1, 2.92, "766453", detail=True)
+        if shop == "watch":
+            face.wall(.28, 2.48, -.05, .18, 2.58, "384044", detail=True)
+            for x in (.28, 1.38, 2.46):
+                face.box(x, -.09, .084, .113, .11, 2.67, "ba965e", detail=True)
+            face.box(1.37, -.14, 2.21, .18, .56, .88, "705346", detail=True)
+            for i in range(8):
+                face.wall(.41+i*.25, .57+i*.25, -.154, .89, 1.02+.023*(i%3), "d6c6ae", detail=True)
+            for i in range(21):
+                face.wall(2.78, right-.29, -.083, .25+i*.118, .354+i*.118, "565755", detail=True)
+            face.box(2.64, -.09, .28, .24, .12, 2.88, "cdad69", detail=True)
+        elif shop == "gold":
+            face.box(-1.92, -.13, 3.24, .31, .04, .23, "534743", detail=True)
+            face.wall(-3.57, -.31, -.068, .23, 2.71, "232827", detail=True)
+            for x in (-3.57, -2.41, -1.37, -.33):
+                face.wall(x, x+.073, -.132, .23, 2.69, "a9a698", detail=True)
+            for y in (.36, 2.35, 2.62):
+                face.wall(-3.54, -.31, -.137, y, y+.055, "b0a994", detail=True)
+            face.box(-.83, -.17, .93, .18, .42, .89, "7a5342", detail=True)
+            for j in range(3):
+                x = -1.11+j*.28
+                face.face([(x-.11, -.16, .91), (x, -.16, 1.16), (x+.11, -.16, .91)], "d5b370", True)
+            face.box(-3.83, -.13, .34, .31, .12, 2.91, "ba984f", detail=True)
+        elif shop == "grill":
+            face.wall(.03, right, -.027, .06, 2.82, "d7cebc", detail=True)
+            for j in range(12):
+                face.wall(.18, right-.19, -.036, .19+j*.22, .207+j*.22, "adab9d", detail=True)
+            face.wall(1.21, 3.04, -.074, .06, 2.46, "332a22", detail=True)
+            face.wall(4.63, 6.88, -.074, .06, 2.52, "4b4840", detail=True)
+            for x in (4.62, 5.76, 6.85):
+                face.wall(x, x+.079, -.077, .11, 2.51, "c0ae83", detail=True)
+            face.face([(4.41, -.79, 2.36), (7.04, -.79, 2.36), (7.04, -.09, 2.77), (4.41, -.09, 2.77)],
+                      "487359", True)
+            for j in range(12):
+                x = 4.41+j*.219
+                face.wall(x, x+.22, -.79, 2.16+.037*(j%2), 2.37, "56836b", detail=True)
+            for i in range(14):
+                x = .16+.236*i
+                color = ("7f9eac", "d4bbb3", "d9d4bd", "91aabd")[i%4]
+                face.face([(x, -.66, 2.18), (x+.24, -.66, 2.18), (x+.24, -.12, 2.66),
+                           (x, -.12, 2.66)], color, True)
+                face.wall(x, x+.24, -.66, 2.04, 2.18, color, detail=True)
+            face.box(1.84, -.24, 1.87, .45, .13, 1.12, "91867a", detail=True)
+            face.wall(.91, 2.78, -.482, .75, 1.09, "c99c42", detail=True)
+            for j in range(7):
+                x = 1.02+j*.22
+                face.box(x, -.28, .13, .29, 1.13, 1.24, "8b4433", detail=True)
+        else:
+            for x in (-4.34, -1.68):
+                face.wall(x-.76, x+.76, -.071, .14, 2.56, "424442", detail=True)
+                for y in (.43, .92, 1.38, 1.93):
+                    face.box(x, -.116, 1.49, .14, y, y+.041, "797b73", detail=True)
+                    for j in range(6):
+                        u = x-.69+j*.23
+                        face.wall(u, u+.16, -.154, y+.052, y+.21+.06*(j%2),
+                                  ("a98971", "8c645a", "908568", "c2b69f")[j%4], detail=True)
+                for dx in (-.76, 0, .76):
+                    face.box(x+dx, -.16, .043, .074, .1, 2.63, "aea99b", detail=True)
+            face.wall(-3.54, -2.48, -.031, .13, 2.72, "232525", detail=True)
+            face.box(-.79, -.13, .31, .33, .05, 2.87, "afa998", detail=True)
         for x in (left+.14, right-.14):
             face.box(x, -.086, .265, .24, .05, 3.1, "9f8f70", detail=True)
         face.box((left+right)*.5, -.14, length, .39, 2.82, 3.54, finish, detail=True)
         face.box((left+right)*.5, -.13, length, .41, 3.54, 3.61, "67544a", detail=True)
-        face.wall(left+.21, right-.21, -.176, 3.64, 5.63, "6c6861" if facing == 149 else "5d6261", detail=True)
-        for i in range(9):
-            x = left+.19+(right-left-.41)*i/8
-            face.wall(x, x+.064, -.223, 3.62, 5.68, "b0a393", detail=True)
-        if facing == 149:
+        if shop == "gold":
+            face.wall(left+.21, right-.21, -.176, 3.64, 5.63, "c28779", detail=True)
+            for x in (-3.24, -1.21):
+                face.wall(x-.36, x+.36, -.19, 4.06, 5.11, "555452", detail=True)
+                for i in range(9):
+                    face.wall(x-.34, x+.34, -.218, 4.1+i*.11, 4.164+i*.11, "c5c3b3", detail=True)
+        else:
+            color = {"watch":"5d6261", "grill":"ddd5c8", "herbs":"6c6861"}[shop]
+            face.wall(left+.21, right-.21, -.176, 3.64, 5.63, color, detail=True)
+            for i in range(9):
+                x = left+.19+(right-left-.41)*i/8
+                face.wall(x, x+.064, -.223, 3.62, 5.68, "b0a393", detail=True)
+        if shop == "grill":
             for x in (left+.81, right-.74):
                 face.box(x, -.38, .79, .47, 3.92, 4.46, "c4bcaa", detail=True)
                 face.wall(x-.33, x+.146, -.626, 4.01, 4.36, "5d5c55", detail=True)
-        else:
+        if facing == 329:
             for y, color in ((2.87, finish), (3.55, "967963")):
                 width = 2.22 if side < 0 else 1.83
                 base.wall(side, side+sign*width, start-.157, y, y+(.66 if y < 3 else .06), color, detail=True)
         f.box(-sign*.36, length-.45, .61, .147, 3.18, 4.62, finish, detail=True)
-        for i in range(4):
-            planter(f, -sign*.38, 1.16+i*.76, .31+.07*(i%2))
+        if shop == "grill":
+            for i in range(5):
+                planter(f, .18, 3.56+i*.67, .42+.11*(i%2))
     for y in (5.42, 6.14):
         junction.wall(-3.57, 4.56, 5.74, y, y+.025, "3f403d", detail=True)
 
@@ -1089,10 +1357,12 @@ def utility_pole(frame, x, z, height, stripes=True):
     frame.box(x, z, .185, .19, .01, height, "817f76", True)
     if stripes:
         frame.box(x, z, .211, .214, .1, 1.89, "353735", detail=True)
-        for i in range(4):
-            y = .14+i*.38
-            frame.face([(x-.108, z-.114, y), (x+.108, z-.114, y+.32),
-                        (x+.108, z-.114, y+.47), (x-.108, z-.114, y+.15)], "d3a244", True)
+        for direction in (1, -1, 1j, -1j):
+            face = frame.turn(x, z, direction)
+            for i in range(4):
+                y = .15+i*.412
+                face.face([(-.109, -.113, y), (.109, -.113, y+.211),
+                           (.109, -.113, y+.38), (-.109, -.113, y+.169)], "d3a244", True)
     frame.box(x, z, 1.33, .1, height-.42, height-.32, "565653", detail=True)
     for u in (x-.48, x, x+.48):
         frame.box(u, z, .069, .08, height-.32, height-.18, "564b42", detail=True)
@@ -1420,7 +1690,7 @@ def approaches(world, nodes):
         plant(f, "Bamboo", x, 6.73, .62)
     for n, h in ((91, 126), (103, 130)):
         f = view(world, nodes, n, h).turn(0, 0, 1+.047j)
-        for j in range(12):
+        for j in range(2 if n == 103 else 0, 12):
             plant(f, "Brush", -7.16-.4*math.sin(j), 4.37+j*2.72, 1.76+.25*math.cos(j))
             if j%3 == 0:
                 plant(f, "Canopy", -9.63, 6.28+j*2.79, 1.32)
@@ -1517,7 +1787,8 @@ def street_fronts(world, nodes):
     for x, z in [(4.76, 4.45), (4.58, 5.16), (4.69, 5.98), (4.61, 7.83), (4.77, 9.1), (-5.44, 5.77)]:
         planter(f, x, z, .55)
     scooter(f.turn(-4.99, 6.94), "615748")
-    areas.append(bounds(f, -5.56, 4.97, 4.12, 9.19))
+    hatchback(f.turn(-7.58, 7.19, 1j), "e4e1d8", True)
+    areas.append(bounds(f, -9.79, 4.97, 4.12, 9.19))
     return areas
 
 
