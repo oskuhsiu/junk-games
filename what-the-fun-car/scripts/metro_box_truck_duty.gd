@@ -100,8 +100,12 @@ func describe_quality(value: float) -> String:
 	return "No cargo damage" if value == 0.0 else "Cargo damage  ·  %d" % roundi(value)
 
 
-func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
+func sync_cargo(car: ArcadeCar) -> void:
 	_cargo_space.global_transform = car.global_transform
+
+
+func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
+	sync_cargo(car)
 	if park_lock:
 		_advance_transfer(delta, car)
 		return

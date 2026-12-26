@@ -32,22 +32,40 @@ var _alignment_pose: Transform3D
 var _alignment_direction: Vector2
 var _stowed_hook: Vector3
 var _beacons: Array[MeshInstance3D] = []
+var _from_accident := false
 var _car_layer: int
 var _car_mask: int
 
 
-func setup(vehicle: ArcadeCar, dispatch: Dictionary) -> void:
-	car = vehicle
-	station_name = dispatch.site.name
-	_crane = Bodywork.new(Bodywork.Kind.MOBILE_CRANE, CRANE_RADIUS, Color("f3a434"))
-	add_child(_crane.model)
-	_stowed_hook = to_local(_crane.work_tip.global_position)
+static func add_beacons(truck: Bodywork) -> Array[MeshInstance3D]:
+	var lights: Array[MeshInstance3D] = []
 	for side: float in [-1.0, 1.0]:
-		var light := Parts.block(_crane.body, Vector3(side * 0.76, 2.40, 1.74), Vector3(0.26, 0.19, 0.27), Color("ffbb42"))
+		var light := Parts.block(truck.body, Vector3(side * 0.76, 2.40, 1.74), Vector3(0.26, 0.19, 0.27), Color("ffbb42"))
+		light.name = "CraneBeaconL" if side < 0 else "CraneBeaconR"
 		var finish := light.material_override as StandardMaterial3D
 		finish.emission_enabled = true
 		finish.emission = Color("ff9926")
-		_beacons.append(light)
+		lights.append(light)
+	return lights
+
+
+func setup(vehicle: ArcadeCar, dispatch: Dictionary, onsite: Bodywork = null) -> void:
+	car = vehicle
+	station_name = dispatch.site.name
+	if onsite == null:
+		_crane = Bodywork.new(Bodywork.Kind.MOBILE_CRANE, CRANE_RADIUS, Color("f3a434"))
+		add_child(_crane.model)
+		_beacons = add_beacons(_crane)
+	else:
+		_crane = onsite
+		_from_accident = true
+		_crane.model.reparent(self, false)
+		_crane.model.transform = Transform3D.IDENTITY
+		_crane.set_work_pose(0.0)
+		_beacons.append(_crane.body.get_node("CraneBeaconL"))
+		_beacons.append(_crane.body.get_node("CraneBeaconR"))
+		phase = Phase.LIFTING
+	_stowed_hook = to_local(_crane.work_tip.global_position)
 	var hull := car._road_hull.shape as BoxShape3D
 	_span = 3.65 + hull.size.z * 0.5 + absf(car._road_hull.position.z)
 	_roof = car._road_hull.position.y + hull.size.y * 0.5
@@ -76,15 +94,22 @@ func setup(vehicle: ArcadeCar, dispatch: Dictionary) -> void:
 	_route.add_point(_road_bay_entry)
 	_route_length = _route.get_baked_length()
 	_pickup_offset = minf(_span, _route_length - 1.0)
-	_offset = _pickup_offset + 26.0
+	_offset = _pickup_offset + (26.0 if phase == Phase.APPROACHING else 0.0)
 	global_transform = _road_pose(_offset, 0.04, true)
+	refresh_beacons()
+
+
+func refresh_beacons() -> void:
+	var flash: bool = not _from_accident or get_parent().crash_effect_intensity > 0.0
+	for i in _beacons.size():
+		var finish := _beacons[i].material_override as StandardMaterial3D
+		finish.emission_energy_multiplier = 2.7 if flash and int(_beacon_time * 5.0) % 2 == i else 0.18
 
 
 func advance(delta: float) -> bool:
 	_stage_time += delta
 	_beacon_time += delta
-	for i in _beacons.size():
-		(_beacons[i].material_override as StandardMaterial3D).emission_energy_multiplier = 2.7 if int(_beacon_time * 5.0) % 2 == i else 0.18
+	refresh_beacons()
 	var last_position := global_position
 	match phase:
 		Phase.APPROACHING:

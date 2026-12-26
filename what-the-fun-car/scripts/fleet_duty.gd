@@ -96,6 +96,10 @@ func guide_to(station: Node3D, instruction: String, action: String, other_marker
 	(_track as MetroMap).set_activity_destination(point, instruction, LINE_COLOR, other_markers, local_area, target_position.y)
 
 
+func sync_cargo(_car: ArcadeCar) -> void:
+	pass
+
+
 func can_cycle_stop() -> bool:
 	return false
 

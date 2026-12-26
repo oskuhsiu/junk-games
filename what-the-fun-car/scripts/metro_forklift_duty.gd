@@ -125,6 +125,11 @@ func describe_quality(value: float) -> String:
 	return "Wrong drops  ·  %d" % roundi(value)
 
 
+func sync_cargo(car: ArcadeCar) -> void:
+	if _phase == Phase.CARRY or (_phase == Phase.WITHDRAW and _carry_after_withdraw):
+		_pose_pallet(car)
+
+
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	var axis := tool_axis(brake_input)
 	_fork_stop.visible = _phase == Phase.PICKUP or _phase == Phase.CARRY

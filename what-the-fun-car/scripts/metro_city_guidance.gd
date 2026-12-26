@@ -42,6 +42,7 @@ var _taxi_hailers: Array[Dictionary] = []
 var _taxi_dropoff: Node3D
 var _taxi_dropoff_beacon: MeshInstance3D
 var _taxi_walker: Dictionary
+var _rules_signs: Node3D
 
 
 func _ready() -> void:
@@ -111,7 +112,34 @@ func step_guidance(delta: float) -> void:
 	_chevrons.visible = count > 0
 
 
+func build_rules_signs(camera_ids: Array) -> void:
+	_rules_signs = Node3D.new()
+	_rules_signs.name = "RulesSigns"
+	add_child(_rules_signs)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.12, 3.0, 0.12)
+	var steel := Actors.Parts.material(Color("42595b"))
+	for crossing in MetroCityRoads.signal_intersections():
+		var icon := DrivingHud.rules_icon(crossing.id in camera_ids)
+		for approach: Dictionary in crossing.approaches:
+			var direction: Vector2 = approach.dir
+			var point: Vector2 = approach.post_pos + direction * 6.0
+			var sign := Sprite3D.new()
+			sign.name = crossing.id + "_" + approach.edge_id
+			sign.texture = icon
+			sign.pixel_size = 1.55 / icon.get_width()
+			sign.position = Vector3(point.x, 3.55, point.y)
+			sign.rotation.y = atan2(direction.x, direction.y)
+			sign.double_sided = false
+			sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_rules_signs.add_child(sign)
+			_guidance_mesh(sign, "Post", post, steel, -2.0).position.z = -0.08
+
+
 func reset_guidance() -> void:
+	if _rules_signs != null:
+		_rules_signs.free()
+		_rules_signs = null
 	_phase = 0.0
 	set_route_visual(PackedVector2Array(), Color.WHITE, false)
 	_destination.hide()

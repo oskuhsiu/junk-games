@@ -3,6 +3,7 @@ extends "res://scripts/fleet_duty.gd"
 const City = preload("res://scripts/metro_city.gd")
 const Tow = preload("res://scripts/metro_tow_duty.gd")
 const Yard = preload("res://scripts/haul_yard.gd")
+const TITLE := "Crane Rescue"
 const VARIANTS := Tow.VARIANTS
 const CARRY_POSE := Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.28, 5.4))
 const LIFT_EYE := Vector3.UP * 1.48

@@ -4,6 +4,7 @@ extends RigidBody3D
 signal impact_sound(impact_speed: float, cue: StringName)
 signal collision_event(impact: float, direction: Vector3)
 signal free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3)
+signal road_contact(target: PhysicsBody3D, player_velocity: Vector3, other_velocity: Vector3, normal: Vector3, point: Vector3)
 
 const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
 const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
@@ -886,6 +887,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var current_contacts: Dictionary = {}
 	var obstacles: Dictionary = {}
 	var new_impacts: Dictionary[PhysicsBody3D, Dictionary] = {}
+	var observe_road := not _flight_driving and road_contact.has_connections()
 	var impact_speed: float = 0.0
 	var impact_direction := Vector3.ZERO
 	for index: int in state.get_contact_count():
@@ -918,7 +920,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if not previous_contact:
 			var relative_velocity := state.get_contact_local_velocity_at_position(index) - state.get_contact_collider_velocity_at_position(index)
 			var closing_speed := maxf(0.0, -relative_velocity.dot(normal))
-			if (road_obstacle or flight_obstacle) and closing_speed > 0.0:
+			if (road_obstacle or flight_obstacle or (observe_road and target != null)) and closing_speed > 0.0:
 				if not new_impacts.has(target) or closing_speed > new_impacts[target].speed:
 					new_impacts[target] = {"speed": closing_speed, "contact": index, "source_id": source_id}
 			if closing_speed > impact_speed:
@@ -934,9 +936,16 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if damage < 1.0:
 				apply_flight_impact(hit.speed, target, state.get_contact_local_normal(hit.contact).normalized(), state.get_contact_collider_position(hit.contact))
 			continue
-		_impact_contact = state.get_contact_collider_position(hit.contact)
+		var normal := state.get_contact_local_normal(hit.contact).normalized()
+		var point := state.get_contact_collider_position(hit.contact)
+		if observe_road:
+			road_contact.emit(target, state.get_contact_local_velocity_at_position(hit.contact),
+				state.get_contact_collider_velocity_at_position(hit.contact), normal, point)
+		if not free_drive_impacts:
+			continue
+		_impact_contact = point
 		_impact_cue = target.get_meta(&"impact_sound_cue", &"")
-		free_drive_impact.emit(target, mass * hit.speed, state.get_contact_local_normal(hit.contact).normalized())
+		free_drive_impact.emit(target, mass * hit.speed, normal)
 		var destruction := _impact_cue.ends_with("_break") or _impact_cue == &"wall_collapse"
 		if destruction or (hit.speed > MIN_IMPACT_SPEED and not _impact_sound_contacts.has(hit.source_id)):
 			_impact_sound_contacts[hit.source_id] = PROP_IMPACT_RELEASE if target is RigidBody3D else IMPACT_COOLDOWN

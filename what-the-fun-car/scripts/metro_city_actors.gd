@@ -13,6 +13,7 @@ const GREEN_SECONDS := 8.0
 const AMBER_SECONDS := 2.0
 const CLEAR_SECONDS := 1.0
 const HALF_CYCLE := 11.0
+const CRASH_CLEARANCE := 12.0
 const SIGNAL_GRID_CELL := 128.0
 const CROSSWALK_GRID_CELL := 64.0
 const STATIC_ACTOR_BATCH_SIZE := 256.0
@@ -155,6 +156,8 @@ class BreakableSignalPost extends BatchedStaticActor:
 
 
 class VehicleDamage extends Node3D:
+	enum Recovery { NONE, HELD, TOWED }
+
 	const DENT_STRENGTH := 4500.0
 	const CAR_WRECK_STRENGTH := 13500.0
 	const BUS_WRECK_STRENGTH := 28000.0
@@ -177,6 +180,7 @@ class VehicleDamage extends Node3D:
 	var wreck_strength: float
 	var damage_ratio := 0.0
 	var wrecked := false
+	var recovery := Recovery.NONE
 	var _velocity := Vector3.ZERO
 	var _spin := Vector3.ZERO
 	var _rest_tilt := Vector3.ZERO
@@ -267,7 +271,7 @@ class VehicleDamage extends Node3D:
 		if damage_ratio == 0.0:
 			return
 		var intensity: float = track.crash_effect_intensity
-		if intensity <= 0.0:
+		if intensity <= 0.0 or recovery == Recovery.TOWED:
 			if smoke != null:
 				smoke.emitting = false
 				smoke.hide()
@@ -409,8 +413,10 @@ class VehicleDamage extends Node3D:
 		_shudder_tilt = Vector3.ZERO
 		_base_chassis_rot = Vector3.ZERO
 		chassis.transform = Transform3D.IDENTITY
-		if damage_ratio == 0.0:
+		if damage_ratio == 0.0 and recovery == Recovery.NONE:
 			return
+		recovery = Recovery.NONE
+		body.show()
 		damage_ratio = 0.0
 		wrecked = false
 		body.transform = start_transform
@@ -528,6 +534,7 @@ var _crosswalk_grid: Dictionary[Vector2i, Array] = {}
 var _traffic_positions := PackedVector3Array()
 var _active_traffic: Array[Dictionary] = []
 var _wrecks: Array[VehicleDamage] = []
+var _crash_area := Rect2()
 var _signal_states := PackedInt32Array([-1, -1, -1, -1])
 var _bulb_mats: Array = []
 var _ped_walk_mats: Array = []
@@ -575,6 +582,7 @@ func _ready() -> void:
 
 
 func reset_actors() -> void:
+	_crash_area = Rect2()
 	elapsed = 0.0
 	_update_signal_materials()
 	for post: BreakableSignalPost in signal_root.get_children():
@@ -601,8 +609,8 @@ func reset_actors() -> void:
 		_place_pedestrian(ped, 0.0, Vector3(9999.0, 0.0, 9999.0))
 
 
-func signal_phase(group: int, axis: int) -> float:
-	return fposmod(elapsed + (HALF_CYCLE if group != axis else 0.0), CYCLE_SECONDS)
+func signal_phase(group: int, axis: int, at_time := elapsed) -> float:
+	return fposmod(at_time + (HALF_CYCLE if group != axis else 0.0), CYCLE_SECONDS)
 
 
 func signal_state(group: int, axis: int) -> SignalColor:
@@ -614,6 +622,35 @@ func signal_state(group: int, axis: int) -> SignalColor:
 	return SignalColor.RED
 
 
+func hold_for_crash(body: PhysicsBody3D) -> void:
+	body.damage.recovery = VehicleDamage.Recovery.HELD
+	var zone := Rect2(Vector2(body.position.x, body.position.z), Vector2.ZERO).grow(CRASH_CLEARANCE)
+	_crash_area = _crash_area.merge(zone) if _crash_area.has_area() else zone
+	if body is ParkedCar:
+		body.set_batched(false)
+	else:
+		body.drive.speed = 0.0
+		body.drive.braking = true
+		body.damage.brake_lights.show()
+
+
+func take_for_towing(body: PhysicsBody3D) -> void:
+	body.damage.recovery = VehicleDamage.Recovery.TOWED
+	body.damage.collider.disabled = true
+	body.damage._update_smoke()
+
+
+func release_crash(involved: Array[PhysicsBody3D]) -> void:
+	_crash_area = Rect2()
+	for body in involved:
+		if body is ParkedCar or body.damage.wrecked or body.damage.recovery == VehicleDamage.Recovery.TOWED:
+			take_for_towing(body)
+			body.hide()
+		else:
+			body.damage.recovery = VehicleDamage.Recovery.NONE
+			body.drive.hold = 0.0
+
+
 func step_city(delta: float, player_pos: Vector3) -> void:
 	elapsed += delta
 	_update_signal_materials()
@@ -621,6 +658,8 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 		post.step_fall(delta)
 	_wrecks.clear()
 	for body in parked_bodies:
+		if body.damage.recovery != VehicleDamage.Recovery.NONE:
+			continue
 		if body.damage.wrecked:
 			body.damage.step_wreck(delta)
 			_wrecks.append(body.damage)
@@ -629,6 +668,8 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 	_active_traffic.clear()
 	for car in traffic_cars:
 		var body: TrafficCar = car.body
+		if body.damage.recovery != VehicleDamage.Recovery.NONE:
+			continue
 		if body.damage.wrecked:
 			body.damage.step_wreck(delta)
 			car.pos = body.position
@@ -1285,6 +1326,9 @@ func _vehicle_box_pair(parent: Node3D, finish: Material, first_size: Vector3, fi
 
 
 func _update_traffic(delta: float, player_pos: Vector3) -> void:
+	var restricted := _crash_area
+	if restricted.has_area():
+		restricted = restricted.merge(Rect2(Vector2(player_pos.x, player_pos.z), Vector2.ZERO).grow(CRASH_CLEARANCE))
 	_traffic_positions.resize(_active_traffic.size())
 	for i in _active_traffic.size():
 		_traffic_positions[i] = _active_traffic[i].pos
@@ -1297,6 +1341,15 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 		var pos := _traffic_positions[i]
 		var fwd: Vector3 = car.forward
 		var half_len: float = car.half_len
+
+		if restricted.has_area():
+			var heading := Vector2(fwd.x, fwd.z)
+			var front := Vector2(pos.x, pos.z) + heading * half_len
+			if restricted.has_point(front):
+				car.speed = 0.0
+				target_speed = 0.0
+			elif restricted.has_point(front + heading * 10.0):
+				target_speed = 0.0
 
 		if car.hold > 0.0:
 			car.hold = maxf(0.0, car.hold - delta)

@@ -252,7 +252,7 @@ func _sync_vehicle_navigation() -> void:
 				_select_free_waypoint()
 
 
-func step_service(car: ArcadeCar, delta: float) -> Dictionary:
+func step_service(car: ArcadeCar, delta: float, waiting_at_red := false) -> Dictionary:
 	if for_flight:
 		return {"hud_status": {}}
 	var pose := car.global_transform
@@ -269,7 +269,7 @@ func step_service(car: ArcadeCar, delta: float) -> Dictionary:
 	guidance.sync_bus_stops(bus_service, pose, {}, delta)
 	if active_service_mode == "taxi":
 		_taxi_pos = point
-		var event := taxi_service.step(delta, point, car.speed_kph, grounded)
+		var event := taxi_service.step(delta, point, car.speed_kph, grounded, waiting_at_red)
 		car.set_taxi_occupied(taxi_service.is_occupied())
 		var target := _sync_taxi_navigation()
 		guidance.sync_taxi(taxi_service, pose, true, delta)
@@ -466,14 +466,18 @@ func clear_activity_destination(resume_service := true) -> void:
 		_clear_navigation_target(resume_service)
 
 
+func invalidate_route() -> void:
+	_nav_recalc_remaining = 0.0
+	active_route.clear()
+
+
 func _set_navigation_target(pos: Vector2, label: String, color: Color, bus_only := false) -> void:
 	nav_target_name = label
 	nav_target_pos = pos
 	nav_color = color
 	nav_bus_only = bus_only
 	nav_arrived = false
-	_nav_recalc_remaining = 0.0
-	active_route.clear()
+	invalidate_route()
 	_nav_poi_markers = [{"pos": pos, "color": color, "kind": "destination"}]
 
 
@@ -489,8 +493,7 @@ func _clear_navigation_target(resume_service := false) -> void:
 	nav_mode_button_label = "DEST"
 	_activity_area = Rect2()
 	_activity_surface_height = 0.0
-	_nav_recalc_remaining = 0.0
-	active_route.clear()
+	invalidate_route()
 	_nav_poi_markers.clear()
 	if resume_service:
 		_sync_vehicle_navigation()
@@ -574,11 +577,15 @@ func reset_road_props() -> void:
 		actors.reset_actors()
 		elevated_rail.reset_automatic()
 	if guidance != null:
-		active_service_mode = "free"
-		_clear_navigation_target()
-		guidance.reset_guidance()
+		clear_service()
 		route_assist_enabled = true
-		bus_service.reset(Roads.bus_stop_anchors())
-		taxi_service.reset(Roads.taxi_poi_anchors())
-		_taxi_pos = Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
-		guidance.sync_bus_stops(bus_service, get_spawn_transform(), {}, 0.0)
+
+
+func clear_service() -> void:
+	active_service_mode = "free"
+	_clear_navigation_target()
+	guidance.reset_guidance()
+	bus_service.reset(Roads.bus_stop_anchors())
+	taxi_service.reset(Roads.taxi_poi_anchors())
+	_taxi_pos = Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
+	guidance.sync_bus_stops(bus_service, get_spawn_transform(), {}, 0.0)

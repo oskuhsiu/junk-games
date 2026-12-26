@@ -76,9 +76,13 @@ func describe_quality(value: float) -> String:
 	return AppLocale.t("%d recovery fault" if value == 1 else "%d recovery faults") % roundi(value)
 
 
-func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+func sync_cargo(car: ArcadeCar) -> void:
 	if _load == 1 and _phase.is_empty():
 		_items[0].global_transform = _bed_pose(car)
+
+
+func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	sync_cargo(car)
 	super.advance(delta, car, brake_input)
 	if not _phase.is_empty() or completed:
 		return

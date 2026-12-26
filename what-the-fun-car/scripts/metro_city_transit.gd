@@ -387,7 +387,7 @@ class TaxiService extends RefCounted:
 		_destination_cursor = maxi(0, _pois.find_custom(func(poi: Dictionary) -> bool: return poi.id == "harbor_cafe"))
 		_replenish_hailers()
 
-	func step(delta: float, taxi_pos: Vector2, speed_kph: float, grounded: bool) -> Dictionary:
+	func step(delta: float, taxi_pos: Vector2, speed_kph: float, grounded: bool, waiting_at_red := false) -> Dictionary:
 		elapsed += delta
 		for hailer in hailers:
 			hailer.excited_timer = maxf(0.0, hailer.excited_timer - delta)
@@ -418,7 +418,8 @@ class TaxiService extends RefCounted:
 						_transfer_elapsed = 0.0
 						return {"picked_up": true, "destination_name": active_fare.destination.name, "tier": active_fare.tier}
 			Phase.CARRYING:
-				trip_remaining = maxf(0.0, trip_remaining - delta)
+				if not waiting_at_red:
+					trip_remaining = maxf(0.0, trip_remaining - delta)
 				if taxi_pos.distance_to(active_fare.destination.pos) <= DROPOFF_RADIUS:
 					if not grounded or speed_kph > STOP_SPEED_KPH:
 						return {"prompt": "BRAKE TO DROP OFF"}

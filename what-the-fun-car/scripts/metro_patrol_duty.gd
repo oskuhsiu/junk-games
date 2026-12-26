@@ -32,11 +32,21 @@ var _walk_time := 0.0
 var _walk_from := Vector3.ZERO
 var _walk_to := Vector3.ZERO
 var _red_stop := Vector2.INF
+var city_rules := false
 var _warning := 0.0
 
 
 static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Layout.SPAWN)
+
+
+static func station_pose() -> Transform3D:
+	var station_road := Roads.edge_by_id("arts_hub__liberty_e")
+	var station_access := Roads.sample_edge(station_road, 52.0)
+	var station_direction: Vector2 = -station_access.right
+	var station_point: Vector2 = station_access.pos + station_direction * (station_road.width * 0.5 + 10.0)
+	var station_basis := Basis.looking_at(Vector3(station_direction.x, 0.0, station_direction.y))
+	return Transform3D(station_basis, Vector3(station_point.x, BAY_HEIGHT, station_point.y))
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
@@ -46,12 +56,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	var call_direction: Vector2 = site[1]
 	var call_basis := Basis.looking_at(Vector3(call_direction.x, 0.0, call_direction.y))
 	_call_bay = make_bay_at(Transform3D(call_basis, Vector3(call_point.x, BAY_HEIGHT, call_point.y)), "", BAY_SIZE)
-	var station_road := Roads.edge_by_id("arts_hub__liberty_e")
-	var station_access := Roads.sample_edge(station_road, 52.0)
-	var station_direction: Vector2 = -station_access.right
-	var station_point: Vector2 = station_access.pos + station_direction * (station_road.width * 0.5 + 10.0)
-	var station_basis := Basis.looking_at(Vector3(station_direction.x, 0.0, station_direction.y))
-	_station_bay = make_bay_at(Transform3D(station_basis, Vector3(station_point.x, BAY_HEIGHT, station_point.y)), AppLocale.t(STATION_NAME), BAY_SIZE)
+	_station_bay = make_bay_at(station_pose(), AppLocale.t(STATION_NAME), BAY_SIZE)
 	_station_bay.hide()
 	var city := track as City
 	var trousers := _material(Color("203448"))
@@ -126,6 +131,12 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 				detail = ""
 
 
+func register_red_light() -> void:
+	if stage == Phase.TRANSPORT:
+		quality += 1.0
+		_warning = 2.0
+
+
 func _escort_detail(car: ArcadeCar) -> String:
 	if _parked(car):
 		return "Ready to hand off the witness"
@@ -133,6 +144,8 @@ func _escort_detail(car: ArcadeCar) -> String:
 		return "Red light crossed"
 	if car.global_position.distance_squared_to(_station_bay.global_position) < 18.0 * 18.0:
 		return "Stop in the marked bay"
+	if city_rules:
+		return "Obey the traffic lights"
 	var point := Vector2(car.global_position.x, car.global_position.z)
 	var heading := -Vector2(car.global_basis.z.x, car.global_basis.z.z)
 	var actors := (_track as City).actors
@@ -146,8 +159,7 @@ func _escort_detail(car: ArcadeCar) -> String:
 			var color := actors.signal_state(intersection.signal_group, approach.axis)
 			if distance < 0.0:
 				if _red_stop == approach.stop_pos and color == City.CityActors.SignalColor.RED:
-					quality += 1.0
-					_warning = 2.0
+					register_red_light()
 					_red_stop = Vector2.INF
 					return "Red light crossed"
 				continue

@@ -104,6 +104,7 @@ func _ready() -> void:
 	market_radio = _player(preload("res://assets/audio/drive/market.wav"), 0.48)
 	for key: String in CUE_GAINS:
 		_cues[key] = _player(load("res://assets/audio/drive/%s.wav" % key), CUE_GAINS[key])
+	_cues["camera"] = _player(preload("res://assets/audio/work/press_camera.wav"), 0.55)
 	for i in 6:
 		_impacts.append(_player(null))
 

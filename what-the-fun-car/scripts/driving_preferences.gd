@@ -10,6 +10,7 @@ const FIELDS := {
 	&"pedal_height": {"default": 58, "min": 52, "max": 68, "step": 2},
 	&"pedal_size": {"default": 100, "min": 75, "max": 125, "step": 5},
 	&"pedal_opacity": {"default": 75, "min": 35, "max": 100, "step": 5},
+	&"metro_rules": {"default": 0, "min": 0, "max": 1, "step": 1},
 	&"camera_motion": {"default": 100, "min": 0, "max": 100, "step": 100},
 	&"field_of_view": {"default": 0, "min": -15, "max": 20, "step": 5},
 	&"effects_enabled": {"default": 1, "min": 0, "max": 1, "step": 1},

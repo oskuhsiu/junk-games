@@ -83,18 +83,22 @@ func _hitch(car: ArcadeCar, index: int) -> Transform3D:
 	return Transform3D(Basis.looking_at(-car.global_basis.z.slide(Vector3.UP)), pin)
 
 
-func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
-	if completed:
-		return
-	if park_lock:
-		super.advance(delta, car, brake_input)
-		return
+func sync_cargo(car: ArcadeCar) -> void:
 	for index in work_done:
 		var wagon := _items[index]
 		var hitch := _hitch(car, index)
 		var pull := wagon.global_position - hitch.origin
 		var angle := clampf(hitch.basis.z.signed_angle_to(pull, Vector3.UP), -1.15, 1.15)
 		wagon.global_transform = hitch.rotated_local(Vector3.UP, angle).translated_local(Vector3.BACK * DRAWBAR)
+
+
+func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
+	if completed:
+		return
+	if park_lock:
+		super.advance(delta, car, brake_input)
+		return
+	sync_cargo(car)
 	if ready_in_bay(car, _bays[stage], BAY_SIZE):
 		detail = "Ready to couple" if stage < _items.size() else "Ready to uncouple"
 	else:

@@ -18,6 +18,19 @@ const METRO_STOP_ZH := {
 	"UPTOWN PARK": "上城公園",
 }
 
+const METRO_CROSSINGS := {
+	"core_w_n": ["West Financial / Liberty", "西金融大道與自由斜路"],
+	"fin_w_n": ["West Financial / Garden", "西金融大道與花園大道"],
+	"fin_e_n": ["Midtown / Garden", "中城大道與花園大道"],
+	"arts_hub": ["Arts / Gallery", "藝術斜路與藝廊大道"],
+	"mid_e": ["Plaza / Liberty", "廣場大道與自由斜路"],
+	"transit_park": ["Transit / Botanical", "北側轉運走廊與植物園大道"],
+	"transit_w": ["Transit / West Financial", "北側轉運走廊與西金融大道"],
+	"transit_e": ["Transit / Midtown", "北側轉運走廊與中城大道"],
+	"transit_arts": ["Transit / Museum", "北側轉運走廊與博物館大道"],
+	"south_w": ["Marina / West Financial", "碼頭大道與西金融大道"],
+}
+
 const EXACT_ZH := {
 	"WHAT THE": "這是什麼",
 	"FUN CAR": "好玩小車",
@@ -105,6 +118,55 @@ const EXACT_ZH := {
 	"SETTINGS": "設定",
 	"DRIVING SETTINGS": "遊戲設定",
 	"CONTROLS": "操控",
+	"Metro City rules": "都會城市規則模式",
+	"Applies next drive": "下次出車生效",
+	"METRO STATEMENT": "都會帳單",
+	"Wallet  $%d": "餘額  $%d",
+	"Pending  $%d": "待寄  $%d",
+	"Pending": "待結",
+	"Due  $%d": "待扣  $%d",
+	"Waived  $%d": "減免  $%d",
+	"Repaid  $%d": "抵扣  $%d",
+	"Crashes  %d/%d": "撞車  %d/%d",
+	"Next crash sends you to the station · %d m to clear a point": "再撞一車會被帶回警局 · 再開 %d 公尺消一點",
+	"Escorting driver": "警員陪同上車",
+	"Heading to the station": "前往警局",
+	"Previous points %d · All points cleared": "原有 %d 點 · 撞車記點已歸零",
+	"Crash $%d   +   Station $%d": "事故處理 $%d   ＋   帶回警局 $%d",
+	"Red light $%d": "闖紅燈罰款 $%d",
+	"Total $%d   ·   Paid $%d": "應扣 $%d   ·   已扣 $%d",
+	"Shift ended": "本趟結束",
+	"Interrupted · %s": "已中止 · %s",
+	"DRIVE AGAIN": "重新出車",
+	"BACK TO GARAGE": "回車庫",
+	"%d m to clear one point": "再開 %d 公尺消一點",
+	"Duty complete": "勤務完成",
+	"Bus fare": "公車票款",
+	"Taxi fare": "計程車車資",
+	"Red light · Camera": "闖紅燈 · 照相",
+	"Red light · Police": "闖紅燈 · 攔查",
+	"Green": "綠燈",
+	"Amber": "黃燈",
+	"Red": "紅燈",
+	"Red light  −$%d": "闖紅燈  −$%d",
+	"Captured  ·  Pending $%d": "已拍照  ·  待寄 $%d",
+	"At capture  $%d": "拍攝時  $%d",
+	"Red light $%d · Total $%d": "闖紅燈 $%d · 合計 $%d",
+	"Crash response": "事故處理",
+	"Checking collision": "事故處理中",
+	"Police and crane arriving": "警車與吊車趕往現場",
+	"Officer directing traffic": "警員正在疏導交通",
+	"Clearing the lane": "吊車正在清障",
+	"Road reopened": "道路恢復通行",
+	"Continue or tow to repair?": "繼續駕駛或由吊車送修？",
+	"CONTINUE": "繼續駕駛",
+	"TOW TO REPAIR": "吊車送修",
+	"%d involved · %d at fault": "涉事 %d 輛 · 有責 %d 輛",
+	"%d involved · %d at fault · $%d fee": "涉事 %d 輛 · 有責 %d 輛 · 處理費 $%d",
+	"Police station fee": "帶回警局",
+	"No receipts yet": "尚無收支紀錄",
+	"‹  PREV": "‹  上一頁",
+	"NEXT  ›": "下一頁  ›",
 	"COMFORT": "畫面與語言",
 	"GRAPHICS": "畫質與特效",
 	"CANCEL": "取消",
@@ -132,6 +194,11 @@ const EXACT_ZH := {
 	"Green · %d s left": "綠燈 · 剩 %d 秒",
 	"Amber · slow down": "黃燈 · 請減速",
 	"Red light crossed": "闖紅燈，已記一次",
+	"SKIP": "略過",
+	"Patrol approaching": "警車正在靠近",
+	"Officer approaching": "警員正在走近",
+	"Red light ticket  ·  $2": "闖紅燈罰單  ·  $2",
+	"Red light · Fine $2": "闖紅燈 · 罰款 $2",
 	"Red lights run": "闖紅燈",
 	"METRO POLICE STATION": "都會警局",
 	"RESPOND TO THE CALL": "前往現場",
@@ -864,6 +931,12 @@ static func _font_with_cjk(base_font: Font, cjk_weight: int) -> FontVariation:
 	font.base_font = base_font
 	font.fallbacks = [cjk]
 	return font
+
+
+static func metro_location(location: String) -> String:
+	if METRO_CROSSINGS.has(location):
+		return METRO_CROSSINGS[location][1 if is_zh() else 0]
+	return t(location)
 
 
 static func t(source: String, stop_names := false) -> String:

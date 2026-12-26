@@ -45,6 +45,8 @@ const RailStock := preload("res://scripts/alder_rail_stock.gd")
 const RailNetwork := preload("res://scripts/alder_rail_network.gd")
 const RAIL_SERVICES: Array[String] = ["", "underground", "cross_vale", "surface"]
 const DrivePedalGesture := preload("res://scripts/drive_pedal_gesture.gd")
+const MetroWallet := preload("res://scripts/metro_wallet.gd")
+const MetroPhoto := preload("res://scripts/metro_rules_photo.gd")
 const Ticket := preload("res://scripts/postcard_ticket.gd")
 const BirdVisual := preload("res://assets/birds/bird_visual.gd")
 const VrStereo := preload("res://scripts/vr_stereo.gd")
@@ -62,6 +64,7 @@ const VR_OVERLAYS := ["vr_select", "vr_pause", "vr_flight"]
 const VR_MODE_CAPTIONS := ["SIGHTSEEING", "HEAD STEERING", "REMOTE CONTROL"]
 const START_TITLE_WIDTH := 407.0
 enum Destination { PORT_ALDER, COPPER_BASIN, PINE_PASS, SUNLIT_ROOM, METRO_CITY, ALDER_VALE_RAILWAY, ZHUSHAN }
+enum RoadResponse { NONE, WAITING, SKIPPABLE, TOW_OFFER }
 const FLIGHT_MAPS: Array[Destination] = [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY]
 const FREE_DRIVE_MAP_NAMES := ["Port Alder", "Copper Basin", "Pine Pass", "Sunlit Room", "Metro City", "Alder Vale Railway", "Zhushan Streets"]
 const FREE_DRIVE_MAP_DETAILS := [
@@ -84,6 +87,14 @@ const METRO_TURNS := {
 	"arrive": ["ARRIVING", "M14 4l2.8 6.2 6.7.8-5 4.6 1.3 6.7L14 19l-5.8 3.3 1.3-6.7-5-4.6 6.7-.8Z"],
 }
 const METRO_FARE_POP_SECONDS := 0.55
+const RULES_LIGHTS := ["Green", "Amber", "Red"]
+const RULES_COLORS := [Color("72f5bd"), Color("ffd38a"), Color("ff8871")]
+static var _rules_icons: Dictionary[bool, ImageTexture] = {}
+const RECEIPT_TITLES := {
+	"duty": "Duty complete", "bus": "Bus fare", "taxi": "Taxi fare",
+	"camera": "Red light · Camera", "patrol": "Red light · Police",
+	"crash": "Crash response", "station": "Police station fee",
+}
 const PREFERENCE_TABS := {
 	&"Controls": {
 		&"steering_sensitivity": ["Steering sensitivity", "%d%%"],
@@ -91,6 +102,7 @@ const PREFERENCE_TABS := {
 		&"pedal_height": ["Pedal height", "%d%%"],
 		&"pedal_size": ["Pedal size", "%d%%"],
 		&"pedal_opacity": ["Pedal opacity", "%d%%"],
+		&"metro_rules": ["Metro City rules", "%s"],
 	},
 	&"Comfort": {
 		&"language": ["Language", "%s"],
@@ -314,6 +326,53 @@ var _metro_service_streak: Label
 var _metro_service_detail: Label
 var _metro_service_status: Dictionary
 var _metro_fare_pop_remaining := 0.0
+var _metro_wallet: MetroWallet
+var _metro_wallet_bar: HBoxContainer
+var _metro_balance: Label
+var _metro_delta: Label
+var _metro_delta_remaining := 0.0
+var _last_receipt_id := 0
+var _metro_mail_icon: TextureRect
+var _metro_pending: Label
+var _metro_points: Label
+var _metro_points_warning: Label
+var _metro_wallet_button: Button
+var _metro_wallet_back: Button
+var _metro_wallet_return := "pause"
+var _station_case: Label
+var _station_points: Label
+var _station_summary: Label
+var _station_interrupted: Label
+var _station_statement: Button
+var _station_restart: Button
+var _station_garage: Button
+var _metro_wallet_rows: Array[Button] = []
+var _metro_wallet_page := 0
+var _metro_wallet_selection := 0
+var _metro_wallet_summary: Label
+var _metro_wallet_distance: Label
+var _metro_wallet_detail: Label
+var _metro_wallet_previous: Button
+var _metro_wallet_next: Button
+var _next_drive: Label
+var _rules_signal: Panel
+var _rules_signal_icon: TextureRect
+var _rules_signal_text: Label
+var _response_mode := RoadResponse.NONE
+var _responding: bool:
+	get:
+		return _response_mode != RoadResponse.NONE
+var _response_banner: Panel
+var _response_text: Label
+var _camera_notice: Panel
+var _camera_photo: TextureRect
+var _camera_icon: TextureRect
+var _camera_title: Label
+var _camera_detail: Label
+var _camera_photos: Dictionary[int, MetroPhoto] = {}
+var _camera_remaining := 0.0
+var _camera_notices: Array[Dictionary] = []
+var _camera_flash: ColorRect
 var _impact_edges: Array[TextureRect]
 var _telemetry: Control
 var _top_actions: HBoxContainer
@@ -438,6 +497,8 @@ func _ready() -> void:
 	_build_telemetry()
 	_build_metro_navigation()
 	_build_metro_service_status()
+	_build_metro_wallet_bar()
+	_build_rules_alerts()
 	_build_controls()
 	_build_flight_controls()
 	_build_overlay()
@@ -651,6 +712,275 @@ func _build_metro_service_status() -> void:
 	_metro_service_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
+func _build_metro_wallet_bar() -> void:
+	_metro_wallet_bar = HBoxContainer.new()
+	_metro_wallet_bar.name = "MetroWallet"
+	_metro_wallet_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_metro_wallet_bar.add_theme_constant_override("separation", 6)
+	_telemetry.add_child(_metro_wallet_bar)
+	_metro_wallet_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_metro_wallet_bar.position = Vector2(25, size.y - 66)
+	_metro_wallet_bar.hide()
+	_metro_balance = _label(_metro_wallet_bar, "", Rect2(), 21, GOLD, true)
+	_metro_delta = _label(_metro_wallet_bar, "", Rect2(), 21, INK, true)
+	_metro_mail_icon = TextureRect.new()
+	_metro_mail_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_metro_mail_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	_metro_mail_icon.texture = _svg_texture('<svg xmlns="http://www.w3.org/2000/svg" width="27" height="20"><rect x="1" y="1" width="25" height="18" rx="2" fill="#ffd38a" stroke="#152d35" stroke-width="2"/><path d="M2 3l11.5 9L25 3" stroke="#152d35" fill="none" stroke-width="2"/></svg>')
+	_metro_wallet_bar.add_child(_metro_mail_icon)
+	_metro_pending = _label(_metro_wallet_bar, "", Rect2(), 18, CREAM, true)
+	_metro_points = _label(_metro_wallet_bar, "", Rect2(), 18, CREAM, true)
+	_metro_points_warning = _label(_telemetry, "", Rect2(), 17, CREAM)
+	_metro_points_warning.name = "NextCrashWarning"
+	_metro_points_warning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_metro_points_warning.add_theme_stylebox_override("normal", _style(CORAL))
+	_metro_points_warning.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_metro_points_warning.offset_left = 25
+	_metro_points_warning.offset_right = 490
+	_metro_points_warning.offset_top = -108
+	_metro_points_warning.offset_bottom = -73
+	_metro_points_warning.hide()
+	for label: Label in [_metro_balance, _metro_delta, _metro_pending, _metro_points]:
+		var background := _style(Color(INK, 0.94))
+		background.content_margin_left = 10
+		background.content_margin_right = 10
+		label.custom_minimum_size.y = 40
+		label.add_theme_stylebox_override("normal", background)
+
+
+func set_metro_wallet(wallet: MetroWallet) -> void:
+	if _metro_wallet != null:
+		if _responding:
+			set_road_response("", false)
+		_metro_wallet.changed.disconnect(_refresh_metro_wallet)
+		_rules_signal.hide()
+		_camera_notices.clear()
+		_camera_remaining = 0.0
+		_camera_notice.hide()
+		_camera_photo.texture = null
+		for photo in _camera_photos.values():
+			photo.queue_free()
+		_camera_photos.clear()
+	_metro_wallet = wallet
+	_metro_delta.hide()
+	_metro_delta_remaining = 0.0
+	_metro_wallet_button.visible = wallet != null
+	var settings: Button = _pages["pause"].get_node("PauseSettings")
+	settings.custom_minimum_size.x = 196 if wallet != null else 402
+	settings.size.x = settings.custom_minimum_size.x
+	if wallet != null:
+		_last_receipt_id = 0 if wallet.history.is_empty() else wallet.history.back().id
+		wallet.changed.connect(_refresh_metro_wallet)
+	_refresh_metro_wallet()
+
+
+func _refresh_metro_wallet() -> void:
+	_metro_wallet_bar.visible = _metro_wallet != null and _metro_hud_active()
+	_refresh_points_warning()
+	if _metro_wallet == null:
+		return
+	_metro_balance.text = AppLocale.t("Wallet  $%d") % _metro_wallet.balance
+	var mailed := 0
+	for entry in _metro_wallet.pending:
+		if entry.kind == "camera":
+			mailed -= entry.amount
+	_metro_mail_icon.visible = mailed > 0
+	_metro_pending.visible = mailed > 0
+	_metro_pending.text = AppLocale.t("Pending  $%d") % mailed
+	_metro_points.visible = _metro_wallet.points > 0
+	_metro_points.text = AppLocale.t("Crashes  %d/%d") % [_metro_wallet.points, MetroWallet.POINT_LIMIT]
+	if not _metro_wallet.history.is_empty():
+		var receipt: Dictionary = _metro_wallet.history.back()
+		if receipt.id != _last_receipt_id:
+			_last_receipt_id = receipt.id
+			if receipt.kind == "station":
+				_metro_delta_remaining = 0.0
+				_metro_delta.hide()
+			else:
+				_metro_delta_remaining = 1.8
+				_set_text(_metro_delta, _receipt_amount(receipt.amount))
+				_metro_delta.get_theme_stylebox("normal").bg_color = TEAL if receipt.amount > 0 else GOLD
+				_metro_delta.show()
+	if _overlay_kind == "metro_wallet":
+		_show_receipts(_metro_wallet_page, _metro_wallet_selection)
+
+
+func _refresh_points_warning() -> void:
+	_metro_points_warning.visible = _metro_wallet_bar.visible and _metro_wallet.points == MetroWallet.POINT_LIMIT - 1
+	if _metro_points_warning.visible:
+		var remaining := ceili(MetroWallet.SAFE_DISTANCE - _metro_wallet.safe_metres)
+		_metro_points_warning.text = AppLocale.t("Next crash sends you to the station · %d m to clear a point") % remaining
+
+
+func _receipt_amount(amount: int) -> String:
+	if amount == 0:
+		return "$0"
+	return "+$%d" % amount if amount > 0 else "−$%d" % -amount
+
+
+static func rules_icon(camera: bool) -> ImageTexture:
+	if not _rules_icons.has(camera):
+		var art := '<path d="M6 10h5l3-4h8l3 4h5v17H6z" fill="#152d35"/><circle cx="18" cy="18.5" r="6" fill="#faedce"/><circle cx="18" cy="18.5" r="4" fill="#152d35"/>'
+		if not camera:
+			art = '<path d="M18 4l12 5v9q0 7-12 14Q6 25 6 18V9z" fill="#245995"/><path d="M18 9l2.4 5.2 5.6.6-4.2 4 1.3 5.6-5.1-3-5.1 3 1.3-5.6-4.2-4 5.6-.6z" fill="#fff4cf"/>'
+		_rules_icons[camera] = _svg_texture('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 36 36"><rect width="36" height="36" rx="6" fill="#152d35"/><rect x="1" y="1" width="34" height="34" rx="5" fill="#faedce"/>%s</svg>' % art)
+	return _rules_icons[camera]
+
+
+func _rules_image(parent: Control, rect: Rect2) -> TextureRect:
+	var image := TextureRect.new()
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.position = rect.position
+	image.size = rect.size
+	parent.add_child(image)
+	return image
+
+
+func _build_rules_alerts() -> void:
+	_rules_signal = Panel.new()
+	_rules_signal.name = "MetroSignal"
+	_rules_signal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rules_signal.add_theme_stylebox_override("panel", _style(Color(INK, 0.94)))
+	_telemetry.add_child(_rules_signal)
+	_rules_signal.size = Vector2(194, 42)
+	_rules_signal.hide()
+	_rules_signal_icon = _rules_image(_rules_signal, Rect2(9, 5, 32, 32))
+	_rules_signal_text = _label(_rules_signal, "", Rect2(43, 0, 142, 42), 24, CREAM, true)
+	_rules_signal_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_response_banner = Panel.new()
+	_response_banner.name = "RoadResponse"
+	_response_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_response_banner.add_theme_stylebox_override("panel", _style(Color(INK, 0.96)))
+	_telemetry.add_child(_response_banner)
+	_response_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_response_banner.offset_left = -190
+	_response_banner.offset_right = 190
+	_response_banner.offset_top = 78
+	_response_banner.offset_bottom = 130
+	_response_banner.hide()
+	_rules_image(_response_banner, Rect2(11, 8, 36, 36)).texture = rules_icon(false)
+	_response_text = _label(_response_banner, "", Rect2(53, 1, 317, 50), 24, GOLD, true)
+	_response_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_camera_notice = Panel.new()
+	_camera_notice.name = "MetroCamera"
+	_camera_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_camera_notice.add_theme_stylebox_override("panel", _style(CREAM))
+	_telemetry.add_child(_camera_notice)
+	_camera_notice.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_camera_notice.offset_left = -439
+	_camera_notice.offset_right = -25
+	_camera_notice.offset_top = -106
+	_camera_notice.offset_bottom = -23
+	_camera_notice.hide()
+	_camera_photo = _rules_image(_camera_notice, Rect2(8, 9, 98, 65))
+	_camera_icon = _rules_image(_camera_notice, Rect2(115, 7, 25, 25))
+	_camera_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_camera_title = _label(_camera_notice, "", Rect2(147, 3, 260, 33), 22, CORAL, true)
+	_camera_detail = _label(_camera_notice, "", Rect2(116, 34, 291, 45), 16, INK)
+	_camera_detail.add_theme_constant_override("line_spacing", 0)
+	_camera_flash = ColorRect.new()
+	_camera_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_camera_notice.add_child(_camera_flash)
+	_camera_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func set_road_response(stage: String, can_skip: bool, offer_tow := false) -> void:
+	if _response_text.get_meta("_l10n_en") != stage:
+		_set_text(_response_text, stage)
+	var mode := RoadResponse.NONE
+	if offer_tow:
+		mode = RoadResponse.TOW_OFFER
+	elif not stage.is_empty():
+		mode = RoadResponse.SKIPPABLE if can_skip else RoadResponse.WAITING
+	if _response_mode == mode:
+		return
+	_response_mode = mode
+	_touch_contacts.clear()
+	set_work_action("")
+	_rules_signal.hide()
+	_camera_notice.visible = not _responding and _overlay_kind == "hidden" and not _camera_notices.is_empty()
+	_map.visible = not _responding
+	_timing.visible = not _responding and not _duty
+	_duty_panel.visible = not _responding and _duty
+	_speed_group.visible = not _responding
+	_metro_crane_button.size = CONTEXT_BUTTON_SIZE if offer_tow else _metro_gps_button.size
+	_refresh_metro_service_status()
+	_refresh_metro_navigation()
+	_sync_responder_buttons()
+	_sync_wreck_reset()
+	_layout_pedals()
+
+
+func set_rules_signal(color: int, seconds: int, camera: bool) -> void:
+	if _responding:
+		return
+	if _rules_signal.visible != (color >= 0):
+		_rules_signal.visible = color >= 0
+		_layout_metro_toast()
+	if color < 0:
+		return
+	_rules_signal_icon.texture = rules_icon(camera)
+	_rules_signal_text.add_theme_color_override("font_color", RULES_COLORS[color])
+	_set_text(_rules_signal_text, "%s · %d s" % [RULES_LIGHTS[color], seconds])
+
+
+func show_camera_capture(receipt: Dictionary, flash: bool, model: Node3D) -> void:
+	var photo := MetroPhoto.new()
+	_camera_notice.add_child(photo)
+	photo.capture(model)
+	_camera_photos[receipt.id] = photo
+	_queue_camera_notice(receipt, false, flash)
+
+
+func show_camera_letter(receipt: Dictionary) -> void:
+	_queue_camera_notice(receipt, true, false)
+
+
+func _queue_camera_notice(receipt: Dictionary, delivered: bool, flash: bool) -> void:
+	var notice := receipt.duplicate()
+	notice.balance = receipt.balance if delivered else _metro_wallet.balance
+	notice.delivered = delivered
+	notice.flash = flash
+	notice.duration = 4.0 if delivered else 2.5
+	_camera_notices.append(notice)
+	if _camera_notices.size() == 1:
+		_show_camera_notice()
+
+
+func _show_camera_notice() -> void:
+	var notice := _camera_notices[0]
+	_camera_remaining = notice.duration
+	_camera_photo.texture = _camera_photos[notice.id].get_texture()
+	_camera_icon.texture = _metro_mail_icon.texture if notice.delivered else rules_icon(true)
+	_camera_flash.visible = notice.flash and _preferences.effect_scale() > 0
+	_camera_notice.modulate.a = 1.0
+	_refresh_camera_notice()
+	_camera_notice.visible = not _responding and _overlay_kind == "hidden"
+
+
+func _refresh_camera_notice() -> void:
+	var receipt := _camera_notices[0]
+	var car: String = RacingGame.VEHICLE_NAMES[RacingGame.VEHICLE_IDS.find(receipt.vehicle_id)]
+	var place := AppLocale.metro_location(receipt.location)
+	var amount := AppLocale.t("Red light  −$%d" if receipt.delivered else "Captured  ·  Pending $%d") % -receipt.amount
+	_camera_title.text = amount
+	var funds := AppLocale.t("Wallet  $%d" if receipt.delivered else "At capture  $%d") % receipt.balance
+	_camera_detail.text = "#%d  %s\n%s  ·  %s" % [receipt.id, place, AppLocale.t(car), funds]
+
+
+func _finish_camera_notice() -> void:
+	var notice: Dictionary = _camera_notices.pop_front()
+	if notice.delivered:
+		_camera_photos[notice.id].queue_free()
+		_camera_photos.erase(notice.id)
+	if _camera_notices.is_empty():
+		_camera_photo.texture = null
+		_camera_notice.hide()
+	else:
+		_show_camera_notice()
+
+
 func _build_controls() -> void:
 	_top_actions = HBoxContainer.new()
 	_top_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -806,7 +1136,7 @@ func _build_overlay() -> void:
 	_vehicle_duty_label.hide()
 	_metro_duty_button = _button(start, "", Rect2(35, 452, 402, 49), GOLD, INK, 24, metro_duty_requested.emit.bind(false))
 	_metro_duty_button.name = "MetroDuty"
-	_crane_tow_button = _button(start, "Crane Rescue", Rect2(241, 452, 196, 49), GOLD, INK, 23, metro_duty_requested.emit.bind(true))
+	_crane_tow_button = _button(start, RacingGame.MetroCraneTowDuty.TITLE, Rect2(241, 452, 196, 49), GOLD, INK, 23, metro_duty_requested.emit.bind(true))
 	_crane_tow_button.name = "CraneRescue"
 	_rule(start, 516, INK)
 	_map_detail = _label(start, "", Rect2(36, 528, 400, 62), 18, INK)
@@ -943,6 +1273,11 @@ func _build_overlay() -> void:
 	_pause_maps = _button(paused, "CHANGE MAP", Rect2(241, 595, 196, 62), GOLD, INK, 28, open_free_drive_maps)
 	_pause_maps.hide()
 	_button(paused, "SETTINGS", Rect2(35, 669, 402, 43), INK, CREAM, 22, preferences_requested.emit).name = "PauseSettings"
+	_metro_wallet_button = _button(paused, "METRO STATEMENT", Rect2(241, 669, 196, 43), GOLD, INK, 21, show_overlay.bind("metro_wallet"))
+	_metro_wallet_button.name = "MetroStatement"
+	_metro_wallet_button.hide()
+	_build_metro_statement()
+	_build_station_result()
 	_pause_message = _label(paused, "", Rect2(36, 321, 401, 27), 20, INK, true)
 	_pause_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -1018,6 +1353,127 @@ func set_paint_pack_error(reason: String) -> void:
 	_paint_pack_error.visible = not reason.is_empty()
 	_paint_pack_panel.reset_size.call_deferred()
 
+func _build_metro_statement() -> void:
+	var page := Panel.new()
+	page.name = "MetroStatement"
+	page.position.y = 75
+	page.size = Vector2(TICKET_SIZE.x, 600)
+	page.add_theme_stylebox_override("panel", _style(CREAM))
+	_ticket.add_child(page)
+	_pages["metro_wallet"] = page
+	_label(page, "METRO STATEMENT", Rect2(34, 14, 404, 59), 46, INK, true)
+	_metro_wallet_summary = _label(page, "", Rect2(35, 75, 402, 36), 26, Color("226358"), true)
+	_metro_wallet_distance = _label(page, "", Rect2(35, 110, 402, 30), 18, INK)
+	_rule(page, 147, INK)
+	for index in 5:
+		var row := _choice_button(page, "", Rect2(35, 160 + index * 52, 402, 46), 21, _select_receipt.bind(index))
+		_metro_wallet_rows.append(row)
+	_metro_wallet_detail = _label(page, "", Rect2(35, 422, 402, 96), 17, INK)
+	_metro_wallet_detail.add_theme_constant_override("line_spacing", 0)
+	_metro_wallet_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_metro_wallet_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_metro_wallet_previous = _button(page, "‹  PREV", Rect2(35, 530, 115, 47), TEAL, INK, 21, _step_receipts.bind(-1))
+	_metro_wallet_next = _button(page, "NEXT  ›", Rect2(161, 530, 115, 47), TEAL, INK, 21, _step_receipts.bind(1))
+	_metro_wallet_back = _button(page, "BACK", Rect2(287, 530, 150, 47), INK, CREAM, 23, close_metro_wallet)
+	_metro_wallet_back.name = "Back"
+
+
+func _step_receipts(step: int) -> void:
+	_show_receipts(_metro_wallet_page + step, 0)
+	_metro_wallet_rows[0].grab_focus()
+
+
+func _select_receipt(index: int) -> void:
+	_show_receipts(_metro_wallet_page, index)
+
+
+func _show_receipts(page: int, selected: int) -> void:
+	_metro_wallet_page = page
+	_metro_wallet_selection = selected
+	var wallet := _metro_wallet
+	_metro_wallet_summary.text = AppLocale.t("Wallet  $%d") % wallet.balance + "   ·   " + AppLocale.t("Due  $%d") % wallet.due
+	_metro_wallet_distance.text = AppLocale.t("Crashes  %d/%d") % [wallet.points, MetroWallet.POINT_LIMIT]
+	if wallet.points > 0:
+		_metro_wallet_distance.text += "   ·   " + AppLocale.t("%d m to clear one point") % ceili(MetroWallet.SAFE_DISTANCE - wallet.safe_metres)
+	var entries := wallet.history + wallet.pending
+	entries.reverse()
+	var first := page * _metro_wallet_rows.size()
+	_metro_wallet_previous.disabled = first == 0
+	_metro_wallet_next.disabled = first + _metro_wallet_rows.size() >= entries.size()
+	_metro_wallet_detail.text = AppLocale.t("No receipts yet")
+	for i in _metro_wallet_rows.size():
+		var row := _metro_wallet_rows[i]
+		var index := first + i
+		row.visible = index < entries.size()
+		if not row.visible:
+			continue
+		var entry: Dictionary = entries[index]
+		var pending := index < wallet.pending.size()
+		var title := AppLocale.t(RECEIPT_TITLES[entry.kind])
+		var amount := _receipt_amount(entry.amount)
+		row.text = "%s     %s" % [title, amount]
+		if pending:
+			row.text = AppLocale.t("Pending") + "   ·   " + row.text
+		row.set_pressed_no_signal(i == selected)
+		if i != selected:
+			continue
+		var detail := PackedStringArray(["#%d    %s    %s" % [entry.id, title, amount]])
+		if not entry.location.is_empty():
+			detail.append(AppLocale.metro_location(entry.location))
+		if entry.has("involved"):
+			detail.append(AppLocale.t("%d involved · %d at fault") % [entry.involved, entry.responsible])
+		if not pending:
+			var totals := PackedStringArray([AppLocale.t("Wallet  $%d") % entry.balance, AppLocale.t("Due  $%d") % entry.due])
+			if entry.waived > 0:
+				totals.append(AppLocale.t("Waived  $%d") % entry.waived)
+			if entry.repaid > 0:
+				totals.append(AppLocale.t("Repaid  $%d") % entry.repaid)
+			detail.append("   ·   ".join(totals))
+		_metro_wallet_detail.text = "\n".join(detail)
+
+
+func close_metro_wallet() -> void:
+	show_overlay(_metro_wallet_return)
+
+
+func _build_station_result() -> void:
+	var page := _page("metro_station")
+	page.name = "MetroStation"
+	_label(page, "METRO POLICE STATION", Rect2(35, 151, 402, 61), 40, INK, true)
+	_station_case = _label(page, "", Rect2(35, 216, 402, 31), 18, Color("226358"))
+	_station_points = _label(page, "", Rect2(35, 248, 402, 62), 19, INK)
+	_rule(page, 318, INK)
+	_station_summary = _label(page, "", Rect2(35, 326, 402, 173), 21, INK)
+	_station_summary.add_theme_constant_override("line_spacing", 0)
+	_rule(page, 506, INK)
+	_station_interrupted = _label(page, "", Rect2(35, 511, 402, 63), 18, CORAL)
+	_station_interrupted.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_station_statement = _button(page, "METRO STATEMENT", Rect2(35, 582, 402, 48), TEAL, INK, 22, show_overlay.bind("metro_wallet"))
+	_station_restart = _button(page, "DRIVE AGAIN", Rect2(35, 646, 196, 62), CORAL, CREAM, 28, restart_requested.emit)
+	_station_garage = _button(page, "BACK TO GARAGE", Rect2(241, 646, 196, 62), INK, CREAM, 23, selection_requested.emit)
+
+
+func show_station_result(receipt: Dictionary, interrupted: String) -> void:
+	_station_case.text = "#%d   ·   %s" % [receipt.id, AppLocale.metro_location(receipt.location)]
+	_station_points.text = AppLocale.t("%d involved · %d at fault") % [receipt.involved, receipt.responsible]
+	_station_points.text += "\n" + AppLocale.t("Previous points %d · All points cleared") % receipt.prior_points
+	var total: int = -receipt.crash_amount - receipt.amount + receipt.patrol_fine
+	var paid: int = receipt.crash_debited + receipt.debited + receipt.patrol_debited
+	var waived: int = receipt.crash_waived + receipt.waived + receipt.patrol_waived
+	var lines := PackedStringArray()
+	lines.append(AppLocale.t("Crash $%d   +   Station $%d") % [-receipt.crash_amount, -receipt.amount])
+	if receipt.patrol_fine > 0:
+		lines.append(AppLocale.t("Red light $%d") % receipt.patrol_fine)
+	lines.append(AppLocale.t("Total $%d   ·   Paid $%d") % [total, paid])
+	lines.append(AppLocale.t("Due  $%d") % receipt.due + "   ·   " + AppLocale.t("Waived  $%d") % waived)
+	lines.append(AppLocale.t("Wallet  $%d") % receipt.balance)
+	_station_summary.text = "\n".join(lines)
+	if _metro_pending.visible:
+		_station_summary.text += "   ·   " + _metro_pending.text
+	_station_interrupted.text = AppLocale.t("Shift ended") if interrupted.is_empty() else AppLocale.t("Interrupted · %s") % AppLocale.t(interrupted)
+	show_overlay("metro_station")
+
+
 func _build_preferences() -> void:
 	var page := Panel.new()
 	page.name = "DrivingSettings"
@@ -1037,10 +1493,14 @@ func _build_preferences() -> void:
 		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		page.add_child(group)
 		_preference_groups[tab] = group
-		var row_y := 155 if tab == &"Comfort" else 190
-		var row_h := 45 if tab == &"Comfort" else 49
+		var row_y := 155 if tab == &"Comfort" else 180
+		var row_h := 45
+		var row_step := 52
 		var rows: Dictionary = PREFERENCE_TABS[tab]
-		var row_step := 52 if tab == &"Comfort" else roundi(240.0 / (rows.size() - 1))
+		if tab == &"Graphics":
+			row_y = 190
+			row_h = 49
+			row_step = roundi(240.0 / (rows.size() - 1))
 		for key: StringName in rows:
 			var caption: String = rows[key][0]
 			_label(group, caption, Rect2(35, row_y, 211, row_h), 24 if tab == &"Controls" else 22, INK)
@@ -1069,6 +1529,7 @@ func _build_preferences() -> void:
 	_steering_marker.size = Vector2(10, 15)
 	_steering_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_steering_track.add_child(_steering_marker)
+	_next_drive = _label(_preference_groups[&"Controls"], "Applies next drive", Rect2(35, 487, 402, 30), 18, CORAL)
 	_button(page, "CANCEL", Rect2(35, 524, 125, 49), INK, CREAM, 24, close_preferences).name = "Cancel"
 	_button(page, "DEFAULTS", Rect2(171, 524, 127, 49), TEAL, INK, 24, _reset_preferences).name = "Defaults"
 	_preference_apply = _button(page, "APPLY", Rect2(310, 524, 127, 49), CORAL, CREAM, 27, _apply_preferences)
@@ -1114,6 +1575,7 @@ func _adjust_preference(key: StringName, direction: int) -> void:
 	_refresh_preferences()
 
 func _refresh_preferences() -> void:
+	_next_drive.visible = _preferences_return == "pause"
 	for rows: Dictionary in PREFERENCE_TABS.values():
 		for key: StringName in rows:
 			var value: Variant = _draft_preferences.values[key]
@@ -1122,7 +1584,7 @@ func _refresh_preferences() -> void:
 				continue
 			if key == &"camera_motion":
 				value = AppLocale.t("Reduced" if value == 0 else "Full")
-			elif key in [&"dynamic_music", &"effects_enabled"]:
+			elif key in [&"dynamic_music", &"effects_enabled", &"metro_rules"]:
 				value = AppLocale.t("Off" if value == 0 else "On")
 			elif key == &"graphics_quality":
 				value = AppLocale.t(["Low", "Standard", "High"][value])
@@ -1150,6 +1612,9 @@ func refresh_language() -> void:
 		_destination_buttons[index].accessibility_description = AppLocale.t(FREE_DRIVE_MAP_DETAILS[index])
 	_refresh_preferences()
 	_update_accelerator_caption()
+	_refresh_metro_wallet()
+	if not _camera_notices.is_empty():
+		_refresh_camera_notice()
 	_layout_metro_navigation()
 	_refresh_metro_navigation()
 
@@ -1471,7 +1936,7 @@ static func _svg_texture(svg: String) -> ImageTexture:
 
 func _layout() -> void:
 	pivot_offset = size * 0.5
-	var settings := _overlay_kind == "preferences"
+	var settings := _overlay_kind in ["preferences", "metro_wallet"]
 	var ticket_width := minf(size.x * 0.39, size.y * 0.73)
 	var ticket_scale := ticket_width / TICKET_SIZE.x
 	_ticket.scale = Vector2(ticket_scale, ticket_scale if settings else size.y / TICKET_SIZE.y)
@@ -1492,7 +1957,8 @@ func _layout_metro_navigation() -> void:
 	_metro_gps_button.position.x = button_x
 	_metro_mode_button.position.x = button_x
 	_metro_repair_button.position.x = button_x
-	_metro_crane_button.position.x = button_x
+	if _response_mode != RoadResponse.TOW_OFFER:
+		_metro_crane_button.position.x = button_x
 	var center := size.x * 0.5
 	var left_clearance := center - _duty_panel.get_rect().end.x - 8.0
 	var right_clearance := button_x - center - 8.0
@@ -1542,7 +2008,11 @@ func _layout_pedals() -> void:
 		pedal.self_modulate.a = prefs[&"pedal_opacity"] / 100.0
 	var utility_y := centre.y - maxf(174.0, PEDAL_HIT_SIZE.y * scale_factor / 2.0 + 66.0)
 	_siren_button.position = Vector2(25, utility_y)
-	_work_button.position = Vector2(size.x - _work_button.size.x - 25, utility_y)
+	if _response_mode == RoadResponse.TOW_OFFER:
+		_work_button.position = Vector2(size.x * 0.5 - _work_button.size.x - 6, 228)
+		_metro_crane_button.position = Vector2(size.x * 0.5 + 6, 228)
+	else:
+		_work_button.position = Vector2(size.x - _work_button.size.x - 25, utility_y)
 	_flight_attack.position = Vector2(25, utility_y)
 	if _overlay_kind == "flight":
 		_horn_button.position = _flight_attack.position - Vector2(0, _horn_button.size.y + 12.0)
@@ -1626,7 +2096,7 @@ func _metro_hud_active() -> bool:
 	return (_metro_duty or (_free_drive and selected_free_drive_map == Destination.METRO_CITY)) and _overlay_kind == "hidden"
 
 func _refresh_metro_service_status() -> void:
-	var active := _metro_hud_active() and not _metro_service_status.is_empty()
+	var active := not _responding and _metro_hud_active() and not _metro_service_status.is_empty()
 	_metro_status_panel.visible = active
 	var status := _metro_service_status
 	if not status.is_empty():
@@ -1642,25 +2112,34 @@ func _refresh_metro_service_status() -> void:
 
 func _layout_metro_toast() -> void:
 	var top := 77.0
-	for panel: Panel in [_metro_status_panel, _metro_nav_panel]:
+	for panel: Panel in [_metro_status_panel, _metro_nav_panel, _response_banner]:
 		if panel.visible:
 			top = maxf(top, panel.get_rect().end.y + 6.0)
+	if _rules_signal.visible:
+		_rules_signal.position = Vector2((size.x - _rules_signal.size.x) * 0.5, top)
+		top += _rules_signal.size.y + 6.0
 	_message.offset_top = top
 	_message.offset_bottom = top + 41.0
 
 func _refresh_metro_navigation() -> void:
+	_response_banner.visible = _responding and _overlay_kind == "hidden"
 	var recovering := not _metro_crane_stage.is_empty()
-	var active := _metro_hud_active() and not _metro_navigation.is_empty() and not recovering
+	var active := not _responding and _metro_hud_active() and not _metro_navigation.is_empty() and not recovering
 	var repair_active: bool = active and _metro_navigation.repair_active
 	_metro_gps_button.visible = active and not repair_active
 	_metro_mode_button.visible = active and not _metro_navigation.mode_button_label.is_empty()
 	_metro_repair_button.visible = active and (_metro_navigation.repair_available or repair_active)
 	_metro_repair_button.position.y = 24.0 if repair_active else 108.0
-	_metro_crane_button.visible = _metro_hud_active() and (_metro_crane_available or recovering)
-	_metro_crane_button.disabled = recovering
-	_metro_crane_button.position.y = 24.0 if recovering else (66.0 if repair_active else 150.0)
 	var handheld := OS.has_feature("mobile")
-	_set_text(_metro_crane_button, _metro_crane_stage if recovering else "CALL CRANE" + ("" if handheld else "  /  K"))
+	var tow_offer := _response_mode == RoadResponse.TOW_OFFER
+	_metro_crane_button.disabled = recovering and not tow_offer
+	if tow_offer:
+		_metro_crane_button.visible = _metro_hud_active()
+		_set_text(_metro_crane_button, "TOW TO REPAIR" + ("" if handheld else "  /  K"))
+	else:
+		_metro_crane_button.visible = not _responding and _metro_hud_active() and (_metro_crane_available or recovering)
+		_metro_crane_button.position.y = 24.0 if recovering else (66.0 if repair_active else 150.0)
+		_set_text(_metro_crane_button, _metro_crane_stage if recovering else "CALL CRANE" + ("" if handheld else "  /  K"))
 	var route_visible: bool = active and _metro_navigation.enabled and _metro_navigation.has_target
 	_map.nav_path = _metro_navigation.polyline if route_visible else PackedVector2Array()
 	_map.poi_markers.assign(_metro_navigation.poi_markers if route_visible else [])
@@ -1824,6 +2303,10 @@ func set_market_caption(active: bool) -> void:
 
 
 func set_work_action(action: String) -> void:
+	match _response_mode:
+		RoadResponse.WAITING: action = ""
+		RoadResponse.SKIPPABLE: action = "SKIP"
+		RoadResponse.TOW_OFFER: action = "CONTINUE"
 	var caption := action
 	if not action.is_empty() and not OS.has_feature("mobile"):
 		caption += "  /  F"
@@ -1846,7 +2329,7 @@ func set_wreck_reset_visible(available: bool) -> void:
 	_sync_wreck_reset()
 
 func _sync_wreck_reset() -> void:
-	_wreck_reset_button.visible = _wreck_reset_available and _overlay_kind == "hidden"
+	_wreck_reset_button.visible = not _responding and _wreck_reset_available and _overlay_kind == "hidden"
 
 func set_duty_hud(metro := false) -> void:
 	_duty = true
@@ -1889,7 +2372,8 @@ func set_responder_controls(available: bool, siren_on: bool, volume: float, mute
 
 func _sync_responder_buttons() -> void:
 	var on_road := _overlay_kind == "hidden"
-	_siren_button.visible = on_road and _responder_available
+	_view_button.visible = _driving_enabled and not _responding
+	_siren_button.visible = on_road and not _responding and _responder_available
 	_work_button.visible = on_road and not _work_button.text.is_empty()
 	_siren_volume_button.visible = _responder_available
 	_siren_mute_button.visible = _responder_available
@@ -1933,12 +2417,19 @@ func show_overlay(kind: String) -> void:
 		if previous == "inspect" and kind != "inspect" and _paint_pack_panel.visible:
 			_paint_pack_panel.hide()
 			paint_pack_preview_closed.emit()
-	_orbit_entry.visible = kind == "start" or (kind == "pause" and _free_drive and selected_free_drive_map in [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY, Destination.ZHUSHAN])
+	_orbit_entry.visible = kind == "start" or (kind == "pause" and not _responding and _free_drive and selected_free_drive_map in [Destination.PORT_ALDER, Destination.SUNLIT_ROOM, Destination.METRO_CITY, Destination.ZHUSHAN])
 	_set_text(_orbit_entry, "PHOTO MODE" if kind == "pause" else "INSPECT")
 	_garage_finish.visible = kind == "start"
 	_garage_preferences.visible = kind == "start"
 	_telemetry.visible = kind == "hidden" or (kind == "preferences" and _preference_groups[&"Comfort"].visible)
 	_top_actions.visible = kind == "hidden"
+	_metro_wallet_bar.visible = _metro_wallet != null and _metro_hud_active()
+	_refresh_points_warning()
+	if kind != "hidden":
+		_rules_signal.hide()
+		_camera_notice.hide()
+	elif not _responding and not _camera_notices.is_empty():
+		_camera_notice.show()
 	_refresh_metro_service_status()
 	_refresh_metro_navigation()
 	for page: String in _pages:
@@ -1961,8 +2452,16 @@ func show_overlay(kind: String) -> void:
 		"pause":
 			if previous == "photo":
 				_orbit_entry.grab_focus()
+			elif previous == "metro_wallet":
+				_metro_wallet_button.grab_focus()
 			else:
 				(_pause_maps if previous == "free_drive_select" else _resume_button).grab_focus()
+		"metro_wallet":
+			_metro_wallet_return = previous
+			_show_receipts(0, 0)
+			_metro_wallet_back.grab_focus()
+		"metro_station":
+			(_station_statement if previous == "metro_wallet" else _station_restart).grab_focus()
 		"result":
 			_retry_button.grab_focus()
 		"inspect", "photo":
@@ -2200,6 +2699,19 @@ func set_finish(paint_name: String, fitted: bool) -> void:
 func set_view_label(caption: String) -> void:
 	_set_text(_view_button, caption)
 
+func show_crash_result(receipt: Dictionary, patrol_fine: int, patrol_waived := 0) -> void:
+	var fee: int = -receipt.amount
+	var result := AppLocale.t("%d involved · %d at fault · $%d fee") % [receipt.involved, receipt.responsible, fee]
+	if patrol_fine > 0:
+		var total := fee + patrol_fine
+		result += "\n" + AppLocale.t("Red light $%d · Total $%d") % [patrol_fine, total]
+		_set_text(_metro_delta, _receipt_amount(-total))
+	var waived: int = receipt.waived + patrol_waived
+	if waived > 0:
+		result += " · " + AppLocale.t("Waived  $%d") % waived
+	show_message(result, 4.0)
+
+
 func show_message(message: String, seconds: float = 2.0, sector_split := false, stop_names := false) -> void:
 	var target := _pause_message if _overlay_kind == "pause" else _message
 	if target == _message:
@@ -2210,12 +2722,11 @@ func show_message(message: String, seconds: float = 2.0, sector_split := false, 
 
 func set_driving_enabled(enabled: bool) -> void:
 	_driving_enabled = enabled
-	_view_button.visible = enabled
 	_sync_pedals()
 	_sync_responder_buttons()
 
 func _pedals_enabled() -> bool:
-	return _driving_enabled and (_overlay_kind == "hidden" or _overlay_kind == "flight")
+	return not _responding and _driving_enabled and (_overlay_kind == "hidden" or _overlay_kind == "flight")
 
 func _sync_pedals() -> void:
 	var enabled := _pedals_enabled()
@@ -2235,7 +2746,7 @@ func _sync_pedals() -> void:
 	_sync_horn()
 
 func _sync_horn() -> void:
-	_horn_button.visible = (_overlay_kind == "hidden" and _driving_enabled) or (_overlay_kind == "flight" and _flight_horn_available)
+	_horn_button.visible = (_overlay_kind == "hidden" and not _responding and _driving_enabled) or (_overlay_kind == "flight" and _flight_horn_available)
 
 func can_honk() -> bool:
 	return _horn_button.is_visible_in_tree()
@@ -2336,6 +2847,22 @@ func _exit_tree() -> void:
 	_gesture.clear()
 
 func _process(delta: float) -> void:
+	if _metro_points_warning.visible:
+		_refresh_points_warning()
+	if _camera_notice.visible:
+		_camera_remaining = maxf(0.0, _camera_remaining - delta)
+		var elapsed: float = _camera_notices[0].duration - _camera_remaining
+		if elapsed >= 0.1:
+			_camera_flash.hide()
+		if is_zero_approx(_camera_remaining):
+			_finish_camera_notice()
+		else:
+			var progress := smoothstep(0.0, 0.26, elapsed)
+			_camera_notice.position.x = size.x - 439.0 + 20.0 * (1.0 - progress)
+			_camera_notice.modulate.a = smoothstep(0.0, 0.22, _camera_remaining)
+	if _metro_wallet_bar.visible and _metro_delta_remaining > 0:
+		_metro_delta_remaining = maxf(0.0, _metro_delta_remaining - delta)
+		_metro_delta.visible = _metro_delta_remaining > 0
 	if _metro_status_panel.visible and _metro_fare_pop_remaining > 0.0:
 		_metro_fare_pop_remaining = maxf(0.0, _metro_fare_pop_remaining - delta)
 		var progress := 1.0 - _metro_fare_pop_remaining / METRO_FARE_POP_SECONDS
