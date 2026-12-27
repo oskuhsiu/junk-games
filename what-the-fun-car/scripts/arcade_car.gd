@@ -92,6 +92,7 @@ class FlightProfile:
 			max_slope = deg_to_rad(7.0)
 
 var vehicle_index: int = 0
+var block_taxi := false
 var is_aircraft: bool:
 	get:
 		return AIRCRAFT_KINDS.has(vehicle_index)
@@ -406,7 +407,7 @@ func _ready() -> void:
 		model.scale = Vector3.ONE * 1.25
 		_brake_material = _offroad_bodywork.brake
 	elif VEHICLE_BODYWORK.CHASSIS.has(vehicle_index):
-		_fleet_bodywork = VEHICLE_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
+		_fleet_bodywork = VEHICLE_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color, block_taxi)
 		model = _fleet_bodywork.model
 		_brake_material = _fleet_bodywork.brake
 	elif vehicle_index >= 5:
@@ -658,7 +659,7 @@ func set_exterior(fitted: bool) -> void:
 	if model == null:
 		return
 	if fitted and _exterior == null:
-		_exterior = EXTERIOR.build(vehicle_index)
+		_exterior = EXTERIOR.build(vehicle_index, block_taxi)
 		var mount: Node3D = _body if _body != null else model
 		mount.add_child(_exterior)
 	elif _exterior != null:

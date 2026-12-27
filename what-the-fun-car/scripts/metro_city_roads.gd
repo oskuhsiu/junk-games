@@ -1,10 +1,17 @@
 class_name MetroCityRoads
 extends RefCounted
 
-const HALF_EXTENT := 1000.0
+const HALF_EXTENT := 1140.0
 const BARRIER_LIMIT := HALF_EXTENT - 14.0
 const BOUNDS := Rect2(-HALF_EXTENT, -HALF_EXTENT, HALF_EXTENT * 2.0, HALF_EXTENT * 2.0)
 const INNER_CITY_HALF_EXTENT := 500.0
+const SKYLINE_Z := -1070.0
+const SKYLINE_DECK := Rect2(-280.0, SKYLINE_Z - 9.0, 500.0, 18.0)
+const SKYLINE_PROFILE := [
+	Vector2(-280, -0.2), Vector2(-240, 0.6), Vector2(-210, 2.4), Vector2(-130, 9.6),
+	Vector2(-100, 11.4), Vector2(-70, 12), Vector2(10, 12), Vector2(40, 11.4),
+	Vector2(70, 9.6), Vector2(150, 2.4), Vector2(180, 0.6), Vector2(220, -0.2),
+]
 const CIVIC_CENTER := Vector2(-180.0, -40.0)
 const CIVIC_RADIUS := 44.0
 const PARK_CENTER := Vector2(-319.0, -235.0)
@@ -77,6 +84,11 @@ const NODE_POSITIONS := {
 	"south_market_outer": Vector2(-246, 870), "south_market_inner": Vector2(-246, 650),
 	"south_financial_outer": Vector2(-60, 870), "south_financial_inner": Vector2(-60, 650),
 	"south_marina_outer": Vector2(60, 870), "south_marina_inner": Vector2(60, 650),
+	"heights_west": Vector2(-319, SKYLINE_Z), "heights_east": Vector2(262, SKYLINE_Z),
+	"foundry_north": Vector2(-1070, -235), "foundry_center": Vector2(-1070, -40),
+	"foundry_south": Vector2(-1070, 305),
+	"quay_north": Vector2(1070, -650), "quay_south": Vector2(1070, -270),
+	"gardens_west": Vector2(-440, 1070), "gardens_east": Vector2(60, 1070),
 }
 const SIGNAL_GROUPS := {
 	"core_w_n": 0, "fin_w_n": 1, "fin_e_n": 1, "arts_hub": 0, "mid_e": 1,
@@ -590,7 +602,26 @@ static func footprint_clear_of_roads(center: Vector2, half_size: Vector2, yaw: f
 	return true
 
 
+static func ground_height(point: Vector2) -> float:
+	if not SKYLINE_DECK.has_point(point):
+		return 0.0
+	for i in range(1, SKYLINE_PROFILE.size()):
+		var b: Vector2 = SKYLINE_PROFILE[i]
+		if point.x <= b.x:
+			var a: Vector2 = SKYLINE_PROFILE[i - 1]
+			return maxf(0.0, remap(point.x, a.x, b.x, a.y, b.y))
+	return 0.0
+
+
 static func district_at(point: Vector2) -> String:
+	if point.y < -970.0:
+		return "North Heights"
+	if point.x < -970.0:
+		return "Foundry Row"
+	if point.x > 970.0:
+		return "Quayside"
+	if point.y > 970.0:
+		return "South Gardens"
 	if point.x < -INNER_CITY_HALF_EXTENT:
 		return "West End"
 	if point.x > INNER_CITY_HALF_EXTENT:
@@ -857,6 +888,14 @@ static func _build_graph() -> void:
 	_add_chain(["south_marina_outer", "south_marina_inner", "ring_s_e"], "boulevard", "Midtown Boulevard")
 	_add_chain(["south_west_inner", "south_market_inner", "south_financial_inner", "south_marina_inner"], "avenue", "Marina Drive")
 	_add_chain(["south_west_outer", "south_market_outer", "south_financial_outer", "south_marina_outer"], "avenue", "Southbank Avenue")
+	_add_chain(["north_park_outer", "heights_west", "heights_east", "north_arts_outer"], "avenue", "Skyline Drive")
+	_add_chain(["west_park_outer", "foundry_north", "foundry_center", "foundry_south", "west_south_outer"], "avenue", "Foundry Row")
+	_add_chain(["west_civic_outer", "foundry_center"], "avenue", "Civic West Avenue")
+	_add_chain(["east_north_outer", "quay_north", "quay_south", "east_shore_outer"], "avenue", "Quayside")
+	_add_chain(["south_west_outer", "gardens_west"], "avenue", "West Ring")
+	_add_chain(["south_marina_outer", "gardens_east"], "boulevard", "Midtown Boulevard")
+	_add_edge("gardens_west", "gardens_east", "parkway", "South Gardens",
+		_bezier(NODE_POSITIONS.gardens_west, Vector2(-265, 968), Vector2(-105, 1120), NODE_POSITIONS.gardens_east))
 
 	for id: String in _incident:
 		var legs: Array = _incident[id]

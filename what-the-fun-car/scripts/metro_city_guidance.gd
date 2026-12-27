@@ -73,7 +73,7 @@ func set_route_visual(polyline: PackedVector2Array, color: Color, enabled: bool,
 func set_destination_marker(pos: Vector2, color: Color, active: bool) -> void:
 	_destination.visible = active
 	if active:
-		_destination.position = Vector3(pos.x, 0.0, pos.y)
+		_destination.position = Vector3(pos.x, MetroCityRoads.ground_height(pos), pos.y)
 		_ring_material.albedo_color = Color(color, 0.68)
 		_beacon_material.albedo_color = Color(color, 0.30)
 
@@ -95,12 +95,14 @@ func step_guidance(delta: float) -> void:
 		var segment_end := covered + length
 		if length > 0.0 and next_distance <= segment_end:
 			var direction := a.direction_to(b)
-			var basis := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
 			while next_distance <= minf(segment_end, CHEVRON_RANGE) and count < CHEVRON_CAPACITY:
 				var point := a.lerp(b, (next_distance - covered) / length)
+				var height := MetroCityRoads.ground_height(point)
+				var grade := MetroCityRoads.ground_height(point + direction) - height
+				var basis := Basis.looking_at(Vector3(direction.x, grade, direction.y))
 				var wave := 0.5 + 0.5 * sin(next_distance * TAU / 24.0 - _phase)
 				var pulse := lerpf(0.82, 1.10, wave)
-				var pose := Transform3D(basis.scaled_local(Vector3(pulse, 1.0, pulse)), Vector3(point.x, CHEVRON_HEIGHT, point.y))
+				var pose := Transform3D(basis.scaled_local(Vector3(pulse, 1.0, pulse)), Vector3(point.x, height + CHEVRON_HEIGHT, point.y))
 				batch.set_instance_transform(count, pose)
 				batch.set_instance_color(count, dim.lerp(bright, wave))
 				count += 1

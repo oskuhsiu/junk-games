@@ -161,6 +161,8 @@ func _interrupted() -> void:
 
 func _resume_task(id: String) -> void:
 	await _start_metro_drive(id)
+	if id == "patrol_car":
+		_key(KEY_H)
 	var city := game.track as City
 	var prefs := DrivingPreferences.new()
 	prefs.values.assign(game._driving_preferences.values)

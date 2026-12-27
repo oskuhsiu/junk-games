@@ -1,5 +1,7 @@
 extends "res://assets/cars/fleet_bodywork.gd"
 
+const TrafficBodywork = preload("res://assets/cars/traffic_bodywork.gd")
+
 enum Kind {
 	PASSENGER_VAN = 14,
 	FAMILY_SUV,
@@ -123,6 +125,7 @@ const CHASSIS := {
 
 var kind: Kind
 var taxi_sign_lens: StandardMaterial3D
+var _block_taxi: bool
 var joint: Node3D
 var linkage: Node3D
 var tool: Node3D
@@ -136,8 +139,24 @@ var _crane_hook: MeshInstance3D
 var _scoop: Node3D
 
 
+func _init(index: int, radius: float, paint: Color, block_taxi := false) -> void:
+	_block_taxi = block_taxi
+	super(index, radius, paint)
+
+
 func _build_vehicle(index: int, radius: float) -> void:
 	kind = index as Kind
+	if kind == Kind.METRO_TAXI and _block_taxi:
+		var traffic := TrafficBodywork.new()
+		var chassis := traffic.build(TrafficBodywork.TAXI, accent, true)
+		chassis.rotation.y = PI
+		body.add_child(chassis)
+		_road_wheels(radius, chassis.wheel_x, chassis.wheel_z, -chassis.wheel_z, 0.28)
+		taxi_sign_lens = traffic.taxi_sign_lens
+		brake = traffic.brake
+		brake.emission_energy_multiplier = 0.15
+		chassis.brake_lights.show()
+		return
 	var spec: Dictionary = CHASSIS[kind]
 	var size: Vector3 = spec.size
 	var width := size.x

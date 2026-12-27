@@ -35,6 +35,7 @@ func _run() -> void:
 		_verify_road_graph,
 		_verify_pause_map_entry,
 		_verify_expanded_streets,
+		_verify_skyline_drive,
 		_verify_expanded_barriers,
 		_verify_building_clearance,
 		_verify_curbs_and_runways,
@@ -101,7 +102,7 @@ func _verify_picker_and_entry() -> bool:
 
 func _verify_road_graph() -> bool:
 	var city := game.track as MetroCity
-	_check(Roads.HALF_EXTENT == 1000.0 and Roads.BARRIER_LIMIT == 986.0 and city.destination_bounds() == Rect2(-1000, -1000, 2000, 2000), "City bounds measure two kilometres per side")
+	_check(city.destination_bounds() == Rect2(-1140, -1140, 2280, 2280), "Metro City covers 5.1984 square kilometres")
 	var minimap := game.hud._map
 	_check(minimap.course_bounds == city.destination_bounds() and minimap.streets == Roads.minimap_lines() and minimap.street_lines.size() == Roads.edges().size(), "Minimap draws every graph edge at the expanded scale")
 	_check(minimap.shore == PackedVector2Array(city.destination_shore()) and minimap.island.size() == minimap.shore.size(), "Minimap draws the expanded shoreline")
@@ -177,8 +178,8 @@ func _verify_pause_map_entry() -> bool:
 	var city := game.track as MetroCity
 	if not _check(city != null and game.running, "Touch Change Map returns to Metro City"):
 		return false
-	_check(city.destination_bounds() == Rect2(-1000, -1000, 2000, 2000) and hud._map.course_bounds == city.destination_bounds(), "Metro City's world and minimap retain full bounds after changing maps")
-	_check(hud._menu_best.text == AppLocale.t("2.00 × 2.00 KM") and game.car.grounded, "Changing to Metro City shows its full size and starts on the road")
+	_check(hud._map.course_bounds == Rect2(-1140, -1140, 2280, 2280) and hud._map.course_bounds == city.destination_bounds(), "Metro City's world and minimap retain full bounds after changing maps")
+	_check(hud._menu_best.text == AppLocale.t("2.28 × 2.28 KM") and game.car.grounded, "Changing to Metro City shows its full size and starts on the road")
 	return true
 
 
@@ -190,21 +191,26 @@ func _verify_expanded_streets() -> bool:
 	var midtown: Dictionary = Roads.landmarks()[0]
 	var chevrons := city.guidance.get_node("RouteChevrons") as MultiMeshInstance3D
 	for connection in [
-		[Vector2(-470, -40), Vector2.LEFT, "West End"],
-		[Vector2(460, -440), Vector2.RIGHT, "East Shore"],
-		[Vector2(-319, -470), Vector2.UP, "Northgate"],
-		[Vector2(-60, 460), Vector2.DOWN, "Southbank"],
+		[Vector2(-470, -40), Vector2.LEFT, "West End", 500],
+		[Vector2(460, -440), Vector2.RIGHT, "East Shore", 500],
+		[Vector2(-319, -470), Vector2.UP, "Northgate", 500],
+		[Vector2(-60, 460), Vector2.DOWN, "Southbank", 500],
+		[Vector2(-950, -40), Vector2.LEFT, "Foundry Row", 1000],
+		[Vector2(950, -650), Vector2.RIGHT, "Quayside", 1000],
+		[Vector2(-319, -950), Vector2.UP, "North Heights", 1000],
+		[Vector2(-440, 950), Vector2.DOWN, "South Gardens", 1000],
 	]:
 		var origin: Vector2 = connection[0]
 		var outward: Vector2 = connection[1]
 		var district: String = connection[2]
+		var boundary: int = connection[3]
 		var lane_offset := Roads.right_of(outward) * 4.0
 		var lane := origin + lane_offset
 		await _place_at(Vector3(lane.x, 0.76, lane.y), atan2(-outward.x, -outward.y))
 		await _accelerate(255)
 		var position := game.car.global_position
 		var expanded := Vector2(position.x, position.z)
-		_check(expanded.dot(outward) > 520.0 and game.car.grounded and game.car.damage == 0.0 and hud._lap.text == AppLocale.t(district.to_upper()), "Drive from the original city into %s" % district, {"position": position})
+		_check(expanded.dot(outward) > boundary + 20.0 and game.car.grounded and game.car.damage == 0.0 and hud._lap.text == AppLocale.t(district.to_upper()), "Drive from the original city into %s" % district, {"position": position})
 		_check(hud._map.car_position.distance_to(expanded) < 1.0 and Roads.distance_to_roads(expanded).dist_asphalt < 0.0, "The %s minimap tracks the car on its expanded street" % district)
 		lane = expanded - lane_offset * 2.0
 		await _place_at(Vector3(lane.x, 0.76, lane.y), atan2(outward.x, outward.y))
@@ -215,7 +221,43 @@ func _verify_expanded_streets() -> bool:
 		await _accelerate(265)
 		position = game.car.global_position
 		var returned := Vector2(position.x, position.z)
-		_check(returned.dot(outward) < 500.0 and game.car.grounded and game.car.damage == 0.0 and Roads.distance_to_roads(returned).dist_asphalt < 0.0, "Drive from %s back into the original city" % district, {"position": position})
+		_check(returned.dot(outward) < boundary and game.car.grounded and game.car.damage == 0.0 and Roads.distance_to_roads(returned).dist_asphalt < 0.0, "Drive from %s back into the original city" % district, {"position": position})
+	return true
+
+
+func _verify_skyline_drive() -> bool:
+	var city := game.track as MetroCity
+	await _place_at(Vector3(-290, 0.76, -1066), -PI * 0.5)
+	city.set_activity_destination(Vector2(-30, -1070), "Skyline Drive", Color.GOLD)
+	await _frames(5)
+	var marker := city.guidance.get_node("DestinationMarker") as Node3D
+	_check(marker.visible and is_equal_approx(marker.global_position.y, 12.0), "Navigation destination rests on the summit")
+	city.set_activity_destination(Vector2(248, -1070), "Skyline Drive", Color.GOLD)
+	var chevrons := city.guidance.get_node("RouteChevrons") as MultiMeshInstance3D
+	var peak := 0.0
+	var crossed := false
+	Input.action_press("accelerate")
+	for frame in 1650:
+		await physics_frame
+		var position := game.car.global_position
+		peak = maxf(peak, position.y)
+		if not crossed and position.x > -40:
+			crossed = true
+			_check(chevrons.is_visible_in_tree() and chevrons.multimesh.visible_instance_count > 0 and city.active_route.valid and game.hud._map.nav_path.size() > 1, "Route Assist remains active at the crest")
+			if DisplayServer.get_name() != "headless":
+				var arrow := chevrons.multimesh.get_instance_transform(0).origin
+				_check(arrow.y > 12.0 and arrow.y < 12.2, "Route Assist chevrons follow the raised roadway", {"arrow": arrow})
+			await _capture("expanded-skyline-drive")
+		if position.x > 229.0:
+			break
+	Input.action_release("accelerate")
+	var finish := game.car.global_position
+	_check(peak > 12.0 and finish.x > 229 and finish.y < 1.0 and game.car.grounded and game.car.damage == 0.0, "Drive up and down the North Heights deck without impact", {"peak": peak, "finish": finish, "damage": game.car.damage})
+	city.clear_activity_destination()
+	await _place_at(Vector3(-1074, 0.76, 210), 0.0)
+	await _capture("expanded-foundry-mills")
+	await _place_at(Vector3(1074, 0.76, -550), PI)
+	await _capture("expanded-quay-cranes")
 	return true
 
 
@@ -231,7 +273,7 @@ func _verify_expanded_barriers() -> bool:
 	var coast_wall := city.get_node("HarborfrontBay/HarborSeawall")
 	var perimeter := city.get_node("CityPerimeterBarriers")
 	for approach in [
-		[Vector2(-192, -986), Vector2.UP, perimeter, "northern perimeter"],
+		[Vector2(-192, -1126), Vector2.UP, perimeter, "northern perimeter"],
 		[east_shore, -Roads.right_of(shore[1].direction_to(shore[2])), coast_wall, "East Shore railing"],
 		[south_shore, -Roads.right_of(shore[-3].direction_to(shore[-2])), coast_wall, "Southbank railing"],
 	]:
@@ -300,7 +342,7 @@ func _verify_building_clearance() -> bool:
 		if absf(sin(yaw * 2.0)) > 0.05:
 			rotated += 1
 		districts[Roads.district_at(center)] = true
-	_check(footprints.size() >= 230 and rotated >= 12 and districts.size() == 12, "Dense varied building population spans all twelve districts", {"buildings": footprints.size(), "rotated": rotated, "districts": districts.keys()})
+	_check(footprints.size() >= 230 and rotated >= 12 and districts.size() == 16, "Dense varied building population spans all sixteen districts", {"buildings": footprints.size(), "rotated": rotated, "districts": districts.keys()})
 	return true
 
 
@@ -351,7 +393,7 @@ func _verify_curbs_and_runways() -> bool:
 	_check(city.get_node("ArtsMuseumPlaza/MuseumLowerHall") is StaticBody3D and city.get_node("CivicCircleMonument/CivicObelisk") is StaticBody3D, "Museum halls and civic monument have physical geometry")
 	var terrain := city.get_node("MetroCityTerrain") as MeshInstance3D
 	var ground_shape := ground_body.get_child(0).shape as BoxShape3D
-	_check(is_equal_approx(terrain.get_aabb().size.x, 2400.0) and is_equal_approx(terrain.get_aabb().size.z, 2400.0) and ground_shape.size == Vector3(2400, 2, 2400), "Terrain and ground collider cover the city and outer apron")
+	_check(is_equal_approx(terrain.get_aabb().size.x, 2680.0) and is_equal_approx(terrain.get_aabb().size.z, 2680.0) and ground_shape.size == Vector3(2680, 2, 2680), "Terrain and ground collider cover the city and outer apron")
 	var sidewalk := _ray(Vector3(79, 8, 112), Vector3(79, -0.1, 112))
 	_check(city.get_node("CitySidewalks") is MeshInstance3D and city.get_node("CityCurbs") is MeshInstance3D and city.get_node_or_null("CitySidewalkBody") == null and sidewalk.get("collider") == ground_body and absf((sidewalk.position as Vector3).y) < 0.001, "Sidewalks remain visually raised without a curb-edge collision wall")
 	var sweep_exclusions := static_exclusions.duplicate()

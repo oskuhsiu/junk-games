@@ -86,6 +86,8 @@ func build(root: Node3D, bucket_lamp_work := false) -> Dictionary[Label3D, Strin
 	_build_civic_circle()
 	_build_harborfront()
 	_build_arts_museum()
+	_build_skyline_drive()
+	_build_outer_districts()
 	_build_repair_stations()
 	_build_street_furniture()
 	_build_alley_details()
@@ -883,6 +885,158 @@ func _build_arts_museum() -> void:
 		_place_tree(center + offset, 1.25)
 
 
+func _build_skyline_drive() -> void:
+	var heights := Node3D.new()
+	heights.name = "SkylineDrive"
+	_root.add_child(heights)
+	var surface := _empty_uv_batch()
+	var across := Vector3.BACK * Roads.SKYLINE_DECK.size.y * 0.5
+	for i in range(1, Roads.SKYLINE_PROFILE.size()):
+		var start: Vector2 = Roads.SKYLINE_PROFILE[i - 1]
+		var finish: Vector2 = Roads.SKYLINE_PROFILE[i]
+		var a := Vector3(start.x, start.y, Roads.SKYLINE_Z)
+		var b := Vector3(finish.x, finish.y, Roads.SKYLINE_Z)
+		var center := (a + b) * 0.5
+		var grade := Basis(Vector3.BACK, (finish - start).angle())
+		var length := a.distance_to(b)
+		_append_uv_quad(surface, a + across, b + across, b - across, a - across, grade.y, length / 3.2, Roads.SKYLINE_DECK.size.y / 3.2)
+		for side: float in [-1.0, 1.0]:
+			var edge := center + across * side
+			_solid_box(heights, "RetainingWall", edge - Vector3.UP * 6.0, Vector3(length, 13.4, 0.55), "concrete", Color("4b636b"), grade)
+			_batch_box("fascia", TEAL, edge + Vector3(0, -0.52, side * 0.33), Vector3(length, 1.6, 0.25), false, grade)
+			_batch_box("rim", GOLD, edge + Vector3.UP * 0.56, Vector3(length, 0.17, 0.64), false, grade)
+			_batch_box("steel", STEEL, edge + Vector3.UP * 1.1, Vector3(length, 0.11, 0.16), false, grade)
+			_batch_box("edge_paint", CREAM, center + Vector3(0, 0.026, side * 8.15), Vector3(length, 0.012, 0.11), false, grade)
+			_batch_box("center_paint", GOLD, center + Vector3(0, 0.026, side * 0.2), Vector3(length, 0.012, 0.14), false, grade)
+			for j in range(0, int(b.x - a.x), 5):
+				var post := edge + (b - a) * (float(j) / (b.x - a.x) - 0.5)
+				_batch_box("steel", STEEL, post + Vector3.UP * 0.9, Vector3(0.14, 0.48, 0.14))
+				_batch_box("amber", GOLD, post + Vector3.UP * 1.18, Vector3(0.22, 0.14, 0.15), true)
+				if j % 10 == 0:
+					_batch_box("lane_paint", CREAM, post + Vector3(0, 0.026, -side * 4.86) + grade.x * 2.0, Vector3(3.8, 0.012, 0.13), false, grade)
+	var asphalt := _root.get_node("MetroCityTerrain") as MeshInstance3D
+	var deck := _commit_batch(heights, "RoadDeck", surface, asphalt.material_override, true)
+	var body := StaticBody3D.new()
+	body.add_to_group(&"driving_terrain")
+	if _root.for_vehicle_flight:
+		body.collision_layer |= AlderLayout.FLIGHT_SURFACE_MASK
+	var collider := CollisionShape3D.new()
+	collider.shape = deck.mesh.create_trimesh_shape()
+	body.add_child(collider)
+	deck.add_child(body)
+	for side: float in [-1.0, 1.0]:
+		for x in range(-250, 201, 40):
+			var lamp := Vector3(x, Roads.ground_height(Vector2(x, Roads.SKYLINE_Z)) + 0.65, Roads.SKYLINE_Z + side * 9.0)
+			_place_streetlamp(lamp, 0, -side, heights, -1)
+			var flag := lamp + Vector3(0, 4.1, side * 0.96)
+			_batch_box("pennant", CORAL, flag, Vector3(0.12, 2.6, 1.92))
+			_batch_box("border", GOLD, flag - Vector3.UP * 1.04, Vector3(0.16, 0.22, 1.92))
+		var sign_x := -30.0 - side * 120.0
+		var sign := Vector3(sign_x, Roads.ground_height(Vector2(sign_x, Roads.SKYLINE_Z)) + 4.0, Roads.SKYLINE_Z + side * 12.5)
+		_batch_box("steel", STEEL, Vector3(sign.x, sign.y * 0.5, sign.z), Vector3(0.25, sign.y, 0.25))
+		_batch_box("sign", INK, sign, Vector3(0.26, 1.8, 6.8))
+		_batch_box("rim", GOLD, sign + Vector3.UP * 0.84, Vector3(0.3, 0.14, 6.8))
+		var caption := _location_sign(heights, "HeightsName", "NORTH HEIGHTS", sign - Vector3.RIGHT * side * 0.14, 0.013)
+		caption.rotation.y = -side * PI * 0.5
+	_build_heights_park(heights)
+
+
+func _build_heights_park(heights: Node3D) -> void:
+	for side: float in [-1.0, 1.0]:
+		var grass_z := Roads.SKYLINE_Z + side * 45.0
+		_batch_box("park_grass", SAGE, Vector3(-30, 0.07, grass_z), Vector3(500, 0.1, 18))
+		for x in range(-255, 196, 30):
+			var rise := Roads.ground_height(Vector2(x, Roads.SKYLINE_Z))
+			for tier in 2:
+				var z := Roads.SKYLINE_Z + side * (16.0 + tier * 12.0)
+				var height := 0.65 + rise * (0.65 - tier * 0.35)
+				var bed := Vector3(x, height * 0.5, z)
+				_solid_box(heights, "Terrace", bed, Vector3(30, height, 12), "garden_wall", Color("bda88a"))
+				_batch_box("park_grass", LEAF_LIGHT if tier == 0 else SAGE, Vector3(x, height, z), Vector3(30, 0.3, 12))
+				_place_tree(Vector2(x - 6, z), 1.3 + 0.2 * tier, height)
+				_place_tree(Vector2(x + 7, z), 1.65 - 0.2 * tier, height)
+			_place_tree(Vector2(x, grass_z), 1.85)
+			_batch_box("flower_bed", CORAL if x % 4 == 1 else GOLD, Vector3(x, 0.42, grass_z - side * 6), Vector3(22, 0.65, 1.25))
+	for block in 3:
+		var x := -190.0 + block * 160.0
+		var center := Vector3(x, 0.075, -958)
+		_batch_box("park_grass", Color("6c995b"), center, Vector3(149, 0.1, 101))
+		_batch_box("trail", Color("decda9"), center + Vector3.UP * 0.055, Vector3(6, 0.08, 101))
+		for side: float in [-1.0, 1.0]:
+			var plot := center + Vector3(side * 37, 0, 0)
+			if block == 1:
+				_batch_cyl("basin", CURB_STONE, plot, Vector3(51, 0.21, 72))
+				_batch_cyl("water", Color("389ba6"), plot + Vector3.UP * 0.04, Vector3(46, 0.2, 67))
+			else:
+				_batch_box("trail", CURB_STONE, plot, Vector3(48, 0.23, 72))
+				_batch_box("lawn", LEAF, plot + Vector3.UP * 0.04, Vector3(40, 0.2, 64))
+				for row in range(-1, 2):
+					for column in range(-2, 3):
+						_place_tree(Vector2(plot.x + row * 12, plot.z + column * 12), 1.45 + 0.25 * sin(row + column))
+			for j in range(-2, 3):
+				_place_tree(Vector2(x + side * 67, center.z + j * 20), 1.5 + 0.3 * cos(j))
+				if abs(j) == 2:
+					_place_tree(Vector2(x + side * 24, center.z + j * 21), 1.5)
+
+
+func _build_outer_districts() -> void:
+	var foundry := Node3D.new()
+	foundry.name = "FoundryRow"
+	_root.add_child(foundry)
+	for hall in 4:
+		var center := Vector3(Layout.FOUNDRY.get_center().x, 0, Layout.FOUNDRY.position.y + 27 + hall * 60)
+		_solid_box(foundry, "BrickMill", center + Vector3.UP * 5.0, Vector3(56, 10, 46), "mill_brick", Color("9f4e37"))
+		for bay in 5:
+			var module := center + Vector3(0, 0, (bay - 2) * 9.0)
+			_batch_box("roof", CHARCOAL, module + Vector3.UP * 11.4, Vector3(57, 0.42, 9.6), false, Basis(Vector3.RIGHT, -0.29))
+			_batch_box("skylight", GLASS, module + Vector3(0, 11.3, 4.42), Vector3(56, 2.6, 0.18))
+			_batch_box("skylight", GLASS, module + Vector3(-28.01, 10.57, 2.25), Vector3(0.16, 1.13, 4.4))
+			_batch_box("shutter", STEEL, module + Vector3(-28.05, 2.6, 0), Vector3(0.16, 5.2, 6.6))
+			_batch_box("canopy", TEAL, module + Vector3(-29, 5.4, 0), Vector3(2.5, 0.3, 7))
+			for pane in 4:
+				_batch_box("mill_glass", GLASS, module + Vector3(-28.1, 8, (pane - 1.5) * 1.9), Vector3(0.22, 2.1, 1.6))
+		var stack := center + Vector3(18, 0, -12)
+		_batch_cyl("brick", Color("a25340"), stack + Vector3.UP * 19, Vector3(4.5, 38, 4.5))
+		for band in 3:
+			_batch_cyl("stack_band", CREAM, stack + Vector3.UP * (28 + band * 4), Vector3(4.6, 1.2, 4.6))
+	var quay := Node3D.new()
+	quay.name = "Quayside"
+	_root.add_child(quay)
+	var paints := [TEAL, CORAL, GOLD, GLASS]
+	for row in 6:
+		for bay in 3:
+			var base := Vector3(Layout.QUAY_YARD.position.x + 8 + bay * 17, 0, Layout.QUAY_YARD.position.y + 14 + row * 33)
+			for level in range(1 + (row + bay * 2) % 3):
+				var at := base + Vector3.UP * (1.5 + level * 3)
+				var paint: Color = paints[(row + bay + level) % paints.size()]
+				_solid_box(quay, "Container", at, Vector3(12, 3, 3.2), "container", paint)
+				for rib in 7:
+					_batch_box("rail", paint.darkened(0.15), at + Vector3(6.04, 0, (rib - 3) * 0.44), Vector3(0.16, 2.8, 0.12))
+		if row % 2 == 0:
+			var crane := Vector3(Layout.QUAY_YARD.get_center().x, 0, Layout.QUAY_YARD.position.y + 21 + row * 33)
+			for side: float in [-1.0, 1.0]:
+				_solid_box(quay, "CraneLeg", crane + Vector3(26 * side, 10, 0), Vector3(1.6, 20, 2), "gantry", GOLD)
+			_solid_box(quay, "CraneBeam", crane + Vector3.UP * 20, Vector3(62, 2, 2.5), "gantry", GOLD)
+			_batch_box("cab", GLASS, crane + Vector3(22, 17.5, 0), Vector3(4, 3, 3))
+			for side: float in [-1.0, 1.0]:
+				_batch_box("cable", INK, crane + Vector3(3 * side, 14, 0), Vector3(0.1, 10, 0.1))
+			_batch_box("spreader", CORAL, crane + Vector3.UP * 9.0, Vector3(8, 0.7, 1.6))
+	var gardens := Node3D.new()
+	gardens.name = "SouthGardens"
+	_root.add_child(gardens)
+	for i in 7:
+		var terrace := Vector3(Layout.GARDENS.position.x + 28 + i * 58, 0, Layout.GARDENS.get_center().y)
+		for tier in 3:
+			var width := 46.0 - tier * 10.0
+			var center := terrace + Vector3.UP * (tier * 2.1 + 1.05)
+			_solid_box(gardens, "GardenWall", center, Vector3(width, 2.1, width), "stone", CURB_STONE)
+			_batch_box("lawn", SAGE, center + Vector3.UP * 1.1, Vector3(width + 0.4, 0.18, width + 0.4))
+			for side: float in [-1.0, 1.0]:
+				_batch_box("blooms", Color("d96076") if tier % 2 == 0 else GOLD, center + Vector3(0, 1.42, (width * 0.5 - 1.0) * side), Vector3(width - 2, 0.7, 1.1))
+		for side: float in [-1.0, 1.0]:
+			_place_tree(Vector2(terrace.x, terrace.z + side * 30), 1.5)
+
+
 func _build_repair_stations() -> void:
 	var stations := Node3D.new()
 	stations.name = "RepairStations"
@@ -932,7 +1086,10 @@ func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector
 	return body
 
 
-func _repair_pavement_reserved(point: Vector2) -> bool:
+func _work_zone_reserved(point: Vector2) -> bool:
+	for site: Array in Layout.CRASH_SITES:
+		if point.distance_to(site[0]) < 16.0:
+			return true
 	var clearance := REPAIR_PAVEMENT.grow(2.5)
 	for site: Dictionary in Layout.REPAIR_STATIONS:
 		if clearance.has_point(point - site.entrance):
@@ -955,7 +1112,7 @@ func _build_street_furniture() -> void:
 			var sample := Roads.sample_edge(edge, distance)
 			for side: float in [-1.0, 1.0]:
 				var point: Vector2 = sample.pos + sample.right * side * (float(edge.width) * 0.5 + 3.1)
-				if _repair_pavement_reserved(point) or Layout.curb_reserved(point, 3.0) or Layout.landmark_reserved(point, 3.0):
+				if _work_zone_reserved(point) or Layout.curb_reserved(point, 3.0) or Layout.landmark_reserved(point, 3.0):
 					continue
 				if float(Roads.distance_to_roads(point).dist_asphalt) < 2.8:
 					continue
@@ -1119,12 +1276,13 @@ func _place_bus_stop(pos: Vector3, yaw: float, parent: Node3D) -> void:
 	parent.add_child(body)
 
 
-func _place_tree(pt: Vector2, scale_f: float) -> void:
+func _place_tree(pt: Vector2, scale_f: float, elevation := 0.0) -> void:
 	var h := 4.2 * scale_f
-	_batch_box("charcoal", CHARCOAL, Vector3(pt.x, 0.12, pt.y), Vector3(1.8, 0.06, 1.8))
-	_batch_cyl("wood", WOOD, Vector3(pt.x, h * 0.42, pt.y), Vector3(0.36 * scale_f, h * 0.84, 0.36 * scale_f))
-	_append_prim("leaf_dark", LEAF, _crown_arrays, Transform3D(Basis.from_scale(Vector3(3.6 * scale_f, 2.6 * scale_f, 3.6 * scale_f)), Vector3(pt.x, h + 0.55 * scale_f, pt.y)), false)
-	_append_prim("leaf_light", LEAF_LIGHT, _crown_arrays, Transform3D(Basis.from_scale(Vector3(2.5 * scale_f, 2.1 * scale_f, 2.5 * scale_f)), Vector3(pt.x + 0.38 * scale_f, h + 1.45 * scale_f, pt.y - 0.25 * scale_f)), false)
+	var base := Vector3(pt.x, elevation, pt.y)
+	_batch_box("charcoal", CHARCOAL, base + Vector3.UP * 0.12, Vector3(1.8, 0.06, 1.8))
+	_batch_cyl("wood", WOOD, base + Vector3.UP * h * 0.42, Vector3(0.36 * scale_f, h * 0.84, 0.36 * scale_f))
+	_append_prim("leaf_dark", LEAF, _crown_arrays, Transform3D(Basis.from_scale(Vector3(3.6 * scale_f, 2.6 * scale_f, 3.6 * scale_f)), base + Vector3.UP * (h + 0.55 * scale_f)), false)
+	_append_prim("leaf_light", LEAF_LIGHT, _crown_arrays, Transform3D(Basis.from_scale(Vector3(2.5 * scale_f, 2.1 * scale_f, 2.5 * scale_f)), base + Vector3(0.38 * scale_f, h + 1.45 * scale_f, -0.25 * scale_f)), false)
 
 
 func _build_alley_details() -> void:

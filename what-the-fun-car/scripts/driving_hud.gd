@@ -15,7 +15,8 @@ signal paint_pack_preview_closed
 signal exterior_requested
 signal preferences_requested
 signal preferences_applied(preferences: DrivingPreferences)
-signal metro_duty_requested(rescue: bool)
+signal metro_duty_requested(order: RacingGame.MetroOrder)
+signal taxi_style_requested
 signal vehicle_requested
 signal selection_requested
 signal destination_trial_requested
@@ -456,6 +457,8 @@ var _pause_garage: Button
 var _pause_maps: Button
 var _metro_duty_button: Button
 var _crane_tow_button: Button
+var _crash_rescue_button: Button
+var _taxi_style_button: Button
 var _resume_button: Button
 var _retry_button: Button
 var _vehicle: Button
@@ -1134,10 +1137,14 @@ func _build_overlay() -> void:
 	_vehicle.add_theme_stylebox_override("disabled", _style(Color("dfcfaa")))
 	_vehicle_duty_label = _label(start, "", Rect2(37, 417, 97, 20), 15, Color("226358"), true)
 	_vehicle_duty_label.hide()
-	_metro_duty_button = _button(start, "", Rect2(35, 452, 402, 49), GOLD, INK, 24, metro_duty_requested.emit.bind(false))
+	_metro_duty_button = _button(start, "", Rect2(35, 452, 402, 49), GOLD, INK, 24, metro_duty_requested.emit.bind(RacingGame.MetroOrder.PRIMARY))
 	_metro_duty_button.name = "MetroDuty"
-	_crane_tow_button = _button(start, RacingGame.MetroCraneTowDuty.TITLE, Rect2(241, 452, 196, 49), GOLD, INK, 23, metro_duty_requested.emit.bind(true))
+	_crane_tow_button = _button(start, RacingGame.MetroCraneTowDuty.TITLE, Rect2(171, 452, 130, 49), GOLD, INK, 17, metro_duty_requested.emit.bind(RacingGame.MetroOrder.CRANE_TOW))
 	_crane_tow_button.name = "CraneRescue"
+	_crash_rescue_button = _button(start, "Crash Rescue", Rect2(307, 452, 130, 49), CORAL, CREAM, 17, metro_duty_requested.emit.bind(RacingGame.MetroOrder.CRASH_RESCUE))
+	_crash_rescue_button.name = "CrashRescue"
+	_taxi_style_button = _button(start, "", Rect2(35, 452, 402, 49), GOLD, INK, 24, taxi_style_requested.emit)
+	_taxi_style_button.name = "TaxiStyle"
 	_rule(start, 516, INK)
 	_map_detail = _label(start, "", Rect2(36, 528, 400, 62), 18, INK)
 	_map_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2174,7 +2181,7 @@ func set_vehicle_duty(area: String) -> void:
 	_vehicle_caption.size.y = 23.0 if _vehicle_duty_label.visible else 45.0
 	_vehicle.accessibility_description = _vehicle_duty_label.text
 
-func set_selection(vehicle: String, job_title: String, crane: bool, explore: bool, aircraft: bool) -> void:
+func set_selection(vehicle: String, job: GDScript, taxi_style: String, explore: bool, aircraft: bool) -> void:
 	_duty = false
 	_metro_duty = false
 	_free_drive = explore
@@ -2190,12 +2197,22 @@ func set_selection(vehicle: String, job_title: String, crane: bool, explore: boo
 	_set_text(_vehicle, vehicle)
 	_vehicle.accessibility_name = _vehicle_caption.text + " " + _vehicle.text
 	_set_text(_vehicle_flight_button, vehicle.to_upper())
-	set_vehicle_duty("METRO DUTY" if not job_title.is_empty() else "")
-	_metro_duty_button.visible = not job_title.is_empty()
-	_metro_duty_button.custom_minimum_size.x = 196 if crane else 402
+	set_vehicle_duty("METRO DUTY" if job != null else "")
+	var crane := job == RacingGame.MetroMobileCraneDuty
+	var rescue := crane or job == RacingGame.MetroPatrolDuty or job == RacingGame.MetroAmbulanceDuty
+	_metro_duty_button.visible = job != null
+	_set_text(_metro_duty_button, job.TITLE if job != null else "")
+	_metro_duty_button.add_theme_font_size_override("font_size", 17 if crane else (20 if rescue else 24))
+	_metro_duty_button.custom_minimum_size.x = 130 if crane else (226 if rescue else 402)
 	_metro_duty_button.size.x = _metro_duty_button.custom_minimum_size.x
 	_crane_tow_button.visible = crane
-	_set_text(_metro_duty_button, job_title)
+	_crash_rescue_button.visible = rescue
+	_crash_rescue_button.add_theme_font_size_override("font_size", 17 if crane else 20)
+	_crash_rescue_button.position.x = 307 if crane else 269
+	_crash_rescue_button.custom_minimum_size.x = 130 if crane else 168
+	_crash_rescue_button.size.x = _crash_rescue_button.custom_minimum_size.x
+	_taxi_style_button.visible = not taxi_style.is_empty()
+	_set_text(_taxi_style_button, taxi_style)
 	_layout_start_title()
 	var at_airfield := aircraft and selected_free_drive_map == Destination.PORT_ALDER
 	_set_text(_map_detail, "Taxi the runway or follow the marked taxiway into town." if at_airfield else FREE_DRIVE_MAP_DETAILS[selected_free_drive_map])

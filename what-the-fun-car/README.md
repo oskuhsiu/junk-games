@@ -112,7 +112,9 @@ From **Rally Pickup**, tap the left arrow on **Car** three times to select **Off
 - **Copper Basin** has terraced quarry roads. Follow the haul road around the pit or take the cross-link through the workings.
 - **Pine Pass** has a mountain road through evergreen forest. Follow the pass or turn onto the meadow trail to cut across the loop.
 - **Sunlit Room** is a giant-scale indoor bedroom with five zones (Block Canyon, Carpet Meadow, Book Mountain Ruins, Under-Desk Valley and Sunlit Windowsill), ten golden relics, climbable wooden ruler ramps, and a panoramic windowsill lookout.
-- **Metro City** spans 2.0 × 2.0 km. Roads connect the original city districts to West End, East Shore, Northgate and Southbank. Drive through a one-way roundabout, along diagonal avenues and the curved waterfront promenade, or through park roads and lantern-lit alleys. Watch for traffic signals, moving traffic, pedestrians and parked cars. **Panorama** at Metro Plaza opens Photo Mode.
+- **Metro City** spans 2.28 × 2.28 km. Cross the 12 m rise on Skyline Drive in North Heights, follow the mills on Foundry Row, pass the container cranes at Quayside or take the curved South Gardens parkway. **Panorama** at Metro Plaza opens Photo Mode.
+  - Approach Harbor Pier within 90 m to see the regatta. Come within 82 m of Civic Circle for the lantern festival. Drive at least 20 m beyond the trigger area to see the event again on your next visit.
+  - Select **Metro Taxi** in the Garage and tap **Switch to Block Taxi** to drive the same boxy cab seen in city traffic. Tap **Switch to Classic Taxi** to change back. Both styles can collect passengers within 5.5 m and drop them off within 6.5 m.
   - Turn on [Metro City rules](#metro-city-rules) in **Settings → Controls** to earn money, wait at red lights and see police and cranes respond to crashes.
   - Drive **Metro Bus** or **City Bus** to run one of three routes (M1–M3) across eight stops. Follow the road arrows into the yellow bay on your right and stop facing the direction of travel. Passengers get off before the waiting queue boards. Each passenger delivered to their stop pays $1.
   - Drive **Metro Taxi** and slow down in a roadside hailer’s pickup circle. Slow down again at the marked drop-off to collect a short, cross-city or VIP fare, with tips for fast, smooth trips. Old Town alleys offer shortcuts.
@@ -153,7 +155,7 @@ Choose **Settings → Controls → Metro City rules → On** and tap **Apply**. 
 
 Each completed assignment or Garage challenge pays **$8**. Bus passengers pay **$1** each when they get off. Taxi fares include tips. **Pause → Metro Statement** shows pending tickets, your last ten transactions and the distance to your next point reduction. If a fine exceeds your balance, up to **$4** stays due and comes out of future earnings.
 
-- **Red lights.** Watch the countdown even with GPS off. Stop behind the white line. If you roll up to 2 m over it, wait for green before moving on. Entering on green or amber is allowed. A red-light violation costs **$2**. An officer hands you a ticket or a camera sends one after 20 seconds of active driving. Leaving the drive settles pending tickets.
+- **Red lights.** Watch the countdown even with GPS off. Stop behind the white line. If you roll up to 2 m over it, wait for green before moving on. Entering on green or amber is allowed. A red-light violation costs **$2**. An officer hands you a ticket or a camera sends one after 20 seconds of active driving. Leaving the drive settles pending tickets. The Patrol Car, Ambulance and Fire Engine can cross on red with the siren switched on (**H**), even when its sound is muted. Crash rules still apply.
 - **Crashes.** Police and a crane clear the lane. An at-fault crash costs **$3** for the incident. Each vehicle you directly hit adds one point. After the crews arrive, tap **Skip** or press **F** to see the result. At 70% damage you can choose **Continue** or **Tow to Repair** (**K**). A disabled road vehicle goes straight to repair. Restart a disabled aircraft.
 - **Police station.** Drive 500 m without another at-fault crash to remove a point. At three points the police take you to the station, ending unfinished work and charging another **$3**. Completed earnings stay in the wallet. Points clear and you can choose **Drive Again** or **Back to Garage**.
 
@@ -161,7 +163,9 @@ Each completed assignment or Garage challenge pays **$8**. Bus passengers pay **
 
 Use the work button above **GO** or press **F**. After handover, your results stay on the HUD for 3–6 seconds while you can keep driving. Dispatch picks a new order in the same city and vehicle, cycling through each variation in random order before repeating one. Finish without penalties to build a **Clean** streak. A penalty resets it. Restart the shift or return to the Garage to clear the count.
 
-With **Patrol Car** selected, choose **Metro Witness Escort**. Stop in the marked response bay and choose **Deploy Officers**. Once the witness is aboard, follow the traffic lights on the way to the police station. The HUD counts down to green and shows how long it lasts. Crossing the stop line on red adds one penalty. Park at the station and choose **Hand Off Witness**.
+Choose **Crash Rescue** in the Garage with the **Patrol Car**, **Mobile Crane** or **Ambulance**. Follow GPS to the marked crash site and stop inside the 11 m wide bay. In the patrol car, deploy the officers and take the driver to the police station. In the crane, park ahead of the wreck, lift it and unload it inside the repair shop. In the ambulance, pick up the injured driver and hand them over at Metro Hospital.
+
+With **Patrol Car** selected, choose **Metro Witness Escort**. Stop in the marked response bay and choose **Deploy Officers**. Once the witness is aboard, follow the traffic lights on the way to the police station. Crossing on red with the siren off adds one penalty. Pull into the 11 × 17 m forecourt under the police badge and choose **Hand Off Witness**.
 
 With **Flatbed Tow** selected, choose **Metro Roadside Tow**. Back up to the disabled coupe, stop and use **Winch** to pull it onto the flatbed. Follow Route Assist to the assigned repair shop’s unload bay. Leave room behind the truck for the coupe, then choose **Unload**.
 
@@ -373,6 +377,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_city_smoke.g
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_transit_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_recovery_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_crane_tow_duty_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/metro_crash_rescue_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tow_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_excavator_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_tank_free_drive_smoke.gd

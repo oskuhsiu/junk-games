@@ -4,12 +4,8 @@ const City = preload("res://scripts/metro_city.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const TITLE := "Metro Witness Escort"
-const VARIANTS := [
-	[Vector2(-180.4, 416.0), Vector2.LEFT, "Old Town Alleys"],
-	[Vector2(106.3447, 431.4509), Vector2(0.962309, -0.271957), "Midtown Strip"],
-	[Vector2(-454.0, -89.4), Vector2.DOWN, "Civic Circle"],
-	[Vector2(203.5841, 219.1949), Vector2(-0.990697, 0.136085), "Harborfront"],
-]
+const CrashSite = preload("res://scripts/metro_crash_site.gd")
+const VARIANTS := CrashSite.SITES
 const STATION_NAME := "Metro Police Station"
 const BAY_SIZE := Vector2(11.0, 17.0)
 const BAY_HEIGHT := 0.10
@@ -33,6 +29,8 @@ var _walk_from := Vector3.ZERO
 var _walk_to := Vector3.ZERO
 var _red_stop := Vector2.INF
 var city_rules := false
+var siren_on := false
+var crash_rescue := false
 var _warning := 0.0
 
 
@@ -41,12 +39,7 @@ static func spawn_transform() -> Transform3D:
 
 
 static func station_pose() -> Transform3D:
-	var station_road := Roads.edge_by_id("arts_hub__liberty_e")
-	var station_access := Roads.sample_edge(station_road, 52.0)
-	var station_direction: Vector2 = -station_access.right
-	var station_point: Vector2 = station_access.pos + station_direction * (station_road.width * 0.5 + 10.0)
-	var station_basis := Basis.looking_at(Vector3(station_direction.x, 0.0, station_direction.y))
-	return Transform3D(station_basis, Vector3(station_point.x, BAY_HEIGHT, station_point.y))
+	return City.PoliceStation.station_pose()
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
@@ -67,10 +60,22 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		officer.node.hide()
 		_officers.append(officer)
 	var liaison := city.actors.make_pedestrian_figure(_station_bay, "StationOfficer", trousers, uniform, skin, trousers)
-	liaison.node.position = Vector3(4.8, 0.0, 0.6)
+	liaison.node.position = Vector3(7.35, 0.0, 0.6)
 	liaison.node.rotation.y = PI * 0.5
 	_witness = city.actors.make_pedestrian_figure(self, "Witness", trousers, _material(Color("d89a4a")), skin, trousers)
-	_witness.node.global_position = _call_bay.to_global(Vector3(4.9, 0.0, 0.5))
+	_witness.node.global_position = _call_bay.to_global(Vector3(7.1, 0.0, 0.5))
+	if crash_rescue:
+		add_child(CrashSite.new(city, _call_bay))
+		BAY_PARTS.cylinder(_officers[0].right_arm, Vector3.DOWN * 0.6, 0.06, 0.48, Color("ff6029"), 10)
+		_guide_to(_call_bay, CrashSite.CAPTION, "Secure the crash scene", "DEPLOY OFFICERS", LINE_COLOR)
+	else:
+		_make_flash()
+		_guide_to(_call_bay, site[2], "Respond to the call", "DEPLOY OFFICERS", LINE_COLOR)
+	wants_siren = true
+	detail = "Stop in the marked bay"
+
+
+func _make_flash() -> void:
 	var burst_color := Color("fff3b3")
 	_flash = BAY_PARTS.block(_officers[0].right_arm, Vector3(0.0, -0.39, -0.21), Vector3(0.28, 0.25, 0.28), burst_color)
 	var glow := _material(burst_color)
@@ -78,9 +83,6 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_flash.material_override = glow
 	_flash.rotation.z = PI * 0.25
 	_flash.hide()
-	wants_siren = true
-	_guide_to(_call_bay, site[2], "Respond to the call", "DEPLOY OFFICERS", LINE_COLOR)
-	detail = "Stop in the marked bay"
 
 
 func operate(car: ArcadeCar) -> void:
@@ -96,16 +98,16 @@ func operate(car: ArcadeCar) -> void:
 		var side := -1.0 if car.to_local(witness.global_position).x < 0.0 else 1.0
 		_walk_from = witness.global_position
 		_walk_to = _door(car, side, 0.46, _call_bay.global_position.y)
-		detail = "Officers responding"
+		detail = "Directing traffic" if crash_rescue else "Officers responding"
 		for officer in _officers:
 			officer.node.show()
 	else:
 		stage = Phase.HANDOFF
 		_walk_from = _door(car, 1.0, 0.46, _station_bay.global_position.y)
-		_walk_to = _station_bay.to_global(Vector3(4.0, 0.0, 0.6))
+		_walk_to = _station_bay.to_global(Vector3(6.6, 0.0, 0.6))
 		witness.global_position = _walk_from
 		witness.show()
-		detail = "Handing off the witness"
+		detail = "Handing off the driver" if crash_rescue else "Handing off the witness"
 	_walk_time = maxf(_walk_from.distance_to(_walk_to) / WALK_SPEED, 0.65)
 
 
@@ -127,7 +129,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 				park_lock = false
 				work_done = 1
 				completed = true
-				objective = "Witness handed over"
+				objective = describe_work()
 				detail = ""
 
 
@@ -139,13 +141,13 @@ func register_red_light() -> void:
 
 func _escort_detail(car: ArcadeCar) -> String:
 	if _parked(car):
-		return "Ready to hand off the witness"
+		return "Ready to hand off the driver" if crash_rescue else "Ready to hand off the witness"
 	if _warning > 0.0:
 		return "Red light crossed"
 	if car.global_position.distance_squared_to(_station_bay.global_position) < 18.0 * 18.0:
 		return "Stop in the marked bay"
 	if city_rules:
-		return "Obey the traffic lights"
+		return "Siren active" if siren_on else "Obey the traffic lights"
 	var point := Vector2(car.global_position.x, car.global_position.z)
 	var heading := -Vector2(car.global_basis.z.x, car.global_basis.z.z)
 	var actors := (_track as City).actors
@@ -159,8 +161,10 @@ func _escort_detail(car: ArcadeCar) -> String:
 			var color := actors.signal_state(intersection.signal_group, approach.axis)
 			if distance < 0.0:
 				if _red_stop == approach.stop_pos and color == City.CityActors.SignalColor.RED:
-					register_red_light()
 					_red_stop = Vector2.INF
+					if siren_on:
+						return "Siren active"
+					register_red_light()
 					return "Red light crossed"
 				continue
 			var phase := actors.signal_phase(intersection.signal_group, approach.axis)
@@ -172,7 +176,7 @@ func _escort_detail(car: ArcadeCar) -> String:
 				return "Amber · slow down"
 			return AppLocale.t("Green · %d s left") % ceili(City.CityActors.GREEN_SECONDS - phase)
 	_red_stop = Vector2.INF
-	return "Obey the traffic lights"
+	return "Siren active" if siren_on else "Obey the traffic lights"
 
 
 func _advance_response(car: ArcadeCar) -> void:
@@ -188,16 +192,19 @@ func _advance_response(car: ArcadeCar) -> void:
 			_walk(officer, door, position, clampf(_elapsed / 0.65, 0.0, 1.0))
 		if _elapsed >= OFFICERS_ABOARD:
 			officer.node.hide()
-	var burst := int(_elapsed >= 0.80) + int(_elapsed >= 1.04)
-	if burst > _flash_count:
-		_flash_count = burst
-		play_tool("patrol_pop")
-	_flash.visible = (_elapsed >= 0.80 and _elapsed < 0.88) or (_elapsed >= 1.04 and _elapsed < 1.12)
-	if _flash.visible:
-		_officers[0].right_arm.rotation.x = -PI * 0.45
+	if crash_rescue:
+		_officers[0].right_arm.rotation.z = 0.0 if returning else 1.65 + 0.88 * sin(_elapsed * 5.8)
+	else:
+		var burst := int(_elapsed >= 0.80) + int(_elapsed >= 1.04)
+		if burst > _flash_count:
+			_flash_count = burst
+			play_tool("patrol_pop")
+		_flash.visible = (_elapsed >= 0.80 and _elapsed < 0.88) or (_elapsed >= 1.04 and _elapsed < 1.12)
+		if _flash.visible:
+			_officers[0].right_arm.rotation.x = -PI * 0.45
 	if not returning:
 		return
-	detail = "Witness boarding"
+	detail = "Driver boarding" if crash_rescue else "Witness boarding"
 	var progress := clampf((_elapsed - BOARD_START) / _walk_time, 0.0, 1.0)
 	_walk(_witness, _walk_from, _walk_to, progress)
 	_witness.node.visible = progress < 1.0
@@ -206,7 +213,7 @@ func _advance_response(car: ArcadeCar) -> void:
 		park_lock = false
 		_call_bay.hide()
 		_station_bay.show()
-		_guide_to(_station_bay, STATION_NAME, "Drive to the police station", "HAND OFF WITNESS", STATION_COLOR)
+		_guide_to(_station_bay, STATION_NAME, "Drive to the police station", "HAND OFF DRIVER" if crash_rescue else "HAND OFF WITNESS", STATION_COLOR)
 		detail = "Obey the traffic lights"
 
 
@@ -249,7 +256,9 @@ func _material(color: Color) -> StandardMaterial3D:
 
 func describe_work() -> String:
 	if stage == Phase.COMPLETE:
-		return "Witness handed over"
+		return "Driver handed over" if crash_rescue else "Witness handed over"
+	if crash_rescue:
+		return "Driver aboard" if stage >= Phase.TRANSPORT else "Awaiting driver"
 	return "Witness aboard" if stage >= Phase.TRANSPORT else "Awaiting witness"
 
 

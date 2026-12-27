@@ -4,6 +4,8 @@ const Roads = preload("res://scripts/metro_city_roads.gd")
 const CityLayout = preload("res://scripts/metro_city_layout.gd")
 const CityScenery = preload("res://scripts/metro_city_scenery.gd")
 const CityActors = preload("res://scripts/metro_city_actors.gd")
+const CityEvents = preload("res://scripts/metro_city_events.gd")
+const PoliceStation = preload("res://scripts/metro_police_station.gd")
 const CityRail = preload("res://scripts/metro_city_rail.gd")
 const Guidance = preload("res://scripts/metro_city_guidance.gd")
 const Transit = preload("res://scripts/metro_city_transit.gd")
@@ -28,6 +30,8 @@ const LANDMARK_ARRIVAL_RADIUS := 18.0
 const OCCLUSION_STATE := &"_wtfc_metro_occlusion_state"
 
 var actors: CityActors
+var events: CityEvents
+var police_station: PoliceStation
 var elevated_rail: CityRail
 var guidance: Guidance
 var bus_service: Transit.BusService
@@ -95,8 +99,12 @@ func _ready() -> void:
 	_localized_signs = scenery.build(self, bucket_lamp_work)
 	bucket_lamps = scenery.bucket_lamps
 	CityScenery.localize_signs(_localized_signs)
+	police_station = PoliceStation.new()
+	add_child(police_station)
 	actors = CityActors.new()
 	add_child(actors)
+	events = CityEvents.new(actors)
+	add_child(events)
 	elevated_rail = CityRail.new()
 	elevated_rail.name = "MetroCityRail"
 	add_child(elevated_rail)
@@ -155,8 +163,8 @@ func get_airfield_spawn_transform() -> Transform3D:
 	return global_transform * Transform3D(Basis.IDENTITY, CityLayout.AIRFIELD_SPAWN)
 
 
-func ground_height(_point: Vector2) -> float:
-	return 0.0
+func ground_height(point: Vector2) -> float:
+	return Roads.ground_height(point)
 
 
 func near_plaza_lookout(car_pos: Vector3) -> bool:
@@ -225,6 +233,7 @@ func dismiss_repair_navigation(resume_service: bool) -> void:
 func update_city(player_pos: Vector3, delta: float) -> void:
 	if actors != null:
 		actors.step_city(delta, player_pos)
+		events.advance(player_pos, delta)
 	elevated_rail.step_automatic(delta)
 
 
@@ -575,6 +584,7 @@ func reset_road_props() -> void:
 	super.reset_road_props()
 	if actors != null:
 		actors.reset_actors()
+		events.reset()
 		elevated_rail.reset_automatic()
 	if guidance != null:
 		clear_service()

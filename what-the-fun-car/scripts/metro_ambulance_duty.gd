@@ -1,17 +1,14 @@
 extends "res://scripts/fleet_duty.gd"
 
 const City = preload("res://scripts/metro_city.gd")
+const CrashSite = preload("res://scripts/metro_crash_site.gd")
 const TITLE := "Patient Transfer"
 const START := Vector3(-332.0, 0.76, 157.6)
 const PICKUP := Vector3(-298.0, 0.11, 169.0)
 const PICKUP_APRON := Rect2(-316.0, 164.0, 33.0, 12.5)
 const PICKUP_APPROACH := Rect2(-318.0, 155.0, 35.0, 21.5)
 const PICKUP_NAME := "Old Town Pickup"
-const VARIANTS := [
-	[Vector2(-180.4, 416.0), Vector2.LEFT, "Old Town Alleys"],
-	[Vector2(106.3447, 431.4509), Vector2(0.962309, -0.271957), "Midtown Strip"],
-	[Vector2(-454.0, -89.4), Vector2.DOWN, "Civic Circle"],
-	[Vector2(203.5841, 219.1949), Vector2(-0.990697, 0.136085), "Harborfront"],
+const VARIANTS := CrashSite.SITES + [
 	[Vector2(PICKUP.x, PICKUP.z), Vector2.RIGHT, PICKUP_NAME],
 ]
 const HOSPITAL := Vector3(-212.0, 0.045, 317.0)
@@ -29,6 +26,8 @@ const ROUGH_WARNING_SECONDS := 2.0
 
 enum Phase { PICKUP, TRANSFER, DELIVERED }
 
+var crash_rescue := false
+var _bay_size := BAY_SIZE
 var _pickup_bay: Node3D
 var _hospital_bay: Node3D
 var _pickup_approach := PICKUP_APPROACH
@@ -50,25 +49,31 @@ static func spawn_transform() -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	var east := Basis(Vector3.UP, -PI * 0.5)
-	var location: Array = VARIANTS[shift_seed % VARIANTS.size()]
+	var sites := CrashSite.SITES if crash_rescue else VARIANTS
+	var location: Array = sites[shift_seed % sites.size()]
 	var point: Vector2 = location[0]
 	var direction: Vector2 = location[1]
 	var basis := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
 	var pickup_pose := Transform3D(basis, Vector3(point.x, PICKUP.y, point.y))
-	var pickup_name: String = location[2]
+	var pickup_name: String = CrashSite.CAPTION if crash_rescue else location[2]
 	var apron := Rect2(-5.0, -15.0, PICKUP_APRON.size.y, PICKUP_APRON.size.x)
 	if pickup_name != PICKUP_NAME:
 		apron.position = Vector2(-5.5, -16.5)
 		var surface := Transform2D(Vector2(basis.x.x, basis.x.z), Vector2(basis.z.x, basis.z.z), point)
 		_pickup_approach = surface * Rect2(-15.0, apron.position.y, 22.0, apron.size.y)
 		_transfer_directions = "Follow the route to Metro Hospital"
-	_pickup_bay = make_bay_at(pickup_pose, AppLocale.t(pickup_name), BAY_SIZE)
+	if crash_rescue:
+		_bay_size.x = CrashSite.BAY_SIZE.x
+		apron.size.x += 3.0
+	_pickup_bay = make_bay_at(pickup_pose, AppLocale.t(pickup_name), _bay_size)
 	var apron_center := apron.get_center()
 	BAY_PARTS.block(_pickup_bay, Vector3(apron_center.x, -0.025, apron_center.y), Vector3(apron.size.x, 0.05, apron.size.y), Color("4e585d"))
-	_hospital_bay = make_bay_at(Transform3D(east, HOSPITAL), AppLocale.t(HOSPITAL_NAME), BAY_SIZE)
+	_hospital_bay = make_bay_at(Transform3D(east, HOSPITAL), AppLocale.t(HOSPITAL_NAME), _bay_size)
 	_world = SCENERY.new()
 	add_child(_world)
 	var tent_pose := Transform3D(pickup_pose.basis.rotated(Vector3.UP, PI), pickup_pose.origin)
+	if crash_rescue:
+		tent_pose.origin += basis.x * 3.0
 	_world.setup_medical_sites(tent_pose, _hospital_bay.global_transform, AppLocale.t(HOSPITAL_NAME))
 	_route_signs = Node3D.new()
 	add_child(_route_signs)
@@ -83,7 +88,10 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			sign.outline_modulate = Color("163842")
 			_route_signs.add_child(sign)
 	_route_signs.hide()
-	_guide_to(_pickup_bay, pickup_name, "Pick up the patient", "PICK UP")
+	if crash_rescue:
+		add_child(CrashSite.new(track as City, _pickup_bay))
+		wants_siren = true
+	_guide_to(_pickup_bay, pickup_name, "Pick up the injured driver" if crash_rescue else "Pick up the patient", "PICK UP")
 	detail = "Stop in the marked bay"
 
 
@@ -194,7 +202,7 @@ func _parking_detail(bay: Node3D, car: ArcadeCar, ready: String) -> String:
 
 func _parking_rejection(bay: Node3D, car: ArcadeCar) -> String:
 	var offset := bay.to_local(car.global_position)
-	var painted_bay := Rect2(-BAY_SIZE * 0.5, BAY_SIZE)
+	var painted_bay := Rect2(-_bay_size * 0.5, _bay_size)
 	if absf(offset.y) >= 1.2 or not painted_bay.has_point(Vector2(offset.x, offset.z)):
 		return "Pull up by the medical bay"
 	if not car.grounded or car.linear_velocity.length_squared() >= PARK_SPEED * PARK_SPEED:

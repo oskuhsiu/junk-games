@@ -32,6 +32,16 @@ const PLAZA_LOOKOUT := Vector3(-24.0, 0.0, 24.0)
 const PARK_WALK_RADII := Roads.PARK_RADII - Vector2(31, 29)
 const PLAZA := Rect2(-43.0, 5.0, 38.0, 38.0)
 const MUSEUM_PLAZA := Rect2(Roads.MUSEUM_CENTER - Vector2(39, 32), Vector2(78, 64))
+const POLICE_STATION := Rect2(176, -131, 56, 52)
+const CRASH_SITES := [
+	[Vector2(-180.4, 416.0), Vector2.LEFT, "Old Town Alleys"],
+	[Vector2(106.3447, 431.4509), Vector2(0.962309, -0.271957), "Midtown Strip"],
+	[Vector2(-454.0, -89.4), Vector2.DOWN, "Civic Circle"],
+	[Vector2(203.5841, 219.1949), Vector2(-0.990697, 0.136085), "Harborfront"],
+]
+const FOUNDRY := Rect2(-1050, 4, 67, 240)
+const GARDENS := Rect2(-398, 936, 406, 70)
+const QUAY_YARD := Rect2(994, -567, 56, 198)
 const TERMINAL_HALL := Rect2(-30, -403, 60, 27)
 const REPAIR_BAY := Rect2(-8.0, 12.0, 16.0, 22.0)
 const REPAIR_CLEARANCE := 7.0
@@ -60,6 +70,10 @@ const LOT_PROFILES := {
 	"East Shore": {"limit": 30, "width": Vector2(32, 52), "depth": Vector2(25, 42), "height": Vector2(20, 45), "styles": [3, 5, 1]},
 	"Northgate": {"limit": 34, "width": Vector2(28, 48), "depth": Vector2(24, 40), "height": Vector2(32, 65), "styles": [0, 1, 5]},
 	"Southbank": {"limit": 34, "width": Vector2(27, 45), "depth": Vector2(22, 39), "height": Vector2(18, 42), "styles": [2, 3, 4]},
+	"North Heights": {"limit": 14, "width": Vector2(25, 44), "depth": Vector2(21, 34), "height": Vector2(29, 56), "styles": [1, 5]},
+	"Foundry Row": {"limit": 15, "width": Vector2(30, 48), "depth": Vector2(22, 35), "height": Vector2(10, 19), "styles": [2, 3]},
+	"Quayside": {"limit": 13, "width": Vector2(27, 41), "depth": Vector2(20, 33), "height": Vector2(12, 26), "styles": [0, 4]},
+	"South Gardens": {"limit": 14, "width": Vector2(18, 27), "depth": Vector2(16, 24), "height": Vector2(9, 15), "styles": [1, 4]},
 }
 const ROADWORK := [
 	{"kind": "cone", "point": Vector2(431.0, -148.0), "yaw": 0.0},
@@ -79,6 +93,8 @@ static var _pedestrians: Array[Dictionary] = []
 
 
 static func curb_reserved(point: Vector2, padding := 0.0) -> bool:
+	if POLICE_STATION.grow(padding).has_point(point) or Roads.SKYLINE_DECK.grow(7.0 + padding).has_point(point):
+		return true
 	if RAIL_ENTRY.grow(padding).has_point(point):
 		return true
 	if LANDING_RUN.grow(padding + 0.01).has_point(point) or AIRFIELD_RUN.grow(padding + 0.01).has_point(point):
@@ -95,6 +111,8 @@ static func curb_reserved(point: Vector2, padding := 0.0) -> bool:
 
 
 static func landmark_reserved(point: Vector2, padding := 0.0) -> bool:
+	if FOUNDRY.grow(padding).has_point(point) or GARDENS.grow(padding).has_point(point) or QUAY_YARD.grow(padding).has_point(point):
+		return true
 	if PLAZA.grow(padding).has_point(point) or MUSEUM_PLAZA.grow(padding).has_point(point) or TERMINAL_HALL.grow(padding).has_point(point):
 		return true
 	for station: Array in RAIL_STATIONS:
@@ -387,7 +405,7 @@ static func pedestrian_paths() -> Array[Dictionary]:
 
 	for i in range(Roads.edges().size()):
 		var edge := Roads.edges()[i]
-		if edge.length < 60.0 or edge.one_way or edge.road_class == "alley" or i % 4 == 1:
+		if edge.length < 60.0 or edge.one_way or edge.road_class == "alley" or i % 4 == 1 or edge.id == "heights_west__heights_east":
 			continue
 		var start := maxf(18.0, Roads.junction_clearance(edge, true) + 4.0)
 		var finish: float = edge.length - maxf(18.0, Roads.junction_clearance(edge, false) + 4.0)

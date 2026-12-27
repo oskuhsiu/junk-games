@@ -364,7 +364,7 @@ func _gallery_delivery() -> void:
 	if not _check(game._road_response is Station, "Third struck vehicle triggers the escort"):
 		return
 	await _skip()
-	var station := game._road_response.get_node("MetroPoliceStation") as Node3D
+	var station := (game.track as City).police_station
 	_check(game.hud._overlay_kind == "metro_station" and station.visible and not is_instance_valid(dock)
 		and station.position.distance_to(location) < 0.1 and game.metro_wallet.balance == 18
 		and game.metro_wallet.points == 0, "Police replace the Gallery dock after three charges plus the station fee, with no unearned delivery")

@@ -57,16 +57,16 @@ func defer_after_push() -> void:
 	_push_seconds = 1.0
 
 
-func advance(car: ArcadeCar, actors: Actors, delta: float) -> bool:
+func advance(car: ArcadeCar, actors: Actors, delta: float, siren_on: bool) -> bool:
 	var front := front_position(car)
 	var heading := -Vector2(car.global_basis.z.x, car.global_basis.z.z).normalized()
 	if _last_front.is_finite() and front.distance_to(_last_front) > car.linear_velocity.length() * delta + 1.0:
 		reset_approach()
 	_push_seconds = maxf(0.0, _push_seconds - delta)
-	return sample(front, heading, car.speed_kph, actors)
+	return sample(front, heading, car.speed_kph, actors, siren_on)
 
 
-func sample(front: Vector2, heading: Vector2, speed_kph: float, actors: Actors) -> bool:
+func sample(front: Vector2, heading: Vector2, speed_kph: float, actors: Actors, siren_on := false) -> bool:
 	var previous := _last_front
 	var before := _last_clock
 	_last_front = front
@@ -93,6 +93,9 @@ func sample(front: Vector2, heading: Vector2, speed_kph: float, actors: Actors) 
 		if distance > NOTICE_DISTANCE or not _in_lane(front):
 			reset_approach()
 			return false
+	elif siren_on:
+		_stage = Crossing.PASSED
+		return false
 	else:
 		if _stage == Crossing.APPROACH:
 			var crossing := inverse_lerp(prior_distance, distance, 0.0)

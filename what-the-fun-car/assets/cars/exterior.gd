@@ -7,7 +7,7 @@ const CREAM := Color("ffe4a1")
 const ORANGE := Color("e88839")
 
 
-static func build(vehicle: int) -> Node3D:
+static func build(vehicle: int, block_taxi := false) -> Node3D:
 	var kit := Node3D.new()
 	kit.name = "ExteriorKit"
 	match vehicle:
@@ -121,7 +121,7 @@ static func build(vehicle: int) -> Node3D:
 				PARTS.cylinder(kit, mount, 0.095, 0.15, DARK, 16).rotation.x = PI * 0.5
 				PARTS.cylinder(kit, mount + Vector3.BACK * 0.072, 0.082, 0.028, STEEL, 16).rotation.x = PI * 0.5
 				PARTS.part(kit, mount + Vector3.BACK * 0.085, lens, fog).rotation.x = PI * 0.5
-			var antenna := Vector3(0, 1.51, -0.78)
+			var antenna := Vector3(0, 1.42 if block_taxi else 1.51, -0.78)
 			PARTS.cylinder(kit, antenna, 0.05, 0.047, DARK, 12)
 			PARTS.rail(kit, antenna, antenna + Vector3(0, 0.38, -0.14), 0.014, dark)
 		33:

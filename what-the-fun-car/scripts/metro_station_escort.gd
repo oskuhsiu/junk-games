@@ -4,13 +4,10 @@ const Patrol = preload("res://scripts/metro_patrol_duty.gd")
 const Bodywork = preload("res://assets/cars/vehicle_bodywork.gd")
 const STATION_CUT := 3.6
 const PARKED := 4.65
-const GOLD := Color("ffc553")
 
 var _driver: Dictionary
 var _crane: Bodywork
 var _hook_start: Vector3
-var _station := Node3D.new()
-var _sign := Label3D.new()
 var _side: float
 var _drive_distance: float
 
@@ -24,7 +21,6 @@ func setup_escort(car: ArcadeCar, city: City, onsite: Bodywork) -> void:
 	var coat := Parts.material(Color("f2a044"))
 	_driver = city.actors.make_pedestrian_figure(self, "EscortedDriver", Parts.material(Emergency.NAVY),
 			coat, Parts.material(Color("db9866")), Parts.material(Color("493735")))
-	_build_station()
 	_board()
 
 
@@ -64,47 +60,6 @@ func _place_crew() -> void:
 	_hook_start = _crane.work_tip.global_position
 
 
-func _build_station() -> void:
-	add_child(_station)
-	_station.name = "MetroPoliceStation"
-	_station.global_transform = Patrol.station_pose()
-	_station.hide()
-	Parts.block(_station, Vector3(0, -0.045, 1.8), Vector3(13.8, 0.09, 18.2), Color("516169"))
-	Parts.block(_station, Vector3(0, 2.4, -5.5), Vector3(13.4, 4.8, 3.8), Emergency.CREAM)
-	Parts.block(_station, Vector3(0, 4.0, -3.4), Vector3(13.6, 1.55, 0.5), Emergency.NAVY)
-	Parts.block(_station, Vector3(0, 3.08, -3.0), Vector3(13.8, 0.23, 1.5), Color("287095"))
-	Parts.block(_station, Vector3(0, 3.2, -2.34), Vector3(13.8, 0.08, 0.18), GOLD)
-	for side: float in [-1, 1]:
-		Parts.block(_station, Vector3(side * 0.7, 1.4, -3.48), Vector3(1.32, 2.8, 0.28), Emergency.GLASS)
-		Parts.block(_station, Vector3(side * 0.25, 1.1, -3.26), Vector3(0.07, 0.58, 0.1), GOLD)
-		Parts.block(_station, Vector3(side * 3.95, 1.64, -3.55), Vector3(3.7, 1.93, 0.22), Color("50849a"))
-		for x: float in [1.75, 3.95, 6.0]:
-			Parts.block(_station, Vector3(side * x, 1.48, -3.25), Vector3(0.22, 2.96, 0.48), Emergency.NAVY)
-		Parts.block(_station, Vector3(side * 2.6, 0.016, 4.0), Vector3(0.11, 0.025, 8.0), Emergency.CREAM)
-		for z: float in [-1.4, 0, 1.4]:
-			Parts.cylinder(_station, Vector3(side * 4.2, 0.52, z), 0.17, 1.04, Emergency.NAVY, 12)
-			Parts.cylinder(_station, Vector3(side * 4.2, 0.88, z), 0.18, 0.16, GOLD, 12)
-	_station.add_child(_sign)
-	_sign.name = "StationSign"
-	_sign.position = Vector3(0, 4.02, -3.08)
-	_sign.font = AppLocale.title_font()
-	_sign.font_size = 68
-	_sign.modulate = GOLD
-	_sign.outline_size = 0
-	_localize_station()
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(_sign) and _sign.is_inside_tree():
-		_localize_station()
-
-
-func _localize_station() -> void:
-	_sign.text = AppLocale.t(Patrol.STATION_NAME)
-	var size := _sign.font.get_string_size(_sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _sign.font_size)
-	_sign.pixel_size = minf(6.9 / size.x, 1.43 / size.y)
-
-
 func advance(delta: float) -> bool:
 	_elapsed = minf(FINISH, _elapsed + delta)
 	_patrol.set_beacons(_elapsed < PARKED and _city.crash_effect_intensity > 0.0)
@@ -138,15 +93,14 @@ func _arrive() -> void:
 	_car.hide()
 	_car.global_transform = _origin
 	_crane.model.hide()
-	_station.show()
 	var pull_in := smoothstep(STATION_CUT, PARKED, _elapsed)
-	var spot := _station.global_transform.translated_local(Vector3(-1.05, 0, 1.2 + (1.0 - pull_in) * 7.0))
+	var spot := _city.police_station.global_transform.translated_local(Vector3(-1.05, 0, -0.8 - pull_in * 7.0))
 	_set_patrol_pose(spot, _drive_distance + pull_in * 7.0)
 	_patrol.model.global_position.y = Patrol.BAY_HEIGHT
 	_driver.node.visible = _elapsed >= PARKED
 	_officer.node.visible = _elapsed >= PARKED
 	var out := smoothstep(PARKED, FINISH, _elapsed)
-	var entry := _station.to_global(Vector3(0.4, 0, -2.25))
+	var entry := _city.police_station.to_global(City.PoliceStation.ENTRY)
 	var door := spot * Vector3(1.35, 0, 0.56)
 	_city.guidance._pose_transfer_walker(_driver, door, entry, out)
 	_city.guidance._pose_transfer_walker(_officer, door + spot.basis.x, entry + spot.basis.x, out)
@@ -159,9 +113,9 @@ func skip() -> void:
 
 
 func frame_camera(camera: Camera3D, reduced_motion: bool) -> void:
-	if _station.visible:
-		var center := _station.to_global(Vector3(0, 2.15, -0.6))
-		var eye := _station.to_global(Vector3(3.8, 4.1, 10.3))
+	if _elapsed >= STATION_CUT:
+		var center := _city.police_station.to_global(Vector3(0, 3.3, -9.8))
+		var eye := _city.police_station.to_global(Vector3(4.0, 4.1, 4.8))
 		var viewport := get_viewport().get_visible_rect().size
 		var right := eye.direction_to(center).cross(Vector3.UP).normalized()
 		camera.fov = 49.0

@@ -3,6 +3,7 @@ extends Node3D
 const Bodywork = preload("res://assets/cars/vehicle_bodywork.gd")
 const Parts = preload("res://assets/cars/rally_bodywork.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
+const Roads = preload("res://scripts/metro_city_roads.gd")
 const CRANE_RADIUS := 0.52
 const CARRY_HEIGHT := 1.55
 const ROAD_SPEED := 19.0
@@ -123,7 +124,7 @@ func advance(delta: float) -> bool:
 			var to_road := smoothstep(1.75, 3.25, _stage_time)
 			var carried := _road_pose(_offset - _span, CARRY_HEIGHT)
 			var lifted := _wreck_pose
-			lifted.origin.y += maxf(CARRY_HEIGHT - _wreck_pose.origin.y, 1.05) * gain
+			lifted.origin.y += maxf(carried.origin.y - _wreck_pose.origin.y, 1.05) * gain
 			car.global_transform = lifted.interpolate_with(carried, to_road)
 			var stowed := global_transform * _stowed_hook
 			var hook := stowed.lerp(_car_hook(), smoothstep(0.0, 0.68, _stage_time))
@@ -182,7 +183,10 @@ func _road_pose(offset: float, height: float, crane := false) -> Transform3D:
 	var sample := _sample_road(offset)
 	var ahead := _sample_road(offset + 0.7)
 	var behind := _sample_road(offset - 0.7)
-	return _pose(sample, behind.direction_to(ahead), height, crane)
+	var rise := Roads.ground_height(ahead) - Roads.ground_height(behind)
+	var direction := Vector3(ahead.x - behind.x, rise, ahead.y - behind.y)
+	var origin := Vector3(sample.x, Roads.ground_height(sample) + height, sample.y)
+	return Transform3D(Basis.looking_at(direction, Vector3.UP, crane), origin)
 
 
 func _sample_road(offset: float) -> Vector2:

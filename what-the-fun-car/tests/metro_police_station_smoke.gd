@@ -131,7 +131,7 @@ func _show_result(skip: bool) -> void:
 		while Engine.get_physics_frames() - resumed < 360:
 			await process_frame
 	var hud := game.hud
-	_check(hud._overlay_kind == "metro_station" and not game.running and scene.get_node("MetroPoliceStation").visible
+	_check(hud._overlay_kind == "metro_station" and not game.running and (game.track as City).police_station.is_visible_in_tree()
 		and not game.car.visible and not game.audio._siren.playing, "The station is visible behind the final bill with no player or siren")
 	_check(hud._station_summary.text.contains("Crash $3") and hud._station_summary.text.contains("Station $3") and hud._station_restart.is_visible_in_tree(), "The bill splits collision and station fees")
 	_tap(hud._station_statement)
@@ -161,7 +161,7 @@ func _gallery() -> void:
 	if not await _escort(2, 1):
 		return
 	var scene := game._road_response
-	_check(not is_instance_valid(dock) and scene.get_node("MetroPoliceStation").global_position.distance_to(old) < 0.1, "The gallery dock is removed before the station uses its location")
+	_check(not is_instance_valid(dock) and (game.track as City).police_station.global_position.distance_to(old) < 0.1, "The gallery dock is removed before the station uses its location")
 	await _show_result(false)
 	_check(game.hud._station_interrupted.text.contains("Exhibition Deliveries") and game.hud._station_summary.text.contains("Total $6"), "The bill identifies abandoned freight without paying it")
 	_tap(game.hud._station_restart)
