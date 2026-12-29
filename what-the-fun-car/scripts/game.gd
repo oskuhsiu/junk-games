@@ -51,6 +51,8 @@ const Formula = preload("res://f1/session.gd")
 const Railway = preload("res://scripts/alder_railway.gd")
 const AlderRailDrive = preload("res://scripts/alder_rail_drive.gd")
 const Flight = preload("res://scripts/airplane_flight.gd")
+const VrOverlay = preload("res://scripts/vr_overlay.gd")
+const VrDrive = preload("res://scripts/vr_drive.gd")
 const VrFlight = preload("res://scripts/vr_flight.gd")
 const VrStereo = preload("res://scripts/vr_stereo.gd")
 const VrHeadTracking = preload("res://scripts/vr_head_tracking.gd")
@@ -112,6 +114,11 @@ var railway: Railway
 var city_rail: MetroCityRail
 var flight: Flight
 var vr_flight: VrFlight
+var vr_drive: VrDrive
+var _vr_overlay: VrOverlay
+var _vr_vehicle := VEHICLE_IDS.find("baggage_tug")
+var _garage_vehicle: int
+var _garage_map: DrivingHud.Destination
 var vr_ble_host := VrBleHost.new()
 var _vr_state := VrBleProtocol.HostState.new()
 var _vr_stereo: VrStereo
@@ -212,6 +219,10 @@ func _ready() -> void:
 	add_child(layer)
 	hud = DrivingHud.new()
 	layer.add_child(hud)
+	_vr_overlay = VrOverlay.new()
+	_vr_overlay.name = "VRGuide"
+	layer.add_child(_vr_overlay)
+	hud.set_vr_vehicle(VEHICLE_NAMES[_vr_vehicle])
 	hud.start_requested.connect(start_run)
 	hud.pause_requested.connect(toggle_pause)
 	hud.restart_requested.connect(restart_run)
@@ -255,15 +266,15 @@ func _ready() -> void:
 	hud.flight_requested.connect(enter_flight.bind(-1))
 	hud.bird_flight_requested.connect(enter_flight)
 	hud.flight_garage_requested.connect(_leave_flight)
-	hud.vr_flight_requested.connect(enter_vr_flight)
-	hud.vr_garage_requested.connect(_leave_vr_flight)
+	hud.vr_start_requested.connect(_start_vr)
+	hud.vr_garage_requested.connect(_leave_vr)
 	hud.vr_optics_changed.connect(_apply_vr_optics)
 	hud.vr_scope_changed.connect(_set_vr_ble_active)
 	vr_ble_host.state_changed.connect(_show_vr_ble_status)
 	vr_ble_host.command_received.connect(_apply_vr_command)
 	vr_ble_host.center_requested.connect(_center_vr_view)
 	vr_ble_host.pause_requested.connect(func() -> void:
-		if vr_flight != null:
+		if _vr_stereo != null:
 			_toggle_vr_pause())
 	audio = RaceAudio.new()
 	add_child(audio)
@@ -609,7 +620,8 @@ func _next_shift_seed(job: GDScript) -> int:
 	else:
 		for variant: int in history:
 			choices.erase(variant)
-	var next: int = choices[_shift_random.randi_range(0, choices.size() - 1)]
+	var first_vr_pickup := vr_drive != null and job == MetroBaggageDuty and _shift_jobs_completed == 0
+	var next: int = 0 if first_vr_pickup else choices[_shift_random.randi_range(0, choices.size() - 1)]
 	history.append(next)
 	var order_seed := _shift_random.randi()
 	return order_seed - order_seed % count + next
@@ -637,7 +649,7 @@ func _build_duty() -> void:
 		car.free_drive_impacts = false
 
 
-func _enter_grid() -> void:
+func _enter_grid(overlay := "start") -> void:
 	_prepare_attempt()
 	var taxi_style := ""
 	if VEHICLE_IDS[vehicle_index] == "metro_taxi":
@@ -651,7 +663,7 @@ func _enter_grid() -> void:
 		_update_free_drive_hud()
 	_sync_responder()
 	hud.set_driving_enabled(false)
-	hud.show_overlay("start")
+	hud.show_overlay(overlay)
 	hud.set_view_label("FIRST PERSON" if camera_mode == 0 else "CHASE CAM")
 
 
@@ -809,7 +821,7 @@ func _leave_city_rail() -> void:
 
 
 func enter_flight(bird_species: int) -> void:
-	if _started or railway != null or flight != null or vr_flight != null:
+	if _started or railway != null or flight != null or _vr_stereo != null:
 		return
 	flight = Flight.new()
 	flight.name = "AirplaneFlight"
@@ -854,29 +866,79 @@ func _leave_flight() -> void:
 	_return_to_garage()
 
 
-func enter_vr_flight(bird_species: int, mode: VrBleProtocol.FlightMode) -> void:
-	if _started or railway != null or city_rail != null or flight != null or vr_flight != null:
+func _vr_job() -> GDScript:
+	var id: String = VEHICLE_IDS[_vr_vehicle]
+	if ArcadeCar.AIRCRAFT_KINDS.has(_vr_vehicle):
+		return null
+	return METRO_JOBS.get(id, METRO_CHALLENGES.get(id))
+
+
+func _vr_assignment() -> String:
+	var job := _vr_job()
+	if job != null:
+		return AppLocale.t(job.TITLE)
+	match VEHICLE_IDS[_vr_vehicle]:
+		"metro_bus", "city_bus": return AppLocale.t("BUS ROUTE")
+		"metro_taxi": return AppLocale.t("TAXI")
+	return AppLocale.t("FREE DRIVE") + " · " + AppLocale.t("TAKE OFF")
+
+
+func _set_road_selection(index: int, map: DrivingHud.Destination) -> void:
+	var map_changed := hud.selected_free_drive_map != map
+	vehicle_index = index
+	hud.selected_free_drive_map = map
+	if map_changed or (track is MetroCity and track.bucket_lamp_work != (VEHICLE_IDS[index] == "bucket_truck")):
+		_build_course()
+	if car.vehicle_index != index:
+		_build_car()
+
+
+func _start_vr() -> void:
+	if _started or railway != null or city_rail != null or flight != null or _vr_stereo != null:
 		return
-	_set_road_active(false)
+	var driving := hud.vr_subject() == VrBleProtocol.CAR_SUBJECT
+	if driving:
+		_garage_vehicle = vehicle_index
+		_garage_map = hud.selected_free_drive_map
+		_metro_order = MetroOrder.PRIMARY if _vr_job() != null else MetroOrder.AUTOMATIC
+		_set_road_selection(_vr_vehicle, DrivingHud.Destination.METRO_CITY)
+		_prepare_attempt()
+		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index])
+	else:
+		_set_road_active(false)
+	_vr_overlay.hide()
+	hud.show()
 	hud.set_driving_enabled(false)
 	hud.set_opposite_bottom(false)
 	get_viewport().disable_3d = true
 	_vr_tracking = VrHeadTracking.new()
 	_vr_stereo = VrStereo.new()
+	if driving:
+		_vr_stereo.road_world = get_world_3d()
 	_vr_stereo.graphics_quality = _driving_preferences.values[&"graphics_quality"]
 	_vr_stereo.name = "VRStereo"
 	_vr_stereo.add_to_group(&"stereo_view")
 	add_child(_vr_stereo)
 	_apply_vr_optics()
-	_add_vr_lighting()
-	vr_flight = VrFlight.new()
-	vr_flight.name = "VRFlight"
-	vr_flight.bird_species = bird_species
-	vr_flight.mode = mode
-	vr_flight.ble_host = vr_ble_host
-	vr_flight.paused = true
-	_vr_stereo.flight_viewport.add_child(vr_flight)
-	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+	if driving:
+		var city := track as MetroCity
+		vr_drive = VrDrive.new(car, city, vr_ble_host, free_drive and city.active_service_mode == "free")
+		if not free_drive:
+			_build_duty()
+			siren_on = duty.wants_siren
+			_sync_responder()
+		vr_drive.name = "VRDrive"
+		_vr_stereo.flight_viewport.add_child(vr_drive)
+	else:
+		_add_vr_lighting()
+		vr_flight = VrFlight.new()
+		vr_flight.name = "VRFlight"
+		vr_flight.bird_species = hud.vr_subject() - 1
+		vr_flight.mode = hud.vr_mode()
+		vr_flight.ble_host = vr_ble_host
+		vr_flight.paused = true
+		_vr_stereo.flight_viewport.add_child(vr_flight)
+	_update_vr_pose()
 	_begin_vr_countdown()
 
 
@@ -884,6 +946,9 @@ func _set_vr_ble_active(active: bool) -> void:
 	_publish_vr_state()
 	if not active:
 		vr_ble_host.stop()
+		hud.set_vr_remote_default(false)
+		_vr_overlay.hide()
+		hud.show()
 		return
 	var stored: Variant = _record.get_value("vr_ble", "pairing_code", -1)
 	if not (stored is int) or stored < 0 or stored > 0xffff:
@@ -896,6 +961,23 @@ func _set_vr_ble_active(active: bool) -> void:
 
 func _show_vr_ble_status() -> void:
 	hud.set_vr_ble_status(vr_ble_host.pairing_code, vr_ble_host.status_text())
+	if hud.is_vr_overlay() and _vr_stereo == null:
+		hud.set_vr_remote_default(vr_ble_host.connected)
+		_show_vr_selection()
+		_publish_vr_state()
+
+
+func _show_vr_selection() -> void:
+	if not vr_ble_host.connected:
+		_vr_overlay.hide()
+		hud.show()
+		return
+	hud.hide()
+	var slot := hud.vr_subject()
+	var driving := slot == VrBleProtocol.CAR_SUBJECT
+	var title: String = VEHICLE_NAMES[_vr_vehicle] if driving else ("BIPLANE" if slot == 0 else BirdVisual.NAMES[slot - 1].to_upper())
+	var assignment := _vr_assignment() if driving else AppLocale.t(DrivingHud.VR_MODE_CAPTIONS[hud.vr_mode()])
+	_vr_overlay.show_selection(driving, AppLocale.t(title), assignment, vr_ble_host.pairing_code)
 
 
 func _apply_vr_optics() -> void:
@@ -906,11 +988,17 @@ func _apply_vr_optics() -> void:
 
 
 func _center_vr_view() -> void:
-	if vr_flight == null:
-		return
-	_vr_tracking.recenter()
-	vr_flight.head_angles = _vr_tracking.angles
-	_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+	if _vr_stereo != null:
+		_vr_tracking.recenter()
+		_update_vr_pose()
+
+
+func _update_vr_pose() -> void:
+	if vr_drive != null:
+		_vr_stereo.set_eye_pose(vr_drive.eye_pose(_vr_tracking.angles))
+	else:
+		vr_flight.head_angles = _vr_tracking.angles
+		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
 
 
 func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
@@ -918,7 +1006,7 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 		VrBleProtocol.CommandCode.CENTER:
 			_center_vr_view()
 		VrBleProtocol.CommandCode.SET_PAUSE:
-			if vr_flight != null and command.parameter <= 1 and (command.parameter == 1) != _vr_menu_open():
+			if _vr_stereo != null and command.parameter <= 1 and (command.parameter == 1) != _vr_menu_open():
 				_toggle_vr_pause()
 		VrBleProtocol.CommandCode.SET_IPD:
 			hud.set_vr_ipd_mm(command.parameter)
@@ -926,47 +1014,123 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 			if command.parameter <= VrStereo.LensDistortion.STANDARD:
 				hud.set_vr_distortion(command.parameter as VrStereo.LensDistortion)
 		VrBleProtocol.CommandCode.SET_SUBJECT:
-			if command.parameter <= BirdVisual.NAMES.size():
-				var species := command.parameter - 1
-				hud.set_vr_bird_species(species)
-				if vr_flight != null:
-					vr_flight.change_subject(species)
-					_vr_stereo.set_eye_pose(vr_flight.eye_pose())
+			if _vr_stereo == null and command.parameter <= VrBleProtocol.CAR_SUBJECT:
+				hud.set_vr_subject(command.parameter)
+			elif vr_flight != null and command.parameter <= BirdVisual.NAMES.size():
+				hud.set_vr_subject(command.parameter)
+				vr_flight.change_subject(command.parameter - 1)
+				_update_vr_pose()
 		VrBleProtocol.CommandCode.SET_MODE:
-			if command.parameter <= VrBleProtocol.FlightMode.REMOTE:
+			if hud.vr_subject() != VrBleProtocol.CAR_SUBJECT and command.parameter <= VrBleProtocol.FlightMode.REMOTE:
 				var mode := command.parameter as VrBleProtocol.FlightMode
 				hud.set_vr_mode(mode)
 				if vr_flight != null:
 					vr_flight.mode = mode
+		VrBleProtocol.CommandCode.CYCLE_CHOICE:
+			if _vr_stereo == null and command.parameter <= 1:
+				var step := 1 if command.parameter == 1 else -1
+				if hud.vr_subject() == VrBleProtocol.CAR_SUBJECT:
+					_vr_vehicle = posmod(_vr_vehicle + step, VEHICLE_IDS.size())
+					hud.set_vr_vehicle(VEHICLE_NAMES[_vr_vehicle])
+				else:
+					hud.set_vr_subject(posmod(hud.vr_subject() + step, BirdVisual.NAMES.size() + 1))
+		VrBleProtocol.CommandCode.OPERATE, VrBleProtocol.CommandCode.CANCEL_WORK:
+			if vr_drive != null and not vr_drive.paused and duty != null:
+				_vr_work(command.opcode == VrBleProtocol.CommandCode.CANCEL_WORK)
 		VrBleProtocol.CommandCode.START:
-			if hud.is_vr_overlay() and vr_flight == null:
-				enter_vr_flight(hud.vr_bird_species(), hud.vr_mode())
+			if hud.is_vr_overlay() and _vr_stereo == null:
+				_start_vr()
 		VrBleProtocol.CommandCode.RETURN_TO_SELECTION:
-			if vr_flight != null:
-				_leave_vr_flight("vr_select")
+			if _vr_stereo != null:
+				_leave_vr("vr_select")
+	if _vr_stereo == null and hud.is_vr_overlay():
+		_show_vr_selection()
 	_publish_vr_state(command.opcode == VrBleProtocol.CommandCode.REQUEST_STATE)
+
+
+func _vr_interaction() -> VrBleProtocol.Interaction:
+	if vr_drive == null:
+		return VrBleProtocol.Interaction.NORMAL
+	if vr_drive.flyable:
+		return VrBleProtocol.Interaction.FLYABLE
+	if duty != null and duty.locked:
+		return VrBleProtocol.Interaction.TOOL if duty.vr_tool_active() else VrBleProtocol.Interaction.BUSY
+	return VrBleProtocol.Interaction.READY if vr_drive.work_ready else VrBleProtocol.Interaction.NORMAL
+
+
+func _vr_work(cancel: bool) -> void:
+	var action := _vr_interaction()
+	if action == VrBleProtocol.Interaction.READY:
+		vr_drive.work_ready = false
+		vr_drive.release_controls()
+		if cancel or not duty.vr_ready(car):
+			return
+	elif action != VrBleProtocol.Interaction.TOOL or cancel:
+		return
+	var previous_siren := duty.wants_siren
+	var previous_stage := duty.stage
+	var was_locked := duty.locked
+	var was_pumping := duty.pump_on
+	duty.operate(car)
+	_after_duty_action(previous_siren, previous_stage, was_locked, was_pumping)
+
+
+func _advance_vr_shift(delta: float) -> void:
+	vr_drive.sample_controls()
+	var input := vr_drive.controls
+	if _shift_wait > 0.0:
+		_shift_wait = maxf(0.0, _shift_wait - delta)
+		if _shift_wait == 0.0:
+			_assign_next_shift_order()
+	var working := duty != null and not duty.completed
+	if working and not duty.locked:
+		var stopped := car.speed_kph < 1.0 and duty.vr_ready(car)
+		if not stopped:
+			vr_drive.work_ready = false
+		elif vr_drive.brake_held() and not vr_drive.work_ready:
+			vr_drive.work_ready = true
+			audio.play_cue("stamp")
+	if working and (duty.locked or vr_drive.work_ready):
+		car.set_controls(0.0, 0.0, 1.0)
+	else:
+		var drive_factor := duty.drive_factor if working else 1.0
+		car.set_controls(input.steering, input.throttle * drive_factor, input.brake, input.drive_tier, true)
+	if not working:
+		return
+	lap_time += delta
+	var previous_siren := duty.wants_siren
+	var previous_stage := duty.stage
+	var was_locked := duty.locked
+	var was_pumping := duty.pump_on
+	var pedals := vr_ble_host.pedals()
+	if vr_drive.work_ready or _vr_interaction() == VrBleProtocol.Interaction.BUSY:
+		pedals = Vector2.ZERO
+	duty.throttle_input = maxf(0.0, pedals.x)
+	duty.vr_auto_work(car)
+	duty.advance(delta, car, pedals.y)
+	_after_duty_action(previous_siren, previous_stage, was_locked, was_pumping)
 
 
 func _publish_vr_state(force := false) -> void:
 	_vr_state.phase = VrBleProtocol.Phase.SELECTION if hud.is_vr_overlay() else VrBleProtocol.Phase.GARAGE
-	_vr_state.subject = hud.vr_bird_species() + 1
+	_vr_state.subject = hud.vr_subject()
 	_vr_state.mode = hud.vr_mode()
 	_vr_state.ipd_mm = roundi(hud.vr_ipd_mm())
 	_vr_state.distortion = hud.vr_distortion
 	_vr_state.countdown = ceili(_vr_center_remaining)
 	_vr_state.flags = 0
-	if vr_flight != null:
-		_vr_state.subject = vr_flight.bird_species + 1
-		_vr_state.mode = vr_flight.mode
+	_vr_state.vehicle = _vr_vehicle if _vr_state.subject == VrBleProtocol.CAR_SUBJECT else 0
+	_vr_state.interaction = _vr_interaction()
+	if _vr_stereo != null:
 		if _vr_center_remaining > 0.0:
 			_vr_state.phase = VrBleProtocol.Phase.COUNTDOWN
-		elif vr_flight.paused:
+		elif _vr_menu_open():
 			_vr_state.phase = VrBleProtocol.Phase.PAUSE
 		else:
 			_vr_state.phase = VrBleProtocol.Phase.FLIGHT
-			if vr_flight.mode == VrBleProtocol.FlightMode.REMOTE and vr_ble_host.remote_input_active():
+			if _vr_state.mode == VrBleProtocol.FlightMode.REMOTE and vr_ble_host.remote_input_active():
 				_vr_state.flags |= VrBleProtocol.STATE_REMOTE_INPUT
-			if vr_flight.airspace_protection_active:
+			if vr_flight != null and vr_flight.airspace_protection_active:
 				_vr_state.flags |= VrBleProtocol.STATE_AIRSPACE_PROTECTION
 		if _vr_tracking.has_motion:
 			_vr_state.flags |= VrBleProtocol.STATE_HEAD_MOTION
@@ -990,26 +1154,100 @@ func _add_vr_lighting() -> void:
 	_vr_stereo.flight_viewport.add_child(sun)
 
 
-func _update_vr_flight(delta: float) -> void:
+func _update_vr(delta: float) -> void:
 	if not _vr_menu_open():
 		_vr_tracking.update(delta)
 		if _vr_center_remaining > 0.0:
 			_vr_center_remaining = maxf(0.0, _vr_center_remaining - delta)
 			if _vr_center_remaining == 0.0:
 				_vr_tracking.recenter()
-				vr_flight.paused = false
+				_set_vr_paused(false)
 			_vr_stereo.set_countdown(ceili(_vr_center_remaining))
-		vr_flight.head_angles = _vr_tracking.angles
-		_vr_stereo.set_eye_pose(vr_flight.eye_pose())
-	audio.update_vr_flight(vr_flight.bird_species == -1, vr_flight.paused, delta)
-	audio.score.update_score(&"paused" if vr_flight.paused else &"drive", 0.16, delta)
+		_update_vr_pose()
+		if _vr_center_remaining == 0.0:
+			_update_vr_guide(delta)
+	if vr_drive != null:
+		if vr_drive.uses_road_controls():
+			audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, not vr_drive.paused, delta, true)
+		else:
+			audio.update_vr_flight(car.is_aircraft, vr_drive.paused, delta)
+	else:
+		audio.update_vr_flight(vr_flight.bird_species == -1, vr_flight.paused, delta)
+	audio.score.update_score(&"paused" if _vr_paused() else &"drive", 0.16, delta)
+
+
+func _update_vr_guide(delta: float) -> void:
+	var calibration := vr_ble_host.calibration()
+	if vr_drive == null:
+		if calibration > 0:
+			_vr_overlay.show_drive("", "", "", "", "", calibration)
+		else:
+			_vr_overlay.hide()
+		return
+	var city := track as MetroCity
+	var objective := ""
+	var detail := ""
+	var action := ""
+	var route := ""
+	if duty != null:
+		objective = AppLocale.t(duty.objective)
+		detail = AppLocale.t(duty.describe_detail())
+		var progress := AppLocale.t(duty.work_label)
+		if duty.completed:
+			objective = AppLocale.t("Job complete")
+			detail = "%s  ·  %d" % [AppLocale.t("Completed jobs"), _shift_jobs_completed]
+		elif not progress.is_empty():
+			objective += "  ·  " + progress
+		if vr_drive.work_ready:
+			action = AppLocale.t("RELEASE THEN TAP RIGHT") + "  ·  " + AppLocale.t(duty.action_label)
+			detail = AppLocale.t("TAP LEFT TO REPOSITION")
+		elif duty.vr_tool_active() and not duty.action_label.is_empty():
+			action = AppLocale.t("TAP RIGHT") + "  ·  " + AppLocale.t(duty.action_label)
+		elif not duty.completed and not duty.locked and duty.vr_ready(car):
+			action = AppLocale.t("BRAKE TO WORK")
+			detail = ""
+		elif not duty.completed and not duty.locked and duty is MetroBaggageDuty:
+			detail = AppLocale.t("BRAKE IN THE BAY")
+	elif city.active_service_mode != "free":
+		var service := city.step_service(car, delta)
+		var status: Dictionary = service.hud_status
+		objective = "%s  ·  %s  ·  $%d" % [AppLocale.t(status.badge), AppLocale.t(status.occupancy), status.fare_total]
+		detail = AppLocale.t(status.detail, status.stop_names)
+		if service.get("earned_delta", 0) > 0 or service.has("picked_up") or service.get("just_completed_stop", false):
+			audio.play_cue("stamp")
+	if duty != null or city.active_service_mode != "free":
+		var navigation := city.step_navigation(car.global_position, -car.global_basis.z, delta)
+		if navigation.has_target:
+			var turn := AppLocale.t(DrivingHud.METRO_TURNS[navigation.next_turn][0])
+			route = "%s  %d m" % [turn, roundi(navigation.turn_dist_m)]
+			if navigation.next_turn == "arrive" and navigation.turn_dist_m < 0.5:
+				route = AppLocale.t("ARRIVED")
+			var destination := AppLocale.t(navigation.target_name, navigation.stop_names)
+			if not objective.begins_with(destination):
+				route += "  ·  " + destination
+	_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration)
+
+
+func _vr_paused() -> bool:
+	return vr_drive.paused if vr_drive != null else vr_flight.paused
+
+
+func _set_vr_paused(paused: bool) -> void:
+	if vr_drive != null:
+		vr_drive.set_paused(paused)
+		if duty != null:
+			duty.pause_tool(paused)
+			car.freeze = paused or duty.locked
+	else:
+		vr_flight.paused = paused
 
 
 func _toggle_vr_pause() -> void:
 	if _vr_menu_open():
 		_begin_vr_countdown()
 		return
-	vr_flight.paused = true
+	_set_vr_paused(true)
+	_vr_overlay.hide()
 	_vr_center_remaining = 0.0
 	_vr_stereo.set_countdown(0)
 	hud.show_overlay("vr_pause")
@@ -1022,18 +1260,28 @@ func _begin_vr_countdown() -> void:
 
 
 func _vr_menu_open() -> bool:
-	return vr_flight.paused and _vr_center_remaining == 0.0
+	return _vr_paused() and _vr_center_remaining == 0.0
 
 
-func _leave_vr_flight(overlay := "start") -> void:
+func _leave_vr(overlay := "start") -> void:
+	if vr_drive != null:
+		vr_drive.release_vehicle()
 	remove_child(_vr_stereo)
 	_vr_stereo.queue_free()
 	_vr_stereo = null
+	_vr_overlay.hide()
+	if vr_drive != null:
+		vr_drive = null
+		_metro_order = MetroOrder.AUTOMATIC
+		_set_road_selection(_garage_vehicle, _garage_map)
+		_enter_grid(overlay)
 	vr_flight = null
 	_vr_tracking = null
 	_vr_center_remaining = 0.0
 	get_viewport().disable_3d = false
 	_return_to_garage(overlay)
+	if overlay == "vr_select":
+		_show_vr_selection()
 
 
 func _set_road_active(active: bool) -> void:
@@ -1057,6 +1305,10 @@ func _return_to_garage(overlay := "start") -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if vr_drive != null and not vr_drive.flyable:
+		if not vr_drive.paused:
+			_advance_vr_shift(delta)
+		return
 	if not running:
 		return
 	if _road_response != null:
@@ -1668,6 +1920,8 @@ func _operate() -> void:
 
 
 func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: bool, was_pumping: bool) -> void:
+	if vr_drive != null and was_locked and (not duty.locked or duty.completed):
+		vr_drive.release_controls()
 	if duty.completed:
 		_complete_duty()
 		return
@@ -1763,8 +2017,8 @@ func _sample_road_controls(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	vr_ble_host.poll()
-	if vr_flight != null:
-		_update_vr_flight(delta)
+	if _vr_stereo != null:
+		_update_vr(delta)
 		_publish_vr_state()
 		return
 	if hud.is_vr_overlay():
@@ -2065,7 +2319,7 @@ func start_run() -> void:
 
 
 func toggle_pause() -> void:
-	if vr_flight != null:
+	if _vr_stereo != null:
 		_toggle_vr_pause()
 		return
 	if city_rail != null:
@@ -2421,7 +2675,7 @@ func _uses_road_gamepad() -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if vr_flight != null and not _vr_menu_open() and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+	if _vr_stereo != null and not _vr_menu_open() and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		_vr_tracking.look_delta(event.relative)
 		get_viewport().set_input_as_handled()
 		return
@@ -2446,7 +2700,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED:
 		vr_ble_host.suspend()
 	controls.clear_gamepad()
-	if vr_flight != null:
+	if _vr_stereo != null:
 		if not _vr_menu_open():
 			_toggle_vr_pause()
 		return
@@ -2460,7 +2714,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if running and (_road_response != null or _road_crash.active) and event.physical_keycode not in [KEY_ESCAPE, KEY_P, KEY_F, KEY_R, KEY_K]:
 		get_viewport().set_input_as_handled()
 		return
-	if vr_flight != null:
+	if _vr_stereo != null:
 		match event.physical_keycode:
 			KEY_ESCAPE, KEY_P: _toggle_vr_pause()
 			KEY_T: _center_vr_view()

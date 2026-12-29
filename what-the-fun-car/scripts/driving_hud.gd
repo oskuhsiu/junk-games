@@ -26,7 +26,7 @@ signal railway_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
 signal flight_garage_requested
-signal vr_flight_requested(bird_species: int, mode: VrBleProtocol.FlightMode)
+signal vr_start_requested
 signal vr_garage_requested
 signal vr_optics_changed
 signal vr_scope_changed(active: bool)
@@ -397,8 +397,13 @@ var _vr_button: Button
 var _vr_launch: Button
 var _vr_resume: Button
 var _vr_pause_button: Button
-var _vr_bird_species := -1
+var _vr_flyer := 0
+var _vr_drive_tab: Button
+var _vr_flight_tab: Button
+var _vr_destination: Label
+var _vr_vehicle: Label
 var _vr_mode := VrBleProtocol.FlightMode.SIGHTSEEING
+var _vr_mode_chosen := false
 var _vr_pause_mode: Label
 var _vr_subject_buttons: Array[Button] = []
 var _vr_mode_buttons: Array[Button] = []
@@ -1155,7 +1160,7 @@ func _build_overlay() -> void:
 	_railway_button.name = "Railway"
 	_fly_button = _button(start, "FLY  ›", Rect2(153, 692, 76, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
 	_fly_button.name = "Fly"
-	_vr_button = _button(start, "VR FLIGHT", Rect2(237, 692, 124, 44), TEAL, INK, 23, show_overlay.bind("vr_select"))
+	_vr_button = _button(start, "VR", Rect2(237, 692, 124, 44), TEAL, INK, 27, show_overlay.bind("vr_select"))
 	_vr_button.name = "VRFlight"
 	_button(start, "F1", Rect2(369, 692, 68, 44), CORAL, CREAM, 27, f1_requested.emit).name = "F1"
 
@@ -1677,15 +1682,25 @@ func _page(key: String) -> Control:
 func _build_vr_menu() -> void:
 	var selection := _page("vr_select")
 	selection.name = "VRSelection"
-	_label(selection, "PORT ALDER", Rect2(36, 154, 400, 35), 28, INK, true)
-	_label(selection, "VR FLIGHT", Rect2(32, 188, 406, 94), 75, INK, true)
+	_vr_destination = _label(selection, "PORT ALDER", Rect2(36, 143, 400, 51), 36, INK, true)
+	_vr_flight_tab = _choice_button(selection, "VR FLIGHT", Rect2(35, 208, 196, 60), 30, func() -> void: set_vr_subject(_vr_flyer))
+	_vr_flight_tab.name = "VRFlightTab"
+	_vr_drive_tab = _choice_button(selection, "VR DRIVE", Rect2(241, 208, 196, 60), 30, set_vr_subject.bind(VrBleProtocol.CAR_SUBJECT))
+	_vr_drive_tab.name = "VRDrive"
+	_vr_drive_tab.button_group = ButtonGroup.new()
+	_vr_flight_tab.button_group = _vr_drive_tab.button_group
+	_vr_flight_tab.set_pressed_no_signal(true)
 	_rule(selection, 292, INK)
+	_vr_vehicle = _label(selection, "", Rect2(35, 312, 402, 176), 43, INK, true)
+	_vr_vehicle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_vr_vehicle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_vr_vehicle.hide()
 	var subjects := ButtonGroup.new()
 	var names := ["Biplane"] + BirdVisual.NAMES
 	for index in names.size():
 		var subject: String = names[index]
 		var rect := Rect2(35 + (index % 2) * 206, 315 + floori(index * 0.5) * 58, 196, 50)
-		var choice := _choice_button(selection, subject.to_upper(), rect, 28, set_vr_bird_species.bind(index - 1))
+		var choice := _choice_button(selection, subject.to_upper(), rect, 28, set_vr_subject.bind(index))
 		choice.name = subject
 		choice.button_group = subjects
 		choice.set_pressed_no_signal(index == 0)
@@ -1698,7 +1713,7 @@ func _build_vr_menu() -> void:
 		choice.set_pressed_no_signal(index == 0)
 		_vr_mode_buttons.append(choice)
 	_add_vr_ble_labels(selection, Rect2(35, 501, 402, 34))
-	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 544, 402, 64), CORAL, CREAM, 35, func() -> void: vr_flight_requested.emit(_vr_bird_species, _vr_mode))
+	_vr_launch = _button(selection, "START FLIGHT", Rect2(35, 544, 402, 64), CORAL, CREAM, 35, vr_start_requested.emit)
 	_vr_launch.name = "StartFlight"
 	_button(selection, "GARAGE", Rect2(35, 632, 402, 52), INK, CREAM, 27, show_overlay.bind("start")).name = "Garage"
 
@@ -1770,17 +1785,37 @@ func set_vr_ble_status(code: String, status: String) -> void:
 func is_vr_overlay() -> bool:
 	return _overlay_kind in VR_OVERLAYS
 
-func vr_bird_species() -> int:
-	return _vr_bird_species
+func vr_subject() -> int:
+	return VrBleProtocol.CAR_SUBJECT if _vr_drive_tab.button_pressed else _vr_flyer
 
-func set_vr_bird_species(species: int) -> void:
-	_vr_bird_species = species
-	_select_vr_choice(_vr_subject_buttons, species + 1)
+func set_vr_subject(slot: int) -> void:
+	var driving := slot == VrBleProtocol.CAR_SUBJECT
+	if not driving:
+		_vr_flyer = slot
+		_select_vr_choice(_vr_subject_buttons, slot)
+	_vr_drive_tab.set_pressed_no_signal(driving)
+	_vr_flight_tab.set_pressed_no_signal(not driving)
+	for button in _vr_subject_buttons + _vr_mode_buttons:
+		button.visible = not driving
+	_vr_vehicle.visible = driving
+	_set_text(_vr_destination, "Metro City" if driving else "PORT ALDER")
+	_set_text(_vr_launch, "START DRIVE" if driving else "START FLIGHT")
+
+func set_vr_vehicle(vehicle: String) -> void:
+	_set_text(_vr_vehicle, vehicle)
 
 func vr_mode() -> VrBleProtocol.FlightMode:
-	return _vr_mode
+	return VrBleProtocol.FlightMode.REMOTE if _vr_drive_tab.button_pressed else _vr_mode
 
 func set_vr_mode(mode: VrBleProtocol.FlightMode) -> void:
+	_vr_mode_chosen = true
+	_apply_vr_mode(mode)
+
+func set_vr_remote_default(connected: bool) -> void:
+	if not _vr_mode_chosen:
+		_apply_vr_mode(VrBleProtocol.FlightMode.REMOTE if connected else VrBleProtocol.FlightMode.SIGHTSEEING)
+
+func _apply_vr_mode(mode: VrBleProtocol.FlightMode) -> void:
 	_vr_mode = mode
 	_select_vr_choice(_vr_mode_buttons, mode)
 	_set_text(_vr_pause_mode, VR_MODE_CAPTIONS[mode])
@@ -2503,9 +2538,10 @@ func show_overlay(kind: String) -> void:
 		"flight_pause":
 			_flight_resume.grab_focus()
 		"vr_select":
+			set_vr_subject(vr_subject())
 			_vr_launch.grab_focus()
 		"vr_pause":
-			_set_text(_vr_pause_mode, VR_MODE_CAPTIONS[_vr_mode])
+			_set_text(_vr_pause_mode, "VR DRIVE" if _vr_drive_tab.button_pressed else VR_MODE_CAPTIONS[_vr_mode])
 			_vr_ipd.accessibility_name = AppLocale.t("IPD")
 			_vr_resume.grab_focus()
 		"flight":

@@ -52,7 +52,7 @@ func _exercise(vectors: Dictionary) -> void:
 	var pairing_code := code.text
 	_game.vr_ble_host.set_connected(true)
 	_check(status.text == AppLocale.t("BLE CONNECTED") and pairing_code.begins_with("WTFC-"), "Selection shows the connected controller and pairing code")
-	_expect_state(Protocol.Phase.SELECTION, "Selection publishes its phase and defaults", {"subject": 0, "mode": 0, "ipd_mm": 64, "distortion": 0})
+	_expect_state(Protocol.Phase.SELECTION, "Paired selection defaults to remote flight", {"subject": 0, "mode": 2, "ipd_mm": 64, "distortion": 0})
 	_select_settings(selection, vectors.command[0])
 	_send(Protocol.CommandCode.START)
 	var stereo := _game.get_node_or_null("VRStereo") as Stereo
@@ -74,10 +74,11 @@ func _exercise(vectors: Dictionary) -> void:
 		return
 	await _pause_and_resume(stereo)
 	_send(Protocol.CommandCode.RETURN_TO_SELECTION)
-	_check(selection.is_visible_in_tree() and code.text == pairing_code and status.text == AppLocale.t("BLE CONNECTED") and _game.vr_ble_host.connected, "RETURN TO SELECTION keeps pairing and connection active")
+	_check(_game.hud.is_vr_overlay() and not _game.hud.visible and code.text == pairing_code and status.text == AppLocale.t("BLE CONNECTED") and _game.vr_ble_host.connected, "RETURN TO SELECTION keeps pairing and connection active")
 	_check(_game.vr_flight == null and _game.get_node_or_null("VRStereo") == null and not root.disable_3d, "Return to selection releases VR flight, eyes, and viewport")
 	_expect_state(Protocol.Phase.SELECTION, "Return publishes the last selected craft and mode", {"subject": 0, "mode": Protocol.FlightMode.HEAD_STEERING})
 	_requery_after_reconnect()
+	await _drive_and_land()
 	await _ordinary_fly(selection)
 
 
@@ -216,7 +217,79 @@ func _requery_after_reconnect() -> void:
 	_expect_state(Protocol.Phase.SELECTION, "Requery agrees with the preserved selection", {"subject": 0, "mode": Protocol.FlightMode.HEAD_STEERING, "ipd_mm": 74})
 
 
+func _drive_and_land() -> void:
+	var garage_vehicle := _game.car.vehicle_index
+	var garage_map := _game.hud.selected_free_drive_map
+	var garage_title := _game.hud._vehicle.text
+	_send(Protocol.CommandCode.SET_SUBJECT, 4)
+	_expect_state(Protocol.Phase.SELECTION, "Car selection publishes remote driving", {"subject": 4, "mode": 2, "vehicle": 20})
+	for swipe in 9:
+		_send(Protocol.CommandCode.CYCLE_CHOICE, 0)
+	_expect_state(Protocol.Phase.SELECTION, "Selection can swipe to a free-drive biplane", {"vehicle": 11})
+	_send(Protocol.CommandCode.START)
+	var drive := _game.vr_drive
+	if not _check(drive != null and root.disable_3d, "Car selection launches VR Drive"):
+		return
+	var input := Protocol.ControlInput.new()
+	input.flags = Protocol.FLIGHT_INPUT_ENABLED
+	for tick in 210:
+		await physics_frame
+		if not drive.paused:
+			break
+	_check(not drive.paused and _game.car.speed_kph < 0.1, "Countdown releases an idle car")
+	await _pedals(input, 1, 5)
+	await _pedals(input, 3, 6, Protocol.ControlEvent.TAKEOFF)
+	_check(drive.uses_road_controls() and not drive.can_takeoff(), "A low-speed chord does not launch the car")
+	for tick in 300:
+		await _pedals(input, 9, 1)
+		if drive.can_takeoff():
+			break
+	_check(drive.can_takeoff(), "Holding the right pedal reaches takeoff speed")
+	await _pedals(input, 3, 6, Protocol.ControlEvent.TAKEOFF)
+	for tick in 100:
+		await _pedals(input, 3, 1)
+		if not drive.uses_road_controls() and drive.plane.global_position.y > 2.0:
+			break
+	_check(not drive.uses_road_controls() and drive.plane.global_position.y > 2.0, "The takeoff chord overrides braking while lifting")
+	for tick in 150:
+		await _pedals(input, 2, 1)
+		if drive.can_land() and drive.airspeed > 30.0:
+			break
+	_check(drive.can_land() and drive.airspeed > 30.0, "The left pedal alone does not brake in the air")
+	await _pedals(input, 3, 6, Protocol.ControlEvent.LAND)
+	await _pedals(input, 3, 350)
+	_check(drive.uses_road_controls() and _game.car.speed_kph < 0.5 and _game.car.global_position.z < 190.0, "Holding both pedals through touchdown stops on the runway")
+	await _pedals(input, 1, 30)
+	_check(_game.car.speed_kph < 0.5, "Lifting the left finger first after touchdown keeps the accelerator disarmed")
+	await _pedals(input, 0, 3)
+	await _pedals(input, 1, 35)
+	_check(_game.car.speed_kph > 10.0, "A fresh right press drives again")
+	_game.vr_ble_host.set_connected(false)
+	for tick in 40:
+		await physics_frame
+	_check(_game.car.speed_kph < 0.5, "Disconnect brakes the moving car")
+	_game.vr_ble_host.set_connected(true)
+	_send(Protocol.CommandCode.RETURN_TO_SELECTION)
+	_check(_game.vr_drive == null and _game.car.model.is_visible_in_tree() and not root.disable_3d, "Leaving VR Drive restores the garage vehicle and camera")
+	_check(_game.car.vehicle_index == garage_vehicle and _game.hud._vehicle.text == garage_title and _game.hud.selected_free_drive_map == garage_map, "VR Drive preserves the ordinary Garage vehicle, title and map")
+	_expect_state(Protocol.Phase.SELECTION, "The remote still has its own vehicle selection", {"vehicle": 11})
+
+
+func _pedals(input: Protocol.ControlInput, buttons: int, ticks: int, event := Protocol.ControlEvent.NONE) -> void:
+	input.buttons = buttons
+	input.throttle = 32767 if (buttons & 3) == 1 else 0
+	input.brake = 32767 if (buttons & 2) != 0 else 0
+	input.event_code = event
+	if event != Protocol.ControlEvent.NONE:
+		input.event_sequence += 1
+	for tick in ticks:
+		input.sequence += 1
+		_game.vr_ble_host.receive_control(Protocol.encode_control(input), Time.get_ticks_msec())
+		await physics_frame
+
+
 func _ordinary_fly(selection: Control) -> void:
+	_game.vr_ble_host.set_connected(false)
 	if not _press(selection, "Garage"):
 		return
 	_expect_state(Protocol.Phase.GARAGE, "Leaving VR publishes the Garage phase")

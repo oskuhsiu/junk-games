@@ -8,6 +8,8 @@ const Protocol = preload("res://scripts/vr_ble_protocol.gd")
 const TOUR_HEIGHT := 84.0
 const BIPLANE_SPEED := 23.0
 const BIRD_SPEED := 15.0
+const BOOST := 0.25
+const SPEED_CHANGE := 0.5
 const BIRD_WINGSPAN := 3.6
 const COCKPIT := Vector3(0.0, 1.45, 0.48)
 const COCKPIT_WING_LIFT := 0.84
@@ -45,6 +47,7 @@ var airspace_protection_active := false
 var _subject: Node3D
 var _seat := COCKPIT
 var _cruise_speed := BIPLANE_SPEED
+var _speed_factor := 1.0
 var _location: Vector3
 var _previous_location: Vector3
 var _heading := 0.0
@@ -108,7 +111,7 @@ func _build_subject() -> void:
 	_subject.position = _render_location
 	_subject.rotation = _subject_rotation()
 
-	(_clearance_query.shape as CylinderShape3D).radius = _cruise_speed * CLEARANCE_LOOKAHEAD + AIRFRAME_MARGIN
+	(_clearance_query.shape as CylinderShape3D).radius = _cruise_speed * (1.0 + BOOST) * CLEARANCE_LOOKAHEAD + AIRFRAME_MARGIN
 	_clearance_update_remaining = 0.0
 
 
@@ -154,14 +157,18 @@ func _physics_process(delta: float) -> void:
 	climb = minf(ceiling_climb, lerpf(climb, MAX_CLIMB, lift))
 	_vertical_speed = move_toward(_vertical_speed, climb, VERTICAL_ACCELERATION * delta)
 	var forward := -Basis(Vector3.UP, _heading).z
-	var speed := _cruise_speed
+	var boosting := mode == Protocol.FlightMode.REMOTE and ble_host.accelerator_held()
+	var target_speed := 1.0 + BOOST if boosting else 1.0
+	_speed_factor = move_toward(_speed_factor, target_speed, SPEED_CHANGE * delta)
+	var cruise := _cruise_speed * _speed_factor
+	var speed := cruise
 	if edge_distance < EDGE_SLOW_DISTANCE:
 		var ahead_x := far_edges.x if forward.x >= 0.0 else near_edges.x
 		var ahead_z := far_edges.y if forward.z >= 0.0 else near_edges.y
 		var distance_x := INF if is_zero_approx(forward.x) else ahead_x / absf(forward.x)
 		var distance_z := INF if is_zero_approx(forward.z) else ahead_z / absf(forward.z)
 		speed *= smoothstep(0.0, EDGE_SLOW_DISTANCE, minf(distance_x, distance_z))
-	airspace_protection_active = not is_equal_approx(turn, requested_turn) or not is_equal_approx(climb, requested_climb) or speed < _cruise_speed
+	airspace_protection_active = not is_equal_approx(turn, requested_turn) or not is_equal_approx(climb, requested_climb) or speed < cruise
 	_location += (forward * speed + Vector3.UP * _vertical_speed) * delta
 
 

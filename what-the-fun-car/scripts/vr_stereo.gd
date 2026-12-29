@@ -14,6 +14,7 @@ const MAX_EYE_SIZE := Vector2(576.0, 640.0)
 enum LensDistortion { NONE, LIGHT, STANDARD }
 
 var flight_viewport: SubViewport
+var road_world: World3D
 var graphics_quality := DrivingPreferences.GraphicsQuality.STANDARD
 var ipd_mm := DEFAULT_IPD_MM:
 	set(value):
@@ -44,7 +45,10 @@ func _ready() -> void:
 		viewport.name = "LeftEye" if index == 0 else "RightEye"
 		if index == 0:
 			flight_viewport = viewport
-			viewport.own_world_3d = true
+			if road_world == null:
+				viewport.own_world_3d = true
+			else:
+				viewport.world_3d = road_world
 		else:
 			viewport.world_3d = flight_viewport.find_world_3d()
 		viewport.gui_disable_input = true

@@ -99,7 +99,7 @@ var _camera_kick_age := 0.0
 var _camera_kick_duration := 0.08
 
 
-func _ready() -> void:
+func _build_airframe() -> void:
 	plane = CharacterBody3D.new()
 	plane.name = "Bird" if bird != null else "Airplane"
 	plane.collision_layer = 0
@@ -126,6 +126,11 @@ func _ready() -> void:
 		vehicle.model.reparent(plane, false)
 		_visual = vehicle.model
 		_chase_scale = vehicle.chase_scale
+
+
+func _ready() -> void:
+	_build_airframe()
+	if vehicle != null:
 		_weapons = Weapons.new()
 		_weapons.name = "FlightWeapons"
 		_weapons.world = world
@@ -315,14 +320,7 @@ func _physics_process(delta: float) -> void:
 			vehicle.advance_flight_visual(delta)
 	if crashed:
 		return
-	if not _driving and world.flight_wrap_bounds():
-		var bounds := world.flight_bounds()
-		if not bounds.has_point(Vector2(plane.position.x, plane.position.z)):
-			plane.position = Vector3(
-				wrapf(plane.position.x, bounds.position.x, bounds.end.x),
-				plane.position.y,
-				wrapf(plane.position.z, bounds.position.y, bounds.end.y)
-			)
+	_wrap_airspace()
 	if _can_attack():
 		var bomb := vehicle.mass >= HEAVY_VEHICLE_MASS
 		var tapped := attack_pressed or Input.is_action_just_pressed(&"flight_attack")
@@ -331,6 +329,17 @@ func _physics_process(delta: float) -> void:
 	if landmarks != null:
 		landmarks.update_near(vehicle.position if _driving else plane.position)
 	_chase_camera(true)
+
+
+func _wrap_airspace() -> void:
+	if not _driving and world.flight_wrap_bounds():
+		var bounds := world.flight_bounds()
+		if not bounds.has_point(Vector2(plane.position.x, plane.position.z)):
+			plane.position = Vector3(
+				wrapf(plane.position.x, bounds.position.x, bounds.end.x),
+				plane.position.y,
+				wrapf(plane.position.z, bounds.position.y, bounds.end.y)
+			)
 
 
 func _steer(pitch: float, bank: float, delta: float) -> void:

@@ -47,11 +47,32 @@ Drive forward until **TAKE OFF** or **BOOST TAKE OFF** becomes available in the 
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
-### VR flight
+### VR driving and flight
 
-Choose **VR Flight** in the Garage and ride the **Biplane**, **Seagull**, **Pigeon**, or **Eagle** over Port Alder. In **Sightseeing**, the flight follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. **Remote Control** uses controller inputs for flight while you look around independently. It returns to level flight when control packets stop. The VR selection and pause screens show the installation code and BLE connection status. Look straight ahead during the three-second countdown when starting or resuming to set your neutral view.
+Choose **VR** in the Garage. The selection and pause screens show the headset code and Bluetooth status. Connect a second Android phone running [VR Controller](../vr-ble/controller/README.md) by selecting the matching code. Hold the controller in landscape like a steering wheel. Look straight ahead during the three-second countdown when starting or resuming to set your neutral view.
 
-On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
+After connecting, use **Controls** on the phone. Tap the **left half** for VR Drive or the **right half** for VR Flight. Swipe horizontally on either half to change the vehicle or flyer shown in both eyes. Tap the selected side to start.
+
+**VR Drive** takes place in Metro City. Turn the controller to steer, hold the right half to accelerate and hold the left half to brake. Slide up on the right for D2 and farther for D3. Slide down past your starting point to reverse, then slide back to drive forward. The vehicle slows before reversing. Looking around does not steer the car. Switching to Settings or Parent mode, disconnecting or losing input for over 300 ms brakes the vehicle on the ground.
+
+The first vehicle is the **Baggage Tug**. Follow the arrows straight ahead into the gold cart bay and brake to a stop. Release the pedals when the green work prompt appears. Tap right to couple or left to reposition. Collect the blue cart and uncouple at baggage claim. Dispatch sends the next order after handover.
+
+Work vehicles start their primary Metro assignment. When using equipment, tap right for the displayed action or hold either side to move the tool in the indicated direction. Release both sides before driving away. Mail delivery and work along marked road strips run automatically as you pass. Taxi and bus passengers board and exit at their designated stops.
+
+In **Free Drive** with an aircraft, Passenger Van, Family SUV, City Hatch or Family Sedan, you can take off at the airfield. When **TAKE OFF** lights up, keep the right side held and tap the left. Fly low and level over clear ground until **LANDING** lights up, then hold the left side and tap the right to start the assisted descent. Hold the first side for more than 0.2 seconds in each case. The left pedal brakes only on the ground. Release the right pedal before pressing it again after touchdown.
+
+**VR Flight** starts in the air over Port Alder. Choose the **Biplane**, **Seagull**, **Pigeon**, or **Eagle**. In **Sightseeing**, the flight follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. **Remote Control** is selected on connection unless you already chose a mode. Turn to steer and tilt the top edge toward you to climb. Hold the right side for a temporary speed boost. It returns to level flight when control packets stop.
+
+To centre both the steering wheel and your view while driving or flying, release both thumbs, face forward and press both sides within 0.2 seconds of each other. Hold for five seconds until both eyes show **Calibrated**, then release both sides.
+
+On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. With no controller connected, **W** accelerates, **A / D** steer and **Space** brakes in VR Drive. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
+
+To use an Android controller with the game running on a Mac, enable Bluetooth and run these commands from the game directory with Godot 4.7 and the Xcode command line tools installed. Allow Bluetooth access when entering VR. Returning to the Garage stops the helper.
+
+```sh
+./macos-plugins/wtfc-ble-host/build.sh
+godot --path . -- --vr-ble
+```
 
 Run this command from the game directory to capture the desktop OpenGL baseline.
 
@@ -84,7 +105,7 @@ adb devices
 adb -s SERIAL install -r build/android/WhatTheFunCar.apk
 ```
 
-Open **What the Fun Car** on the handset, then choose **VR Flight** in the Garage. On phones with BLE advertising, allow nearby access if prompted and select the displayed code in the standalone [VR Controller](../vr-ble/controller/README.md).
+Open **What the Fun Car** on the handset, then choose **VR** in the Garage. On phones with BLE advertising, allow nearby access if prompted and select the displayed code in the standalone [VR Controller](../vr-ble/controller/README.md).
 
 ### Railway
 
@@ -391,6 +412,10 @@ godot --headless --fixed-fps 60 --path . --script res://tests/metro_mobile_crane
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_box_truck_duty_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/metro_railway_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/flight_cycle_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/vr_head_tracking_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/vr_ble_protocol_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/vr_ble_command_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/vr_metro_smoke.gd
 ```
 
 Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.
