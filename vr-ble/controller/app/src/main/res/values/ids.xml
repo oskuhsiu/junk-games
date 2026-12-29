@@ -13,6 +13,9 @@
     <item name="reverse_pitch" type="id" />
     <item name="dim_screen" type="id" />
     <item name="control_mode" type="id" />
+    <item name="options_mode" type="id" />
+    <item name="brake" type="id" />
+    <item name="accelerate" type="id" />
     <item name="parent_mode" type="id" />
     <item name="parent_panel" type="id" />
     <item name="parent_phase" type="id" />

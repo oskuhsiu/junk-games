@@ -154,8 +154,7 @@ internal class AndroidControllerIo(
                 hostStateConfig = hostState?.getDescriptor(CLIENT_CONFIG_UUID)
                 val usable = hasProperties(control, BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)
                 val parentSupported = hasProperties(hostCommand, BluetoothGattCharacteristic.PROPERTY_WRITE) &&
-                    hasProperties(hostState, BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_NOTIFY) &&
-                    hostStateConfig != null
+                    hasProperties(hostState, BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_NOTIFY)
                 publish { onServicesDiscovered(usable, parentSupported) }
             }
         }

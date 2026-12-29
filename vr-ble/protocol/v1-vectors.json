@@ -42,6 +42,18 @@
       "buttons": 1,
       "event_sequence": 0,
       "event_code": 0
+    },
+    {
+      "hex": "01030100000000000080000001000700",
+      "flags": 3,
+      "sequence": 1,
+      "steering": 0,
+      "pitch": 0,
+      "throttle": -32768,
+      "brake": 0,
+      "buttons": 1,
+      "event_sequence": 7,
+      "event_code": 0
     }
   ],
   "command": [
@@ -62,7 +74,7 @@
   ],
   "state": [
     {
-      "hex": "01130302024001000587a9cb",
+      "hex": "0113030202400100052104cb",
       "sequence": 19,
       "phase": 3,
       "subject": 2,
@@ -71,7 +83,9 @@
       "distortion": 1,
       "countdown": 0,
       "flags": 5,
-      "reserved": 13347207
+      "reserved": 203,
+      "vehicle": 33,
+      "interaction": 4
     },
     {
       "hex": "01ff02000032000300000000",
@@ -83,7 +97,9 @@
       "distortion": 0,
       "countdown": 3,
       "flags": 0,
-      "reserved": 0
+      "reserved": 0,
+      "vehicle": 0,
+      "interaction": 0
     }
   ]
 }

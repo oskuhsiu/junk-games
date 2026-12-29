@@ -5,7 +5,7 @@ const BleHost = preload("res://scripts/vr_ble_host.gd")
 const VECTORS := "res://../vr-ble/protocol/v1-vectors.json"
 const CONTROL_FIELDS := ["flags", "sequence", "throttle", "brake", "buttons", "event_sequence", "event_code"]
 const COMMAND_FIELDS := ["sequence", "opcode", "parameter", "reserved"]
-const STATE_FIELDS := ["sequence", "phase", "subject", "mode", "ipd_mm", "distortion", "countdown", "flags", "reserved"]
+const STATE_FIELDS := ["sequence", "phase", "subject", "mode", "ipd_mm", "distortion", "countdown", "flags", "vehicle", "interaction", "reserved"]
 
 var _checks := 0
 var _failures := 0

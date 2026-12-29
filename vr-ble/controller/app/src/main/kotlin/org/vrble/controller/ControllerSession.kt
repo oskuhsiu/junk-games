@@ -31,7 +31,16 @@ internal enum class LinkStatus {
     STOPPED, SCANNING, CONNECTING, DISCOVERING, CONNECTED, SCAN_FAILED, CONNECTION_FAILED,
 }
 
-internal enum class ControllerMode { PURE, PARENT }
+internal enum class ControllerMode { PURE, OPTIONS, PARENT }
+
+internal enum class Pedal(val eventWhenPressedSecond: WireProtocol.Event) {
+    BRAKE(WireProtocol.Event.TAKEOFF),
+    ACCELERATE(WireProtocol.Event.LAND);
+
+    companion object {
+        fun at(x: Float, width: Int) = if (x < width / 2f) BRAKE else ACCELERATE
+    }
+}
 
 internal data class ControllerView(
     val status: LinkStatus,
@@ -41,6 +50,8 @@ internal data class ControllerView(
     val parentAvailable: Boolean = false,
     val hostState: WireProtocol.HostState? = null,
     val controlIntervalMs: Long? = null,
+    val padMode: PadMode = PadMode.LOCKED,
+    val calibrationStep: Int = 0,
 )
 
 internal class ControllerSession(
@@ -56,8 +67,9 @@ internal class ControllerSession(
         const val PARENT_HEARTBEAT_INTERVAL_MS = 64L
         const val EVENT_INTERVAL_MS = 16L
         const val EVENT_FRAME_COUNT = 6
-        const val TILT_TICKS_PER_MS = 60L
-        const val TILT_INTERVAL_TICKS = 1_000L
+        const val SENSOR_TIMEOUT_MS = 300L
+        const val INPUT_TICKS_PER_MS = 60L
+        const val INPUT_INTERVAL_TICKS = 1_000L
         const val RECONNECT_DISCOVERY_MS = 400L
         const val RECONNECT_BACKOFF_MS = 7_000L
         const val SCAN_OBSERVATION_TTL_MS = 3_000L
@@ -72,6 +84,7 @@ internal class ControllerSession(
     private data class QueuedCommand(
         val opcode: WireProtocol.HostCommandCode,
         var parameter: Int,
+        val fromPads: Boolean = false,
         var firstAttemptMs: Long? = null,
     )
 
@@ -85,6 +98,7 @@ internal class ControllerSession(
         val event: PendingEvent? = null,
         val transitionNeutral: Boolean = false,
         val preparesParentCommand: Boolean = false,
+        val command: QueuedCommand? = null,
     )
 
     private data class Observation(val device: Headset, val seenMs: Long)
@@ -111,7 +125,6 @@ internal class ControllerSession(
     private var parentCommandReady = false
     private var parentSupported = false
     private var parentSetup: Operation? = null
-    private var parentSetupTimedOutFor: String? = null
     private val parentAvailable get() = parentSupported && parentSetup == null && hostState != null
     private var hostState: WireProtocol.HostState? = null
     private var lastControlWrittenMs: Long? = null
@@ -119,7 +132,18 @@ internal class ControllerSession(
     private val motion = ControllerTilt()
     private var tiltRegistration: Any? = null
     private var tilt: TiltInput? = null
-    private var tiltSendAfterTicks = 0L
+    private var lastSampleMs: Long? = null
+    private var inputSendAfterTicks = 0L
+    private val pads = ControllerPads(
+        command = { code, parameter -> commands.addLast(QueuedCommand(code, parameter, fromPads = true)) },
+        event = { event ->
+            if (event == WireProtocol.Event.CALIBRATE && tilt != null) {
+                motion.zero()
+                updateTilt(TiltInput(0, 0))
+            }
+            press(event)
+        },
+    )
     private var lastView: ControllerView? = null
 
     var invertPitch: Boolean
@@ -128,7 +152,6 @@ internal class ControllerSession(
 
     fun start() {
         if (status != LinkStatus.STOPPED) return
-        parentSetupTimedOutFor = null
         scan(reconnect = true)
     }
 
@@ -140,12 +163,10 @@ internal class ControllerSession(
     }
 
     fun retry() {
-        parentSetupTimedOutFor = null
         scan(reconnect = true)
     }
 
     fun changeDevice() {
-        parentSetupTimedOutFor = null
         io.remember(null)
         scan(reconnect = false)
     }
@@ -175,7 +196,6 @@ internal class ControllerSession(
     }
 
     private fun connect(device: Headset, automatic: Boolean) {
-        if (!automatic) parentSetupTimedOutFor = null
         selected = device
         automaticAttempt = automatic
         status = LinkStatus.CONNECTING
@@ -207,12 +227,11 @@ internal class ControllerSession(
         io.requestHighPriority()
         val device = checkNotNull(selected)
         io.remember(RememberedHeadset(device.address, device.code))
-        val skipParentSetup = parentSetupTimedOutFor == device.code
-        if (skipParentSetup) parentSetupTimedOutFor = null
-        this.parentSupported = parentSupported && !skipParentSetup
-        if (this.parentSupported) {
+        this.parentSupported = parentSupported
+        if (parentSupported) {
             parentSetup = Operation.SUBSCRIBE
         } else {
+            pads.mode = PadMode.DRIVE
             finishParentSetup()
         }
     }
@@ -228,10 +247,36 @@ internal class ControllerSession(
     }
 
     fun press(event: WireProtocol.Event) {
-        if (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE) return
+        if (status != LinkStatus.CONNECTED || mode == ControllerMode.PARENT) return
         eventSequence = (eventSequence + 1) and 0xff
         events.addLast(PendingEvent(eventSequence, event))
         if (tilt == null) sendAfterMs = 0
+    }
+
+    val gear get() = pads.gear
+
+    fun isHeld(pedal: Pedal) = pads.isHeld(pedal)
+
+    fun movePedal(pointerId: Int, xDp: Float, yDp: Float) = pads.move(pointerId, xDp, yDp)
+
+    fun setPedal(pointerId: Int, pedal: Pedal?, otherPointers: Set<Int>, xDp: Float, yDp: Float) {
+        if (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE) return
+        if (pedal != null && otherPointers.isEmpty()) cancelPedals()
+        pads.touch(pointerId, pedal, otherPointers, xDp, yDp, clockMs())
+        if (tilt == null || pads.calibrating) {
+            sendAfterMs = 0
+            inputSendAfterTicks = 0
+        }
+        if (pads.calibrationStep != lastView?.calibrationStep) publish()
+    }
+
+    fun cancelPedals() {
+        events.removeAll {
+            it.event == WireProtocol.Event.TAKEOFF || it.event == WireProtocol.Event.LAND ||
+                it.event == WireProtocol.Event.CALIBRATE
+        }
+        if (pads.active) sendAfterMs = 0
+        pads.cancel()
     }
 
     fun setMode(mode: ControllerMode) {
@@ -241,9 +286,9 @@ internal class ControllerSession(
             events.clear()
             transitionNeutralRequired = true
             parentCommandReady = false
-            stopMotion()
             sendAfterMs = 0
         }
+        if (mode != ControllerMode.PURE) releaseControls()
         publish()
     }
 
@@ -266,6 +311,7 @@ internal class ControllerSession(
 
     fun startMotion(): Boolean {
         if (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE) return false
+        if (parentSupported && hostState?.phase != WireProtocol.HostPhase.FLIGHT) return false
         if (tiltRegistration != null) return true
         for (source in TiltSource.entries) {
             val registration = Any()
@@ -286,6 +332,7 @@ internal class ControllerSession(
                         )
                     }
                     firstSample = false
+                    if (input != null) lastSampleMs = timestampNanos / 1_000_000L
                     updateTilt(input)
                 }
             }
@@ -297,26 +344,27 @@ internal class ControllerSession(
         return false
     }
 
-    fun stopMotion() {
+    private fun clearControlOutput() {
+        cancelPedals()
+        commands.removeAll { it.fromPads }
+        updateTilt(null)
+    }
+
+    fun releaseControls() {
+        clearControlOutput()
         if (tiltRegistration != null) {
             tiltRegistration = null
             io.stopTilt()
         }
+        lastSampleMs = null
         motion.reset()
-        updateTilt(null)
-    }
-
-    fun zeroTilt() {
-        if (tilt == null) return
-        motion.zero()
-        updateTilt(TiltInput(0, 0))
     }
 
     fun updateTilt(input: TiltInput?) {
-        if (input == tilt || (input != null && (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE))) return
+        if (input == tilt || (input != null && (status != LinkStatus.CONNECTED || mode != ControllerMode.PURE || !pads.mode.steering))) return
         if ((input == null) != (tilt == null)) {
             sendAfterMs = 0
-            tiltSendAfterTicks = 0
+            inputSendAfterTicks = 0
         }
         tilt = input
         tiltChanged(input)
@@ -339,10 +387,6 @@ internal class ControllerSession(
         val controlFailure = controlFailureBeganMs
         val commandAttempt = commands.firstOrNull()?.firstAttemptMs
         if (writing != null && nowMs - writing.startedMs >= writing.operation.timeoutMs) {
-            if (writing.operation == Operation.SUBSCRIBE || writing.operation == Operation.READ_STATE) {
-                parentSetupTimedOutFor = checkNotNull(selected).code
-                mode = ControllerMode.PURE
-            }
             scan(reconnect = true)
             return null
         }
@@ -351,16 +395,24 @@ internal class ControllerSession(
             scan(reconnect = true)
             return null
         }
-        val input = tilt
-        val nowTicks = nowMs * TILT_TICKS_PER_MS
-        val tiltDue = input != null && nowTicks >= tiltSendAfterTicks
-        if (tiltDue) {
-            val deadline = if (tiltSendAfterTicks == 0L) nowTicks else tiltSendAfterTicks
-            val skippedFrames = (nowTicks - deadline + TILT_INTERVAL_TICKS / 2) / TILT_INTERVAL_TICKS
-            tiltSendAfterTicks = deadline + (skippedFrames + 1) * TILT_INTERVAL_TICKS
+        val sampleMs = lastSampleMs
+        if (sampleMs != null && nowMs - sampleMs >= SENSOR_TIMEOUT_MS) {
+            lastSampleMs = null
+            motion.reset()
+            updateTilt(null)
         }
-        val nextTickMs = if (input == null) null else {
-            (tiltSendAfterTicks - nowTicks + TILT_TICKS_PER_MS - 1) / TILT_TICKS_PER_MS
+        pads.updateCalibration(nowMs)
+        if (pads.calibrationStep != lastView?.calibrationStep) publish()
+        val streaming = tilt != null || pads.active
+        val nowTicks = nowMs * INPUT_TICKS_PER_MS
+        val inputDue = streaming && nowTicks >= inputSendAfterTicks
+        if (inputDue) {
+            val deadline = if (inputSendAfterTicks == 0L) nowTicks else inputSendAfterTicks
+            val skippedFrames = (nowTicks - deadline + INPUT_INTERVAL_TICKS / 2) / INPUT_INTERVAL_TICKS
+            inputSendAfterTicks = deadline + (skippedFrames + 1) * INPUT_INTERVAL_TICKS
+        }
+        val nextTickMs = if (!streaming) null else {
+            (inputSendAfterTicks - nowTicks + INPUT_TICKS_PER_MS - 1) / INPUT_TICKS_PER_MS
         }
         if (writing != null) return nextTickMs
         val transitionNeutral = transitionNeutralRequired
@@ -368,13 +420,14 @@ internal class ControllerSession(
         val commandDue = !transitionNeutral && !preparesParentCommand && commands.isNotEmpty()
         val parentOperation = parentSetup ?: if (commandDue) Operation.COMMAND else null
         if (parentOperation != null) {
-            pending = PendingOperation(parentOperation, nowMs)
+            val submitted = if (parentOperation == Operation.COMMAND) commands.first() else null
+            pending = PendingOperation(parentOperation, nowMs, command = submitted)
             val initiated = when (parentOperation) {
                 Operation.SUBSCRIBE -> io.subscribeHostState()
                 Operation.READ_STATE -> io.readHostState()
                 Operation.COMMAND -> {
                     parentCommandReady = false
-                    val command = commands.first()
+                    val command = checkNotNull(submitted)
                     if (command.firstAttemptMs == null) command.firstAttemptMs = nowMs
                     io.writeHostCommand(WireProtocol.encodeHostCommand(commandSequence, command.opcode, command.parameter))
                 }
@@ -383,23 +436,32 @@ internal class ControllerSession(
             if (!initiated) completeOperation(parentOperation, success = false)
             return nextTickMs
         }
-        val readyToWrite = transitionNeutral || preparesParentCommand || if (input == null) nowMs >= sendAfterMs else tiltDue
+        val readyToWrite = transitionNeutral || preparesParentCommand || if (streaming) inputDue else nowMs >= sendAfterMs
         if (!readyToWrite) return nextTickMs
         val neutral = transitionNeutral || mode == ControllerMode.PARENT
-        val control = if (neutral) null else input
+        val control = if (neutral || pads.calibrating) null else tilt
+        val buttons = if (neutral) 0 else pads.buttons(nowMs)
         val event = if (neutral) null else events.firstOrNull()
         val packet = WireProtocol.encodeControl(
             WireProtocol.Control(
                 sequence = packetSequence,
-                flags = if (control == null) 0 else WireProtocol.FLIGHT_INPUT_ENABLED or WireProtocol.TILT_CALIBRATED,
+                flags = when {
+                    !neutral && pads.calibrationStep in 1..10 -> pads.calibrationStep shl 4
+                    control != null -> WireProtocol.FLIGHT_INPUT_ENABLED or WireProtocol.TILT_CALIBRATED
+                    buttons != 0 -> WireProtocol.FLIGHT_INPUT_ENABLED
+                    else -> 0
+                },
                 steering = control?.steering ?: 0,
                 pitch = control?.pitch ?: 0,
+                throttle = if (buttons and WireProtocol.BUTTON_ACCELERATE != 0 && buttons and WireProtocol.BUTTON_BRAKE == 0) pads.gear.throttle else 0,
+                brake = if (buttons and WireProtocol.BUTTON_BRAKE != 0) 32_767 else 0,
+                buttons = buttons,
                 eventSequence = event?.sequence ?: eventSequence,
                 event = event?.event ?: WireProtocol.Event.NONE,
             ),
         )
         pending = PendingOperation(Operation.CONTROL, nowMs, event, transitionNeutral, preparesParentCommand)
-        if (input == null) {
+        if (!streaming) {
             sendAfterMs = nowMs + when {
                 mode == ControllerMode.PARENT -> PARENT_HEARTBEAT_INTERVAL_MS
                 events.isNotEmpty() -> EVENT_INTERVAL_MS
@@ -439,6 +501,14 @@ internal class ControllerSession(
         val state = WireProtocol.decodeHostState(packet) ?: return
         val previous = hostState
         if (previous != null && ((state.sequence - previous.sequence) and 0xff) !in 1..127) return
+        val sceneChanged = previous == null || previous.phase != state.phase ||
+            previous.subject != state.subject || previous.vehicle != state.vehicle || previous.mode != state.mode
+        if (sceneChanged || previous.interaction != state.interaction) {
+            if (mode == ControllerMode.PURE) {
+                if (sceneChanged) releaseControls() else clearControlOutput()
+            }
+            pads.mode = PadMode.from(state)
+        }
         hostState = state
         if (publishChange) publish()
     }
@@ -452,17 +522,18 @@ internal class ControllerSession(
                 if (success) {
                     parentSetup = Operation.READ_STATE
                 } else {
-                    parentSupported = false
-                    hostState = null
-                    finishParentSetup()
+                    scan(reconnect = true)
                 }
             }
             Operation.READ_STATE -> {
                 if (success && packet != null) receiveHostState(packet, publishChange = false)
                 finishParentSetup()
             }
-            Operation.COMMAND -> if (success) {
-                commands.removeFirst()
+            Operation.COMMAND -> {
+                if (commands.firstOrNull() === checkNotNull(writing.command)) {
+                    if (!success) return
+                    commands.removeFirst()
+                }
                 commandSequence = (commandSequence + 1) and 0xff
             }
             Operation.CONTROL -> {
@@ -489,7 +560,7 @@ internal class ControllerSession(
 
     private fun finishParentSetup() {
         parentSetup = null
-        if (!parentAvailable) mode = ControllerMode.PURE
+        if (mode == ControllerMode.PARENT && !parentAvailable) mode = ControllerMode.PURE
         status = LinkStatus.CONNECTED
         publish()
     }
@@ -535,7 +606,7 @@ internal class ControllerSession(
     }
 
     private fun release() {
-        stopMotion()
+        releaseControls()
         io.stopScan()
         io.disconnect()
         selected = null
@@ -555,6 +626,7 @@ internal class ControllerSession(
         transitionNeutralRequired = false
         parentCommandReady = false
         parentSupported = false
+        pads.mode = PadMode.LOCKED
         parentSetup = null
         hostState = null
         lastControlWrittenMs = null
@@ -570,6 +642,8 @@ internal class ControllerSession(
             parentAvailable,
             hostState,
             controlIntervalMs,
+            pads.mode,
+            pads.calibrationStep,
         )
         if (view != lastView) {
             lastView = view

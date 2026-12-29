@@ -5,13 +5,20 @@ const CONTROL_SIZE := 16
 const COMMAND_SIZE := 8
 const STATE_SIZE := 12
 const FLIGHT_INPUT_ENABLED := 1
+const TILT_CALIBRATED := 2
 const STATE_REMOTE_INPUT := 1
 const STATE_AIRSPACE_PROTECTION := 2
 const STATE_HEAD_MOTION := 4
+const CAR_SUBJECT := 4
+const ACCELERATOR_HELD := 1
+const BRAKE_HELD := 2
+const FAST := 4
+const MAX_SPEED := 8
 
 enum FlightMode { SIGHTSEEING, HEAD_STEERING, REMOTE }
-enum ControlEvent { NONE, CENTER, TOGGLE_PAUSE, HORN }
+enum ControlEvent { NONE, CENTER, TOGGLE_PAUSE, HORN, TAKEOFF, LAND, CALIBRATE }
 enum Phase { GARAGE, SELECTION, COUNTDOWN, FLIGHT, PAUSE }
+enum Interaction { NORMAL, READY, TOOL, BUSY, FLYABLE }
 enum CommandCode {
 	CENTER = 1,
 	SET_PAUSE,
@@ -22,6 +29,9 @@ enum CommandCode {
 	START,
 	RETURN_TO_SELECTION,
 	REQUEST_STATE,
+	CYCLE_CHOICE,
+	OPERATE,
+	CANCEL_WORK,
 }
 
 class ControlInput:
@@ -49,6 +59,8 @@ class HostState:
 	var distortion := 0
 	var countdown := 0
 	var flags := 0
+	var vehicle := 0
+	var interaction := Interaction.NORMAL
 	var reserved := 0
 
 
@@ -69,12 +81,12 @@ static func encode_control(control: ControlInput) -> PackedByteArray:
 
 
 static func decode_control(packet: PackedByteArray) -> ControlInput:
-	if not _valid_header(packet, CONTROL_SIZE) or packet[15] > ControlEvent.HORN:
+	if not _valid_header(packet, CONTROL_SIZE) or packet[15] > ControlEvent.CALIBRATE:
 		return null
 	var control := ControlInput.new()
 	control.flags = packet[1]
 	control.sequence = packet.decode_u16(2)
-	control.axes = Vector2(_decode_axis(packet.decode_s16(4)), _decode_axis(packet.decode_s16(6)))
+	control.axes = Vector2(decode_axis(packet.decode_s16(4)), decode_axis(packet.decode_s16(6)))
 	control.throttle = packet.decode_s16(8)
 	control.brake = packet.decode_s16(10)
 	control.buttons = packet.decode_u16(12)
@@ -91,7 +103,7 @@ static func encode_command(command: HostCommand) -> PackedByteArray:
 
 
 static func decode_command(packet: PackedByteArray) -> HostCommand:
-	if not _valid_header(packet, COMMAND_SIZE) or packet[2] < CommandCode.CENTER or packet[2] > CommandCode.REQUEST_STATE:
+	if not _valid_header(packet, COMMAND_SIZE) or packet[2] < CommandCode.CENTER or packet[2] > CommandCode.CANCEL_WORK:
 		return null
 	var command := HostCommand.new()
 	command.sequence = packet[1]
@@ -102,18 +114,17 @@ static func decode_command(packet: PackedByteArray) -> HostCommand:
 
 
 static func encode_state(state: HostState) -> PackedByteArray:
-	var packet := PackedByteArray([
+	return PackedByteArray([
 		VERSION, state.sequence, state.phase, state.subject, state.mode,
 		state.ipd_mm, state.distortion, state.countdown, state.flags,
+		state.vehicle, state.interaction, state.reserved,
 	])
-	packet.resize(STATE_SIZE)
-	packet.encode_u16(9, state.reserved & 0xffff)
-	packet[11] = (state.reserved >> 16) & 0xff
-	return packet
 
 
 static func decode_state(packet: PackedByteArray) -> HostState:
 	if not _valid_header(packet, STATE_SIZE) or packet[2] > Phase.PAUSE or packet[4] > FlightMode.REMOTE:
+		return null
+	if packet[10] > Interaction.FLYABLE:
 		return null
 	var state := HostState.new()
 	state.sequence = packet[1]
@@ -124,7 +135,9 @@ static func decode_state(packet: PackedByteArray) -> HostState:
 	state.distortion = packet[6]
 	state.countdown = packet[7]
 	state.flags = packet[8]
-	state.reserved = packet.decode_u16(9) | (packet[11] << 16)
+	state.vehicle = packet[9]
+	state.interaction = packet[10] as Interaction
+	state.reserved = packet[11]
 	return state
 
 
@@ -136,5 +149,5 @@ static func _encode_axis(value: float) -> int:
 	return roundi(clampf(value, -1.0, 1.0) * (32768.0 if value < 0.0 else 32767.0))
 
 
-static func _decode_axis(value: int) -> float:
+static func decode_axis(value: int) -> float:
 	return value / (32768.0 if value < 0 else 32767.0)

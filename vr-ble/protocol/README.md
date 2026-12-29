@@ -6,7 +6,7 @@ The [Kotlin codec](kotlin/src/main/kotlin/org/vrble/protocol/WireProtocol.kt) us
 
 ## Discovery and service
 
-The primary legacy advertisement includes the service UUID. The scan response includes service data for the same UUID, with a one-byte protocol version followed by four uppercase ASCII hex digits identifying the installation. An app can display those digits with its own prefix.
+The primary legacy advertisement includes the service UUID. The Android scan response includes service data for the same UUID, with a one-byte protocol version followed by four uppercase ASCII hex digits identifying the installation. The macOS peripheral advertises the same UUID and the local name `WTFC-XXXX` containing those digits. A controller subscribes to Host State before sending controls to a host supporting that service.
 
 | Purpose | UUID | GATT access |
 | --- | --- | --- |
@@ -22,19 +22,19 @@ The first byte of every characteristic value is the protocol version, `1`. Rejec
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 1 | Version |
-| 1 | 1 | Flags, with bit 0 enabling flight input and bit 1 indicating a calibrated controller |
+| 1 | 1 | Flags, with bit 0 enabling vehicle input, bit 1 indicating calibration and bits 4–7 giving the current calibration step (1–10, otherwise 0) |
 | 2 | 2 | Unsigned packet sequence |
 | 4 | 2 | Signed horizontal axis, positive for right |
 | 6 | 2 | Signed vertical axis, positive for climb |
-| 8 | 2 | Signed throttle axis, reserved for flight |
-| 10 | 2 | Signed brake axis, reserved for flight |
-| 12 | 2 | Unsigned held-button mask |
+| 8 | 2 | Signed throttle, negative for reverse |
+| 10 | 2 | Brake, 0 to 32767 |
+| 12 | 2 | Held-button mask, bit 0 for right (accelerator), bit 1 for left (brake), bit 2 for FAST and bit 3 for MAX |
 | 14 | 1 | Instantaneous event sequence |
 | 15 | 1 | Event code |
 
 Axes map `-32768` to `-1`, zero to zero, and `32767` to `1`, linearly on either side of zero. A new connection starts a fresh sequence. After the first packet, accept an unsigned modular sequence difference from 1 through 32767 and reject duplicates, older packets, and the ambiguous half-range.
 
-Event code `0` means none, `1` centres the view, `2` toggles pause, and `3` is reserved for a horn. The sender repeats an event code and sequence in six consecutive packets. The host triggers the same event sequence once. Discard packets that arrived more than 300 ms ago before updating the axes or dispatching events. Axes become neutral when the connection closes, the enable bit is clear, or more than 300 ms have elapsed since the last accepted packet.
+Event code `0` means none, `1` centres the view, `2` toggles pause, `3` is reserved for a horn, `4` requests takeoff (right held, left pressed), `5` requests landing (left held, right pressed), and `6` centres the view on completion of the five-second wheel calibration. Simultaneous presses within 200 ms reserve both pads for calibration and send neutral input. During an ordered press the controller sends both held bits with the brake axis taking priority. The first pedal must remain held for the host to accept a manoeuvre. The sender repeats an event code and sequence in six consecutive packets. The host triggers the same event sequence once. Discard packets that arrived more than 300 ms ago before updating the axes or dispatching events. Axes become neutral when the connection closes, the enable bit is clear, or more than 300 ms have elapsed since the last accepted packet.
 
 ## Host Command
 
@@ -50,19 +50,23 @@ Operation codes 1 through 9 are centre view, set pause or resume, set IPD, set d
 
 A new connection starts a fresh command sequence. After accepting the first command, the host accepts forward unsigned modular sequence differences from 1 through 127 and ignores duplicates and older commands.
 
+WTFC assigns subjects 0 through 3 to the biplane, seagull, pigeon and eagle. Subject 4 selects Metro City VR Drive with mode 2. In selection, command 10 cycles the current vehicle or flyer (0 previous, 1 next). During play, command 11 operates the available tool or task, and command 12 cancels a ready stop to reposition. Both use parameter 0.
+
 ## Host State
 
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 1 | Version |
 | 1 | 1 | State sequence |
-| 2 | 1 | Phase, with 0 for outside VR, 1 for selection, 2 for countdown, 3 for flight, and 4 for pause |
+| 2 | 1 | Phase, with 0 for outside VR, 1 for selection, 2 for countdown, 3 for active play, and 4 for pause |
 | 3 | 1 | Subject slot |
 | 4 | 1 | Flight mode |
 | 5 | 1 | IPD in millimetres |
 | 6 | 1 | Distortion setting |
 | 7 | 1 | Countdown in seconds |
 | 8 | 1 | Flags, with bits 0, 1, and 2 for active remote input, airspace protection, and working head sensors |
-| 9 | 3 | Reserved |
+| 9 | 1 | Vehicle index, 0–33 in WTFC |
+| 10 | 1 | Interaction, 0 normal, 1 work ready, 2 tool active, 3 busy, 4 flight-capable vehicle |
+| 11 | 1 | Reserved |
 
 The host publishes a state snapshot when the controller subscribes, when a state field changes, or when the controller requests state.

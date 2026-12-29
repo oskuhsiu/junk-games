@@ -14,6 +14,7 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import org.vrble.protocol.WireProtocol.CAR
 import org.vrble.protocol.WireProtocol.HostCommandCode
 import org.vrble.protocol.WireProtocol.HostPhase
 import org.vrble.protocol.WireProtocol.HostState
@@ -81,7 +82,7 @@ internal class ControllerParentPanel(
     ) { it.distortion }
     private val craft = choices(
         HostCommandCode.SET_SUBJECT,
-        listOf(R.string.parent_biplane, R.string.parent_seagull, R.string.parent_pigeon, R.string.parent_eagle),
+        listOf(R.string.parent_biplane, R.string.parent_seagull, R.string.parent_pigeon, R.string.parent_eagle, R.string.parent_car),
     ) { it.subject }
     private val modes = choices(
         HostCommandCode.SET_MODE,
@@ -149,7 +150,7 @@ internal class ControllerParentPanel(
         if (state == previous) return
 
         val hostPhase = state?.phase
-        if (hostPhase != previous?.phase || state?.countdown != previous?.countdown) {
+        if (hostPhase != previous?.phase || state?.countdown != previous?.countdown || state?.subject != previous?.subject) {
             phase.text = if (state == null) {
                 context.getText(R.string.parent_waiting_for_state)
             } else {
@@ -157,7 +158,9 @@ internal class ControllerParentPanel(
                     HostPhase.GARAGE -> context.getText(R.string.parent_phase_garage)
                     HostPhase.SELECTION -> context.getText(R.string.parent_phase_selection)
                     HostPhase.COUNTDOWN -> context.getString(R.string.parent_phase_countdown, state.countdown)
-                    HostPhase.FLIGHT -> context.getText(R.string.parent_phase_flight)
+                    HostPhase.FLIGHT -> context.getText(
+                        if (state.subject == CAR) R.string.parent_phase_drive else R.string.parent_phase_flight,
+                    )
                     HostPhase.PAUSE -> context.getText(R.string.parent_phase_pause)
                 }
             }
@@ -221,7 +224,15 @@ internal class ControllerParentPanel(
 
     private fun checkChoice(group: RadioGroup, selected: Int?) {
         group.check(selected?.let { group.getChildAt(it)?.id } ?: View.NO_ID)
-        for (index in 0 until group.childCount) group.getChildAt(index).isEnabled = selected != null
+        val state = hostState
+        for (index in 0 until group.childCount) {
+            group.getChildAt(index).isEnabled = when {
+                state == null -> false
+                group === modes -> state.subject != CAR
+                group === craft && state.phase != HostPhase.SELECTION -> state.subject != CAR && index != CAR
+                else -> true
+            }
+        }
     }
 
     private fun section(settings: LinearLayout, label: Int, group: RadioGroup) {
