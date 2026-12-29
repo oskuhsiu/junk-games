@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VR Controller</string>
-    <string name="nearby_permission">Nearby device access is needed to find and connect to a headset.</string>
+    <string name="nearby_permission">Nearby device access is needed to find and connect to the game.</string>
     <string name="legacy_permission">Android requires location permission to scan for Bluetooth devices.</string>
     <string name="allow_bluetooth">Allow access</string>
     <string name="open_app_settings">App settings</string>
@@ -10,7 +10,7 @@
     <string name="enable_bluetooth">Turn on Bluetooth</string>
     <string name="location_off">Location is off</string>
     <string name="enable_location">Location settings</string>
-    <string name="scan_status">Searching for headsets</string>
+    <string name="scan_status">Searching for games</string>
     <string name="connect_status">Connecting to %1$s</string>
     <string name="connected_status">Connected to %1$s</string>
     <string name="connection_failed">Unable to connect</string>
@@ -19,6 +19,7 @@
     <string name="retry">Retry</string>
     <string name="device_entry">%1$s · %2$d dBm</string>
     <string name="center_view">Center VR</string>
+    <string name="reset_camera">Reset camera</string>
     <string name="toggle_pause">Pause / Resume</string>
     <string name="zero_tilt">Zero tilt</string>
     <string name="tilt_indicator">Tilt indicator</string>
@@ -43,7 +44,9 @@
     <string name="calibrating">Hold to calibrate · %1$d</string>
     <string name="calibrated">Calibrated</string>
     <string name="parent_mode">Parent mode</string>
-    <string name="parent_waiting_for_state">Waiting for headset state</string>
+    <string name="parent_waiting_for_state">Waiting for game state</string>
+    <string name="parent_single_view">Single view · %1$s</string>
+    <string name="parent_single_selection">Selection</string>
     <string name="parent_phase_garage">Garage</string>
     <string name="parent_phase_selection">VR selection</string>
     <string name="parent_phase_countdown">Countdown · %1$d s</string>

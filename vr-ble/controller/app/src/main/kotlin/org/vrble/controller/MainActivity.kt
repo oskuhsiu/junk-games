@@ -312,6 +312,11 @@ class MainActivity : Activity() {
             }
         }
         parentPanel?.update(view.hostState, view.controlIntervalMs)
+        if (connected && view.mode != ControllerMode.PURE) {
+            val center = body.findViewById<Button>(R.id.center_view)
+            val label = getText(if (view.hostState?.singleView == true) R.string.reset_camera else R.string.center_view)
+            if (center.text != label) center.text = label
+        }
         showPedals()
         nearbyAdapter.update(view.nearby)
     }

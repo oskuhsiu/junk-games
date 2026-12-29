@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import org.vrble.protocol.WireProtocol.CAR
+import org.vrble.protocol.WireProtocol.FlightMode
 import org.vrble.protocol.WireProtocol.HostCommandCode
 import org.vrble.protocol.WireProtocol.HostPhase
 import org.vrble.protocol.WireProtocol.HostState
@@ -80,6 +81,12 @@ internal class ControllerParentPanel(
         HostCommandCode.SET_DISTORTION,
         listOf(R.string.parent_lens_none, R.string.parent_lens_light, R.string.parent_lens_standard),
     ) { it.distortion }
+    private val optics = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(ipdLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        addView(ipd, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        section(this, R.string.parent_lens_distortion, lenses)
+    }
     private val craft = choices(
         HostCommandCode.SET_SUBJECT,
         listOf(R.string.parent_biplane, R.string.parent_seagull, R.string.parent_pigeon, R.string.parent_eagle, R.string.parent_car),
@@ -124,9 +131,7 @@ internal class ControllerParentPanel(
             actions.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         settings.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
-        settings.addView(ipdLabel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
-        settings.addView(ipd, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        section(settings, R.string.parent_lens_distortion, lenses)
+        settings.addView(optics, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         section(settings, R.string.parent_craft, craft)
         section(settings, R.string.parent_flight_mode, modes)
         settings.addView(returnToSelection, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -150,20 +155,27 @@ internal class ControllerParentPanel(
         if (state == previous) return
 
         val hostPhase = state?.phase
-        if (hostPhase != previous?.phase || state?.countdown != previous?.countdown || state?.subject != previous?.subject) {
-            phase.text = if (state == null) {
-                context.getText(R.string.parent_waiting_for_state)
-            } else {
-                when (state.phase) {
-                    HostPhase.GARAGE -> context.getText(R.string.parent_phase_garage)
-                    HostPhase.SELECTION -> context.getText(R.string.parent_phase_selection)
-                    HostPhase.COUNTDOWN -> context.getString(R.string.parent_phase_countdown, state.countdown)
-                    HostPhase.FLIGHT -> context.getText(
-                        if (state.subject == CAR) R.string.parent_phase_drive else R.string.parent_phase_flight,
-                    )
-                    HostPhase.PAUSE -> context.getText(R.string.parent_phase_pause)
-                }
+        val singleView = state?.singleView == true
+        if (state?.singleView != previous?.singleView) {
+            optics.visibility = if (singleView) View.GONE else View.VISIBLE
+            modes.getChildAt(FlightMode.HEAD_STEERING.wireValue).visibility = optics.visibility
+        }
+        if (hostPhase != previous?.phase || state?.countdown != previous?.countdown ||
+            state?.subject != previous?.subject || state?.singleView != previous?.singleView
+        ) {
+            val description = when (hostPhase) {
+                null -> context.getText(R.string.parent_waiting_for_state)
+                HostPhase.GARAGE -> context.getText(R.string.parent_phase_garage)
+                HostPhase.SELECTION -> context.getText(
+                    if (singleView) R.string.parent_single_selection else R.string.parent_phase_selection,
+                )
+                HostPhase.COUNTDOWN -> context.getString(R.string.parent_phase_countdown, state.countdown)
+                HostPhase.FLIGHT -> context.getText(
+                    if (state.subject == CAR) R.string.parent_phase_drive else R.string.parent_phase_flight,
+                )
+                HostPhase.PAUSE -> context.getText(R.string.parent_phase_pause)
             }
+            phase.text = if (singleView) context.getString(R.string.parent_single_view, description) else description
         }
         val inFlight = when (hostPhase) {
             HostPhase.COUNTDOWN, HostPhase.FLIGHT, HostPhase.PAUSE -> true
@@ -175,7 +187,7 @@ internal class ControllerParentPanel(
         pause.setText(if (hostPhase == HostPhase.PAUSE) R.string.parent_continue else R.string.parent_pause)
         returnToSelection.isEnabled = inFlight
 
-        ipd.isEnabled = state != null
+        ipd.isEnabled = state != null && !singleView
         if (!adjustingIpd || state == null) {
             showHostIpd(ipd)
         }

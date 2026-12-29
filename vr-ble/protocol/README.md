@@ -6,7 +6,7 @@ The [Kotlin codec](kotlin/src/main/kotlin/org/vrble/protocol/WireProtocol.kt) us
 
 ## Discovery and service
 
-The primary legacy advertisement includes the service UUID. The Android scan response includes service data for the same UUID, with a one-byte protocol version followed by four uppercase ASCII hex digits identifying the installation. The macOS peripheral advertises the same UUID and the local name `WTFC-XXXX` containing those digits. A controller subscribes to Host State before sending controls to a host supporting that service.
+The primary legacy advertisement includes the service UUID. The Android scan response includes service data for the same UUID, with a one-byte protocol version followed by four uppercase ASCII hex digits identifying the installation. The iPadOS and macOS peripherals advertise the same UUID and the local name `WTFC-XXXX` containing those digits. A controller subscribes to Host State before sending controls to a host supporting that service.
 
 | Purpose | UUID | GATT access |
 | --- | --- | --- |
@@ -64,9 +64,9 @@ WTFC assigns subjects 0 through 3 to the biplane, seagull, pigeon and eagle. Sub
 | 5 | 1 | IPD in millimetres |
 | 6 | 1 | Distortion setting |
 | 7 | 1 | Countdown in seconds |
-| 8 | 1 | Flags, with bits 0, 1, and 2 for active remote input, airspace protection, and working head sensors |
+| 8 | 1 | Flags, with bits 0, 1, 2 and 3 for active remote input, airspace protection, working head sensors and Single View |
 | 9 | 1 | Vehicle index, 0–33 in WTFC |
 | 10 | 1 | Interaction, 0 normal, 1 work ready, 2 tool active, 3 busy, 4 flight-capable vehicle |
 | 11 | 1 | Reserved |
 
-The host publishes a state snapshot when the controller subscribes, when a state field changes, or when the controller requests state.
+The host publishes a state snapshot when the controller subscribes, when a state field changes, or when the controller requests state. In Single View, the host ignores optical adjustments and head steering requests. Centre view resets the follow camera.

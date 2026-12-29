@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VR 搖控器</string>
-    <string name="nearby_permission">請允許鄰近裝置權限，以搜尋並連線頭顯。</string>
+    <string name="nearby_permission">請允許鄰近裝置權限，以搜尋並連線遊戲。</string>
     <string name="legacy_permission">此 Android 版本需要定位權限才能掃描藍牙裝置。</string>
     <string name="allow_bluetooth">允許存取</string>
     <string name="open_app_settings">應用程式設定</string>
@@ -10,7 +10,7 @@
     <string name="enable_bluetooth">開啟藍牙</string>
     <string name="location_off">定位已關閉</string>
     <string name="enable_location">定位設定</string>
-    <string name="scan_status">正在搜尋頭顯</string>
+    <string name="scan_status">正在搜尋遊戲</string>
     <string name="connect_status">正在連線至 %1$s</string>
     <string name="connected_status">已連線至 %1$s</string>
     <string name="connection_failed">無法連線</string>
@@ -19,6 +19,7 @@
     <string name="retry">重試</string>
     <string name="device_entry">%1$s · %2$d dBm</string>
     <string name="center_view">VR 置中</string>
+    <string name="reset_camera">重設鏡頭</string>
     <string name="toggle_pause">暫停／繼續</string>
     <string name="zero_tilt">搖桿歸零</string>
     <string name="tilt_indicator">傾斜準星</string>
@@ -43,7 +44,9 @@
     <string name="calibrating">按住校準 · %1$d</string>
     <string name="calibrated">校準完成</string>
     <string name="parent_mode">家長模式</string>
-    <string name="parent_waiting_for_state">正在等待頭顯狀態</string>
+    <string name="parent_waiting_for_state">正在等待遊戲狀態</string>
+    <string name="parent_single_view">單畫面 · %1$s</string>
+    <string name="parent_single_selection">選擇頁</string>
     <string name="parent_phase_garage">車庫</string>
     <string name="parent_phase_selection">VR 選擇頁</string>
     <string name="parent_phase_countdown">倒數 %1$d 秒</string>

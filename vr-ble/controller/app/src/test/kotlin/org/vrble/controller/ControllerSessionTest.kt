@@ -828,6 +828,32 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun displayFlagChangesKeepThePedalHeldAndUseCenterForTheFollowCamera() {
+        val h = Harness()
+        h.connectParent(wireBytes("01000304024001000d210000"))
+        val singleView = checkNotNull(h.view.hostState)
+        assertTrue(singleView.singleView)
+        assertEquals(33, singleView.vehicle)
+        h.touch(1, Pedal.ACCELERATE)
+        h.tick(0)
+        assertArrayEquals(wireBytes("0101000000000000ff7f000001000000"), h.io.frames.single())
+        h.complete()
+        h.session.onHostStateChanged(wireBytes("010103040240010005210000"))
+        assertFalse(checkNotNull(h.view.hostState).singleView)
+        h.tick(17)
+        assertArrayEquals(wireBytes("0101010000000000ff7f000001000000"), h.io.frames.last())
+        h.complete()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.onHostStateChanged(wireBytes("010203040240010008210000"))
+        assertTrue(checkNotNull(h.view.hostState).singleView)
+        h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
+        h.tick(34)
+        h.complete()
+        h.tick(50)
+        assertArrayEquals(wireBytes("0100010000000000"), h.io.commands.single())
+    }
+
+    @Test
     fun carSelectionAndDrivingStateUseTheVehicleSlotOnTheExistingWireFormat() {
         val h = Harness()
         h.connectParent()
