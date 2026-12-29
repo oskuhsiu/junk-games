@@ -6,7 +6,8 @@ const Protocol = preload("res://scripts/vr_ble_protocol.gd")
 const MetroCity = preload("res://scripts/metro_city.gd")
 
 var _host: BleHost
-var _dashboard := Dashboard.new()
+var _dashboard: Dashboard
+var single_view := false
 var _wait_for_release := false
 var flyable: bool
 var work_ready := false
@@ -25,16 +26,18 @@ func _init(car: ArcadeCar, track: MetroCity, host: BleHost, can_fly: bool) -> vo
 
 
 func _ready() -> void:
-	add_child(_dashboard)
+	if not single_view:
+		_dashboard = Dashboard.new()
+		add_child(_dashboard)
 	if flyable:
 		_build_airframe()
-		vehicle.model.hide()
+		vehicle.model.visible = single_view
 		_host.maneuver_requested.connect(_maneuver)
 		_start_on_ground()
 	else:
 		_driving = true
 		phase = Phase.DRIVING
-		vehicle.hide()
+		vehicle.visible = single_view
 		set_physics_process(false)
 	set_paused(true)
 
@@ -53,7 +56,7 @@ func _start_on_ground() -> void:
 	plane.global_transform = _spawn
 	plane.reset_physics_interpolation()
 	_land(Vector3.UP)
-	vehicle.hide()
+	vehicle.visible = single_view
 	crashed = false
 	_landing_ready = false
 	_wait_for_release = _host.accelerator_held()
@@ -117,8 +120,10 @@ func _physics_process(delta: float) -> void:
 		_fly(axes, delta)
 		_wrap_airspace()
 		if uses_road_controls():
-			vehicle.hide()
+			vehicle.visible = single_view
 			_wait_for_release = _host.accelerator_held()
+		elif single_view:
+			vehicle.advance_flight_visual(delta)
 
 
 func _process(delta: float) -> void:
@@ -132,15 +137,21 @@ func eye_pose(angles: Vector3) -> Transform3D:
 	var body := vehicle as Node3D if uses_road_controls() else plane as Node3D
 	var seat := Transform3D(Basis.looking_at(-body.global_basis.z), body.global_transform * vehicle.cockpit_eye)
 	_dashboard.global_transform = seat
-	var action := ""
+	_dashboard.update(controls.steering, speed_kph(), ready_action())
+	return seat * Transform3D(Basis.from_euler(angles), Vector3.ZERO)
+
+
+func ready_action() -> String:
 	if flyable and not _wait_for_release:
 		if can_takeoff():
-			action = AppLocale.t("TAKE OFF")
+			return AppLocale.t("TAKE OFF")
 		elif can_land():
-			action = AppLocale.t("LANDING")
-	var speed := vehicle.speed_kph if uses_road_controls() else airspeed * 3.6
-	_dashboard.update(controls.steering, speed, action)
-	return seat * Transform3D(Basis.from_euler(angles), Vector3.ZERO)
+			return AppLocale.t("LANDING")
+	return ""
+
+
+func speed_kph() -> float:
+	return vehicle.speed_kph if uses_road_controls() else airspeed * 3.6
 
 
 func gear() -> String:

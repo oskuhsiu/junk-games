@@ -74,7 +74,7 @@ func _exercise(vectors: Dictionary) -> void:
 		return
 	await _pause_and_resume(stereo)
 	_send(Protocol.CommandCode.RETURN_TO_SELECTION)
-	_check(_game.hud.is_vr_overlay() and not _game.hud.visible and code.text == pairing_code and status.text == AppLocale.t("BLE CONNECTED") and _game.vr_ble_host.connected, "RETURN TO SELECTION keeps pairing and connection active")
+	_check(_game.hud.is_vr_overlay() and not selection.is_visible_in_tree() and code.text == pairing_code and status.text == AppLocale.t("BLE CONNECTED") and _game.vr_ble_host.connected, "RETURN TO SELECTION keeps pairing and connection active")
 	_check(_game.vr_flight == null and _game.get_node_or_null("VRStereo") == null and not root.disable_3d, "Return to selection releases VR flight, eyes, and viewport")
 	_expect_state(Protocol.Phase.SELECTION, "Return publishes the last selected craft and mode", {"subject": 0, "mode": Protocol.FlightMode.HEAD_STEERING})
 	_requery_after_reconnect()

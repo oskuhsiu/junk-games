@@ -49,9 +49,15 @@ On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **�
 
 ### VR driving and flight
 
-Choose **VR** in the Garage. The selection and pause screens show the headset code and Bluetooth status. Connect a second Android phone running [VR Controller](../vr-ble/controller/README.md) by selecting the matching code. Hold the controller in landscape like a steering wheel. Look straight ahead during the three-second countdown when starting or resuming to set your neutral view.
+In the Garage, open **VR / BLE** on iPad or **VR** on Android. Allow Bluetooth access and open [VR Controller](../vr-ble/controller/README.md) on an Android phone. Select the four characters that match the game’s code. Hold the controller in landscape like a steering wheel during the three-second countdown.
 
-After connecting, use **Controls** on the phone. Tap the **left half** for VR Drive or the **right half** for VR Flight. Swipe horizontally on either half to change the vehicle or flyer shown in both eyes. Tap the selected side to start.
+Choose **Single View** for a tablet or monitor, or **Stereo VR** for a headset. iPad defaults to Single View. The game remembers your choice. The display buttons remain available on the selection screen after automatic reconnection.
+
+**Single View** follows the vehicle automatically. The camera rises when reverse engages and reframes the vehicle during tool work. In flight it follows behind with a level horizon. Use **Reset camera** on the controller to restore the follow view. Prop the iPad upright in landscape. Holding it face up triggers the posture reminder.
+
+**Stereo VR** uses two eye views. Look straight ahead during the countdown to centre the view. Head steering, interpupillary distance and lens distortion are available only in Stereo VR.
+
+After connecting, use **Controls** on the phone. Tap the **left half** for driving or the **right half** for flight. Swipe horizontally on either half to change the vehicle or flyer shown in the game. Tap the selected side to start.
 
 **VR Drive** takes place in Metro City. Turn the controller to steer, hold the right half to accelerate and hold the left half to brake. Slide up on the right for D2 and farther for D3. Slide down past your starting point to reverse, then slide back to drive forward. The vehicle slows before reversing. Looking around does not steer the car. Switching to Settings or Parent mode, disconnecting or losing input for over 300 ms brakes the vehicle on the ground.
 
@@ -63,7 +69,7 @@ In **Free Drive** with an aircraft, Passenger Van, Family SUV, City Hatch or Fam
 
 **VR Flight** starts in the air over Port Alder. Choose the **Biplane**, **Seagull**, **Pigeon**, or **Eagle**. In **Sightseeing**, the flight follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. **Remote Control** is selected on connection unless you already chose a mode. Turn to steer and tilt the top edge toward you to climb. Hold the right side for a temporary speed boost. It returns to level flight when control packets stop.
 
-To centre both the steering wheel and your view while driving or flying, release both thumbs, face forward and press both sides within 0.2 seconds of each other. Hold for five seconds until both eyes show **Calibrated**, then release both sides.
+To centre the steering wheel and camera while driving or flying, release both thumbs, face forward and press both sides within 0.2 seconds of each other. Hold for five seconds until **Calibrated** appears, then release both sides.
 
 On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. With no controller connected, **W** accelerates, **A / D** steer and **Space** brakes in VR Drive. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
 
@@ -323,7 +329,7 @@ iPad body vibration is unavailable. This version uses audio, directional camera 
 
 ## iOS build
 
-Requires macOS, Xcode and the matching Godot 4.7 iOS export template. All generated files remain under `build/`.
+Requires macOS, Xcode and the matching Godot 4.7 iOS export template. Follow the [iPad controller setup](docs/ios-controller.md) to prepare Godot 4.7 source headers and SCons for the Bluetooth plugin before the first build.
 
 ```bash
 python3 tools/build_ios.py
@@ -416,6 +422,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/vr_head_tracking_s
 godot --headless --fixed-fps 60 --path . --script res://tests/vr_ble_protocol_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/vr_ble_command_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/vr_metro_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/remote_single_smoke.gd
 ```
 
 Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.

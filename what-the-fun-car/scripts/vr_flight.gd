@@ -120,6 +120,14 @@ func eye_pose() -> Transform3D:
 	return Transform3D(body_heading * Basis.from_euler(head_angles), _render_location + body_heading * _seat)
 
 
+func follow_pose() -> Transform3D:
+	var scale_factor := 1.0 if bird_species == -1 else 0.58
+	var forward := -Basis(Vector3.UP, _render_heading).z
+	var eye := _render_location + (Vector3.UP * 3.1 - forward * 9.5) * scale_factor
+	var target := _render_location + (forward * 3.2 + Vector3.UP * 0.8) * scale_factor
+	return Transform3D(Basis.looking_at(target - eye), eye)
+
+
 func _physics_process(delta: float) -> void:
 	if paused:
 		return

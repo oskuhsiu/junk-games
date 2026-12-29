@@ -30,6 +30,7 @@ signal vr_start_requested
 signal vr_garage_requested
 signal vr_optics_changed
 signal vr_scope_changed(active: bool)
+signal remote_display_requested(single_view: bool)
 signal vehicle_previous_requested
 signal siren_requested
 signal horn_requested
@@ -402,6 +403,12 @@ var _vr_drive_tab: Button
 var _vr_flight_tab: Button
 var _vr_destination: Label
 var _vr_vehicle: Label
+var _vr_display_choices: Control
+var _vr_single_button: Button
+var _vr_stereo_button: Button
+var _remote_garage: Button
+var _vr_optics: Array[Node]
+var single_view := false
 var _vr_mode := VrBleProtocol.FlightMode.SIGHTSEEING
 var _vr_mode_chosen := false
 var _vr_pause_mode: Label
@@ -1160,7 +1167,7 @@ func _build_overlay() -> void:
 	_railway_button.name = "Railway"
 	_fly_button = _button(start, "FLY  ›", Rect2(153, 692, 76, 44), GOLD, INK, 25, show_overlay.bind("flight_select"))
 	_fly_button.name = "Fly"
-	_vr_button = _button(start, "VR", Rect2(237, 692, 124, 44), TEAL, INK, 27, show_overlay.bind("vr_select"))
+	_vr_button = _button(start, "VR / BLE" if OS.has_feature("ios") else "VR", Rect2(237, 692, 124, 44), TEAL, INK, 23 if OS.has_feature("ios") else 27, show_overlay.bind("vr_select"))
 	_vr_button.name = "VRFlight"
 	_button(start, "F1", Rect2(369, 692, 68, 44), CORAL, CREAM, 27, f1_requested.emit).name = "F1"
 
@@ -1728,6 +1735,7 @@ func _build_vr_menu() -> void:
 	_vr_pause_mode = _label(paused, VR_MODE_CAPTIONS[_vr_mode], Rect2(224, 13, 224, 39), 23, INK, true)
 	_vr_pause_mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_add_vr_ble_labels(paused, Rect2(24, 54, 424, 34))
+	var optics_start := paused.get_child_count()
 	_label(paused, "IPD", Rect2(24, 94, 320, 31), 25, INK, true)
 	var ipd_readout := _label(paused, "%d mm" % roundi(VrStereo.DEFAULT_IPD_MM), Rect2(342, 94, 106, 31), 25, INK, true)
 	ipd_readout.name = "IPDValue"
@@ -1759,6 +1767,7 @@ func _build_vr_menu() -> void:
 		choice.button_group = lens_group
 		choice.set_pressed_no_signal(index == vr_distortion)
 		_vr_distortion_buttons.append(choice)
+	_vr_optics = paused.get_children().slice(optics_start)
 	_vr_resume = _button(paused, "RESUME", Rect2(24, 244, 208, 37), CORAL, CREAM, 25, pause_requested.emit)
 	_vr_resume.name = "Resume"
 	_button(paused, "GARAGE", Rect2(240, 244, 208, 37), INK, CREAM, 25, vr_garage_requested.emit).name = "Garage"
@@ -1766,6 +1775,48 @@ func _build_vr_menu() -> void:
 	_vr_pause_button.name = "VRPauseButton"
 	_vr_pause_button.focus_mode = Control.FOCUS_NONE
 	_vr_pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
+
+func add_remote_display_choices(layer: CanvasLayer) -> void:
+	_vr_display_choices = Control.new()
+	_vr_display_choices.name = "RemoteDisplay"
+	_vr_display_choices.size = Vector2(208, 48)
+	_vr_display_choices.hide()
+	layer.add_child(_vr_display_choices)
+	_vr_display_choices.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 16)
+	_vr_single_button = _choice_button(_vr_display_choices, "SINGLE VIEW", Rect2(0, 0, 110, 48), 20, remote_display_requested.emit.bind(true))
+	_vr_single_button.name = "SingleView"
+	_vr_stereo_button = _choice_button(_vr_display_choices, "STEREO VR", Rect2(114, 0, 94, 48), 20, remote_display_requested.emit.bind(false))
+	_vr_stereo_button.name = "StereoVR"
+	_vr_single_button.button_group = ButtonGroup.new()
+	_vr_stereo_button.button_group = _vr_single_button.button_group
+	_remote_garage = _button(_vr_display_choices, "GARAGE", Rect2(-128, 0, 112, 48), TEAL, INK, 22, show_overlay.bind("start"))
+	_remote_garage.name = "RemoteGarage"
+	_remote_garage.hide()
+
+func show_remote_selection(paired: bool) -> void:
+	_overlay.visible = not paired
+	_remote_garage.visible = paired and single_view
+
+func set_remote_display(single: bool) -> void:
+	single_view = single
+	_vr_single_button.set_pressed_no_signal(single)
+	_vr_stereo_button.set_pressed_no_signal(not single)
+	_set_text(_vr_drive_tab, "DRIVE" if single else "VR DRIVE")
+	_set_text(_vr_flight_tab, "FLIGHT" if single else "VR FLIGHT")
+	var pause := _pages["vr_pause"]
+	for control in _vr_optics:
+		control.visible = not single
+	pause.size.y = 149.0 if single else VR_PAUSE_SIZE.y
+	_vr_resume.position.y = pause.size.y - 50
+	pause.get_node("Garage").position.y = _vr_resume.position.y
+	for index in _vr_mode_buttons.size():
+		var button := _vr_mode_buttons[index]
+		var width := 196 if single else 128
+		button.position.x = 35 + (103 if single else 137) * index
+		button.custom_minimum_size.x = width
+		button.size.x = width
+	set_vr_subject(vr_subject())
+	_select_vr_choice(_vr_mode_buttons, vr_mode())
 
 func _add_vr_ble_labels(page: Control, row: Rect2) -> void:
 	var code := _label(page, "", Rect2(row.position, Vector2(row.size.x * 0.45, row.size.y)), 21, INK, true)
@@ -1797,6 +1848,9 @@ func set_vr_subject(slot: int) -> void:
 	_vr_flight_tab.set_pressed_no_signal(not driving)
 	for button in _vr_subject_buttons + _vr_mode_buttons:
 		button.visible = not driving
+	_vr_mode_buttons[VrBleProtocol.FlightMode.HEAD_STEERING].visible = not driving and not single_view
+	if not driving:
+		_select_vr_choice(_vr_mode_buttons, vr_mode())
 	_vr_vehicle.visible = driving
 	_set_text(_vr_destination, "Metro City" if driving else "PORT ALDER")
 	_set_text(_vr_launch, "START DRIVE" if driving else "START FLIGHT")
@@ -1805,7 +1859,9 @@ func set_vr_vehicle(vehicle: String) -> void:
 	_set_text(_vr_vehicle, vehicle)
 
 func vr_mode() -> VrBleProtocol.FlightMode:
-	return VrBleProtocol.FlightMode.REMOTE if _vr_drive_tab.button_pressed else _vr_mode
+	if _vr_drive_tab.button_pressed or (single_view and _vr_mode == VrBleProtocol.FlightMode.HEAD_STEERING):
+		return VrBleProtocol.FlightMode.REMOTE
+	return _vr_mode
 
 func set_vr_mode(mode: VrBleProtocol.FlightMode) -> void:
 	_vr_mode_chosen = true
@@ -1984,8 +2040,9 @@ func _layout() -> void:
 	_ticket.scale = Vector2(ticket_scale, ticket_scale if settings else size.y / TICKET_SIZE.y)
 	_ticket.position = (size - TICKET_SIZE * _ticket.scale) * 0.5 if settings else Vector2.ZERO
 	if _overlay_kind == "vr_pause":
-		var panel_scale := minf(1.0, minf(size.x * 0.9 / VR_PAUSE_SIZE.x, size.y * 0.42 / VR_PAUSE_SIZE.y))
-		var panel_size := VR_PAUSE_SIZE * panel_scale
+		var pause_size := _pages["vr_pause"].size
+		var panel_scale := minf(1.0, minf(size.x * 0.9 / pause_size.x, size.y * 0.42 / pause_size.y))
+		var panel_size := pause_size * panel_scale
 		_ticket.scale = Vector2.ONE * panel_scale
 		_ticket.position = Vector2((size.x - panel_size.x) * 0.5, size.y - panel_size.y - 16.0)
 	_layout_metro_navigation()
@@ -2458,6 +2515,8 @@ func show_overlay(kind: String) -> void:
 	_slider_finger = -1
 	_flight_deck.visible = kind == "flight"
 	_vr_pause_button.visible = kind == "vr_flight"
+	if _vr_display_choices != null:
+		_vr_display_choices.visible = kind == "vr_select"
 	_grid_controls.visible = kind == "start"
 	_garage_version.visible = kind == "start"
 	orbit.visible = kind in ["inspect", "photo"]
@@ -2541,7 +2600,8 @@ func show_overlay(kind: String) -> void:
 			set_vr_subject(vr_subject())
 			_vr_launch.grab_focus()
 		"vr_pause":
-			_set_text(_vr_pause_mode, "VR DRIVE" if _vr_drive_tab.button_pressed else VR_MODE_CAPTIONS[_vr_mode])
+			var drive_caption := "DRIVE" if single_view else "VR DRIVE"
+			_set_text(_vr_pause_mode, drive_caption if _vr_drive_tab.button_pressed else VR_MODE_CAPTIONS[vr_mode()])
 			_vr_ipd.accessibility_name = AppLocale.t("IPD")
 			_vr_resume.grab_focus()
 		"flight":

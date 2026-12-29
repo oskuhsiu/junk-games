@@ -116,6 +116,7 @@ var flight: Flight
 var vr_flight: VrFlight
 var vr_drive: VrDrive
 var _vr_overlay: VrOverlay
+var _follow_target: Vector3
 var _vr_vehicle := VEHICLE_IDS.find("baggage_tug")
 var _garage_vehicle: int
 var _garage_map: DrivingHud.Destination
@@ -222,6 +223,8 @@ func _ready() -> void:
 	_vr_overlay = VrOverlay.new()
 	_vr_overlay.name = "VRGuide"
 	layer.add_child(_vr_overlay)
+	hud.add_remote_display_choices(layer)
+	hud.remote_display_requested.connect(_select_remote_display)
 	hud.set_vr_vehicle(VEHICLE_NAMES[_vr_vehicle])
 	hud.start_requested.connect(start_run)
 	hud.pause_requested.connect(toggle_pause)
@@ -286,6 +289,9 @@ func _ready() -> void:
 	if error != OK and error != ERR_FILE_NOT_FOUND:
 		push_error("Could not read race records: %s" % error_string(error))
 	_driving_preferences.load_from(_record)
+	var saved_view: Variant = _record.get_value("vr_ble", "single_view", OS.has_feature("ios"))
+	hud.set_remote_display(saved_view if saved_view is bool else OS.has_feature("ios"))
+	_vr_overlay.single_view = hud.single_view
 	metro_wallet = MetroWallet.new(record_path)
 	siren_volume = clampf(float(_record.get_value("audio", "siren_volume", siren_volume)), 0.0, 1.0)
 	siren_muted = bool(_record.get_value("audio", "siren_muted", false))
@@ -866,6 +872,17 @@ func _leave_flight() -> void:
 	_return_to_garage()
 
 
+func _select_remote_display(single: bool) -> void:
+	if single == hud.single_view:
+		return
+	hud.set_remote_display(single)
+	_vr_overlay.single_view = single
+	_record.set_value("vr_ble", "single_view", single)
+	_save_record()
+	_show_vr_selection()
+	_publish_vr_state()
+
+
 func _vr_job() -> GDScript:
 	var id: String = VEHICLE_IDS[_vr_vehicle]
 	if ArcadeCar.AIRCRAFT_KINDS.has(_vr_vehicle):
@@ -911,20 +928,27 @@ func _start_vr() -> void:
 	hud.set_driving_enabled(false)
 	hud.set_opposite_bottom(false)
 	get_viewport().disable_3d = true
-	_vr_tracking = VrHeadTracking.new()
 	_vr_stereo = VrStereo.new()
+	_vr_stereo.single_view = hud.single_view
+	if hud.single_view:
+		_camera_initialized = false
+	else:
+		_vr_tracking = VrHeadTracking.new()
+		_vr_stereo.add_to_group(&"stereo_view")
 	if driving:
 		_vr_stereo.road_world = get_world_3d()
 	_vr_stereo.graphics_quality = _driving_preferences.values[&"graphics_quality"]
-	_vr_stereo.name = "VRStereo"
-	_vr_stereo.add_to_group(&"stereo_view")
+	_vr_stereo.name = "RemoteView" if hud.single_view else "VRStereo"
 	add_child(_vr_stereo)
 	_apply_vr_optics()
 	if driving:
 		var city := track as MetroCity
 		vr_drive = VrDrive.new(car, city, vr_ble_host, free_drive and city.active_service_mode == "free")
+		vr_drive.single_view = hud.single_view
 		if not free_drive:
 			_build_duty()
+			if hud.single_view:
+				_vr_stereo.flight_viewport.get_camera_3d().environment = camera.environment
 			siren_on = duty.wants_siren
 			_sync_responder()
 		vr_drive.name = "VRDrive"
@@ -968,11 +992,10 @@ func _show_vr_ble_status() -> void:
 
 
 func _show_vr_selection() -> void:
+	hud.show_remote_selection(vr_ble_host.connected)
 	if not vr_ble_host.connected:
 		_vr_overlay.hide()
-		hud.show()
 		return
-	hud.hide()
 	var slot := hud.vr_subject()
 	var driving := slot == VrBleProtocol.CAR_SUBJECT
 	var title: String = VEHICLE_NAMES[_vr_vehicle] if driving else ("BIPLANE" if slot == 0 else BirdVisual.NAMES[slot - 1].to_upper())
@@ -981,20 +1004,24 @@ func _show_vr_selection() -> void:
 
 
 func _apply_vr_optics() -> void:
-	if _vr_stereo == null:
+	if _vr_stereo == null or hud.single_view:
 		return
 	_vr_stereo.ipd_mm = hud.vr_ipd_mm()
 	_vr_stereo.distortion = hud.vr_distortion
 
 
 func _center_vr_view() -> void:
-	if _vr_stereo != null:
+	if _vr_stereo == null:
+		return
+	if not hud.single_view:
 		_vr_tracking.recenter()
-		_update_vr_pose()
+	_update_vr_pose()
 
 
-func _update_vr_pose() -> void:
-	if vr_drive != null:
+func _update_vr_pose(delta := 0.0) -> void:
+	if hud.single_view:
+		_vr_stereo.set_eye_pose(_remote_follow_pose(delta) if vr_drive != null else vr_flight.follow_pose())
+	elif vr_drive != null:
 		_vr_stereo.set_eye_pose(vr_drive.eye_pose(_vr_tracking.angles))
 	else:
 		vr_flight.head_angles = _vr_tracking.angles
@@ -1009,9 +1036,10 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 			if _vr_stereo != null and command.parameter <= 1 and (command.parameter == 1) != _vr_menu_open():
 				_toggle_vr_pause()
 		VrBleProtocol.CommandCode.SET_IPD:
-			hud.set_vr_ipd_mm(command.parameter)
+			if not hud.single_view:
+				hud.set_vr_ipd_mm(command.parameter)
 		VrBleProtocol.CommandCode.SET_DISTORTION:
-			if command.parameter <= VrStereo.LensDistortion.STANDARD:
+			if not hud.single_view and command.parameter <= VrStereo.LensDistortion.STANDARD:
 				hud.set_vr_distortion(command.parameter as VrStereo.LensDistortion)
 		VrBleProtocol.CommandCode.SET_SUBJECT:
 			if _vr_stereo == null and command.parameter <= VrBleProtocol.CAR_SUBJECT:
@@ -1021,6 +1049,8 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 				vr_flight.change_subject(command.parameter - 1)
 				_update_vr_pose()
 		VrBleProtocol.CommandCode.SET_MODE:
+			if hud.single_view and command.parameter == VrBleProtocol.FlightMode.HEAD_STEERING:
+				return
 			if hud.vr_subject() != VrBleProtocol.CAR_SUBJECT and command.parameter <= VrBleProtocol.FlightMode.REMOTE:
 				var mode := command.parameter as VrBleProtocol.FlightMode
 				hud.set_vr_mode(mode)
@@ -1118,7 +1148,7 @@ func _publish_vr_state(force := false) -> void:
 	_vr_state.ipd_mm = roundi(hud.vr_ipd_mm())
 	_vr_state.distortion = hud.vr_distortion
 	_vr_state.countdown = ceili(_vr_center_remaining)
-	_vr_state.flags = 0
+	_vr_state.flags = VrBleProtocol.STATE_SINGLE_VIEW if hud.single_view else 0
 	_vr_state.vehicle = _vr_vehicle if _vr_state.subject == VrBleProtocol.CAR_SUBJECT else 0
 	_vr_state.interaction = _vr_interaction()
 	if _vr_stereo != null:
@@ -1132,7 +1162,7 @@ func _publish_vr_state(force := false) -> void:
 				_vr_state.flags |= VrBleProtocol.STATE_REMOTE_INPUT
 			if vr_flight != null and vr_flight.airspace_protection_active:
 				_vr_state.flags |= VrBleProtocol.STATE_AIRSPACE_PROTECTION
-		if _vr_tracking.has_motion:
+		if not hud.single_view and _vr_tracking.has_motion:
 			_vr_state.flags |= VrBleProtocol.STATE_HEAD_MOTION
 	vr_ble_host.publish_state(_vr_state, force)
 
@@ -1156,14 +1186,16 @@ func _add_vr_lighting() -> void:
 
 func _update_vr(delta: float) -> void:
 	if not _vr_menu_open():
-		_vr_tracking.update(delta)
+		if not hud.single_view:
+			_vr_tracking.update(delta)
 		if _vr_center_remaining > 0.0:
 			_vr_center_remaining = maxf(0.0, _vr_center_remaining - delta)
 			if _vr_center_remaining == 0.0:
-				_vr_tracking.recenter()
+				if not hud.single_view:
+					_vr_tracking.recenter()
 				_set_vr_paused(false)
 			_vr_stereo.set_countdown(ceili(_vr_center_remaining))
-		_update_vr_pose()
+		_update_vr_pose(delta)
 		if _vr_center_remaining == 0.0:
 			_update_vr_guide(delta)
 	if vr_drive != null:
@@ -1225,7 +1257,10 @@ func _update_vr_guide(delta: float) -> void:
 			var destination := AppLocale.t(navigation.target_name, navigation.stop_names)
 			if not objective.begins_with(destination):
 				route += "  ·  " + destination
-	_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration)
+	if hud.single_view:
+		_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration, roundi(vr_drive.speed_kph()), vr_drive.ready_action())
+	else:
+		_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration)
 
 
 func _vr_paused() -> bool:
@@ -2154,38 +2189,9 @@ func _update_camera(delta: float) -> void:
 		if duty is MetroFireDuty and duty.pump_on:
 			look_target = duty.hose_focus()
 	else:
-		var travel := car.linear_velocity.slide(Vector3.UP)
-		var chase_forward := forward
-		if travel.length_squared() > 16.0:
-			chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
-		chase_forward = chase_forward * road_forward.slide(Vector3.UP).length() + Vector3.UP * road_forward.y
-		target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
-		look_target = car.global_position + road_forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
-		if duty is MetroCraneTowDuty:
-			target_position = car.global_position - chase_forward * 14.5 + Vector3.UP * 5.25
-			look_target = car.global_position + road_forward + Vector3.UP * 0.5
-		elif duty is MetroBaggageDuty and duty.work_done > 0:
-			target_position = car.global_position - chase_forward * 12.0 + Vector3.UP * 5.5
-			look_target = car.global_position + road_forward * 1.8
-		elif (duty is MetroMixerDuty or duty is MetroBroadcastDuty) and duty.locked:
-			target_position = car.global_position + right * 6.0 - forward * 7.0 + Vector3.UP * 4.0
-			look_target = car.global_position + Vector3.UP * 1.5
-		elif duty is MetroFireDuty and duty.pump_on:
-			var fire: Vector3 = duty.hose_focus()
-			var aim := (fire - car.global_position).slide(Vector3.UP).normalized()
-			look_target = fire.lerp(car.global_position, 0.33)
-			target_position = look_target - aim * 7.3 + aim.cross(Vector3.UP) * 2.8 + Vector3.UP * 5.3
-		elif duty is MetroExcavatorDuty and duty.locked:
-			look_target = duty.bays[mini(duty.stage, duty.bays.size() - 1)].global_position + Vector3(0, 0.9, -1.0)
-			target_position = look_target + Vector3(0.0, 7.3, 5.5)
-		elif duty is MetroBucketDuty and duty.locked:
-			var lamp: Vector3 = duty.site.lamps[duty.stage].global_position
-			look_target = car.global_position.lerp(lamp, 0.60)
-			target_position = look_target - right * 5.2 - forward * 5.6 + Vector3.UP * 1.4
-		elif duty is MetroMobileCraneDuty and duty.locked:
-			var center := MetroMobileCraneDuty.PARK_CENTER
-			look_target = Vector3(center.x, 1.0, center.y - 1.3)
-			target_position = look_target + Vector3(-5.4, 9.4, 3.6)
+		var framing := _chase_framing(forward, right, tall, speed_ratio)
+		target_position = framing[0]
+		look_target = framing[1]
 	var side_motion := right * (sin(_phase * 27.0) * 0.025 + clampf(car.slip_angle, -0.65, 0.65) * 0.30) * car.drift_strength
 	var acceleration_motion := -forward * clampf(_acceleration * 0.016, -0.20, 0.15)
 	_impact_offset = _impact_offset.lerp(Vector3.ZERO, 1.0 - exp(-28.0 * delta))
@@ -2208,6 +2214,79 @@ func _update_camera(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-5.0 * delta)) if _camera_initialized else target_fov
 	_camera_initialized = true
 	car.visible = camera_mode != 0
+
+
+func _chase_framing(forward: Vector3, right: Vector3, tall: bool, speed_ratio: float) -> Array[Vector3]:
+	var road_forward := -car.global_basis.z
+	var target_position: Vector3
+	var look_target: Vector3
+	var travel := car.linear_velocity.slide(Vector3.UP)
+	var chase_forward := forward
+	if travel.length_squared() > 16.0:
+		chase_forward = forward.lerp(travel.normalized(), 0.28 * _motion_scale).normalized()
+	chase_forward = chase_forward * road_forward.slide(Vector3.UP).length() + Vector3.UP * road_forward.y
+	target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
+	look_target = car.global_position + road_forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
+	if duty is MetroCraneTowDuty:
+		target_position = car.global_position - chase_forward * 14.5 + Vector3.UP * 5.25
+		look_target = car.global_position + road_forward + Vector3.UP * 0.5
+	elif duty is MetroBaggageDuty and duty.work_done > 0:
+		target_position = car.global_position - chase_forward * 12.0 + Vector3.UP * 5.5
+		look_target = car.global_position + road_forward * 1.8
+	elif (duty is MetroMixerDuty or duty is MetroBroadcastDuty) and duty.locked:
+		target_position = car.global_position + right * 6.0 - forward * 7.0 + Vector3.UP * 4.0
+		look_target = car.global_position + Vector3.UP * 1.5
+	elif duty is MetroFireDuty and duty.pump_on:
+		var fire: Vector3 = duty.hose_focus()
+		var aim := (fire - car.global_position).slide(Vector3.UP).normalized()
+		look_target = fire.lerp(car.global_position, 0.33)
+		target_position = look_target - aim * 7.3 + aim.cross(Vector3.UP) * 2.8 + Vector3.UP * 5.3
+	elif duty is MetroExcavatorDuty and duty.locked:
+		look_target = duty.bays[mini(duty.stage, duty.bays.size() - 1)].global_position + Vector3(0, 0.9, -1.0)
+		target_position = look_target + Vector3(0.0, 7.3, 5.5)
+	elif duty is MetroBucketDuty and duty.locked:
+		var lamp: Vector3 = duty.site.lamps[duty.stage].global_position
+		look_target = car.global_position.lerp(lamp, 0.60)
+		target_position = look_target - right * 5.2 - forward * 5.6 + Vector3.UP * 1.4
+	elif duty is MetroMobileCraneDuty and duty.locked:
+		var center := MetroMobileCraneDuty.PARK_CENTER
+		look_target = Vector3(center.x, 1.0, center.y - 1.3)
+		target_position = look_target + Vector3(-5.4, 9.4, 3.6)
+	return [target_position, look_target]
+
+
+func _remote_follow_pose(delta: float) -> Transform3D:
+	var on_road := vr_drive.uses_road_controls()
+	var body: Node3D = car if on_road else vr_drive.plane
+	var direction := -body.global_basis.z
+	var forward := direction.slide(Vector3.UP).normalized()
+	var center := body.global_position
+	var tall := vehicle_index == 3 or vehicle_index == 4
+	var anchor := center + Vector3.UP * ((1.45 if tall else 0.9) * car.chase_scale)
+	var eye: Vector3
+	var target: Vector3
+	if not on_road:
+		eye = center + (-forward * 10.0 + Vector3.UP * (4.0 - 2.5 * direction.y)) * car.chase_scale
+		target = center + (direction * 2.3 + Vector3.UP * 0.42) * car.chase_scale
+	else:
+		var right := forward.cross(Vector3.UP)
+		var framing := _chase_framing(forward, right, tall, clampf(car.speed_kph / 145.0, 0.0, 1.0))
+		eye = framing[0]
+		target = framing[1]
+		if duty is MetroForkliftDuty and duty.locked:
+			target = center.lerp(car.work_tip_world(), 0.65) + Vector3.UP * 0.5
+			eye = target - forward * 5.5 + right * 4.6 + Vector3.UP * 2.3
+		elif car.reverse_gear and (duty == null or not duty.locked):
+			var reach := maxf(eye.distance_to(anchor), 8.0 * car.chase_scale)
+			eye = anchor + (Vector3.UP * 0.85 - forward) * reach
+			target = center - forward * 2.0 * car.chase_scale
+	var snap := not _camera_initialized or delta == 0.0 or _camera_base.distance_to(eye) > 30.0
+	var blend := 1.0 if snap else 1.0 - exp(-9.0 * delta)
+	_camera_base = _camera_base.lerp(eye, blend)
+	_follow_target = _follow_target.lerp(target, blend)
+	_camera_initialized = true
+	var position := _clear_camera_position(anchor, _camera_base)
+	return Transform3D(Basis.looking_at(_follow_target - position), position)
 
 
 func _clear_camera_position(subject: Vector3, eye: Vector3) -> Vector3:
@@ -2675,7 +2754,7 @@ func _uses_road_gamepad() -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	if _vr_stereo != null and not _vr_menu_open() and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+	if _vr_stereo != null and not hud.single_view and not _vr_menu_open() and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		_vr_tracking.look_delta(event.relative)
 		get_viewport().set_input_as_handled()
 		return

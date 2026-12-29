@@ -15,6 +15,7 @@ enum LensDistortion { NONE, LIGHT, STANDARD }
 
 var flight_viewport: SubViewport
 var road_world: World3D
+var single_view := false
 var graphics_quality := DrivingPreferences.GraphicsQuality.STANDARD
 var ipd_mm := DEFAULT_IPD_MM:
 	set(value):
@@ -39,10 +40,12 @@ var _eye_pose := Transform3D.IDENTITY
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lens.shader = LENS_SHADER
-	for index in 2:
+	if not single_view:
+		_lens.shader = LENS_SHADER
+	var views := 1 if single_view else 2
+	for index in views:
 		var viewport := SubViewport.new()
-		viewport.name = "LeftEye" if index == 0 else "RightEye"
+		viewport.name = "FollowView" if single_view else ("LeftEye" if index == 0 else "RightEye")
 		if index == 0:
 			flight_viewport = viewport
 			if road_world == null:
@@ -56,22 +59,22 @@ func _ready() -> void:
 		_viewports.append(viewport)
 
 		var camera := Camera3D.new()
-		camera.name = "EyeCamera"
+		camera.name = "FollowCamera" if single_view else "EyeCamera"
 		camera.keep_aspect = Camera3D.KEEP_HEIGHT
-		camera.set_perspective(VERTICAL_FOV, NEAR, FAR)
+		camera.set_perspective(64.0 if single_view else VERTICAL_FOV, NEAR, FAR)
 		viewport.add_child(camera)
 		camera.make_current()
 		_cameras.append(camera)
 
 		var display := TextureRect.new()
-		display.name = "LeftDisplay" if index == 0 else "RightDisplay"
+		display.name = "GameDisplay" if single_view else ("LeftDisplay" if index == 0 else "RightDisplay")
 		display.texture = viewport.get_texture()
 		display.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		display.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(display)
 		display.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		display.set_anchor(SIDE_LEFT, index * 0.5, true)
-		display.set_anchor(SIDE_RIGHT, (index + 1) * 0.5, true)
+		display.set_anchor(SIDE_LEFT, float(index) / views, true)
+		display.set_anchor(SIDE_RIGHT, float(index + 1) / views, true)
 		_displays.append(display)
 
 		var countdown := Label.new()
@@ -89,13 +92,14 @@ func _ready() -> void:
 		_countdowns.append(countdown)
 	resized.connect(_resize_eyes)
 	_resize_eyes()
-	_update_lens()
+	if not single_view:
+		_update_lens()
 
 
 func set_eye_pose(pose: Transform3D) -> void:
 	_eye_pose = pose
 	for index in _cameras.size():
-		var offset := (index - 0.5) * ipd_mm * 0.001
+		var offset := 0.0 if single_view else (index - 0.5) * ipd_mm * 0.001
 		_cameras[index].global_transform = pose.translated_local(Vector3(offset, 0.0, 0.0))
 		_viewports[index].render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -110,6 +114,13 @@ func set_countdown(seconds: int) -> void:
 
 
 func _resize_eyes() -> void:
+	if single_view:
+		var viewport := get_viewport()
+		flight_viewport.size = get_window().size.max(Vector2i(2, 2))
+		flight_viewport.scaling_3d_scale = viewport.scaling_3d_scale
+		flight_viewport.msaa_3d = viewport.msaa_3d
+		flight_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		return
 	var eye_size := Vector2(size.x * 0.5, size.y).max(Vector2.ONE)
 	var max_size := MAX_EYE_SIZE
 	if graphics_quality == DrivingPreferences.GraphicsQuality.LOW:
