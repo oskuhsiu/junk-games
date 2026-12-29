@@ -127,13 +127,15 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	detail = _parking_detail(_hospital_bay, car, "Ready to hand off") if near_hospital else _transfer_directions
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	var bay := _pickup_bay if stage == Phase.PICKUP else _hospital_bay
+	return _parking_rejection(bay, car).is_empty()
+
+
 func operate(car: ArcadeCar) -> void:
-	if park_lock or completed:
+	if park_lock or completed or not _parked_for_work(car):
 		return
 	var picking_up := stage == Phase.PICKUP
-	var bay := _pickup_bay if picking_up else _hospital_bay
-	if not _parking_rejection(bay, car).is_empty():
-		return
 	var patient := _world._patient
 	var site := patient.global_transform if picking_up else _world._handoff.global_transform
 	var rear := car.global_basis.z.slide(Vector3.UP).normalized()

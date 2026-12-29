@@ -88,6 +88,10 @@ func _in_signal_range(car: ArcadeCar) -> bool:
 	return (target_position - car.global_position).slide(Vector3.UP).length() <= SIGNAL_RANGE
 
 
+func vr_auto_work(car: ArcadeCar) -> void:
+	operate(car)
+
+
 func operate(car: ArcadeCar) -> void:
 	if not completed and _bonus == Bonus.SIGNAL and not _signaled and _in_signal_range(car):
 		_signaled = true

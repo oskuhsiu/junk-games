@@ -73,6 +73,14 @@ func describe_quality(value: float) -> String:
 	return "Auto stops  ·  %d" % roundi(value)
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return ready_in_bay(car, _bay, BAY_SIZE)
+
+
+func vr_tool_active() -> bool:
+	return park_lock and _elapsed >= _ready_at and _elapsed < POUR_SECONDS
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed:
 		return
@@ -80,7 +88,7 @@ func operate(car: ArcadeCar) -> void:
 		if _elapsed >= _ready_at and _elapsed < POUR_SECONDS:
 			_stop_pour()
 		return
-	if not ready_in_bay(car, _bay, BAY_SIZE):
+	if not _parked_for_work(car):
 		return
 	park_lock = true
 	_elapsed = 0.0
@@ -95,7 +103,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	_drum = fmod(_drum + delta * (0.75 if park_lock else 0.15), 1.0)
 	if not park_lock:
 		car.set_work_pose(0, 0, _drum)
-		detail = "Ready to pour" if ready_in_bay(car, _bay, BAY_SIZE) else "Slow to 15 km/h in the bay"
+		detail = "Ready to pour" if _parked_for_work(car) else "Slow to 15 km/h in the bay"
 		return
 	var previous := _elapsed
 	_elapsed += delta

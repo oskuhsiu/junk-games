@@ -182,6 +182,30 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			detail = "Ready to hand over" if _stopped(car) and inside_bay(car, _handover, HANDOVER_SIZE) else ""
 
 
+func _aligned_rack(car: ArcadeCar) -> int:
+	for index in _racks.size():
+		if _fork_alignment_issue(car, _rack_socket(index, 0)).is_empty():
+			return index
+	return -1
+
+
+func _parked_for_work(car: ArcadeCar) -> bool:
+	if not _stopped(car):
+		return false
+	match _phase:
+		Phase.PICKUP:
+			return _fork_alignment_issue(car, _pallets[_pallet_index].global_transform).is_empty()
+		Phase.CARRY:
+			return _aligned_rack(car) >= 0
+		Phase.HANDOVER:
+			return inside_bay(car, _handover, HANDOVER_SIZE)
+	return false
+
+
+func vr_tool_active() -> bool:
+	return _phase == Phase.LIFT or _phase == Phase.RECOVER
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or not _stopped(car):
 		return
@@ -191,18 +215,17 @@ func operate(car: ArcadeCar) -> void:
 				_carry_to_rack(car)
 				play_tool("fork_pickup")
 		Phase.CARRY:
-			for index in _racks.size():
-				var socket := _rack_socket(index, 0)
-				if _fork_alignment_issue(car, socket).is_empty():
-					var stop := _fork_stop_pose(socket)
-					stop.origin.y = car.global_position.y
-					car.global_transform = stop
-					_rack_index = index
-					_phase = Phase.LIFT
-					park_lock = true
-					objective = "Hold GO to raise forks"
-					action_label = "CANCEL"
-					break
+			var index := _aligned_rack(car)
+			if index < 0:
+				return
+			var stop := _fork_stop_pose(_rack_socket(index, 0))
+			stop.origin.y = car.global_position.y
+			car.global_transform = stop
+			_rack_index = index
+			_phase = Phase.LIFT
+			park_lock = true
+			objective = "Hold GO to raise forks"
+			action_label = "CANCEL"
 		Phase.LIFT:
 			var level := _drop_level(car)
 			if level < 0:

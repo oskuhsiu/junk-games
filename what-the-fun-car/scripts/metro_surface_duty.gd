@@ -7,6 +7,8 @@ const PATCH_LENGTH := 4.0
 const PATCH_REACH := PATCH_LENGTH * 0.5 + WORK_TOLERANCE
 
 var _pending: Array[Node3D] = []
+var _strips: Dictionary[Node3D, Vector2] = {}
+var _vr_strip: Node3D
 var _deployed := false
 var _deploy_action: String
 var _stow_action: String
@@ -26,7 +28,9 @@ static func street_pose(edge_id: String, distance: float, offset: float) -> Tran
 
 
 func add_strip(pose: Transform3D, count: int) -> Node3D:
-	var bay := make_bay_at(pose, "", Vector2(HALF_WIDTH * 2.0, count * PATCH_LENGTH))
+	var size := Vector2(HALF_WIDTH * 2.0, count * PATCH_LENGTH)
+	var bay := make_bay_at(pose, "", size)
+	_strips[bay] = size + Vector2.DOWN * (2.0 * WORK_TOLERANCE)
 	for i in count:
 		var patch := Yard.group(bay, Vector3(0, 0, ((count - 1) * 0.5 - i) * PATCH_LENGTH))
 		_build_patch(patch)
@@ -40,6 +44,24 @@ func start_work(title: String, deploy: String, stow: String, instruction: String
 	_instruction = instruction
 	detail = deploy
 	guide_to(_pending[0], title, deploy, [], _navigation_area)
+
+
+func vr_auto_work(car: ArcadeCar) -> void:
+	if completed:
+		return
+	var strip: Node3D
+	if car.grounded and not _pending.is_empty():
+		for bay: Node3D in _strips:
+			if inside_bay(car, bay, _strips[bay]):
+				strip = bay
+				break
+	if strip == _vr_strip:
+		return
+	if _deployed:
+		operate(car)
+	_vr_strip = strip
+	if strip != null:
+		operate(car)
 
 
 func operate(car: ArcadeCar) -> void:

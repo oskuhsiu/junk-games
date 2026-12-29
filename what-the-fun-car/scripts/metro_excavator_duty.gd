@@ -183,6 +183,19 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 				_show_work()
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	match _closure:
+		Closure.CLEARING:
+			return _digger_ready(car)
+		Closure.HANDOVER:
+			return _parked_in(bays[-1], car)
+	return false
+
+
+func vr_tool_active() -> bool:
+	return _closure == Closure.SWING or _closure == Closure.STOW
+
+
 func operate(car: ArcadeCar) -> void:
 	match _closure:
 		Closure.CLEARING:

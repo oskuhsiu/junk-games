@@ -101,6 +101,10 @@ func _nearby_box(car: ArcadeCar) -> int:
 	return -1
 
 
+func vr_auto_work(car: ArcadeCar) -> void:
+	operate(car)
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or _card != null:
 		return

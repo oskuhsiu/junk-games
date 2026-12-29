@@ -94,6 +94,10 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		detail = "Ready to unload the coupe" if issue.is_empty() else issue
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return _tow_alignment_failure(car).is_empty()
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or not _phase.is_empty():
 		return

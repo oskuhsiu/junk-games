@@ -66,6 +66,10 @@ func _float_balloons() -> void:
 		_balloons[i].position = Vector3([0.0, -_spread, _spread][i], y, -10.0)
 
 
+func vr_auto_work(car: ArcadeCar) -> void:
+	operate(car)
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or _shell.visible or not inside_bay(car, _bay, BAY_SIZE):
 		return

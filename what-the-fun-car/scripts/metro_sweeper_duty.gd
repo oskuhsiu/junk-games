@@ -35,6 +35,7 @@ var _paused := false
 var _incident_in_area := false
 var _pause_entries := 0
 var _brush_down := false
+var _auto_brush := false
 var _cycle := 0.0
 
 
@@ -100,6 +101,10 @@ func _setup_crossing(city: City) -> void:
 	_pose_walkers()
 
 
+func vr_auto_work(_car: ArcadeCar) -> void:
+	_auto_brush = true
+
+
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	var local := _crossing.to_local(car.global_position)
 	var crossing_end := WALK_LEAD + WALK_SECONDS + (_walkers.size() - 1) * WALK_HEADWAY
@@ -126,6 +131,10 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		if car.grounded and absf(brush.z) <= 7.5 and absf(brush.x) <= WORK_TOLERANCE:
 			strip = curb
 			break
+	if _auto_brush:
+		_auto_brush = false
+		if _brush_down != (not _paused and strip == stage):
+			operate(car)
 	var brush_area := Rect2(Vector2(tip.x, tip.z) - Vector2.ONE * BRUSH_RADIUS, Vector2.ONE * BRUSH_RADIUS * 2.0)
 	var in_pause_area := _paused and car.grounded and (_pause_area.intersects(car.road_footprint()) or _pause_area.intersects(brush_area))
 	if not in_pause_area:

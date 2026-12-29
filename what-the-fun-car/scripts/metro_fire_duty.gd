@@ -93,6 +93,23 @@ func _site_water(index: int) -> float:
 	return _remaining[Spot.CRATES] if index == 0 else _remaining[Spot.LEFT] + _remaining[Spot.RIGHT]
 
 
+func _facing_fire(car: ArcadeCar, fire: int) -> bool:
+	return car.global_basis.z.dot(_bays[fire].global_basis.z) >= cos(HOSE_ASSIST_ANGLE)
+
+
+func _parked_for_work(car: ArcadeCar) -> bool:
+	if work_done == _fire_total:
+		return _parked_at(_bays[_last_cleared], car)
+	if _water < TANK_CAPACITY and _parked_at(_refill_bay, car):
+		return true
+	var fire := _nearest_fire(car.global_position)
+	return _water > 0.0 and _parked_at(_bays[fire], car) and _facing_fire(car, fire)
+
+
+func vr_tool_active() -> bool:
+	return pump_on
+
+
 func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	_pedals_held = throttle_input > 0.0 or brake_input > 0.0
 	if not _pedals_held:
@@ -103,7 +120,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if not pump_on:
 		_show_work(car.global_position)
 		return
-	var aligned := car.global_basis.z.dot(_bays[_active_fire].global_basis.z) >= cos(HOSE_ASSIST_ANGLE)
+	var aligned := _facing_fire(car, _active_fire)
 	var side := _sweep
 	if _active_fire == 1:
 		if _wait_for_release:

@@ -131,6 +131,11 @@ func _approach(car: ArcadeCar) -> int:
 	return -1
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	var index := _approach(car)
+	return index >= 0 and (stage == 0 or index in _pending) and _parking_instruction(_bays[index], car).is_empty()
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or park_lock:
 		return

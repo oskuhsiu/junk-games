@@ -86,7 +86,7 @@ func _make_flash() -> void:
 
 
 func operate(car: ArcadeCar) -> void:
-	if park_lock or completed or not _parked(car):
+	if park_lock or completed or not _parked_for_work(car):
 		return
 	park_lock = true
 	wants_siren = false
@@ -115,7 +115,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	_elapsed += delta
 	match stage:
 		Phase.CALL_SITE:
-			detail = "Ready to deploy officers" if _parked(car) else "Stop in the marked bay"
+			detail = "Ready to deploy officers" if _parked_for_work(car) else "Stop in the marked bay"
 		Phase.RESPONSE:
 			_advance_response(car)
 		Phase.TRANSPORT:
@@ -140,7 +140,7 @@ func register_red_light() -> void:
 
 
 func _escort_detail(car: ArcadeCar) -> String:
-	if _parked(car):
+	if _parked_for_work(car):
 		return "Ready to hand off the driver" if crash_rescue else "Ready to hand off the witness"
 	if _warning > 0.0:
 		return "Red light crossed"
@@ -234,7 +234,7 @@ func _door(car: ArcadeCar, side: float, depth: float, height: float) -> Vector3:
 	return point
 
 
-func _parked(car: ArcadeCar) -> bool:
+func _parked_for_work(car: ArcadeCar) -> bool:
 	var bay := _call_bay if stage == Phase.CALL_SITE else _station_bay
 	var point := bay.to_local(car.global_position)
 	return car.grounded and car.speed_kph <= STOP_SPEED_KPH and absf(point.y) <= 1.2 \

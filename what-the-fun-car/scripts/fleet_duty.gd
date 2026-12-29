@@ -57,6 +57,22 @@ func ready_in_bay(car: ArcadeCar, bay: Node3D, size: Vector2) -> bool:
 	return car.grounded and roundi(car.speed_kph) <= 15 and inside_bay(car, bay, size)
 
 
+func vr_ready(car: ArcadeCar) -> bool:
+	return not completed and not locked and _parked_for_work(car)
+
+
+func _parked_for_work(_car: ArcadeCar) -> bool:
+	return false
+
+
+func vr_tool_active() -> bool:
+	return false
+
+
+func vr_auto_work(_car: ArcadeCar) -> void:
+	pass
+
+
 func setup(_vehicle_id: String, track: RacingTrack) -> void:
 	_track = track
 	add_child(_tool_player)

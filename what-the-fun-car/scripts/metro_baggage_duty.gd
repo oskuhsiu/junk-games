@@ -99,14 +99,18 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		super.advance(delta, car, brake_input)
 		return
 	sync_cargo(car)
-	if ready_in_bay(car, _bays[stage], BAY_SIZE):
+	if _parked_for_work(car):
 		detail = "Ready to couple" if stage < _items.size() else "Ready to uncouple"
 	else:
 		detail = "Slow to 15 km/h in the bay"
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return ready_in_bay(car, _bays[stage], BAY_SIZE)
+
+
 func operate(car: ArcadeCar) -> void:
-	if completed or locked or not ready_in_bay(car, _bays[stage], BAY_SIZE):
+	if completed or locked or not _parked_for_work(car):
 		return
 	_starts.clear()
 	for wagon in _items:

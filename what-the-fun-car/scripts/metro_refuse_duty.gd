@@ -147,6 +147,11 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			detail = "Park facing the arrow"
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	var parked := _parked_stop(car)
+	return parked in _choices and _facing_arrow(car, parked)
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or locked:
 		return

@@ -110,6 +110,10 @@ func _parking_issue(car: ArcadeCar) -> String:
 	return ""
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return _parking_issue(car).is_empty()
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or park_lock:
 		return

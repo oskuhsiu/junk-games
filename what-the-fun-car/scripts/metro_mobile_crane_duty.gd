@@ -186,6 +186,14 @@ func _parking_issue(car: ArcadeCar) -> String:
 	return ""
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return _phase == Phase.PARK and _parking_issue(car).is_empty()
+
+
+func vr_tool_active() -> bool:
+	return _phase == Phase.LIFT
+
+
 func operate(car: ArcadeCar) -> void:
 	match _phase:
 		Phase.PARK:

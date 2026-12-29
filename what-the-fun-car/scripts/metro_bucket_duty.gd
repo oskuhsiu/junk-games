@@ -51,8 +51,16 @@ func _show_bucket_target() -> void:
 	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), LAMP_NAMES[_lamp_order[stage]], LINE_COLOR)
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return _parked_for_bucket(car)
+
+
 func _parked_for_bucket(car: ArcadeCar) -> bool:
 	return _bucket_parking_issue(car).is_empty()
+
+
+func vr_tool_active() -> bool:
+	return park_lock
 
 
 func _bucket_parking_issue(car: ArcadeCar) -> String:

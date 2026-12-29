@@ -58,6 +58,14 @@ func describe_quality(value: float) -> String:
 	return "Retunes  ·  %d" % roundi(value)
 
 
+func _parked_for_work(car: ArcadeCar) -> bool:
+	return ready_in_bay(car, _bay, BAY_SIZE)
+
+
+func vr_tool_active() -> bool:
+	return park_lock and _signal < 1.0
+
+
 func operate(car: ArcadeCar) -> void:
 	if completed or _signal == 1.0:
 		return
@@ -68,7 +76,7 @@ func operate(car: ArcadeCar) -> void:
 		action_label = "RAISE DISH"
 		detail = "Ready to go live"
 		return
-	if not ready_in_bay(car, _bay, BAY_SIZE):
+	if not _parked_for_work(car):
 		return
 	park_lock = true
 	car.set_work_pose(1)
@@ -83,7 +91,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if completed:
 		return
 	if not park_lock:
-		detail = "Ready to go live" if ready_in_bay(car, _bay, BAY_SIZE) else "Slow to 15 km/h in the bay"
+		detail = "Ready to go live" if _parked_for_work(car) else "Slow to 15 km/h in the bay"
 		return
 	if _signal < 1.0:
 		var band := floori(_signal * 6)
