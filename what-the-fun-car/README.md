@@ -75,7 +75,7 @@ godot --headless --path . --export-debug Android build/android/WhatTheFunCar.apk
 
 The APK is an arm64 Gradle build for Android 8 and later.
 
-On Android, **Low**, **Standard** and **High** render the main 3D view at 40%, 50% and 75% of the screen width and height. The HUD stays at native resolution. Low disables sun shadows and multisampling. VR Flight renders each eye separately at up to 384 × 432, 480 × 540 or 576 × 640 pixels respectively.
+On Android, **Low**, **Standard** and **High** render the main 3D view at 40%, 50% and 75% of the screen width and height. The HUD stays at native resolution. All three settings disable 3D multisampling. Low also disables sun shadows. VR renders each eye separately at up to 384 × 432, 480 × 540 or 576 × 640 pixels respectively.
 
 Put the Android SDK’s `platform-tools` directory on your `PATH`, then connect an Android handset with USB debugging enabled. List the available serials and replace `SERIAL` with the handset’s serial.
 

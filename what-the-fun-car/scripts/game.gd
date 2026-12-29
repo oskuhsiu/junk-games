@@ -2150,10 +2150,12 @@ func _apply_graphics_preferences() -> void:
 	var scale_3d: float = ProjectSettings.get_setting_with_override("rendering/scaling_3d/scale")
 	if OS.has_feature("android"):
 		scale_3d = [0.4, 0.5, 0.75][quality]
-	elif quality == DrivingPreferences.GraphicsQuality.LOW:
-		scale_3d *= 0.7
+		viewport.msaa_3d = Viewport.MSAA_DISABLED
+	else:
+		if quality == DrivingPreferences.GraphicsQuality.LOW:
+			scale_3d *= 0.7
+		viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
 	viewport.scaling_3d_scale = scale_3d
-	viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
 	_sun.shadow_enabled = quality != DrivingPreferences.GraphicsQuality.LOW
 	Engine.max_fps = DrivingPreferences.FRAME_LIMITS[values[&"frame_limit"]]
 
