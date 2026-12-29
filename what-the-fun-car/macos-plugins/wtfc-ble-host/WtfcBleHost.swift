@@ -1,15 +1,10 @@
 import CoreBluetooth
 import Foundation
 
-func decodeState(_ line: String) -> Data? {
-    guard line.utf8.count == 24 else { return nil }
-    let digits = line.compactMap(\.hexDigitValue)
-    guard digits.count == 24 else { return nil }
-    return Data(stride(from: 0, to: 24, by: 2).map { UInt8(digits[$0] * 16 + digits[$0 + 1]) })
-}
-
 final class BleHost: NSObject, CBPeripheralManagerDelegate {
-    private let name: String
+    let name: String
+    private let statusChanged: (String) -> Void
+    private let received: (Data) -> Void
     private let service = CBMutableService(type: CBUUID(string: "77746663-0001-4b54-9a42-5652424c4500"), primary: true)
     private let control = CBMutableCharacteristic(
         type: CBUUID(string: "77746663-0002-4b54-9a42-5652424c4500"),
@@ -24,7 +19,10 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
     private var controller: CBCentral?
     private var notificationPending = false
 
-    init(name: String, snapshot: Data) {
+    init(name: String, snapshot: Data, statusChanged: @escaping (String) -> Void,
+         received: @escaping (Data) -> Void) {
+        self.statusChanged = statusChanged
+        self.received = received
         self.name = name
         self.snapshot = snapshot
         super.init()
@@ -39,16 +37,16 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
             if peripheral.isAdvertising { peripheral.stopAdvertising() }
             peripheral.removeAllServices()
             peripheral.add(service)
-        case .poweredOff: print("bluetooth_off")
-        case .unauthorized: print("permission_required")
-        case .unsupported: print("unsupported")
-        case .unknown, .resetting: print("disconnected")
-        @unknown default: print("error")
+        case .poweredOff: statusChanged("bluetooth_off")
+        case .unauthorized: statusChanged("permission_required")
+        case .unsupported: statusChanged("unsupported")
+        case .unknown, .resetting: statusChanged("disconnected")
+        @unknown default: statusChanged("error")
         }
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
-        guard error == nil else { return print("error") }
+        guard error == nil else { return statusChanged("error") }
         advertise(peripheral)
     }
 
@@ -61,7 +59,7 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
 
     func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
         guard controller == nil else { return }
-        print(error == nil ? "advertising" : "advertising_unavailable")
+        statusChanged(error == nil ? "advertising" : "advertising_unavailable")
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral,
@@ -69,7 +67,7 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
         guard characteristic.uuid == state.uuid, controller == nil else { return }
         controller = central
         peripheral.stopAdvertising()
-        print("connected")
+        statusChanged("connected")
         notify(peripheral)
     }
 
@@ -78,7 +76,7 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
         guard characteristic.uuid == state.uuid, central.identifier == controller?.identifier else { return }
         controller = nil
         notificationPending = false
-        print("disconnected")
+        statusChanged("disconnected")
         if peripheral.state == .poweredOn { advertise(peripheral) }
     }
 
@@ -111,7 +109,6 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
-        let receivedAt = Int64(Date().timeIntervalSince1970 * 1000)
         var packets = [Data]()
         for request in requests {
             guard request.central.identifier == controller?.identifier else {
@@ -132,41 +129,6 @@ final class BleHost: NSObject, CBPeripheralManagerDelegate {
             packets.append(data)
         }
         peripheral.respond(to: requests[0], withResult: .success)
-        for data in packets {
-            print(receivedAt, data.map { String(format: "%02x", $0) }.joined())
-        }
+        packets.forEach(received)
     }
 }
-
-setbuf(stdout, nil)
-guard CommandLine.arguments.count == 2,
-      let code = CommandLine.arguments.last, code.hasPrefix("WTFC-"), code.count == 9,
-      code.suffix(4).allSatisfy({ "0123456789ABCDEF".contains($0) }) else {
-    print("error")
-    exit(1)
-}
-guard let first = readLine() else { exit(0) }
-guard let initial = decodeState(first) else {
-    print("error")
-    exit(1)
-}
-
-let host = BleHost(name: code, snapshot: initial)
-let manager = CBPeripheralManager(delegate: host, queue: nil, options: [CBPeripheralManagerOptionShowPowerAlertKey: false])
-DispatchQueue.global().async {
-    while let line = readLine() {
-        guard let packet = decodeState(line) else {
-            print("error")
-            exit(1)
-        }
-        DispatchQueue.main.async { host.publish(packet, on: manager) }
-    }
-    DispatchQueue.main.async {
-        if manager.state == .poweredOn {
-            manager.stopAdvertising()
-            manager.removeAllServices()
-        }
-        exit(0)
-    }
-}
-dispatchMain()

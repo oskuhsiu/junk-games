@@ -13,7 +13,7 @@ signal state_published(packet: PackedByteArray)
 var pairing_code := ""
 var advertising: bool:
 	get:
-		return _active and (_native_status == "advertising" if OS.has_feature("android") or _mac != null else not connected)
+		return _active and (_native_status == "advertising" if _native != null or _mac != null else not connected)
 var connected := false
 
 var _native: Object
@@ -40,7 +40,7 @@ var _published_state := PackedByteArray()
 func _init() -> void:
 	if Engine.has_singleton("WtfcBleHost"):
 		_native = Engine.get_singleton("WtfcBleHost")
-	elif OS.has_feature("android"):
+	elif OS.has_feature("android") or OS.has_feature("ios"):
 		_native_status = "error"
 
 
@@ -73,7 +73,7 @@ func stop() -> void:
 
 
 func suspend() -> void:
-	if _native == null:
+	if _native == null or OS.has_feature("ios"):
 		stop()
 	else:
 		set_connected(false)

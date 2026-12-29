@@ -1,0 +1,11 @@
+[config]
+name="WtfcBleHost"
+binary="libWtfcBleHost.a"
+initialization="initialize_wtfc_ble_host"
+deinitialization="deinitialize_wtfc_ble_host"
+
+[dependencies]
+system=["CoreBluetooth.framework"]
+
+[plist]
+NSBluetoothAlwaysUsageDescription="Connect your Android phone as a driving and flight controller."

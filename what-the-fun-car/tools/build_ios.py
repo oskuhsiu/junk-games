@@ -3,6 +3,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import tempfile
 
 
 parser = argparse.ArgumentParser()
@@ -19,10 +20,15 @@ project = Path(__file__).resolve().parents[1]
 preset = project / "export_presets.cfg"
 if not preset.exists():
     shutil.copyfile(project / "export_presets.example.cfg", preset)
+text = preset.read_text()
+lines = text.splitlines()
+team = next(i for i, line in enumerate(lines) if line.startswith("application/app_store_team_id="))
 if options.team_id:
-    text = preset.read_text()
-    lines = text.splitlines()
-    lines = [f'application/app_store_team_id="{options.team_id}"' if line.startswith("application/app_store_team_id=") else line for line in lines]
+    lines[team] = f'application/app_store_team_id="{options.team_id}"'
+plugin_setting = "plugins/WtfcBleHost="
+if not any(line.startswith(plugin_setting) for line in lines):
+    lines.insert(team + 1, plugin_setting + "true")
+if lines != text.splitlines():
     preset.write_text("\n".join(lines) + "\n")
 configuration = "Release" if options.release else "Debug"
 build_name = "ios-simulator" if options.simulator else "ios"
@@ -31,11 +37,21 @@ if options.release:
 build = project / "build" / build_name
 build.mkdir(parents=True, exist_ok=True)
 (project / "build/.gdignore").touch()
-subprocess.run([
-    "godot", "--headless", "--path", str(project),
-    "--log-file", str(build.parent / f"{build_name}-export.log"),
-    "--export-release" if options.release else "--export-debug", "iOS", str(build / "WhatTheFunCar.ipa"),
-], check=True)
+sdk = "iphonesimulator" if options.simulator else "iphoneos"
+plugin = project / "ios-plugins/wtfc-ble-host"
+plugins = project / "ios/plugins"
+plugins.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(prefix="wtfc-ble-", dir=plugins) as output:
+    subprocess.run(["sh", plugin / "build.sh", sdk, configuration, output], check=True)
+    shutil.copy(plugin / "WtfcBleHost.gdip", output)
+    subprocess.run([
+        "godot", "--headless", "--path", str(project),
+        "--log-file", str(build.parent / f"{build_name}-export.log"),
+        "--export-release" if options.release else "--export-debug", "iOS", str(build / "WhatTheFunCar.ipa"),
+    ], check=True)
+info = build / "WhatTheFunCar/WhatTheFunCar-Info.plist"
+if "NSBluetoothAlwaysUsageDescription" not in info.read_text():
+    raise SystemExit("Enable plugins/WtfcBleHost in the iOS export preset.")
 command = [
     "xcodebuild", "-project", str(build / "WhatTheFunCar.xcodeproj"),
     "-scheme", "WhatTheFunCar", "-configuration", configuration,
@@ -57,5 +73,5 @@ build_log = build / "xcodebuild.log"
 print(f"Building {'Simulator' if options.simulator else 'physical iPad'} app; Xcode log: {build_log}", flush=True)
 with build_log.open("w") as log:
     subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
-product = f"{configuration}-{'iphonesimulator' if options.simulator else 'iphoneos'}"
+product = f"{configuration}-{sdk}"
 print(build / f"DerivedData/Build/Products/{product}/WhatTheFunCar.app")
