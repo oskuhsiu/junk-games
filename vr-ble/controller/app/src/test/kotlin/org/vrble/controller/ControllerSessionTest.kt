@@ -184,6 +184,78 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun missingConnectionOrDiscoveryCallbackReleasesGattAndRetryAcceptsTouches() {
+        for (stalled in listOf(LinkStatus.CONNECTING, LinkStatus.DISCOVERING)) {
+            val h = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
+            h.session.start()
+            h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+            if (stalled == LinkStatus.DISCOVERING) h.session.onConnected()
+            assertEquals(stalled, h.view.status)
+            val disconnects = h.io.calls.count { it == "disconnect" }
+            h.tick(12_000)
+            assertEquals(LinkStatus.SCANNING, h.view.status)
+            assertEquals(disconnects + 1, h.io.calls.count { it == "disconnect" })
+
+            h.tick(19_000)
+            h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+            h.session.onConnected()
+            h.session.onServicesDiscovered(true, parentSupported = true)
+            h.tick(19_000)
+            h.completeSubscription()
+            h.tick(19_016)
+            h.completeStateRead(hostState(0, phase = 1, subject = 4))
+            h.touch(1, Pedal.BRAKE, at = 31_000)
+            h.touch(1, null)
+            h.tick(31_000)
+            assertEquals(LinkStatus.CONNECTED, h.view.status)
+            assertArrayEquals(wireBytes("0100070000000000"), h.io.commands.single())
+        }
+    }
+
+    @Test
+    fun manualDiscoveryTimeoutShowsRecoveryAndLeavesTheGameUnremembered() {
+        val h = Harness()
+        h.session.start()
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        h.session.chooseDevice("headset")
+        h.session.onConnected()
+        h.tick(4_000)
+        assertEquals(LinkStatus.BLUETOOTH_UNRESPONSIVE, h.view.status)
+        assertNull(h.io.rememberedHeadset())
+        h.session.retry()
+        h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+        assertEquals("headset", h.view.nearby.single().address)
+    }
+
+    @Test
+    fun repeatedSetupFailuresStopReconnectingUntilRetry() {
+        val h = Harness(RememberedHeadset("saved", "AB01"))
+        h.session.start()
+        repeat(3) { attempt ->
+            val start = attempt * 12_000L
+            h.tick(start)
+            h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+            h.session.onConnected()
+            if (attempt == 1) {
+                h.session.onServicesDiscovered(true, parentSupported = true)
+                h.tick(start)
+                h.completeSubscription()
+                h.tick(start + 16)
+                h.completeStateRead(null, success = false)
+            }
+            h.tick(start + 4_000)
+            assertTrue(h.io.frames.isEmpty())
+        }
+        h.tick(60_000)
+        assertEquals(LinkStatus.BLUETOOTH_UNRESPONSIVE, h.view.status)
+        h.session.retry()
+        h.session.onAdvertisement("saved", -70, advertisement("AB01"), null)
+        h.session.onConnected()
+        h.tick(64_000)
+        assertEquals(LinkStatus.SCANNING, h.view.status)
+    }
+
+    @Test
     fun stoppingDuringAnAutomaticConnectionBackoffCancelsTheRestart() {
         val h = Harness(rememberedHeadset = RememberedHeadset("saved", "AB01"))
         h.session.start()
@@ -358,7 +430,7 @@ class ControllerSessionTest {
         assertEquals(3, h.io.frames.size)
 
         h.session.updateTilt(null)
-        assertNull(h.tick(84))
+        assertEquals(16L, h.tick(84))
         assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 3)), h.io.frames.last())
         h.complete()
         h.session.updateTilt(TiltInput(12_345, -5_432))
@@ -368,7 +440,7 @@ class ControllerSessionTest {
         h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
         h.session.onConnected()
         h.session.onServicesDiscovered(true)
-        assertNull(h.tick(86))
+        assertEquals(16L, h.tick(86))
         assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 0)), h.io.frames.last())
     }
 
@@ -415,6 +487,46 @@ class ControllerSessionTest {
         h.tick(102)
         assertArrayEquals(wireBytes("0105070000000000"), h.io.commands.last())
         assertEquals(6, h.io.commands.size)
+    }
+
+    @Test
+    fun flippingDuringSelectionPreservesTapsAndTheOriginalSwipeDirection() {
+        val h = Harness()
+        h.connectParent(hostState(0, phase = 1, subject = 4))
+        h.touch(1, Pedal.BRAKE, x = 150f, y = 180f)
+        h.session.flipPads(800f, 360f)
+        h.touch(1, null, x = 650f, y = 180f)
+        h.tick(0)
+        assertArrayEquals(wireBytes("0100070000000000"), h.io.commands.single())
+        h.completeCommand()
+
+        h.touch(1, Pedal.ACCELERATE, x = 500f, y = 180f)
+        h.session.flipPads(800f, 360f)
+        h.touch(1, null, x = 225f, y = 180f)
+        h.tick(17)
+        assertArrayEquals(wireBytes("01010a0100000000"), h.io.commands.last())
+    }
+
+    @Test
+    fun flippingKeepsHeldGearAndTravelDirectionUntilTheNextPress() {
+        val h = Harness()
+        h.connectParent(hostState(0, subject = 4))
+        h.touch(1, Pedal.ACCELERATE, x = 620f, y = 240f)
+        h.session.movePedal(1, 620f, 200f)
+        assertEquals(Gear.FAST, h.session.gear)
+        h.session.flipPads(800f, 360f)
+        h.session.movePedal(1, 180f, 160f)
+        h.tick(0)
+        assertArrayEquals(wireBytes("ff7f00000500"), h.io.frames.single().copyOfRange(8, 14))
+        h.complete()
+        h.session.movePedal(1, 180f, 210f)
+        assertEquals(Gear.MAX, h.session.gear)
+        h.touch(1, null, x = 180f, y = 210f)
+        assertFalse(h.session.isHeld(Pedal.ACCELERATE))
+
+        h.touch(1, Pedal.ACCELERATE, x = 620f, y = 240f)
+        h.session.movePedal(1, 620f, 200f)
+        assertEquals(Gear.FAST, h.session.gear)
     }
 
     @Test
@@ -770,9 +882,10 @@ class ControllerSessionTest {
         h.complete()
         h.touch(1, Pedal.BRAKE, emptySet())
         h.touch(2, Pedal.ACCELERATE, setOf(1), at = 440)
-        h.session.releaseControls()
+        h.session.press(WireProtocol.Event.TOGGLE_PAUSE)
+        h.session.pause()
         h.tick(440)
-        assertArrayEquals(wireBytes("01000100000000000000000000000200"), h.io.frames.last())
+        assertArrayEquals(wireBytes("01000100000000000000000000000300"), h.io.frames.last())
     }
 
     @Test
@@ -924,7 +1037,7 @@ class ControllerSessionTest {
             assertTrue(h.session.startMotion())
             sample(floatArrayOf(0f, 1f, 1f), 90, 2_000_000_000)
             assertEquals(listOf(TiltInput(0, 0), TiltInput(32_767, 0), null), h.tiltInputs)
-            assertNull(h.tick(1))
+            assertEquals(16L, h.tick(1))
             assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(sequence = 1)), h.io.frames.last())
             h.session.onDisconnected()
             assertNull(h.io.tiltSample)
@@ -932,7 +1045,134 @@ class ControllerSessionTest {
     }
 
     @Test
-    fun backgroundStopsScanningOrWritesAndTheNextSessionKeepsTheLastSuccessfulHeadset() {
+    fun backgroundSendsOneNeutralAfterThePendingWriteAndSleepsUntilFreshInput() {
+        val h = Harness()
+        h.io.availableTilt = TiltSource.GRAVITY
+        h.connectParent()
+        assertTrue(h.session.startMotion())
+        val sample = checkNotNull(h.io.tiltSample)
+        sample(floatArrayOf(1f, 0f, 0f), 90, 0)
+        sample(floatArrayOf(1f, -1f, 0f), 90, 100_000_000)
+        h.touch(1, Pedal.ACCELERATE)
+        h.tick(100)
+        assertEquals(1, h.io.frames.single()[12].toInt())
+        val linkCalls = h.io.calls.toList()
+
+        h.session.pause()
+        assertNull(h.io.tiltSample)
+        assertFalse(h.session.isHeld(Pedal.ACCELERATE))
+        assertEquals(16L, h.tick(101))
+        assertEquals(1, h.io.frames.size)
+        h.complete()
+        assertEquals(16L, h.tick(101))
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(1)), h.io.frames.last())
+        h.complete()
+        assertNull(h.tick(102))
+        assertFalse(h.session.startMotion())
+        h.touch(1, Pedal.ACCELERATE)
+        sample(floatArrayOf(1f, 1f, 0f), 90, 110_000_000)
+        h.session.pause()
+        assertNull(h.tick(10_000))
+        assertEquals(2, h.io.frames.size)
+
+        h.session.start()
+        assertEquals(linkCalls, h.io.calls)
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        assertTrue(h.session.startMotion())
+        checkNotNull(h.io.tiltSample)(floatArrayOf(1f, 1f, 0f), 90, 10_001_000_000)
+        h.tick(10_001)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(2, flags = 3)), h.io.frames.last())
+        h.complete()
+        h.touch(2, Pedal.BRAKE)
+        h.tick(10_018)
+        assertEquals(2, h.io.frames.last()[12].toInt())
+    }
+
+    @Test
+    fun backgroundDiscardsQueuedActionsButKeepsThePanelAndHostUpdates() {
+        val h = Harness()
+        h.connectParent()
+        h.session.setMode(ControllerMode.PARENT)
+        h.session.sendCommand(WireProtocol.HostCommandCode.CENTER)
+        h.tick(0)
+        h.session.pause()
+        h.complete()
+        h.session.returnToSelection()
+        h.session.onHostStateChanged(hostState(sequence = 1, phase = 4))
+        assertNull(h.tick(16))
+        assertTrue(h.io.commands.isEmpty())
+        assertNull(h.tick(64))
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(0)), h.io.frames.single())
+        h.session.start()
+        assertEquals(ControllerMode.PARENT, h.view.mode)
+        assertEquals(WireProtocol.HostPhase.PAUSE, h.view.hostState?.phase)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_PAUSE, 0)
+        h.tick(80)
+        assertTrue(h.io.commands.isEmpty())
+        h.complete()
+        h.tick(96)
+        assertArrayEquals(wireBytes("0100020000000000"), h.io.commands.single())
+    }
+
+    @Test
+    fun backgroundCompletesSetupAndKeepsTheSubscriptionWithoutPolling() {
+        val h = Harness()
+        h.connect(parentSupported = true)
+        h.tick(0)
+        h.session.pause()
+        assertEquals(16L, h.tick(1))
+        h.completeSubscription()
+        h.tick(2)
+        h.completeStateRead(hostState(0))
+        h.tick(3)
+        h.complete()
+        assertEquals(LinkStatus.CONNECTED, h.view.status)
+        assertNull(h.tick(4))
+        h.session.onHostStateChanged(hostState(1, phase = 4))
+        assertNull(h.tick(8_000))
+        assertEquals(WireProtocol.HostPhase.PAUSE, h.view.hostState?.phase)
+        assertEquals(listOf("subscribe", "read", "control"), h.io.gattCalls)
+        assertArrayEquals(WireProtocol.encodeControl(WireProtocol.Control(0)), h.io.frames.single())
+    }
+
+    @Test
+    fun backgroundedScansAndLostLinksOnlyResumeDiscoveryOnReturn() {
+        val scanning = Harness(RememberedHeadset("headset", "0123")).apply {
+            session.start()
+            session.pause()
+        }
+        val disconnected = Harness().apply {
+            connect()
+            session.pause()
+            session.onDisconnected()
+        }
+        val stalled = Harness().apply {
+            connect()
+            session.pause()
+            tick(0)
+            tick(80)
+        }
+        val stalledSetup = Harness().apply {
+            connect(parentSupported = true)
+            tick(0)
+            session.pause()
+            tick(1_000)
+        }
+        for (h in listOf(scanning, disconnected, stalled, stalledSetup)) {
+            assertNull(h.tick(10_000))
+            h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+            assertEquals(LinkStatus.STOPPED, h.view.status)
+            assertEquals(1, h.io.calls.count { it == "scan" })
+            h.session.start()
+            h.session.start()
+            assertEquals(2, h.io.calls.count { it == "scan" })
+            h.session.onAdvertisement("headset", -70, advertisement("0123"), null)
+            assertEquals(LinkStatus.CONNECTING, h.view.status)
+        }
+    }
+
+    @Test
+    fun stoppingClosesTheLinkAndTheNextSessionKeepsTheLastSuccessfulHeadset() {
         val h = Harness()
         h.connect()
         h.tick(0)
@@ -1028,7 +1268,7 @@ class ControllerSessionTest {
         h.tick(0)
         h.completeSubscription()
         h.tick(16)
-        h.completeStateRead(byteArrayOf(1, 9, 3))
+        h.session.onHostStateChanged(byteArrayOf(1, 9, 3))
         assertFalse(h.view.parentAvailable)
         assertNull(h.view.hostState)
 
@@ -1039,7 +1279,7 @@ class ControllerSessionTest {
             assertNull(h.view.hostState)
             assertFalse(h.view.parentAvailable)
         }
-        h.session.onHostStateChanged(valid)
+        h.completeStateRead(valid)
         assertEquals(9, h.view.hostState?.sequence)
         assertTrue(h.view.parentAvailable)
 

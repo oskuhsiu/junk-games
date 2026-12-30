@@ -101,10 +101,20 @@ func _exercise(_vectors: Dictionary) -> void:
 		_check(craft.is_visible_in_tree() and flight_camera.is_position_in_frustum(craft.global_position)
 			and absf(flight_camera.global_basis.x.y) < 0.0001, "Level flight camera follows " + CRAFT_NAMES[slot])
 		await _capture("flight-" + CRAFT_NAMES[slot])
+	Input.set_gravity(Vector3.UP * 9.81)
 	_send(Command.RETURN_TO_SELECTION)
+	_check(single.get_global_transform_with_canvas().y.y < -0.99, "Display choices follow the new bottom edge on return")
 	_tap(stereo)
+	_check(not _single_view_state(), "The flipped stereo button accepts touch at its visible position")
 	_check(_latest_state().mode == Protocol.FlightMode.HEAD_STEERING, "Returning to stereo restores the chosen head steering")
 	_tap(single)
+	_send(Command.START)
+	Input.set_gravity(Vector3.DOWN * 9.81)
+	await _wait_for_start()
+	var flight_display := _game.get_node("RemoteView/GameDisplay") as TextureRect
+	_check(flight_display.get_global_transform_with_canvas().y.y < -0.99, "Single view retains the orientation chosen before countdown")
+	_send(Command.RETURN_TO_SELECTION)
+	Input.set_gravity(Vector3.ZERO)
 	var exit_button := _game.find_child("RemoteGarage", true, false) as Button
 	_check(exit_button.is_visible_in_tree(), "Paired single-view selection offers Garage")
 	_tap(exit_button)
@@ -119,7 +129,7 @@ func _single_view_state() -> bool:
 
 
 func _tap(button: Button) -> void:
-	var point := button.get_global_rect().get_center()
+	var point := button.get_global_transform_with_canvas() * (button.size * 0.5)
 	for pressed in [true, false]:
 		var touch := InputEventScreenTouch.new()
 		touch.position = point

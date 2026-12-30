@@ -53,12 +53,26 @@ func _exercise(vectors: Dictionary) -> void:
 	_game.vr_ble_host.set_connected(true)
 	_check(status.text == AppLocale.t("BLE CONNECTED") and pairing_code.begins_with("WTFC-"), "Selection shows the connected controller and pairing code")
 	_expect_state(Protocol.Phase.SELECTION, "Paired selection defaults to remote flight", {"subject": 0, "mode": 2, "ipd_mm": 64, "distortion": 0})
+	var guide := _game.find_child("VRGuide", true, false) as Control
+	var choices := _game.find_child("RemoteDisplay", true, false) as Control
+	Input.set_gravity(Vector3.UP * 9.81)
+	await process_frame
+	await process_frame
+	_check(guide.is_visible_in_tree() and guide.get_global_transform_with_canvas().y.y < -0.99
+		and choices.get_global_transform_with_canvas().y.y < -0.99, "Paired tickets and display controls flip together before START")
 	_select_settings(selection, vectors.command[0])
 	_send(Protocol.CommandCode.START)
 	var stereo := _game.get_node_or_null("VRStereo") as Stereo
 	if not _check(stereo != null and _game.vr_flight != null and root.disable_3d, "START launches the stereo scene from selection"):
 		return
 	_expect_countdown(stereo, 3)
+	Input.set_gravity(Vector3.DOWN * 9.81)
+	var left := stereo.get_node("LeftDisplay") as Control
+	var right := stereo.get_node("RightDisplay") as Control
+	var screen := root.get_visible_rect().size
+	_check((left.get_global_transform_with_canvas() * (left.size * 0.5)).is_equal_approx(screen * Vector2(0.75, 0.5))
+		and (right.get_global_transform_with_canvas() * (right.size * 0.5)).is_equal_approx(screen * Vector2(0.25, 0.5)),
+		"Each eye stays on its wearer's side when the phone is mounted upside down")
 	var countdown_vector := String(vectors.state[1].hex).hex_decode()
 	if _check(not _snapshots.is_empty(), "START publishes a countdown snapshot"):
 		countdown_vector[1] = _snapshots.back()[1]
@@ -74,6 +88,9 @@ func _exercise(vectors: Dictionary) -> void:
 		return
 	await _pause_and_resume(stereo)
 	_send(Protocol.CommandCode.RETURN_TO_SELECTION)
+	_check(guide.get_global_transform_with_canvas().y.y > 0.99 and choices.get_global_transform_with_canvas().y.y > 0.99,
+		"Selection follows gravity again on return")
+	Input.set_gravity(Vector3.ZERO)
 	_check(_game.hud.is_vr_overlay() and not selection.is_visible_in_tree() and code.text == pairing_code and status.text == AppLocale.t("BLE CONNECTED") and _game.vr_ble_host.connected, "RETURN TO SELECTION keeps pairing and connection active")
 	_check(_game.vr_flight == null and _game.get_node_or_null("VRStereo") == null and not root.disable_3d, "Return to selection releases VR flight, eyes, and viewport")
 	_expect_state(Protocol.Phase.SELECTION, "Return publishes the last selected craft and mode", {"subject": 0, "mode": Protocol.FlightMode.HEAD_STEERING})
@@ -168,6 +185,7 @@ func _pause_and_resume(stereo: Stereo) -> void:
 	_send(Protocol.CommandCode.SET_PAUSE, 1)
 	var pause_menu := _game.hud.find_child("VRPause", true, false) as Control
 	_check(pause_menu.is_visible_in_tree() and _game.vr_flight.paused, "SET_PAUSE opens the real VR pause panel")
+	_check(pause_menu.get_global_transform_with_canvas().y.y < 0.0, "Pause keeps the mounted orientation")
 	_expect_state(Protocol.Phase.PAUSE, "Pause publishes the frozen flight", {"subject": 2, "countdown": 0})
 	_swap(stereo, 2, 3, Protocol.Phase.PAUSE)
 	var eagle := _game.vr_flight.get_node(CRAFT_NAMES[3]) as Node3D
@@ -370,6 +388,7 @@ func _expect_countdown(stereo: Stereo, seconds: int) -> void:
 	for side: String in ["LeftDisplay", "RightDisplay"]:
 		var label := stereo.get_node(side + "/CenterCountdown") as Label
 		_check(label.is_visible_in_tree() == (seconds > 0) and (seconds == 0 or label.text == str(seconds)), "%s agrees with published countdown %d" % [side, seconds])
+		_check(label.get_global_transform_with_canvas().y.y < -0.99, "%s keeps its orientation through countdown and flight" % side)
 
 
 func _check_ipd(mm: int, stereo: Stereo = null) -> void:

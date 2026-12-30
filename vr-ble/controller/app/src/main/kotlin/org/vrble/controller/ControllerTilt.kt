@@ -74,16 +74,13 @@ internal class ControllerTilt {
         accelerometer: Boolean,
     ): TiltInput? {
         val weight = sampleWeight(timestampNanos) ?: return null
-        val previousGravity = latestGravity ?: sample
-        val gravity = if (accelerometer) previousGravity + (sample - previousGravity) * weight else sample
+        val screenGravity = sample.inScreen(rotationDegrees)
+        val previousGravity = latestGravity ?: screenGravity
+        val gravity = if (accelerometer) previousGravity + (screenGravity - previousGravity) * weight else screenGravity
         if (gravity.lengthSquared() == 0.0) return null
         latestGravity = gravity
         val neutral = neutralGravity ?: gravity.also { neutralGravity = it }
-        return input(
-            gravity.inScreen(rotationDegrees),
-            neutral.inScreen(rotationDegrees),
-            if (accelerometer) 1.0 else weight,
-        )
+        return input(gravity, neutral, if (accelerometer) 1.0 else weight)
     }
 
     private fun sampleWeight(timestampNanos: Long): Double? {
@@ -134,7 +131,17 @@ internal class ControllerTilt {
         operator fun times(scale: Double) = Vector3(x * scale, y * scale, z * scale)
     }
 
-    private companion object {
-        const val FILTER_HZ = 8.0
+    companion object {
+        private const val FILTER_HZ = 8.0
+        private const val MIN_PROJECTION = 0.18
+        private const val ANGLE_PRECISION = 0.0000001
+        private val flipAngle = Math.toRadians(120.0)
+
+        fun shouldFlip(x: Float, y: Float, z: Float, rotationDegrees: Int): Boolean {
+            val up = Vector3(x.toDouble(), y.toDouble(), z.toDouble()).inScreen(rotationDegrees)
+            val projectionSquared = up.x * up.x + up.y * up.y
+            if (projectionSquared <= MIN_PROJECTION * MIN_PROJECTION * up.lengthSquared()) return false
+            return abs(atan2(up.x, up.y)) > flipAngle + ANGLE_PRECISION
+        }
     }
 }

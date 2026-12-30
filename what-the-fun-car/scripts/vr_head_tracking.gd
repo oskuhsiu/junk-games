@@ -14,6 +14,12 @@ var _motion_pose := Vector3.ZERO
 var _gravity_aligned := false
 var _gyroscope_observed := false
 var _center := Vector2.ZERO
+var _mount_axes := Vector3.ONE
+
+
+func _init(opposite_bottom := false) -> void:
+	if opposite_bottom:
+		_mount_axes = Vector3(-1, -1, 1)
 
 
 func update(delta: float) -> void:
@@ -28,6 +34,8 @@ func update_motion(gyroscope: Vector3, gravity: Vector3, delta: float, ipad_basi
 	if ipad_basis:
 		gyroscope = MotionControls.ipad_screen_vector(gyroscope)
 		gravity = MotionControls.ipad_screen_vector(gravity)
+	gyroscope *= _mount_axes
+	gravity *= _mount_axes
 	var speed := gyroscope.length()
 	if not is_zero_approx(speed):
 		_gyroscope_observed = true

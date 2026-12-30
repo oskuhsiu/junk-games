@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_android_landscape(90, Vector3.LEFT, [Vector3.DOWN, Vector3.RIGHT, Vector3.BACK])
 	_android_landscape(270, Vector3.RIGHT, [Vector3.UP, Vector3.LEFT, Vector3.BACK])
 	_ipad_landscape()
+	_inverted_mount()
 	_desktop()
 	_motion_availability()
 	print("VR sensor frames: %d checks, %d failures" % [_checks, _failures])
@@ -63,6 +64,21 @@ func _ipad_landscape() -> void:
 		var expected := Vector3.ZERO
 		expected[axis] = SPEED
 		_check(tracking.angles.distance_to(expected) < 0.0001, "iPad raw gyro maps axis %d independently" % axis)
+
+
+func _inverted_mount() -> void:
+	for ipad in [false, true]:
+		var down := Vector3.RIGHT if ipad else Vector3.UP
+		var axes := [Vector3.UP, Vector3.LEFT, Vector3.BACK] if ipad else [Vector3.LEFT, Vector3.DOWN, Vector3.BACK]
+		for axis in axes.size():
+			var tracking := Tracking.new(true)
+			tracking.update_motion(Vector3.ZERO, down * 9.81, DT, ipad)
+			tracking.recenter()
+			_check(tracking.angles.is_zero_approx(), "Inverted mount centres level on %s" % ("iPad" if ipad else "Android"))
+			tracking.update_motion(axes[axis] * SPEED, Vector3.ZERO, 1.0, ipad)
+			var expected := Vector3.ZERO
+			expected[axis] = SPEED
+			_check(tracking.angles.distance_to(expected) < 0.0001, "Inverted mount preserves head motion on axis %d" % axis)
 
 
 func _desktop() -> void:

@@ -14,6 +14,12 @@ In **What the Fun Car**, open **VR / BLE** on iPad or **VR** on Android in the G
 
 Turn on Bluetooth on both devices. Allow nearby device access on the Android phone, then select the four characters that match the game’s pairing code. The controller remembers the last connected game and reconnects by code if its Bluetooth address changes. Open **Settings** and tap **Change device** to scan for another.
 
+Wait for the left and right controls to appear. If the controller reports **No response** after repeated attempts, turn the controller phone’s Bluetooth off and back on. Leave the game on its VR selection screen while the controller reconnects.
+
+Switching apps releases the pedals and steering. The controller sends one neutral input, then keeps the Bluetooth link open for game updates. Return with the phone in your usual grip to resume in the same mode. If the link drops, the controller waits until you return to reconnect.
+
+Hold the controller with either long edge down, even with portrait lock on. Turn past 120° in either direction to switch edges. Turn back to less than 60° from the original position to switch back. The controls keep their last orientation when the phone lies flat. A held pedal stays with the same finger until you lift it.
+
 The Android controls work the same way in both displays. On the selection screen, the left pad selects **Drive** and the right pad selects **Flight**. Swipe left or right on either pad to cycle through the vehicles or aircraft shown in the game. Tap the selected pad to start.
 
 Hold the phone in landscape like a steering wheel. Turn the phone left or right to steer. In remote flight, tilt the top edge toward you to climb. In VR driving, hold the right half of the screen to accelerate and the left half to brake. Slide the right thumb up from its starting point for **FAST** and **MAX**, or down for reverse. Each finger keeps its original pedal until lifted. Braking takes priority when both pedals are held.

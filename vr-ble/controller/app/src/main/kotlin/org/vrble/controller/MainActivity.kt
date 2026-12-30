@@ -14,6 +14,10 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
@@ -41,10 +45,9 @@ import android.widget.Switch
 import android.widget.TextView
 import org.vrble.protocol.WireProtocol
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), SensorEventListener {
     private companion object {
         const val PERMISSION_REQUEST = 1
-        const val TICK_MS = 16L
         val BACKGROUND_COLOR = Color.rgb(15, 20, 22)
         val SURFACE_COLOR = Color.rgb(30, 40, 41)
         val FOREGROUND_COLOR = Color.rgb(230, 240, 236)
@@ -53,6 +56,7 @@ class MainActivity : Activity() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private lateinit var io: AndroidControllerIo
     private lateinit var session: ControllerSession
     private lateinit var root: LinearLayout
@@ -65,7 +69,6 @@ class MainActivity : Activity() {
     private var view = ControllerView(LinkStatus.STOPPED, null, emptyList())
     private var availability = AndroidControllerIo.Availability.UNAVAILABLE
     private var lastScreen: Triple<AndroidControllerIo.Availability, LinkStatus, ControllerMode>? = null
-    private var started = false
     private var resumed = false
     private var offerPermissionSettings = false
     private var dimScreen = false
@@ -77,9 +80,13 @@ class MainActivity : Activity() {
     private var parentPanel: ControllerParentPanel? = null
 
     private val tick = object : Runnable {
+        fun restart() {
+            main.removeCallbacks(this)
+            run()
+        }
+
         override fun run() {
-            if (!started) return
-            main.postDelayed(this, session.tick() ?: TICK_MS)
+            session.tick()?.let { main.postDelayed(this, it) }
         }
     }
 
@@ -90,7 +97,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        io = AndroidControllerIo(this, main, ::rotationDegrees) { event -> session.event() }
+        io = AndroidControllerIo(this, main, ::rotationDegrees) { event ->
+            session.event()
+            if (!resumed) tick.restart()
+        }
         session = ControllerSession(io, SystemClock::elapsedRealtime, tiltChanged = { input ->
             tiltInput = input
             tiltReticle?.update(input)
@@ -98,6 +108,7 @@ class MainActivity : Activity() {
             val feedback = (it.padMode == PadMode.READY && view.padMode != PadMode.READY) ||
                 (it.calibrationStep == 11 && view.calibrationStep != 11)
             view = it
+            if (!resumed) return@ControllerSession
             render()
             syncMotion()
             if (feedback && view.mode == ControllerMode.PURE) {
@@ -110,7 +121,6 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        started = true
         val changes = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
             addAction(LocationManager.MODE_CHANGED_ACTION)
         }
@@ -120,22 +130,37 @@ class MainActivity : Activity() {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(radioChanges, changes)
         }
-        main.post(tick)
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        sensors?.let { manager ->
+            val gravity = manager.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (gravity != null) manager.registerListener(this, gravity, SensorManager.SENSOR_DELAY_GAME)
+        }
         refreshAvailability()
         syncMotion()
     }
 
     override fun onPause() {
         resumed = false
-        session.releaseControls()
+        sensors?.unregisterListener(this)
+        if (isFinishing) session.stop() else session.pause()
+        tick.restart()
         showPedals()
         super.onPause()
     }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val gravity = event.values
+        if (!ControllerTilt.shouldFlip(gravity[0], gravity[1], gravity[2], rotationDegrees())) return
+        val density = resources.displayMetrics.density
+        session.flipPads(root.width / density, root.height / density)
+        root.rotation = if (root.rotation == 0f) 180f else 0f
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -145,11 +170,14 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        started = false
-        main.removeCallbacks(tick)
-        session.stop()
         unregisterReceiver(radioChanges)
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacks(tick)
+        session.stop()
+        super.onDestroy()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -165,34 +193,38 @@ class MainActivity : Activity() {
     }
 
     private fun refreshAvailability() {
-        if (!started) return
+        if (!resumed) return
         if (offerPermissionSettings && io.hasRequiredPermissions) offerPermissionSettings = false
         availability = io.availability()
         if (availability == AndroidControllerIo.Availability.READY) session.start() else session.stop()
+        tick.restart()
         render()
     }
 
     @Suppress("DEPRECATION")
     private fun createLayout(): View {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val frame = FrameLayout(this).apply {
             setBackgroundColor(BACKGROUND_COLOR)
-            setPadding(dp(22), dp(14), dp(22), dp(18))
             setOnApplyWindowInsetsListener { view, insets ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    view.setPadding(bars.left + dp(22), bars.top + dp(14), bars.right + dp(22), bars.bottom + dp(18))
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 } else {
                     view.setPadding(
-                        insets.systemWindowInsetLeft + dp(22),
-                        insets.systemWindowInsetTop + dp(14),
-                        insets.systemWindowInsetRight + dp(22),
-                        insets.systemWindowInsetBottom + dp(18),
+                        insets.systemWindowInsetLeft,
+                        insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom,
                     )
                 }
                 insets
             }
         }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(14), dp(22), dp(18))
+        }
+        frame.addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -237,7 +269,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         root.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(18) })
-        return root
+        return frame
     }
 
     private fun modeChoice(label: Int, viewId: Int): RadioButton = RadioButton(this).apply {
@@ -323,11 +355,12 @@ class MainActivity : Activity() {
 
     private fun renderLinkStatus() {
         when (view.status) {
-            LinkStatus.CONNECTING, LinkStatus.DISCOVERING -> statusView.text =
-                getString(R.string.connect_status, checkNotNull(view.selected).code)
+            LinkStatus.CONNECTING -> statusView.text = getString(R.string.connect_status, checkNotNull(view.selected).code)
+            LinkStatus.DISCOVERING -> statusView.text = getString(R.string.discover_status, checkNotNull(view.selected).code)
             LinkStatus.CONNECTED -> statusView.text = getString(R.string.connected_status, checkNotNull(view.selected).code)
             LinkStatus.SCAN_FAILED -> statusView.setText(R.string.scan_failed)
             LinkStatus.CONNECTION_FAILED -> statusView.setText(R.string.connection_failed)
+            LinkStatus.BLUETOOTH_UNRESPONSIVE -> statusView.setText(R.string.bluetooth_unresponsive)
             else -> statusView.setText(R.string.scan_status)
         }
     }
@@ -352,7 +385,7 @@ class MainActivity : Activity() {
                     body.addView(panel, LinearLayout.LayoutParams(MATCH, MATCH))
                 }
             }
-            LinkStatus.SCAN_FAILED, LinkStatus.CONNECTION_FAILED ->
+            LinkStatus.SCAN_FAILED, LinkStatus.CONNECTION_FAILED, LinkStatus.BLUETOOTH_UNRESPONSIVE ->
                 body.addView(action(R.string.retry, R.id.retry_scan, session::retry))
             else -> Unit
         }
@@ -513,7 +546,7 @@ class MainActivity : Activity() {
         } else {
             windowManager.defaultDisplay.rotation
         }
-        return rotation * 90
+        return (rotation * 90 + root.rotation.toInt()) % 360
     }
 
     private fun action(label: Int, buttonId: Int, invoke: () -> Unit): Button = Button(this).apply {

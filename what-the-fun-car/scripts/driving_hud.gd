@@ -1776,12 +1776,12 @@ func _build_vr_menu() -> void:
 	_vr_pause_button.focus_mode = Control.FOCUS_NONE
 	_vr_pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 20)
 
-func add_remote_display_choices(layer: CanvasLayer) -> void:
+func add_remote_display_choices() -> void:
 	_vr_display_choices = Control.new()
 	_vr_display_choices.name = "RemoteDisplay"
 	_vr_display_choices.size = Vector2(208, 48)
 	_vr_display_choices.hide()
-	layer.add_child(_vr_display_choices)
+	add_child(_vr_display_choices)
 	_vr_display_choices.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 16)
 	_vr_single_button = _choice_button(_vr_display_choices, "SINGLE VIEW", Rect2(0, 0, 110, 48), 20, remote_display_requested.emit.bind(true))
 	_vr_single_button.name = "SingleView"

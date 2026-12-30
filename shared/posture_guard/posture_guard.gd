@@ -1,7 +1,7 @@
 extends CanvasLayer
 
-const PAUSE_DEGREES := 20.0
-const RESUME_DEGREES := 30.0
+const PAUSE_DEGREES := 25.0
+const RESUME_DEGREES := 35.0
 const HOLD_SECONDS := 1.0
 const REMINDER := "抬頭玩"
 const POSTER_SIZE := Vector2(1448, 1086)
@@ -64,6 +64,10 @@ func _show_reminder() -> void:
 	_cover.color = Color.BLACK
 	add_child(_cover)
 	_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var hud := get_tree().get_first_node_in_group(&"posture_hud") as Control
+	if hud != null and hud.is_visible_in_tree():
+		_cover.pivot_offset_ratio = Vector2(0.5, 0.5)
+		_cover.rotation = hud.rotation
 	var font := FontVariation.new()
 	font.base_font = load("res://posture_guard/ReminderTC.ttf")
 	font.variation_embolden = 0.22

@@ -219,11 +219,12 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud = DrivingHud.new()
+	hud.add_to_group(&"posture_hud")
 	layer.add_child(hud)
 	_vr_overlay = VrOverlay.new()
 	_vr_overlay.name = "VRGuide"
-	layer.add_child(_vr_overlay)
-	hud.add_remote_display_choices(layer)
+	hud.add_child(_vr_overlay)
+	hud.add_remote_display_choices()
 	hud.remote_display_requested.connect(_select_remote_display)
 	hud.set_vr_vehicle(VEHICLE_NAMES[_vr_vehicle])
 	hud.start_requested.connect(start_run)
@@ -926,14 +927,17 @@ func _start_vr() -> void:
 	_vr_overlay.hide()
 	hud.show()
 	hud.set_driving_enabled(false)
-	hud.set_opposite_bottom(false)
+	controls.sample(0.0)
+	hud.set_opposite_bottom(controls.opposite_bottom)
 	get_viewport().disable_3d = true
 	_vr_stereo = VrStereo.new()
+	_vr_stereo.pivot_offset_ratio = Vector2(0.5, 0.5)
+	_vr_stereo.rotation = hud.rotation
 	_vr_stereo.single_view = hud.single_view
 	if hud.single_view:
 		_camera_initialized = false
 	else:
-		_vr_tracking = VrHeadTracking.new()
+		_vr_tracking = VrHeadTracking.new(controls.opposite_bottom)
 		_vr_stereo.add_to_group(&"stereo_view")
 	if driving:
 		_vr_stereo.road_world = get_world_3d()

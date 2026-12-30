@@ -12,6 +12,8 @@
     <string name="enable_location">定位設定</string>
     <string name="scan_status">正在搜尋遊戲</string>
     <string name="connect_status">正在連線至 %1$s</string>
+    <string name="discover_status">正在等待遊戲 %1$s 回應</string>
+    <string name="bluetooth_unresponsive">連線無回應，請關閉再開啟藍牙</string>
     <string name="connected_status">已連線至 %1$s</string>
     <string name="connection_failed">無法連線</string>
     <string name="scan_failed">無法掃描</string>

@@ -12,6 +12,31 @@ import org.junit.Test
 
 class ControllerTiltTest {
     @Test
+    fun eachLandscapeEdgeStaysSelectedThrough120DegreesInBothDirections() {
+        for (direction in listOf(1.0, -1.0)) {
+            var rotation = 90
+            for ((angle, expected) in listOf(
+                0 to 90, 90 to 90, 120 to 90, 121 to 270, 180 to 270, 90 to 270,
+                60 to 270, 59 to 90, 180 to 270, 300 to 270, 301 to 90, 360 to 90,
+            )) {
+                val radians = Math.toRadians(direction * angle)
+                if (ControllerTilt.shouldFlip(cos(radians).toFloat(), sin(radians).toFloat(), 0f, rotation)) {
+                    rotation = (rotation + 180) % 360
+                }
+                assertEquals("turn ${direction * angle}°", expected, rotation)
+            }
+        }
+    }
+
+    @Test
+    fun nearlyFlatGripHoldsTheCurrentEdge() {
+        assertEquals(false, ControllerTilt.shouldFlip(-0.17f, 0f, 0.98f, 90))
+        assertEquals(false, ControllerTilt.shouldFlip(0.17f, 0f, 0.98f, 270))
+        assertEquals(true, ControllerTilt.shouldFlip(-0.19f, 0f, 0.98f, 90))
+        assertEquals(true, ControllerTilt.shouldFlip(0.19f, 0f, 0.98f, 270))
+    }
+
+    @Test
     fun rotationVectorMapsBothLandscapeOrientations() {
         for ((rotation, sign) in listOf(90 to 1, 270 to -1)) {
             val tilt = ControllerTilt()
@@ -21,6 +46,25 @@ class ControllerTiltTest {
             assertEquals(TiltInput(-21845, 0), xRotation(-25.0 * sign).sample(tilt, rotation, 3 * SECOND))
             assertEquals(TiltInput(0, -21845), yRotation(22.0 * sign).sample(tilt, rotation, 4 * SECOND))
         }
+    }
+
+    @Test
+    fun landscapeFlipsPreserveTheCalibratedGripAndAxes() {
+        val sensors = LandscapeSensors(90)
+        sensors.assertInput(TiltInput(0, 0), pitch = 60.0, bank = -10.0)
+        for (rotation in listOf(270, 90)) {
+            sensors.rotation = rotation
+            sensors.assertInput(TiltInput(21845, 0), pitch = 60.0, bank = 15.0)
+            sensors.assertInput(TiltInput(0, 0), pitch = 60.0, bank = -10.0)
+            sensors.assertInput(TiltInput(0, 21845), pitch = 82.0, bank = -10.0)
+        }
+    }
+
+    @Test
+    fun accelerometerKeepsTheSameGripAcrossALandscapeFlip() {
+        val tilt = ControllerTilt()
+        assertEquals(TiltInput(0, 0), tilt.gravity(8f, 2f, 5f, 90, 0, accelerometer = true))
+        assertEquals(TiltInput(0, 0), tilt.gravity(-8f, -2f, 5f, 270, 10_000_000, accelerometer = true))
     }
 
     @Test
@@ -158,13 +202,13 @@ class ControllerTiltTest {
         assertEquals(TiltInput(0, 0), tilt.gravity(0f, 0f, 1f, 90, 0, accelerometer = true))
     }
 
-    private inner class LandscapeSensors(private val rotation: Int) {
+    private inner class LandscapeSensors(var rotation: Int) {
         private val fused = ControllerTilt()
         private val fallback = ControllerTilt()
-        private val sign = if (rotation == 90) 1 else -1
         private var timestamp = 0L
 
         fun assertInput(expected: TiltInput, pitch: Double, bank: Double, yaw: Double = 0.0, steeringTolerance: Double = 0.0) {
+            val sign = if (rotation == 90) 1 else -1
             val pitchRadians = Math.toRadians(pitch)
             val bankRadians = Math.toRadians(bank)
             val inputs = mapOf(

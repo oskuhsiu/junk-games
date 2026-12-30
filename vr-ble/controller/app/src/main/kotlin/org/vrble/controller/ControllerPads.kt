@@ -39,7 +39,8 @@ internal class ControllerPads(
         const val PEDAL_TRAVEL_DP = 128f
     }
 
-    private class Contact(val side: Pedal, val startMs: Long, val startX: Float, val startY: Float) {
+    private class Contact(val side: Pedal, val startMs: Long, var startX: Float, var startY: Float) {
+        var direction = 1f
         var tapped = true
         var swipe: Int? = null
         var gear = Gear.GO
@@ -57,6 +58,14 @@ internal class ControllerPads(
     val active get() = contacts.isNotEmpty() && (mode.steering || mode == PadMode.TOOL)
 
     fun isHeld(side: Pedal) = contacts.values.any { it.side == side }
+
+    fun flip(widthDp: Float, heightDp: Float) {
+        for (touch in contacts.values) {
+            touch.startX = widthDp - touch.startX
+            touch.startY = heightDp - touch.startY
+            touch.direction = -touch.direction
+        }
+    }
 
     fun cancel() {
         contacts.clear()
@@ -102,8 +111,8 @@ internal class ControllerPads(
 
     fun move(id: Int, x: Float, y: Float) {
         val touch = contacts[id] ?: return
-        val dx = x - touch.startX
-        val dy = touch.startY - y
+        val dx = (x - touch.startX) * touch.direction
+        val dy = (touch.startY - y) * touch.direction
         if (abs(dx) > 16f || abs(dy) > 16f) touch.tapped = false
         if (touch.swipe == null && abs(dx) >= 48f && abs(dx) > abs(dy)) touch.swipe = if (dx > 0) 1 else 0
         if (touch.side == Pedal.ACCELERATE && (mode == PadMode.DRIVE || mode == PadMode.FLYABLE)) {

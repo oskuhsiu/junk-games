@@ -12,6 +12,8 @@
     <string name="enable_location">Location settings</string>
     <string name="scan_status">Searching for games</string>
     <string name="connect_status">Connecting to %1$s</string>
+    <string name="discover_status">Waiting for game %1$s</string>
+    <string name="bluetooth_unresponsive">No response. Turn Bluetooth off and back on.</string>
     <string name="connected_status">Connected to %1$s</string>
     <string name="connection_failed">Unable to connect</string>
     <string name="scan_failed">Unable to scan</string>

@@ -53,6 +53,8 @@ In the Garage, open **VR / BLE** on iPad or **VR** on Android. Allow Bluetooth a
 
 Choose **Single View** for a tablet or monitor, or **Stereo VR** for a headset. iPad defaults to Single View. The game remembers your choice. The display buttons remain available on the selection screen after automatic reconnection.
 
+Hold the game device with either long edge down on the selection screen. Turn past 120° to flip the display and back within 60° to restore it. The countdown locks the chosen orientation for play and pause. Return to selection to change it.
+
 **Single View** follows the vehicle automatically. The camera rises when reverse engages and reframes the vehicle during tool work. In flight it follows behind with a level horizon. Use **Reset camera** on the controller to restore the follow view. Prop the iPad upright in landscape. Holding it face up triggers the posture reminder.
 
 **Stereo VR** uses two eye views. Look straight ahead during the countdown to centre the view. Head steering, interpupillary distance and lens distortion are available only in Stereo VR.
@@ -317,7 +319,7 @@ The minimap shows motor roads. Walking and cycling paths appear in the scenery. 
 
 ## Gravity alignment
 
-On mobile, holding the screen face up within 20° of horizontal for one second pauses the game and shows **抬頭玩** on black, including during flight. Raise the screen to 30° or more to return to the previous screen. A manual pause stays in effect. Playing with the screen facing down does not trigger the reminder.
+On mobile, holding the screen face up within 25° of horizontal for one second pauses the game and shows **抬頭玩** on black, including during flight. Raise the screen to 35° or more to return to the previous screen. A manual pause stays in effect. Playing with the screen facing down does not trigger the reminder.
 
 Start in landscape with the Home button on the right. Rotate either way. At 90° and exactly 120°, the current long edge stays the bottom. Beyond 120°, the HUD, pedals and steering reference switch to the opposite edge. When turning back, that edge stays selected through 60° from the original starting position. Below 60°, the original edge becomes the bottom again. A held pedal stays active until its finger lifts. In flight, centring the controls with the screen nearly flat holds that landscape edge for the camera and HUD.
 
