@@ -51,7 +51,7 @@ On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **�
 
 In the Garage, open **VR / BLE** on iPad or **VR** on Android. Allow Bluetooth access and open [VR Controller](../vr-ble/controller/README.md) on an Android phone. Select the four characters that match the game’s code. Hold the controller in landscape like a steering wheel during the three-second countdown.
 
-Choose **Single View** for a tablet or monitor, or **Stereo VR** for a headset. iPad defaults to Single View. The game remembers your choice. The display buttons remain available on the selection screen after automatic reconnection.
+Choose **Single View** for a TV, tablet or monitor, or **Stereo VR** for a headset. On the vehicle or aircraft selection screen, use the display buttons in the game or open **Parent mode** on the connected phone. The game remembers your choice. iPad defaults to Single View. To change the display after starting, hold **Return to selection** in **Parent mode**.
 
 Hold the game device with either long edge down on the selection screen. Turn past 120° to flip the display and back within 60° to restore it. The countdown locks the chosen orientation for play and pause. Return to selection to change it.
 

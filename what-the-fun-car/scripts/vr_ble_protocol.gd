@@ -11,6 +11,7 @@ const STATE_AIRSPACE_PROTECTION := 2
 const STATE_HEAD_MOTION := 4
 const STATE_SINGLE_VIEW := 8
 const STATE_FIVE_GEARS := 16
+const STATE_CAN_SET_DISPLAY := 32
 const CAR_SUBJECT := 4
 const ACCELERATOR_HELD := 1
 const BRAKE_HELD := 2
@@ -36,6 +37,7 @@ enum CommandCode {
 	CYCLE_CHOICE,
 	OPERATE,
 	CANCEL_WORK,
+	SET_SINGLE_VIEW,
 }
 
 class ControlInput:
@@ -107,7 +109,7 @@ static func encode_command(command: HostCommand) -> PackedByteArray:
 
 
 static func decode_command(packet: PackedByteArray) -> HostCommand:
-	if not _valid_header(packet, COMMAND_SIZE) or packet[2] < CommandCode.CENTER or packet[2] > CommandCode.CANCEL_WORK:
+	if not _valid_header(packet, COMMAND_SIZE) or packet[2] < CommandCode.CENTER or packet[2] > CommandCode.SET_SINGLE_VIEW:
 		return null
 	var command := HostCommand.new()
 	command.sequence = packet[1]

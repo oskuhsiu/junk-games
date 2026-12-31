@@ -12,11 +12,13 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. It runs on Andr
 
 VR Controller opens full screen and hides the system bars again when you return to the app. To show them briefly, swipe inward from the edge where the navigation bar normally appears.
 
-In **What the Fun Car**, open **VR / BLE** on iPad or **VR** on Android in the Garage. Tap **Stereo VR** for a headset or **Single View** to play on a screen without head tracking. The display buttons remain available after automatic reconnection. iPad starts in **Single View** and remembers your last choice.
+In **What the Fun Car**, open **VR / BLE** on iPad or **VR** on Android in the Garage. iPad starts in **Single View**. The game remembers your last display choice.
 
 Turn on Bluetooth on both devices. Allow nearby device access on the Android phone, then select the four characters that match the game’s pairing code. The controller remembers the last connected game and reconnects by code if its Bluetooth address changes. Open **Settings** and tap **Change device** to scan for another.
 
 Wait for the left and right controls to appear. If the controller reports **No response** after repeated attempts, turn the controller phone’s Bluetooth off and back on. Leave the game on its VR selection screen while the controller reconnects.
+
+While the game shows the selection screen, open **Parent mode** on your phone. Choose **Single View** for a TV or **Stereo VR** for a headset. You can also use the display buttons on the game screen after automatic reconnection. During play, use **Hold to return to selection** before changing the display.
 
 Switching apps releases the pedals and steering. The controller sends one neutral input, then keeps the Bluetooth link open for game updates. Return with the phone in your usual grip to resume in the same mode. If the link drops, the controller waits until you return to reconnect.
 

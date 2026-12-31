@@ -49,6 +49,11 @@ internal class ControllerParentPanel(
     private val pause = action(R.string.parent_pause, R.id.toggle_pause, HostCommandCode.SET_PAUSE) {
         if (hostState?.phase == HostPhase.PAUSE) 0 else 1
     }
+    private val displayModes = choices(
+        HostCommandCode.SET_SINGLE_VIEW,
+        listOf(R.string.parent_stereo_vr, R.string.parent_single_view_choice),
+        ::displayIndex,
+    ).apply { visibility = View.GONE }
     private val ipdLabel = TextView(context).apply {
         textSize = 16f
         labelFor = R.id.parent_ipd
@@ -131,6 +136,7 @@ internal class ControllerParentPanel(
             actions.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
         settings.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        settings.addView(displayModes, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         settings.addView(optics, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         section(settings, R.string.parent_craft, craft)
         section(settings, R.string.parent_flight_mode, modes)
@@ -156,6 +162,8 @@ internal class ControllerParentPanel(
 
         val hostPhase = state?.phase
         val singleView = state?.singleView == true
+        displayModes.visibility = if (state?.canSetDisplay == true) View.VISIBLE else View.GONE
+        checkChoice(displayModes, state?.let(::displayIndex))
         if (state?.singleView != previous?.singleView) {
             optics.visibility = if (singleView) View.GONE else View.VISIBLE
             modes.getChildAt(FlightMode.HEAD_STEERING.wireValue).visibility = optics.visibility
@@ -195,6 +203,8 @@ internal class ControllerParentPanel(
         checkChoice(craft, state?.subject)
         checkChoice(modes, state?.mode?.wireValue)
     }
+
+    private fun displayIndex(state: HostState): Int = if (state.singleView) 1 else 0
 
     private fun showHostIpd(slider: SeekBar) {
         val millimeters = hostState?.ipdMm

@@ -62,6 +62,8 @@ A new connection starts a fresh command sequence. After accepting the first comm
 
 WTFC assigns subjects 0 through 3 to the biplane, seagull, pigeon and eagle. Subject 4 selects Metro City VR Drive with mode 2. In selection, command 10 cycles the current vehicle or flyer (0 previous, 1 next). During play, command 11 operates the available tool or task, and command 12 cancels a ready stop to reposition. Both use parameter 0.
 
+When Host State flag bit 5 is set, command 13 selects Stereo VR (0) or Single View (1). The host accepts this command only on the selection screen. It ignores other values and reports the selected display in flag bit 3.
+
 ## Host State
 
 | Offset | Size | Field |
@@ -74,7 +76,7 @@ WTFC assigns subjects 0 through 3 to the biplane, seagull, pigeon and eagle. Sub
 | 5 | 1 | IPD in millimetres |
 | 6 | 1 | Distortion setting |
 | 7 | 1 | Countdown in seconds |
-| 8 | 1 | Flags, with bits 0, 1, 2, 3 and 4 for active remote input, airspace protection, working head sensors, Single View and five forward gears |
+| 8 | 1 | Flags, with bits 0 through 5 for active remote input, airspace protection, working head sensors, Single View, five forward gears and permission to change the display |
 | 9 | 1 | Vehicle index, 0–33 in WTFC |
 | 10 | 1 | Interaction, 0 normal, 1 work ready, 2 tool active, 3 busy, 4 flight-capable vehicle |
 | 11 | 1 | Reserved |

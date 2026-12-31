@@ -46,6 +46,8 @@
     <string name="calibrating">Hold to calibrate · %1$d</string>
     <string name="calibrated">Calibrated</string>
     <string name="parent_mode">Parent mode</string>
+    <string name="parent_stereo_vr">Stereo VR</string>
+    <string name="parent_single_view_choice">Single View</string>
     <string name="parent_waiting_for_state">Waiting for game state</string>
     <string name="parent_single_view">Single view · %1$s</string>
     <string name="parent_single_selection">Selection</string>

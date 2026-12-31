@@ -994,6 +994,28 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun displayChoiceWaitsForHostConfirmationAndIgnoresLateSelectionUpdates() {
+        val h = Harness()
+        val stereo = wireBytes("010001040240010020000000")
+        h.connectParent(stereo)
+        h.session.setMode(ControllerMode.PARENT)
+        assertTrue(checkNotNull(h.view.hostState).canSetDisplay)
+        h.session.sendCommand(WireProtocol.HostCommandCode.SET_SINGLE_VIEW, 1)
+        h.tick(0)
+        h.complete()
+        h.tick(16)
+        assertArrayEquals(wireBytes("01000d0100000000"), h.io.commands.single())
+        h.completeCommand()
+        assertFalse(checkNotNull(h.view.hostState).singleView)
+
+        h.session.onHostStateChanged(wireBytes("010101040240010028000000"))
+        h.session.onHostStateChanged(stereo)
+        assertTrue(checkNotNull(h.view.hostState).singleView)
+        h.session.onHostStateChanged(wireBytes("010202040240010308000000"))
+        assertFalse(checkNotNull(h.view.hostState).canSetDisplay)
+    }
+
+    @Test
     fun displayFlagChangesKeepThePedalHeldAndUseCenterForTheFollowCamera() {
         val h = Harness()
         h.connectParent(wireBytes("01000304024001000d210000"))

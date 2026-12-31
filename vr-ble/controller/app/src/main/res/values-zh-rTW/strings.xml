@@ -46,6 +46,8 @@
     <string name="calibrating">按住校準 · %1$d</string>
     <string name="calibrated">校準完成</string>
     <string name="parent_mode">家長模式</string>
+    <string name="parent_stereo_vr">雙眼 VR</string>
+    <string name="parent_single_view_choice">單畫面</string>
     <string name="parent_waiting_for_state">正在等待遊戲狀態</string>
     <string name="parent_single_view">單畫面 · %1$s</string>
     <string name="parent_single_selection">選擇頁</string>

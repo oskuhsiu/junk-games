@@ -17,6 +17,7 @@ object WireProtocol {
     const val BUTTON_FOURTH = 32
     const val SINGLE_VIEW = 8
     const val STATE_FIVE_GEARS = 16
+    const val STATE_CAN_SET_DISPLAY = 32
     const val CAR = 4
     const val HOST_COMMAND_BYTES = 8
     const val HOST_STATE_BYTES = 12
@@ -37,7 +38,7 @@ object WireProtocol {
     enum class HostCommandCode(val wireValue: Int) {
         CENTER(1), SET_PAUSE(2), SET_IPD(3), SET_DISTORTION(4), SET_SUBJECT(5),
         SET_MODE(6), START(7), RETURN_TO_SELECTION(8), REQUEST_STATE(9),
-        CYCLE_CHOICE(10), OPERATE(11), CANCEL_WORK(12),
+        CYCLE_CHOICE(10), OPERATE(11), CANCEL_WORK(12), SET_SINGLE_VIEW(13),
     }
 
     enum class HostPhase(val wireValue: Int) {
@@ -85,6 +86,7 @@ object WireProtocol {
     ) {
         val singleView: Boolean get() = flags and SINGLE_VIEW != 0
         val fiveGears: Boolean get() = flags and STATE_FIVE_GEARS != 0
+        val canSetDisplay: Boolean get() = flags and STATE_CAN_SET_DISPLAY != 0
     }
 
     fun installationCode(serviceData: ByteArray?, advertisingName: String?): String? {

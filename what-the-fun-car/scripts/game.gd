@@ -1049,6 +1049,10 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 		VrBleProtocol.CommandCode.SET_DISTORTION:
 			if not hud.single_view and command.parameter <= VrStereo.LensDistortion.STANDARD:
 				hud.set_vr_distortion(command.parameter as VrStereo.LensDistortion)
+		VrBleProtocol.CommandCode.SET_SINGLE_VIEW:
+			if hud.is_vr_overlay() and _vr_stereo == null and command.parameter <= 1:
+				_select_remote_display(command.parameter == 1)
+			return
 		VrBleProtocol.CommandCode.SET_SUBJECT:
 			if _vr_stereo == null and command.parameter <= VrBleProtocol.CAR_SUBJECT:
 				hud.set_vr_subject(command.parameter)
@@ -1177,6 +1181,8 @@ func _publish_vr_state(force := false) -> void:
 				_vr_state.flags |= VrBleProtocol.STATE_AIRSPACE_PROTECTION
 		if not hud.single_view and _vr_tracking.has_motion:
 			_vr_state.flags |= VrBleProtocol.STATE_HEAD_MOTION
+	elif _vr_state.phase == VrBleProtocol.Phase.SELECTION:
+		_vr_state.flags |= VrBleProtocol.STATE_CAN_SET_DISPLAY
 	vr_ble_host.publish_state(_vr_state, force)
 
 

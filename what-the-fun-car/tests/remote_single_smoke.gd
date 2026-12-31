@@ -29,8 +29,12 @@ func _exercise(_vectors: Dictionary) -> void:
 	await process_frame
 	_tap(stereo)
 	_check(stereo.button_pressed and not _single_view_state(), "Automatic pairing leaves the display choices accessible")
+	_check((_latest_state().flags & Protocol.STATE_CAN_SET_DISPLAY) != 0, "Selection offers display switching to the controller")
 	_send(Command.SET_MODE, Protocol.FlightMode.HEAD_STEERING)
-	_tap(single)
+	_send(Command.SET_SINGLE_VIEW, 1)
+	_check(single.button_pressed and _single_view_state(), "The controller switches the host and its display buttons to Single View")
+	_send(Command.SET_SINGLE_VIEW, 2)
+	_check(_single_view_state(), "Invalid display choices leave Single View active")
 	_send(Command.SET_MODE, Protocol.FlightMode.HEAD_STEERING)
 	_send(Command.SET_IPD, 51)
 	_send(Command.SET_DISTORTION, 2)
@@ -42,6 +46,8 @@ func _exercise(_vectors: Dictionary) -> void:
 	await _capture("tug")
 	_send(Command.START)
 	await process_frame
+	_send(Command.SET_SINGLE_VIEW, 0)
+	_check(not (_latest_state().flags & Protocol.STATE_CAN_SET_DISPLAY) and _single_view_state(), "Countdown locks the display even for late controller commands")
 	var display := _game.get_node("RemoteView/GameDisplay") as TextureRect
 	var viewport := _game.get_node("RemoteView/FollowView") as SubViewport
 	var camera := viewport.get_camera_3d()
@@ -88,8 +94,13 @@ func _exercise(_vectors: Dictionary) -> void:
 	await _pedals(_input_packet, 2, 60)
 	_send(Command.SET_PAUSE, 1)
 	_check(not _game.hud.find_child("VRPause", true, false).get_node("IPD").is_visible_in_tree(), "Single-view pause omits headset optics")
+	_send(Command.SET_SINGLE_VIEW, 0)
+	_check(_single_view_state(), "A paused game keeps its display")
 	await _capture("pause")
 	_send(Command.RETURN_TO_SELECTION)
+	_send(Command.SET_SINGLE_VIEW, 0)
+	_check(stereo.button_pressed and not _single_view_state(), "Returning to selection restores remote access to Stereo VR")
+	_send(Command.SET_SINGLE_VIEW, 1)
 	_send(Command.SET_SUBJECT, 0)
 	_send(Command.START)
 	await _wait_for_start()
