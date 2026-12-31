@@ -11,6 +11,7 @@ const PortLayout = preload("res://scripts/port_alder_layout.gd")
 const REPAIR_SECONDS := 3.0
 const REPAIR_NAVIGATION_DAMAGE := 0.30
 const CRANE_RECOVERY_DAMAGE := 0.70
+const SIREN_HOLD_SECONDS := 5.0
 const MARKET_RADIO_RADIUS := 25.0
 const MARKET_CAPTION_SECONDS := 8.0
 const Backcountry = preload("res://scripts/backcountry_drive.gd")
@@ -151,6 +152,7 @@ var lap_time := 0.0
 var best_lap := 0.0
 var camera_mode := 1
 var siren_on := false
+var _siren_brake_time := 0.0
 var siren_muted := false
 var siren_volume := 0.75
 var record_path := "user://circuit_record.cfg"
@@ -313,7 +315,8 @@ func _ready() -> void:
 
 func _register_actions() -> void:
 	var bindings := {
-		"accelerate": [KEY_W, KEY_UP], "accelerate_fast": [KEY_2], "accelerate_max": [KEY_3],
+		"accelerate": [KEY_W, KEY_UP], "accelerate_fast": [KEY_2], "accelerate_third": [KEY_3],
+		"accelerate_fourth": [KEY_4], "accelerate_max": [KEY_5],
 		"reverse": [KEY_S, KEY_DOWN], "brake": [KEY_SPACE],
 		"steer_left": [KEY_A, KEY_LEFT], "steer_right": [KEY_D, KEY_RIGHT],
 		"roll_left": [KEY_Q], "roll_right": [KEY_E], "flight_attack": [KEY_G]
@@ -479,12 +482,14 @@ func _build_car() -> void:
 	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
 	car.set_exterior(bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false)))
 	add_child(car)
+	controls.forward_gears = car.forward_gears
+	hud.set_forward_gears(car.forward_gears)
 	car.set_effect_intensity(_effect_intensity)
 	car.name = "PlayerCar"
 	audio.set_road_vehicle(VEHICLE_IDS[car.vehicle_index])
 	car.collision_event.connect(_on_collision)
 	car.impact_sound.connect(func(impact: float, cue: StringName) -> void:
-		if running or (flight != null and flight.vehicle == car and not flight.paused and not flight.crashed):
+		if running or _single_view_driving() or (flight != null and flight.vehicle == car and not flight.paused and not flight.crashed):
 			audio.play_impact(impact, cue))
 	car.free_drive_impact.connect(_on_free_drive_impact)
 	_apply_player_paint()
@@ -652,7 +657,7 @@ func _build_duty() -> void:
 	duty.setup(id, track)
 	if duty is MetroPatrolDuty:
 		duty.city_rules = metro_rules_active
-	if duty is MetroBoxTruckDuty:
+	if duty is MetroBoxTruckDuty and vr_drive == null:
 		car.free_drive_impacts = false
 
 
@@ -954,7 +959,6 @@ func _start_vr() -> void:
 			if hud.single_view:
 				_vr_stereo.flight_viewport.get_camera_3d().environment = camera.environment
 			siren_on = duty.wants_siren
-			_sync_responder()
 		vr_drive.name = "VRDrive"
 		_vr_stereo.flight_viewport.add_child(vr_drive)
 	else:
@@ -1085,6 +1089,8 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 func _vr_interaction() -> VrBleProtocol.Interaction:
 	if vr_drive == null:
 		return VrBleProtocol.Interaction.NORMAL
+	if vr_drive.needs_recovery():
+		return VrBleProtocol.Interaction.BUSY
 	if vr_drive.flyable:
 		return VrBleProtocol.Interaction.FLYABLE
 	if duty != null and duty.locked:
@@ -1124,6 +1130,7 @@ func _advance_vr_shift(delta: float) -> void:
 		elif vr_drive.brake_held() and not vr_drive.work_ready:
 			vr_drive.work_ready = true
 			audio.play_cue("stamp")
+	_advance_siren_hold(delta, vr_drive.brake_held() and not vr_ble_host.accelerator_held() and _vr_interaction() == VrBleProtocol.Interaction.NORMAL)
 	if working and (duty.locked or vr_drive.work_ready):
 		car.set_controls(0.0, 0.0, 1.0)
 	else:
@@ -1156,6 +1163,8 @@ func _publish_vr_state(force := false) -> void:
 	_vr_state.vehicle = _vr_vehicle if _vr_state.subject == VrBleProtocol.CAR_SUBJECT else 0
 	_vr_state.interaction = _vr_interaction()
 	if _vr_stereo != null:
+		if vr_drive != null and car.forward_gears == 5:
+			_vr_state.flags |= VrBleProtocol.STATE_FIVE_GEARS
 		if _vr_center_remaining > 0.0:
 			_vr_state.phase = VrBleProtocol.Phase.COUNTDOWN
 		elif _vr_menu_open():
@@ -1204,7 +1213,7 @@ func _update_vr(delta: float) -> void:
 			_update_vr_guide(delta)
 	if vr_drive != null:
 		if vr_drive.uses_road_controls():
-			audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, not vr_drive.paused, delta, true)
+			audio.update_car(car.speed_kph, car.engine_load, car.drift_strength, not vr_drive.paused, delta, car.damage < 1.0)
 		else:
 			audio.update_vr_flight(car.is_aircraft, vr_drive.paused, delta)
 	else:
@@ -1219,6 +1228,14 @@ func _update_vr_guide(delta: float) -> void:
 			_vr_overlay.show_drive("", "", "", "", "", calibration)
 		else:
 			_vr_overlay.hide()
+		return
+	if vr_drive.needs_recovery():
+		var stage := AppLocale.t("ENGINE DISABLED")
+		if _metro_crane != null:
+			stage = AppLocale.t(MetroCraneRecovery.CAPTIONS[_metro_crane.phase])
+		elif _repair_remaining > 0.0:
+			stage = "%s  %.1fs" % [AppLocale.t("REPAIR"), _repair_remaining]
+		_vr_overlay.show_drive("", "", stage, "", "", 0)
 		return
 	var city := track as MetroCity
 	var objective := ""
@@ -1262,7 +1279,7 @@ func _update_vr_guide(delta: float) -> void:
 			if not objective.begins_with(destination):
 				route += "  ·  " + destination
 	if hud.single_view:
-		_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration, roundi(vr_drive.speed_kph()), vr_drive.ready_action())
+		_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration, roundi(vr_drive.speed_kph()), vr_drive.ready_action(), car.damage)
 	else:
 		_vr_overlay.show_drive(vr_drive.gear(), route, objective, detail, action, calibration)
 
@@ -1277,6 +1294,10 @@ func _set_vr_paused(paused: bool) -> void:
 		if duty != null:
 			duty.pause_tool(paused)
 			car.freeze = paused or duty.locked
+		if vr_drive.needs_recovery():
+			car.freeze = true
+			car.set_physics_process(false)
+		_sync_responder()
 	else:
 		vr_flight.paused = paused
 
@@ -1304,6 +1325,7 @@ func _vr_menu_open() -> bool:
 
 func _leave_vr(overlay := "start") -> void:
 	if vr_drive != null:
+		_clear_metro_crane()
 		vr_drive.release_vehicle()
 	remove_child(_vr_stereo)
 	_vr_stereo.queue_free()
@@ -1344,8 +1366,18 @@ func _return_to_garage(overlay := "start") -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if vr_drive != null and not vr_drive.flyable:
-		if not vr_drive.paused:
+	if vr_drive != null:
+		if vr_drive.paused:
+			return
+		if vr_drive.needs_recovery():
+			if _metro_crane != null:
+				_advance_metro_crane(delta)
+			elif _repair_remaining > 0.0:
+				_advance_repair(delta)
+			else:
+				vr_drive.work_ready = false
+				_dispatch_metro_crane()
+		elif not vr_drive.flyable:
 			_advance_vr_shift(delta)
 		return
 	if not running:
@@ -1360,12 +1392,7 @@ func _physics_process(delta: float) -> void:
 			_start_road_response()
 		return
 	if _metro_crane != null:
-		if _metro_crane.advance(delta):
-			_arrive_at_repair(_metro_crane.station_name)
-		else:
-			hud.set_metro_crane(false, MetroCraneRecovery.CAPTIONS[_metro_crane.phase])
-		if duty != null and not duty.completed:
-			duty.sync_cargo(car)
+		_advance_metro_crane(delta)
 		return
 	if destination_trial != null and destination_trial.countdown > 0.0:
 		destination_trial.countdown = maxf(0.0, destination_trial.countdown - delta)
@@ -1379,6 +1406,7 @@ func _physics_process(delta: float) -> void:
 		if _shift_wait == 0.0:
 			_assign_next_shift_order()
 	var working := duty != null and _shift_wait == 0.0 and _repair_remaining == 0.0
+	_advance_siren_hold(delta, controls.brake > 0.0 and controls.throttle == 0.0 and not car.freeze and _wreck_elapsed < 0.0)
 	if working:
 		duty.throttle_input = maxf(controls.throttle, 0.0)
 	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (working and duty.locked):
@@ -1390,21 +1418,7 @@ func _physics_process(delta: float) -> void:
 	if metro_rules_active:
 		_count_safe_metres(travelled, car.linear_velocity, delta)
 	if _repair_remaining > 0.0:
-		_repair_remaining = maxf(0.0, _repair_remaining - delta)
-		if is_zero_approx(_repair_remaining):
-			_repair_remaining = 0.0
-			car.repair_damage()
-			if _wreck_elapsed >= 0.0:
-				_wreck_elapsed = -1.0
-				_camera_initialized = false
-				hud.set_wreck_reset_visible(false)
-			_metro_crane_delivered = false
-			if track is MetroCity and (track as MetroCity).repair_navigation_active:
-				(track as MetroCity).dismiss_repair_navigation(duty == null)
-			hud.set_free_drive_damage(car.damage)
-			car.freeze = false
-			hud.set_driving_enabled(true)
-			hud.show_message("REPAIRED")
+		_advance_repair(delta)
 	if (destination_trial != null or duty != null) and _shift_wait == 0.0:
 		lap_time += delta
 	if destination_trial != null:
@@ -1519,8 +1533,9 @@ func _dispatch_metro_crane(onsite: MetroCraneRecovery.Bodywork = null) -> void:
 	var city := track as MetroCity
 	var dispatch := city.crane_recovery_route(car.global_position)
 	if dispatch.is_empty():
-		if onsite != null:
-			onsite.model.free()
+		if onsite != null or vr_drive != null:
+			if onsite != null:
+				onsite.model.free()
 			var point := Vector2(car.global_position.x, car.global_position.z)
 			var site: Dictionary = MetroCity.CityLayout.REPAIR_STATIONS[0]
 			for candidate: Dictionary in MetroCity.CityLayout.REPAIR_STATIONS:
@@ -1549,14 +1564,31 @@ func _dispatch_metro_crane(onsite: MetroCraneRecovery.Bodywork = null) -> void:
 	hud.set_metro_crane(false, MetroCraneRecovery.CAPTIONS[_metro_crane.phase])
 
 
+func _advance_metro_crane(delta: float) -> void:
+	if _metro_crane.advance(delta):
+		_arrive_at_repair(_metro_crane.station_name)
+	elif vr_drive == null:
+		hud.set_metro_crane(false, MetroCraneRecovery.CAPTIONS[_metro_crane.phase])
+	if duty != null and not duty.completed:
+		duty.sync_cargo(car)
+
+
 func _arrive_at_repair(station: String) -> void:
 	_clear_metro_crane()
+	_camera_initialized = false
+	if vr_drive != null:
+		car.freeze = true
+		car.linear_velocity = Vector3.ZERO
+		car.angular_velocity = Vector3.ZERO
+		_repair_remaining = REPAIR_SECONDS
+		(track as MetroCity).invalidate_route()
+		_sync_responder()
+		return
 	_metro_crane_delivered = true
 	car.freeze = false
 	car.set_physics_process(true)
 	_last_position = car.global_position
 	_last_speed = 0.0
-	_camera_initialized = false
 	if car.damage >= 1.0:
 		_wreck_elapsed = WRECK_PULLBACK_SECONDS
 		_wreck_offset = Vector3.ZERO
@@ -1569,6 +1601,30 @@ func _arrive_at_repair(station: String) -> void:
 	hud.set_driving_enabled(car.damage < 1.0)
 	_sync_responder()
 	hud.show_message("REPAIR BAY  ·  " + station.to_upper())
+
+
+func _advance_repair(delta: float) -> void:
+	_repair_remaining = maxf(0.0, _repair_remaining - delta)
+	if not is_zero_approx(_repair_remaining):
+		return
+	_repair_remaining = 0.0
+	car.repair_damage()
+	car.freeze = false
+	if vr_drive != null:
+		car.set_physics_process(true)
+		vr_drive.release_controls()
+		_sync_responder()
+		return
+	if _wreck_elapsed >= 0.0:
+		_wreck_elapsed = -1.0
+		_camera_initialized = false
+		hud.set_wreck_reset_visible(false)
+	_metro_crane_delivered = false
+	if track is MetroCity and (track as MetroCity).repair_navigation_active:
+		(track as MetroCity).dismiss_repair_navigation(duty == null)
+	hud.set_free_drive_damage(car.damage)
+	hud.set_driving_enabled(true)
+	hud.show_message("REPAIRED")
 
 
 func _clear_metro_crane() -> void:
@@ -1989,13 +2045,32 @@ func _honk() -> void:
 			hud.show_message("TAXI!  ·  " + String(response.nearest_name).to_upper())
 
 
+func _advance_siren_hold(delta: float, brake_only: bool) -> void:
+	if not brake_only or not RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]):
+		_siren_brake_time = 0.0
+	elif _siren_brake_time < SIREN_HOLD_SECONDS:
+		_siren_brake_time += delta
+		if _siren_brake_time >= SIREN_HOLD_SECONDS or is_equal_approx(_siren_brake_time, SIREN_HOLD_SECONDS):
+			_siren_brake_time = SIREN_HOLD_SECONDS
+			_toggle_siren()
+
+
+func _responder_driving() -> bool:
+	if vr_drive != null:
+		return not vr_drive.paused and not vr_drive.needs_recovery()
+	return running and city_rail == null and _metro_crane == null
+
+
 func _toggle_siren() -> void:
-	if running and not _road_taken_over() and RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]):
+	if _responder_driving() and not _road_taken_over() and RaceAudio.SIRENS.has(VEHICLE_IDS[vehicle_index]):
 		siren_on = not siren_on
 		_sync_responder()
 
 
 func _sync_responder() -> void:
+	var driving := _responder_driving()
+	if not driving or _road_taken_over():
+		_siren_brake_time = 0.0
 	if duty is MetroPatrolDuty:
 		duty.siren_on = siren_on
 	if _road_response != null:
@@ -2003,7 +2078,6 @@ func _sync_responder() -> void:
 		audio.set_responder_audio("patrol_car", running and not _road_response.can_skip, false)
 		hud.set_responder_controls(false, false, siren_volume, siren_muted)
 		return
-	var driving := running and city_rail == null and _metro_crane == null
 	var active := driving and siren_on
 	car.set_beacons(active)
 	audio.set_responder_audio(VEHICLE_IDS[vehicle_index], active, driving and duty != null and _shift_wait == 0.0 and duty.pump_on)
@@ -2131,6 +2205,20 @@ func _process(delta: float) -> void:
 	audio.soundscape.update_destination(destination, delta)
 
 
+func _crane_camera_pose(origin: Vector3, delta: float) -> Transform3D:
+	var length := car.global_position.distance_to(_metro_crane.global_position)
+	var subject := car.global_position.lerp(_metro_crane.global_position, minf(0.46, 7.0 / maxf(1.0, length))) + Vector3.UP * 1.6
+	var rear := -_metro_crane.global_basis.z * (5.0 + minf(length * 0.15, 2.0))
+	var side := _metro_crane.global_basis.x * (7.5 + minf(length * 0.13, 2.6))
+	var eye := _clear_camera_position(subject, subject + rear + side + Vector3.UP * 4.4)
+	if eye.distance_squared_to(subject) < 45.0:
+		var opposite := _clear_camera_position(subject, subject + rear - side + Vector3.UP * 4.4)
+		if opposite.distance_squared_to(subject) > eye.distance_squared_to(subject):
+			eye = opposite
+	var position := origin.lerp(eye, 1.0 - exp(-7.0 * delta))
+	return Transform3D(Basis.looking_at(subject - position), position)
+
+
 func _update_camera(delta: float) -> void:
 	if _road_response != null:
 		if not _road_response is MetroStationEscort:
@@ -2143,18 +2231,8 @@ func _update_camera(delta: float) -> void:
 		hud.orbit.place_camera(camera, car, controls.visual_roll)
 		return
 	if _metro_crane != null:
-		var length := car.global_position.distance_to(_metro_crane.global_position)
-		var subject := car.global_position.lerp(_metro_crane.global_position, minf(0.46, 7.0 / maxf(1.0, length))) + Vector3.UP * 1.6
-		var rear := -_metro_crane.global_basis.z * (5.0 + minf(length * 0.15, 2.0))
-		var side := _metro_crane.global_basis.x * (7.5 + minf(length * 0.13, 2.6))
-		var eye := _clear_camera_position(subject, subject + rear + side + Vector3.UP * 4.4)
-		if eye.distance_squared_to(subject) < 45.0:
-			var opposite := _clear_camera_position(subject, subject + rear - side + Vector3.UP * 4.4)
-			if opposite.distance_squared_to(subject) > eye.distance_squared_to(subject):
-				eye = opposite
-		camera.global_position = camera.global_position.lerp(eye, 1.0 - exp(-7.0 * delta))
+		camera.global_transform = _crane_camera_pose(camera.global_position, delta)
 		camera.fov = lerpf(camera.fov, 62.0 + _fov_offset, 1.0 - exp(-7.0 * delta))
-		camera.look_at(subject)
 		if controls.opposite_bottom:
 			camera.rotate_object_local(Vector3.BACK, PI)
 		car.visible = true
@@ -2260,6 +2338,8 @@ func _chase_framing(forward: Vector3, right: Vector3, tall: bool, speed_ratio: f
 
 
 func _remote_follow_pose(delta: float) -> Transform3D:
+	if _metro_crane != null:
+		return _crane_camera_pose(_vr_stereo.flight_viewport.get_camera_3d().global_position, delta)
 	var on_road := vr_drive.uses_road_controls()
 	var body: Node3D = car if on_road else vr_drive.plane
 	var direction := -body.global_basis.z
@@ -2618,8 +2698,12 @@ func _on_road_contact(target: PhysicsBody3D, player_velocity: Vector3, other_vel
 		hud.set_road_response("Checking collision", false)
 
 
+func _single_view_driving() -> bool:
+	return vr_drive != null and vr_drive.single_view and not vr_drive.paused
+
+
 func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vector3) -> void:
-	if not running or city_rail != null:
+	if not (running or _single_view_driving()) or city_rail != null:
 		return
 	var effective_strength := strength
 	if track is SunlitRoom and target.is_in_group(&"driving_terrain") and normal.y > 0.7:
@@ -2635,6 +2719,8 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 	car.resolve_free_drive_impact(effective_strength, target, normal)
 	if not target.has_method(&"apply_crash_impact") and effective_strength / car.mass >= 2.6 and contact.is_finite():
 		track.spawn_impact_feedback(contact, normal, car.damage >= 1.0)
+	if vr_drive != null:
+		return
 	var cue_name := String(car._impact_cue)
 	if cue_name.ends_with("_break") or car._impact_cue == &"wall_collapse":
 		_apply_impact_kick(normal, 0.24)
@@ -2653,7 +2739,7 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 
 
 func _on_collision(impact: float, direction: Vector3) -> void:
-	if not running or impact < 0.7:
+	if not (running or _single_view_driving()) or impact < 0.7:
 		return
 	if metro_rules_active and not _road_crash.active and direction.dot(-car.global_basis.z) > 0.3:
 		_traffic_rules.defer_after_push()

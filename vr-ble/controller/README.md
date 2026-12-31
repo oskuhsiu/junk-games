@@ -10,6 +10,8 @@ Build the APK and run the JVM tests with JDK 17 or later and Android SDK 36 inst
 
 The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. It runs on Android 8 and later.
 
+VR Controller opens full screen and hides the system bars again when you return to the app. To show them briefly, swipe inward from the edge where the navigation bar normally appears.
+
 In **What the Fun Car**, open **VR / BLE** on iPad or **VR** on Android in the Garage. Tap **Stereo VR** for a headset or **Single View** to play on a screen without head tracking. The display buttons remain available after automatic reconnection. iPad starts in **Single View** and remembers your last choice.
 
 Turn on Bluetooth on both devices. Allow nearby device access on the Android phone, then select the four characters that match the game’s pairing code. The controller remembers the last connected game and reconnects by code if its Bluetooth address changes. Open **Settings** and tap **Change device** to scan for another.
@@ -22,7 +24,13 @@ Hold the controller with either long edge down, even with portrait lock on. Turn
 
 The Android controls work the same way in both displays. On the selection screen, the left pad selects **Drive** and the right pad selects **Flight**. Swipe left or right on either pad to cycle through the vehicles or aircraft shown in the game. Tap the selected pad to start.
 
-Hold the phone in landscape like a steering wheel. Turn the phone left or right to steer. In remote flight, tilt the top edge toward you to climb. In VR driving, hold the right half of the screen to accelerate and the left half to brake. Slide the right thumb up from its starting point for **FAST** and **MAX**, or down for reverse. Each finger keeps its original pedal until lifted. Braking takes priority when both pedals are held.
+Hold the phone in landscape like a steering wheel. Turn the phone left or right to steer. In remote flight, tilt the top edge toward you to climb. In VR driving, hold the right half of the screen to accelerate and the left half to brake. Each finger keeps its original pedal until lifted. Braking takes priority when both pedals are held.
+
+The right pad follows the selected vehicle’s gearbox. On five-speed vehicles, press for **D1** and slide up through **D2**, **D3**, **D4** and **D5**. Three-speed vehicles and older games use **Accelerate**, **FAST** and **MAX**. Slide back toward the starting point to downshift, or below it to reverse.
+
+On the Patrol Car, Fire Engine and Ambulance, hold the left brake pad alone for five seconds to toggle the siren and lights. Release it before toggling again.
+
+In Single View, a fully damaged road vehicle is automatically towed and repaired. Release the pedals and press again to resume driving. Stereo VR vehicles stay undamaged.
 
 To reset the grip and centre the camera during play, lift both thumbs, press both sides together within 0.2 seconds and hold for five seconds. Release both thumbs before resuming control.
 

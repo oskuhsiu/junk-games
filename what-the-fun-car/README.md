@@ -41,9 +41,9 @@ Climbing makes the birds flap. Level off or descend to watch them spread their w
 
 While airborne in a vehicle, hold **CANNON** on iPad or **G** on desktop to fire bullets. Hits push and break small road objects, and concentrated fire can collapse a building. Vehicles with a game mass below 2,500 use the cannon. Heavier vehicles show **DROP BOMB**. Tap the button or press **G** to release one bomb, then wait for its cooldown before dropping another. Bombs fall with the vehicle’s forward momentum, explode on contact, push nearby objects with a shockwave and leave a blast mark. Aircraft and the locomotive use the same mass rule. Birds have no attack controls. **Pause → Restart** clears projectiles and blast marks and restores the scenery.
 
-Line up with the Alder Airfield runway in a plane, or look for clear, level ground in a car. Fly low enough for **LANDING** to appear by the right pedal position. Tap it on iPad or press **F** on desktop to start the assisted descent. The button disappears when you fly out of range. Keep steering toward open ground, or climb to cancel the approach. After touchdown, use **GO**, **BRAKE** and tilt steering on iPad. On desktop, use **W / ↑** to drive, **2 / 3** for faster gears, **S / ↓** to reverse and **Space** to brake.
+Line up with the Alder Airfield runway in a plane, or look for clear, level ground in a car. Fly low enough for **LANDING** to appear by the right pedal position. Tap it on iPad or press **F** on desktop to start the assisted descent. The button disappears when you fly out of range. Keep steering toward open ground, or climb to cancel the approach. After touchdown, use **GO**, **BRAKE** and tilt steering on iPad. On desktop, use **W / ↑** to drive, the [number keys](#driving-controls) for higher gears, **S / ↓** to reverse and **Space** to brake.
 
-Drive forward until **TAKE OFF** or **BOOST TAKE OFF** becomes available in the same spot as the attack button, below the horn icon. Press **F** on desktop or tap the button with a second finger while holding **GO** on iPad. You can brake to cancel before liftoff or continue driving as long as you like. Release and press the desktop accelerator again to climb after liftoff. Impact damage stays with the vehicle through landing and takeoff. A severe impact or a crash into the sea sends the same vehicle back into the air repaired. **Pause → Restart** also restores it.
+Accelerate on the ground and shift up as needed until **TAKE OFF** or **BOOST TAKE OFF** becomes available in the same spot as the attack button, below the horn icon. Press **F** on desktop or tap the button with a second finger while holding **GO** on iPad. You can brake to cancel before liftoff or continue driving as long as you like. Release and press the desktop accelerator again to climb after liftoff. Impact damage stays with the vehicle through landing and takeoff. A severe impact or a crash into the sea sends the same vehicle back into the air repaired. **Pause → Restart** also restores it.
 
 On desktop, **W / S** or **↑ / ↓** control climb and dive. **A / D** or **← / →** turn. **Pause → Centre Controls** sets a new neutral grip. **Pause → Garage** returns to vehicle selection.
 
@@ -61,19 +61,23 @@ Hold the game device with either long edge down on the selection screen. Turn pa
 
 After connecting, use **Controls** on the phone. Tap the **left half** for driving or the **right half** for flight. Swipe horizontally on either half to change the vehicle or flyer shown in the game. Tap the selected side to start.
 
-**VR Drive** takes place in Metro City. Turn the controller to steer, hold the right half to accelerate and hold the left half to brake. Slide up on the right for D2 and farther for D3. Slide down past your starting point to reverse, then slide back to drive forward. The vehicle slows before reversing. Looking around does not steer the car. Switching to Settings or Parent mode, disconnecting or losing input for over 300 ms brakes the vehicle on the ground.
+**VR Drive** takes place in Metro City. Turn the controller to steer, hold the right half to accelerate and hold the left half to brake. Slide up on the right to shift through the [available gears](#driving-controls). On five-speed vehicles the phone shows **D1** through **D5** while you hold the pedal. Slide down past your starting point to reverse, then slide back to drive forward. The vehicle slows before reversing. Looking around does not steer the car. Switching to Settings or Parent mode, disconnecting or losing input for over 300 ms brakes the vehicle on the ground.
+
+In **Single View**, collisions can damage your vehicle. The damage percentage appears beside the speedometer. At 100% damage on the road, a crane automatically takes your vehicle to a repair bay. Repairs take three seconds. Release the pedals and press again to continue the same job. **Stereo VR** keeps the vehicle free of damage. Aircraft and crashes in the air still use the airfield restart.
+
+In either display, hold the brake alone for five seconds to switch the siren and lights on or off in the Patrol Car, Fire Engine or Ambulance. Release the brake before the next hold.
 
 The first vehicle is the **Baggage Tug**. Follow the arrows straight ahead into the gold cart bay and brake to a stop. Release the pedals when the green work prompt appears. Tap right to couple or left to reposition. Collect the blue cart and uncouple at baggage claim. Dispatch sends the next order after handover.
 
 Work vehicles start their primary Metro assignment. When using equipment, tap right for the displayed action or hold either side to move the tool in the indicated direction. Release both sides before driving away. Mail delivery and work along marked road strips run automatically as you pass. Taxi and bus passengers board and exit at their designated stops.
 
-In **Free Drive** with an aircraft, Passenger Van, Family SUV, City Hatch or Family Sedan, you can take off at the airfield. When **TAKE OFF** lights up, keep the right side held and tap the left. Fly low and level over clear ground until **LANDING** lights up, then hold the left side and tap the right to start the assisted descent. Hold the first side for more than 0.2 seconds in each case. The left pedal brakes only on the ground. Release the right pedal before pressing it again after touchdown.
+In **Free Drive** with an aircraft, Passenger Van, Family SUV, City Hatch or Family Sedan, you can take off at the airfield. Shift up to reach takeoff speed. When **TAKE OFF** lights up, keep the right side held and tap the left. Fly low and level over clear ground until **LANDING** lights up, then hold the left side and tap the right to start the assisted descent. Hold the first side for more than 0.2 seconds in each case. The left pedal brakes only on the ground. Release the right pedal before pressing it again after touchdown.
 
 **VR Flight** starts in the air over Port Alder. Choose the **Biplane**, **Seagull**, **Pigeon**, or **Eagle**. In **Sightseeing**, the flight follows a route while you look around. In **Head Steering**, look left or right to turn, up to climb, and down to descend. **Remote Control** is selected on connection unless you already chose a mode. Turn to steer and tilt the top edge toward you to climb. Hold the right side for a temporary speed boost. It returns to level flight when control packets stop.
 
 To centre the steering wheel and camera while driving or flying, release both thumbs, face forward and press both sides within 0.2 seconds of each other. Hold for five seconds until **Calibrated** appears, then release both sides.
 
-On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. With no controller connected, **W** accelerates, **A / D** steer and **Space** brakes in VR Drive. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
+On desktop, use the arrow keys or drag with the right mouse button to look around in the side-by-side preview. Press **T** to centre the view. With no controller connected, **W** accelerates in first gear, the number keys select higher gears, **A / D** steer and **Space** brakes in VR Drive. Click **Pause** or press **P / Esc** to adjust interpupillary distance (IPD) and lens distortion in the live preview, then resume or return to the Garage. Optics settings carry over for the current game session.
 
 To use an Android controller with the game running on a Mac, enable Bluetooth and run these commands from the game directory with Godot 4.7 and the Xcode command line tools installed. Allow Bluetooth access when entering VR. Returning to the Garage stops the helper.
 
@@ -172,7 +176,7 @@ At low speed, a fruit crate knocks, an oil drum rings and the two faces of a fol
 
 Passing the Market Square direction sign in Port Alder plays the Alder Market Radio jingle and shows a lost-and-found notice once per drive. The notice also appears with audio muted.
 
-Hard impacts crumple your vehicle and reduce acceleration in both gears. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Drive**.
+Hard impacts crumple your vehicle and reduce acceleration in forward and reverse. The dashboard shows damage below the odometer. At full damage the engine stops and the brakes bring the wreck to rest. The camera pulls back over about two and a half seconds to show the buckled bodywork and stays there until you leave or restart. **Pause → Restart** repairs the vehicle, restores the current map and returns to your selected driving view. To change cars, open **Pause → Garage**, pick a car and tap **Drive**.
 
 In Port Alder, stop a damaged Family Sedan fully inside the painted **Repair Bay** by Market Square. Press **F** or tap **Repair** to fix partial damage in three seconds. **Pause** holds the repair and **Cancel** lets you continue driving. Repairs keep the current map and odometer.
 
@@ -245,11 +249,13 @@ Use **F** to switch tools on or off. Cross the marked strips in either direction
 
 ### Driving controls
 
+The Rally Pickup, Offroad Pickup, Comet GT, Patrol Car, Ambulance, Passenger Van, Family SUV, City Hatch, Family Sedan, Mail Van and Metro Taxi have five forward gears. Press **GO** for **D1**. Slide up through **D2** to **D5**, then slide back toward the starting point to downshift. On a gamepad, squeeze the right trigger farther to shift up. Other road vehicles use **GO**, **FAST** and **MAX**.
+
 | Action | iPad | Desktop |
 | --- | --- | --- |
 | Steer | Rotate the tablet | A/D or left/right arrows |
-| Drive at normal speed | Hold the right GO pedal | W / Up |
-| Drive faster or at full speed | Slide up a little for FAST, farther for MAX | Hold 2 or 3 |
+| Drive in first gear | Hold the right GO pedal | W / Up |
+| Shift up | Slide up on GO | Hold the gear number (2–3 or 2–5) |
 | Reverse | Slide down on GO and hold | S / Down |
 | Brake | Left BRAKE pedal | Space |
 | Change camera | Top camera button | C |
@@ -258,7 +264,7 @@ Use **F** to switch tools on or off. Cross the marked strips in either direction
 | Center the wheel | Pause → Calibrate | T |
 | Inspect the parked vehicle | Inspect in the Garage, then drag horizontally. Reset View restores the opening angle | Drag with the left mouse button |
 | Change paint or fit a body kit | Paint or Body Kit in the Garage or pause menu | Same controls |
-| Toggle emergency siren | Siren | H |
+| Toggle emergency siren | Tap Siren or hold BRAKE alone for five seconds | H or hold Space alone for five seconds |
 | Operate equipment or hand off cargo | Context button above GO | F |
 | Horn | Horn icon beside BRAKE | B |
 | Toggle Metro City GPS | GPS button | N |
@@ -425,6 +431,7 @@ godot --headless --fixed-fps 60 --path . --script res://tests/vr_ble_protocol_sm
 godot --headless --fixed-fps 60 --path . --script res://tests/vr_ble_command_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/vr_metro_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/remote_single_smoke.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/remote_recovery_smoke.gd
 ```
 
 Run the Port Alder check again with graphics enabled to verify that each batched model follows its moving physics body and returns to its starting pose.

@@ -25,7 +25,6 @@ const APPROACH_HEIGHT := 24.0
 const LANDING_DECELERATION := 13.0
 const LANDING_SINK_ACCELERATION := 13.0
 const LANDING_SPEED_MARGIN := 3.0
-const THROTTLE_ACTIONS: Array[StringName] = [&"accelerate", &"accelerate_fast", &"accelerate_max"]
 const SWEEP_MARGIN := 0.02
 const OBSTACLE_RELEASE := 0.15
 const HEAVY_VEHICLE_MASS := 2500.0
@@ -238,7 +237,7 @@ func _pilot_input(delta: float) -> Vector2:
 		var pitch_input := controls.throttle
 		if pitch_input > 0.0 and not _blocked_throttle.is_empty():
 			pitch_input = 0.0
-			for action in THROTTLE_ACTIONS:
+			for action in MotionControls.THROTTLE_ACTIONS:
 				if not _blocked_throttle.has(action):
 					pitch_input = maxf(pitch_input, Input.get_action_strength(action))
 		return Vector2(controls.steering, clampf(pitch_input - controls.brake, -1.0, 1.0))
@@ -659,7 +658,7 @@ func _drive(delta: float) -> void:
 		_climb_time = 0.0
 		_lift_failed = false
 		_blocked_throttle.clear()
-		for action in THROTTLE_ACTIONS:
+		for action in MotionControls.THROTTLE_ACTIONS:
 			if Input.is_action_pressed(action):
 				_blocked_throttle.append(action)
 		_fly(Vector2(controls.steering, 0.0), delta)

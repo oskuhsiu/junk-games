@@ -72,20 +72,26 @@ func _verify_gestures() -> void:
 	var center := _point(gas)
 	var b := _point(brake)
 	_touch(GAS, center, true)
-	_state(1.0, 1, 0.0, "Touch engages normal drive")
+	_state(1.0, 1, 0.0, "Touch engages first gear")
 	_drag(GAS, _point(gas, -0.20))
 	_state(1.0, 1, 0.0, "Small movement stays in normal drive")
 	_drag(GAS, _point(gas, -0.30))
-	_state(1.0, 2, 0.0, "First upward threshold selects fast drive")
+	_state(1.0, 2, 0.0, "First upward threshold selects second gear")
 	_touch(BRAKE, b, true)
 	_drag(BRAKE, _point(gas, 0.35))
 	_state(1.0, 2, 1.0, "The brake finger cannot change the accelerator finger's tier")
+	_drag(GAS, _point(gas, -0.55))
+	_state(1.0, 3, 1.0, "Third gear remains selectable with the brake held")
 	_drag(GAS, _point(gas, -0.75))
-	_state(1.0, 3, 1.0, "Second upward threshold selects maximum with brake held")
+	_state(1.0, 4, 1.0, "Fourth gear remains selectable with the brake held")
+	_drag(GAS, _point(gas, -0.90))
+	_state(1.0, 5, 1.0, "A full upward slide selects fifth gear")
 	_drag(GAS, _point(gas, -1.7))
-	_state(1.0, 3, 1.0, "The accelerator retains the finger outside its hit area")
+	_state(1.0, 5, 1.0, "The accelerator retains the finger outside its hit area")
 	_touch(BRAKE, b, false)
-	_state(1.0, 3, 0.0, "Releasing brake preserves maximum drive")
+	_state(1.0, 5, 0.0, "Releasing brake preserves maximum drive")
+	_drag(GAS, _point(gas, -0.30))
+	_state(1.0, 2, 0.0, "Sliding back down selects second gear without lifting")
 	_drag(GAS, _point(gas, 0.35))
 	_state(-1.0, 1, 0.0, "Downward movement selects reverse during the same contact")
 	_touch(BRAKE, b, true)
@@ -122,14 +128,15 @@ func _verify_speed() -> void:
 	await _ticks(40)
 	_touch(GAS, _point(gas), true)
 	var caps: Array[float] = []
-	for offset: float in [0.0, -0.35, -0.80]:
+	for offset: float in [0.0, -0.35, -0.55, -0.75, -0.95]:
 		_drag(GAS, _point(gas, offset))
 		await _ticks(1200)
 		var sample := game.car.speed_kph
 		await _ticks(60)
 		caps.append(game.car.speed_kph)
 		_check(absf(game.car.speed_kph - sample) < 1.0 and game.car.grounded, "Each tier reaches a stable road speed")
-	_check(caps[0] > 25.0 and caps[1] > caps[0] * 1.15 and caps[2] > caps[1] * 1.15, "Longer upward slides reach three distinct usable speed caps")
+	for index in caps.size():
+		_check(absf(caps[index] - 29.0 * (index + 1)) < 1.0, "Pickup D%d reaches its road speed" % (index + 1))
 	_drag(GAS, _point(gas, 0.5))
 	var closest_to_stop := INF
 	for frame in 1200:
@@ -151,6 +158,7 @@ func _measure_turn(entry_kph: float, steering: float, tap: bool) -> Dictionary:
 	game.car.reset_to(game.track.get_spawn_transform())
 	await _ticks(40)
 	_touch(GAS, _point(gas), true)
+	_drag(GAS, _point(gas, -0.55))
 	for frame in 600:
 		await physics_frame
 		if game.car.speed_kph >= entry_kph:
@@ -193,7 +201,9 @@ func _measure_turn(entry_kph: float, steering: float, tap: bool) -> Dictionary:
 
 func _state(throttle: float, tier: int, brake_amount: float, description: String) -> void:
 	game.controls.sample(0.0)
-	_check(is_equal_approx(game.controls.throttle, throttle) and game.controls.get("drive_tier") == tier and is_equal_approx(game.controls.brake, brake_amount), description)
+	_check(is_equal_approx(game.controls.throttle, throttle) and game.controls.drive_tier == tier and is_equal_approx(game.controls.brake, brake_amount), description)
+	if throttle > 0.0:
+		_check(game.hud._accelerator_caption.text == "D%d" % tier, "Pedal shows the selected gear")
 
 
 func _point(pedal: TouchScreenButton, height_offset: float = 0.0) -> Vector2:

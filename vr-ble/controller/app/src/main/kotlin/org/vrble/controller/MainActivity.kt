@@ -33,6 +33,7 @@ import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
@@ -117,6 +118,7 @@ class MainActivity : Activity(), SensorEventListener {
         }
         nearbyAdapter = NearbyAdapter()
         setContentView(createLayout())
+        enterFullscreen()
     }
 
     override fun onStart() {
@@ -165,8 +167,26 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!::session.isInitialized) return
-        if (hasFocus) syncMotion() else session.releaseControls()
+        if (hasFocus) {
+            enterFullscreen()
+            syncMotion()
+        } else {
+            session.releaseControls()
+        }
         showPedals()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enterFullscreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.apply {
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsets.Type.systemBars())
+            }
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        }
     }
 
     override fun onStop() {
@@ -477,23 +497,24 @@ class MainActivity : Activity(), SensorEventListener {
             else -> null
         }
         tiltReticle?.visibility = if (mode.steering && step == 0) View.VISIBLE else View.GONE
+        val gear = session.gear
         for ((pedal, label) in pedalViews) {
             val left = pedal == Pedal.BRAKE
-            val text = when (mode) {
-                PadMode.CHOOSE_DRIVE -> if (left) R.string.start_drive else R.string.flight
-                PadMode.CHOOSE_FLIGHT -> if (left) R.string.drive else R.string.start_flight
-                PadMode.READY -> if (left) R.string.cancel_work else R.string.operate
-                PadMode.TOOL -> if (left) R.string.brake else R.string.operate
-                PadMode.LOCKED -> 0
-                else -> if (left) R.string.brake else when (session.gear) {
-                    Gear.GO -> R.string.accelerate
-                    Gear.FAST -> R.string.fast
-                    Gear.MAX -> R.string.max_speed
-                    Gear.REVERSE -> R.string.reverse
-                }
+            val held = session.isHeld(pedal)
+            label.text = when {
+                step > 0 || mode == PadMode.LOCKED -> null
+                mode == PadMode.CHOOSE_DRIVE -> getText(if (left) R.string.start_drive else R.string.flight)
+                mode == PadMode.CHOOSE_FLIGHT -> getText(if (left) R.string.drive else R.string.start_flight)
+                mode == PadMode.READY -> getText(if (left) R.string.cancel_work else R.string.operate)
+                left -> getText(R.string.brake)
+                mode == PadMode.TOOL -> getText(R.string.operate)
+                gear == Gear.REVERSE -> getText(R.string.reverse)
+                held && state?.fiveGears == true -> "D${gear.fiveSpeedNumber}"
+                gear == Gear.FAST -> getText(R.string.fast)
+                gear == Gear.MAX -> getText(R.string.max_speed)
+                else -> getText(R.string.accelerate)
             }
-            label.text = if (step > 0 || text == 0) null else getText(text)
-            label.alpha = if (session.isHeld(pedal)) 1f else 0.66f
+            label.alpha = if (held) 1f else 0.66f
         }
     }
 

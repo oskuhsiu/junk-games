@@ -13,7 +13,10 @@ object WireProtocol {
     const val BUTTON_BRAKE = 2
     const val BUTTON_FAST = 4
     const val BUTTON_MAX = 8
+    const val BUTTON_SECOND = 16
+    const val BUTTON_FOURTH = 32
     const val SINGLE_VIEW = 8
+    const val STATE_FIVE_GEARS = 16
     const val CAR = 4
     const val HOST_COMMAND_BYTES = 8
     const val HOST_STATE_BYTES = 12
@@ -81,6 +84,7 @@ object WireProtocol {
         val interaction: Interaction,
     ) {
         val singleView: Boolean get() = flags and SINGLE_VIEW != 0
+        val fiveGears: Boolean get() = flags and STATE_FIVE_GEARS != 0
     }
 
     fun installationCode(serviceData: ByteArray?, advertisingName: String?): String? {

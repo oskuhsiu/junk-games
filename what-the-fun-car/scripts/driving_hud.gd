@@ -1082,9 +1082,7 @@ func _build_overlay() -> void:
 	_ticket.size = TICKET_SIZE
 	_ticket.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.add_child(_ticket)
-	var handheld := OS.has_feature("mobile")
-	var controls := "TILT TO STEER   ·   SLIDE GO UP FOR SPEED, DOWN TO REVERSE" if handheld else "A/D  STEER    W/2/3  DRIVE    S  REVERSE    SPACE  BRAKE"
-	_grid_controls = _label(_overlay, controls, Rect2(), 18, CREAM)
+	_grid_controls = _label(_overlay, "", Rect2(), 18, CREAM)
 	_grid_controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_grid_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_grid_controls.offset_left = -560
@@ -2832,6 +2830,15 @@ func show_message(message: String, seconds: float = 2.0, sector_split := false, 
 	_set_text(target, message, stop_names)
 	_message_remaining = seconds
 	target.visible = not message.is_empty()
+
+func set_forward_gears(count: int) -> void:
+	_gesture.forward_gears = count
+	if OS.has_feature("mobile"):
+		_set_text(_grid_controls, "TILT TO STEER   ·   SLIDE GO UP FOR SPEED, DOWN TO REVERSE")
+	elif count == 5:
+		_set_text(_grid_controls, "A/D  STEER    W/2/3/4/5  DRIVE    S  REVERSE    SPACE  BRAKE")
+	else:
+		_set_text(_grid_controls, "A/D  STEER    W/2/3  DRIVE    S  REVERSE    SPACE  BRAKE")
 
 func set_driving_enabled(enabled: bool) -> void:
 	_driving_enabled = enabled

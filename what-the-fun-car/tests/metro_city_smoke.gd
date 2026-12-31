@@ -5,6 +5,7 @@ const Roads = preload("res://scripts/metro_city_roads.gd")
 const CityLayout = preload("res://scripts/metro_city_layout.gd")
 const CityActors = preload("res://scripts/metro_city_actors.gd")
 const Building = preload("res://scripts/breakable_building.gd")
+const Driver = preload("res://tools/road_input.gd")
 
 var game: RacingGame
 var record_path := "res://build/metro-city-smoke-%d.cfg" % OS.get_process_id()
@@ -236,7 +237,7 @@ func _verify_skyline_drive() -> bool:
 	var chevrons := city.guidance.get_node("RouteChevrons") as MultiMeshInstance3D
 	var peak := 0.0
 	var crossed := false
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_third")
 	for frame in 1650:
 		await physics_frame
 		var position := game.car.global_position
@@ -250,7 +251,7 @@ func _verify_skyline_drive() -> bool:
 			await _capture("expanded-skyline-drive")
 		if position.x > 229.0:
 			break
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_third")
 	var finish := game.car.global_position
 	_check(peak > 12.0 and finish.x > 229 and finish.y < 1.0 and game.car.grounded and game.car.damage == 0.0, "Drive up and down the North Heights deck without impact", {"peak": peak, "finish": finish, "damage": game.car.damage})
 	city.clear_activity_destination()
@@ -1011,12 +1012,13 @@ func _place_at(pos: Vector3, yaw: float) -> void:
 func _accelerate(count: int) -> void:
 	if not game.running and game._started:
 		game.start_run()
-	Input.action_press("accelerate")
+	var throttle := Driver.cruise_action(game.car)
+	Input.action_press(throttle)
 	for _i in count:
 		if not game.running and game._started:
 			game.start_run()
 		await physics_frame
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 
 
 func _accelerate_into(target: PhysicsBody3D, frame_limit: int) -> float:
@@ -1025,12 +1027,13 @@ func _accelerate_into(target: PhysicsBody3D, frame_limit: int) -> float:
 		if body == target:
 			strengths.append(strength)
 	game.car.free_drive_impact.connect(collect)
-	Input.action_press("accelerate")
+	var throttle := Driver.cruise_action(game.car)
+	Input.action_press(throttle)
 	for _i in frame_limit:
 		await physics_frame
 		if not strengths.is_empty():
 			break
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 	game.car.free_drive_impact.disconnect(collect)
 	return strengths[0] if not strengths.is_empty() else 0.0
 

@@ -32,6 +32,7 @@ var _action: String
 var _calibration: int
 var _speed_kph := -1
 var _ready_action: String
+var _damage := 0.0
 
 
 func _ready() -> void:
@@ -82,11 +83,11 @@ func show_selection(driving: bool, vehicle: String, assignment: String, code: St
 
 
 func show_drive(gear: String, navigation: String, objective: String, detail: String, action: String,
-		calibration: int, speed_kph := -1, ready_action := "") -> void:
+		calibration: int, speed_kph := -1, ready_action := "", damage := 0.0) -> void:
 	show()
 	if not _backdrop.visible and _gear == gear and _navigation == navigation and _objective == objective \
 			and _detail == detail and _action == action and _calibration == calibration \
-			and _speed_kph == speed_kph and _ready_action == ready_action:
+			and _speed_kph == speed_kph and _ready_action == ready_action and _damage == damage:
 		return
 	_backdrop.hide()
 	_gear = gear
@@ -97,6 +98,7 @@ func show_drive(gear: String, navigation: String, objective: String, detail: Str
 	_calibration = calibration
 	_speed_kph = speed_kph
 	_ready_action = ready_action
+	_damage = damage
 	queue_redraw()
 
 
@@ -196,6 +198,11 @@ func _draw_instruments() -> void:
 		draw_rect(Rect2(left, 0, 174, 82), PANEL)
 		_text(str(_speed_kph), Rect2(left + 4, 0, 100, 82), 62, CREAM)
 		_text("KM/H", Rect2(left + 104, 16, 58, 58), 20, TEAL, true)
+	if _damage > 0.0:
+		var damage_panel := Rect2(left + 180, 0, 190, 82)
+		draw_rect(damage_panel, PANEL)
+		var percent := clampi(floori(_damage * 100.0), 1, 99)
+		_text(AppLocale.t("DAMAGE   %d%%" % percent), damage_panel.grow(-10), 27, GOLD)
 	if not _ready_action.is_empty():
 		var banner := Rect2(0, -57, left + 174, 52)
 		draw_rect(banner, READY)

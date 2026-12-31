@@ -1,6 +1,7 @@
 extends SceneTree
 
 const TownLayout = preload("res://scripts/port_alder_layout.gd")
+const Driver = preload("res://tools/road_input.gd")
 const RACE_SECTION := "red_mesa_v1/rally_pickup_v1/stamp_run_1lap_v1"
 const TRIAL_SECTION := "road_trial/passenger_van/harbor_slalom_v1"
 const RACE_BEST := 84.25
@@ -198,12 +199,12 @@ func _verify_market_radio() -> bool:
 
 
 func _drive_to_market() -> bool:
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_third")
 	for frame in 200:
 		if game._market_radio_played:
 			break
 		await physics_frame
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_third")
 	await process_frame
 	return game._market_radio_played
 
@@ -539,9 +540,10 @@ func _place(point: Vector2, yaw := 0.0) -> void:
 
 
 func _accelerate(count: int) -> void:
-	Input.action_press("accelerate")
+	var throttle := Driver.cruise_action(game.car)
+	Input.action_press(throttle)
 	await _frames(count)
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 
 
 func _frames(count: int) -> void:

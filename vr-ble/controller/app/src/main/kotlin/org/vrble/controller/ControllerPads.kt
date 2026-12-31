@@ -25,11 +25,13 @@ internal enum class PadMode(val steering: Boolean = false) {
     }
 }
 
-internal enum class Gear(val button: Int = 0, val throttle: Int = 32_767) {
-    GO, FAST(WireProtocol.BUTTON_FAST), MAX(WireProtocol.BUTTON_MAX), REVERSE(throttle = -32_768),
+internal enum class Gear(val fiveSpeedNumber: Int, val button: Int = 0, val throttle: Int = 32_767) {
+    GO(1), SECOND(2, WireProtocol.BUTTON_SECOND), FAST(3, WireProtocol.BUTTON_FAST),
+    FOURTH(4, WireProtocol.BUTTON_FOURTH), MAX(5, WireProtocol.BUTTON_MAX), REVERSE(-1, throttle = -32_768),
 }
 
 internal class ControllerPads(
+    private val fiveGears: () -> Boolean,
     private val command: (HostCommandCode, Int) -> Unit,
     private val event: (Event) -> Unit,
 ) {
@@ -116,11 +118,15 @@ internal class ControllerPads(
         if (abs(dx) > 16f || abs(dy) > 16f) touch.tapped = false
         if (touch.swipe == null && abs(dx) >= 48f && abs(dx) > abs(dy)) touch.swipe = if (dx > 0) 1 else 0
         if (touch.side == Pedal.ACCELERATE && (mode == PadMode.DRIVE || mode == PadMode.FLYABLE)) {
+            val travel = dy / PEDAL_TRAVEL_DP
             touch.gear = when {
-                dy >= 0.65f * PEDAL_TRAVEL_DP -> Gear.MAX
-                dy >= 0.25f * PEDAL_TRAVEL_DP -> Gear.FAST
-                dy <= -0.25f * PEDAL_TRAVEL_DP -> Gear.REVERSE
-                else -> Gear.GO
+                travel <= -0.25f -> Gear.REVERSE
+                travel < 0.25f -> Gear.GO
+                !fiveGears() -> if (travel < 0.65f) Gear.FAST else Gear.MAX
+                travel < 0.45f -> Gear.SECOND
+                travel < 0.65f -> Gear.FAST
+                travel < 0.85f -> Gear.FOURTH
+                else -> Gear.MAX
             }
         }
     }

@@ -26,6 +26,7 @@ func _init(car: ArcadeCar, track: MetroCity, host: BleHost, can_fly: bool) -> vo
 
 
 func _ready() -> void:
+	vehicle.damage_enabled = single_view
 	if not single_view:
 		_dashboard = Dashboard.new()
 		add_child(_dashboard)
@@ -43,8 +44,13 @@ func _ready() -> void:
 
 
 func release_vehicle() -> void:
+	vehicle.damage_enabled = true
 	if flyable:
 		super()
+
+
+func needs_recovery() -> bool:
+	return single_view and uses_road_controls() and not vehicle.is_aircraft and vehicle.damage >= 1.0
 
 
 func _start_on_ground() -> void:
@@ -63,7 +69,7 @@ func _start_on_ground() -> void:
 
 
 func _maneuver(action: Protocol.ControlEvent) -> void:
-	if paused or _wait_for_release:
+	if paused or _wait_for_release or needs_recovery():
 		return
 	if action == Protocol.ControlEvent.TAKEOFF:
 		request_takeoff()
@@ -87,13 +93,18 @@ func brake_held() -> bool:
 func sample_controls() -> Vector2:
 	var axes := _host.axes()
 	var pedals := _host.pedals()
-	controls.drive_tier = _host.drive_tier()
+	controls.drive_tier = _host.drive_tier(vehicle.forward_gears)
 	if not _host.remote_input_active():
 		pedals.y = 1.0
 		if not _host.connected and not OS.has_feature("mobile"):
 			axes.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 			axes.y = float(Input.is_physical_key_pressed(KEY_I)) - float(Input.is_physical_key_pressed(KEY_K))
 			pedals.x = float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
+			for tier in range(vehicle.forward_gears, 1, -1):
+				if Input.is_action_pressed(MotionControls.THROTTLE_ACTIONS[tier - 1]):
+					controls.drive_tier = tier
+					pedals.x = 1.0
+					break
 			pedals.y = float(pedals.x == 0.0 or Input.is_physical_key_pressed(KEY_SPACE))
 	if _wait_for_release:
 		_wait_for_release = _host.accelerator_held() or (not flyable and _host.pedals().y > 0.0)
@@ -105,7 +116,7 @@ func sample_controls() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
-	if paused:
+	if paused or needs_recovery():
 		return
 	var body := vehicle as Node3D if uses_road_controls() else plane as Node3D
 	if crashed or body.global_position.y < -8.0:

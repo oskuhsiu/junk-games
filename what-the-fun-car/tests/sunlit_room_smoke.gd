@@ -3,6 +3,7 @@ extends SceneTree
 const SunlitRoom = preload("res://scripts/sunlit_room.gd")
 const Props = preload("res://scripts/sunlit_room_props.gd")
 const DestructibleProp = preload("res://scripts/destructible_prop.gd")
+const Driver = preload("res://tools/road_input.gd")
 const PROP_COUNTS := {
 	"AlphabetBlock_": 27, "RoofPrism": 4, "CarpetToyBlockRed": 1, "CardboardArchTunnel": 1,
 	"ToyConeTree": 9, "ThreadSpool": 3, "ColoredPencil": 7, "StationeryBox": 1, "GlowingLampOrb": 1,
@@ -408,12 +409,13 @@ func _place_at(pos: Vector3, yaw: float) -> void:
 func _accelerate(count: int) -> void:
 	if not game.running and game._started:
 		game.start_run()
-	Input.action_press("accelerate")
+	var throttle := Driver.cruise_action(game.car)
+	Input.action_press(throttle)
 	for i in count:
 		if not game.running and game._started:
 			game.start_run()
 		await physics_frame
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 
 
 func _frames(count: int) -> void:

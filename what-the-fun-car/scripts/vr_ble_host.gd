@@ -225,11 +225,17 @@ func accelerator_held() -> bool:
 	return remote_input_active() and (_pedals.x > 0.0 or (_buttons & Protocol.ACCELERATOR_HELD) != 0)
 
 
-func drive_tier() -> int:
+func drive_tier(forward_gears: int) -> int:
 	if not remote_input_active():
 		return 1
 	if _buttons & Protocol.MAX_SPEED:
-		return 3
+		return forward_gears
+	if forward_gears == 5:
+		if _buttons & Protocol.FOURTH:
+			return 4
+		if _buttons & Protocol.FAST:
+			return 3
+		return 2 if _buttons & Protocol.SECOND else 1
 	return 2 if _buttons & Protocol.FAST else 1
 
 

@@ -246,9 +246,9 @@ func _verify_building() -> void:
 func _verify_shoulder() -> void:
 	scenario = "Road shoulder"
 	await _place(Vector3(0.0, 0.76, 190.0), -PI * 0.5)
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_third")
 	await _frames(150)
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_third")
 	_check(game.car.global_position.x > 20.0 and game.car.grounded and game.car.global_position.y > 0.4, "Car crosses the pavement edge into open terrain", {"position": str(game.car.global_position), "speed_kph": game.car.speed_kph})
 	await _brake()
 

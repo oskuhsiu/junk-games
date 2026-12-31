@@ -41,7 +41,9 @@ const IMPACT_COOLDOWN := 0.15
 const CRUSH_SPEED_RANGE := 20.0
 const ROLLING_RESISTANCE := 0.3
 const AIR_DRAG := 0.0063
-const FORWARD_TIER_RATIOS := [0.6, 0.8, 1.0]
+const THREE_SPEED: Array[float] = [0.6, 0.8, 1.0]
+const FIVE_SPEED: Array[float] = [0.2, 0.4, 0.6, 0.8, 1.0]
+const FIVE_SPEED_THRESHOLD_KPH := 80.0
 const FLIGHT_SPEEDS: Array[Vector2] = [
 	Vector2(16, 18), Vector2(19, 23), Vector2(17, 20), Vector2(14, 16),
 	Vector2(16, 18), Vector2(14, 16), Vector2(11, 13), Vector2(14, 16),
@@ -101,6 +103,8 @@ var model: Node3D
 var cockpit_eye := Vector3(0.0, 0.85, -0.45)
 var chase_scale := 1.0
 var reverse_gear: bool = false
+var forward_gears: int:
+	get: return _gear_ratios.size()
 var speed_kph: float = 0.0
 var suspension_compression := 0.0
 var _suspension_velocity := 0.0
@@ -117,13 +121,15 @@ var _steering: float = 0.0
 var _tilt_steering := false
 var _throttle: float = 0.0
 var _brake: float = 0.0
-var _drive_tier := 3
+var _gear_ratios := THREE_SPEED
+var _drive_tier := 1
 var _brake_hold_time := 0.0
 var _previous_throttle: float = 0.0
 var _drift_grip_loss: float = 0.0
 var _wheel_spin: float = 0.0
 var _contact_ids: Dictionary = {}
 var free_drive_impacts := false
+var damage_enabled := true
 var flight_profile: FlightProfile
 var flight_support_points := PackedVector3Array()
 var flight_terrain_support := Vector3.ZERO
@@ -359,6 +365,8 @@ func _ready() -> void:
 		_speed_limit = spec.get("speed_limit", INF)
 		chase_scale = spec.get("chase_scale", clampf(size.z / 4.35, 0.96, 1.52))
 		cockpit_eye = spec.get("cockpit_eye", Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92))
+	if not is_aircraft and _top_speed(_drive_acceleration) * THREE_SPEED[0] * 3.6 >= FIVE_SPEED_THRESHOLD_KPH:
+		_gear_ratios = FIVE_SPEED
 	flight_profile = FlightProfile.new(vehicle_index, size.z)
 	if not _paint_selected:
 		_paint_color = DEFAULT_PAINT[vehicle_index]
@@ -673,12 +681,12 @@ func advance_flight_visual(delta: float) -> void:
 		_emergency_bodywork.update_beacons(delta)
 
 
-func set_controls(steering: float, throttle: float, brake: float, drive_tier: int = 3, tilt_steering := false) -> void:
+func set_controls(steering: float, throttle: float, brake: float, drive_tier: int = forward_gears, tilt_steering := false) -> void:
 	_tilt_steering = tilt_steering
 	_steering = clampf(steering, -1.0, 1.0)
 	_throttle = clampf(throttle, -1.0, 1.0)
 	_brake = clampf(brake, 0.0, 1.0)
-	_drive_tier = clampi(drive_tier, 1, 3)
+	_drive_tier = clampi(drive_tier, 1, forward_gears)
 
 
 func set_paint(color: Color) -> void:
@@ -738,6 +746,8 @@ func set_taxi_occupied(occupied: bool) -> void:
 func resolve_free_drive_impact(strength: float, target: PhysicsBody3D, normal: Vector3) -> void:
 	if target.has_method(&"apply_crash_impact"):
 		_impact_cue = target.call(&"apply_crash_impact", strength, -normal, _impact_contact)
+	if not damage_enabled:
+		return
 	var absorbed_speed := strength / mass
 	if target is RigidBody3D and not target.freeze:
 		absorbed_speed *= target.mass / (target.mass + mass)
@@ -1018,16 +1028,19 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	engine_load = clampf(absf(_throttle) * drive_power * (1.0 - _brake) * 0.7 + speed / 40.0 * 0.3, 0.0, 1.0)
 
 
+func _top_speed(power: float) -> float:
+	return minf(sqrt((power - ROLLING_RESISTANCE) / AIR_DRAG), _speed_limit)
+
+
 func _gear_acceleration(speed: float, forward_speed: float, drag: float) -> float:
 	if reverse_gear:
 		var reverse_limit := minf(5.72, _speed_limit * 0.6)
 		return clampf((forward_speed + reverse_limit) * 3.0, 0.0, 3.6)
 	var power := _drive_acceleration * forward_drive_scale
 	var acceleration := power * clampf(_speed_limit - speed, 0.0, 1.0)
-	if _drive_tier == 3:
+	if _drive_tier == forward_gears:
 		return acceleration
-	var natural_limit := sqrt((power - ROLLING_RESISTANCE) / AIR_DRAG)
-	var limit := minf(natural_limit, _speed_limit) * float(FORWARD_TIER_RATIOS[_drive_tier - 1])
+	var limit := _top_speed(power) * _gear_ratios[_drive_tier - 1]
 	return minf(acceleration, maxf(-3.0, drag + (limit - speed) * 2.0))
 
 

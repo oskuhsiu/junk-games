@@ -3,6 +3,7 @@ extends SceneTree
 const Town = preload("res://scripts/port_alder.gd")
 const Building = preload("res://scripts/breakable_building.gd")
 const Layout = preload("res://scripts/port_alder_layout.gd")
+const Driver = preload("res://tools/road_input.gd")
 const PROPS := {
 	"cone": [Vector2(-5.2, -11), 4400.0],
 	"sign": [Vector2(3, 53), 6600.0],
@@ -279,16 +280,17 @@ func _drive_into(body: PhysicsBody3D, yaw: float, pace: float, runup: float, lat
 	target = body
 	hits.clear()
 	contact_normal = Vector3.ZERO
+	var throttle := Driver.cruise_action(game.car)
 	for frame in 900:
 		if game.car.speed_kph / 3.6 < pace:
-			Input.action_press("accelerate")
+			Input.action_press(throttle)
 		else:
-			Input.action_release("accelerate")
+			Input.action_release(throttle)
 		incoming = game.car.linear_velocity.dot(-back)
 		await physics_frame
 		if not hits.is_empty():
 			break
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 	print("%s -> %s: approach %.2f, mass %.0f, hits %s" % [RacingGame.VEHICLE_NAMES[game.vehicle_index], body.name, incoming, game.car.mass, hits])
 
 
@@ -331,9 +333,10 @@ func _place(point: Vector3, yaw: float) -> void:
 
 func _acceleration_sample() -> float:
 	await _place(Vector3(0, 0.76, 265), 0.0)
-	Input.action_press("accelerate")
+	var throttle := Driver.cruise_action(game.car)
+	Input.action_press(throttle)
 	await _frames(60)
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 	return game.car.speed_kph / 3.6
 
 

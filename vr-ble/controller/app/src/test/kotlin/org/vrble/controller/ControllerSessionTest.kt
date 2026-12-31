@@ -585,6 +585,59 @@ class ControllerSessionTest {
     }
 
     @Test
+    fun fiveSpeedPedalSendsEachGearAtItsThresholdAndKeepsReverseAndBrakePriority() {
+        val h = Harness()
+        h.connectParent(wireBytes("01000304024001001d010000"))
+        h.touch(6, Pedal.ACCELERATE, y = 128f)
+        for ((index, pair) in listOf(
+            0f to "ff7f00000100", 31.9f to "ff7f00000100",
+            32f to "ff7f00001100", 57.5f to "ff7f00001100",
+            57.6f to "ff7f00000500", 83.1f to "ff7f00000500",
+            83.2f to "ff7f00002100", 108.7f to "ff7f00002100",
+            108.8f to "ff7f00000900", -32f to "008000000100", 90f to "ff7f00002100",
+        ).withIndex()) {
+            h.session.movePedal(6, 0f, 128f - pair.first)
+            h.tick(index * 17L)
+            assertArrayEquals("Travel ${pair.first} dp", wireBytes(pair.second), h.io.frames.last().copyOfRange(8, 14))
+            h.complete()
+        }
+        h.touch(2, Pedal.BRAKE, setOf(6), at = 300)
+        h.tick(300)
+        assertArrayEquals(wireBytes("0000ff7f0300"), h.io.frames.last().copyOfRange(8, 14))
+        h.complete()
+        h.touch(2, null, setOf(6))
+        h.tick(317)
+        assertArrayEquals(wireBytes("ff7f00002100"), h.io.frames.last().copyOfRange(8, 14))
+    }
+
+    @Test
+    fun switchingToThreeGearsOrAnOlderHostDropsTheHeldGearAndRestoresFast() {
+        for (legacy in listOf(false, true)) {
+            val h = Harness()
+            h.connectParent(wireBytes("010003040240010010000400"))
+            h.touch(1, Pedal.ACCELERATE, y = 180f)
+            h.session.movePedal(1, 0f, 140f)
+            h.tick(0)
+            assertEquals(17, h.io.frames.single()[12].toInt())
+            h.complete()
+            if (legacy) {
+                h.session.onDisconnected()
+                h.connect()
+            } else {
+                h.session.onHostStateChanged(wireBytes("010103040240010000000400"))
+            }
+            h.session.movePedal(1, 0f, 60f)
+            h.tick(17)
+            assertArrayEquals(wireBytes("000000000000"), h.io.frames.last().copyOfRange(8, 14))
+            h.complete()
+            h.touch(2, Pedal.ACCELERATE, y = 180f)
+            h.session.movePedal(2, 0f, 140f)
+            h.tick(34)
+            assertArrayEquals(wireBytes("ff7f00000500"), h.io.frames.last().copyOfRange(8, 14))
+        }
+    }
+
+    @Test
     fun workUsesFreshReadyTapsAndDistinguishesToolTapsFromHoldsAndBusy() {
         val h = Harness()
         h.connectParent(hostState(0, subject = 4))

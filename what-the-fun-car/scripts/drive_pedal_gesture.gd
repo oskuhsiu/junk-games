@@ -2,8 +2,10 @@ extends RefCounted
 
 const IDLE := -2
 const MOUSE := -1
+const UPSHIFTS := {3: [0.25, 0.65], 5: [0.25, 0.45, 0.65, 0.85]}
 
 var action: StringName = &""
+var forward_gears := 3
 var _pointer := IDLE
 var _to_local := Transform2D.IDENTITY
 var _origin_y := 0.0
@@ -53,13 +55,8 @@ func handle(event: InputEvent, pedal_to_viewport: Transform2D, local_hit_rect: R
 		return true
 
 	var travel := (_origin_y - (_to_local * position).y) / _height
-	var next := &"accelerate"
-	if travel >= 0.65:
-		next = &"accelerate_max"
-	elif travel >= 0.25:
-		next = &"accelerate_fast"
-	elif travel <= -0.25:
-		next = &"reverse"
+	var index: int = UPSHIFTS[forward_gears].bsearch(travel, false)
+	var next := &"reverse" if travel <= -0.25 else MotionControls.THROTTLE_ACTIONS[index]
 	if next != action:
 		if not action.is_empty():
 			Input.action_release(action)
@@ -74,10 +71,12 @@ func clear() -> void:
 	_pointer = IDLE
 
 func caption() -> String:
+	if forward_gears == 5 and not action.is_empty() and action != &"reverse":
+		return "D%d" % (MotionControls.THROTTLE_ACTIONS.find(action) + 1)
 	match action:
 		&"accelerate_fast":
 			return "FAST"
-		&"accelerate_max":
+		&"accelerate_third":
 			return "MAX"
 		&"reverse":
 			return "REVERSE"

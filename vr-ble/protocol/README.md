@@ -28,9 +28,19 @@ The first byte of every characteristic value is the protocol version, `1`. Rejec
 | 6 | 2 | Signed vertical axis, positive for climb |
 | 8 | 2 | Signed throttle, negative for reverse |
 | 10 | 2 | Brake, 0 to 32767 |
-| 12 | 2 | Held-button mask, bit 0 for right (accelerator), bit 1 for left (brake), bit 2 for FAST and bit 3 for MAX |
+| 12 | 2 | Held-button mask, bit 0 for right (accelerator), bit 1 for left (brake), bit 2 for FAST, bit 3 for MAX, bit 4 for SECOND and bit 5 for FOURTH |
 | 14 | 1 | Instantaneous event sequence |
 | 15 | 1 | Event code |
+
+Choose one gear per accelerator press or drag position. The five-speed flag in Host State enables SECOND and FOURTH. Without that flag, send only the three-speed masks. Braking clears the gear bits. Reverse uses a negative throttle with the accelerator bit alone.
+
+| Forward gear | Three-speed mask | Five-speed mask |
+| --- | --- | --- |
+| D1 | 1 | 1 |
+| D2 | 5 (FAST) | 17 (SECOND) |
+| D3 | 9 (MAX) | 5 (FAST) |
+| D4 | — | 33 (FOURTH) |
+| D5 | — | 9 (MAX) |
 
 Axes map `-32768` to `-1`, zero to zero, and `32767` to `1`, linearly on either side of zero. A new connection starts a fresh sequence. After the first packet, accept an unsigned modular sequence difference from 1 through 32767 and reject duplicates, older packets, and the ambiguous half-range.
 
@@ -64,7 +74,7 @@ WTFC assigns subjects 0 through 3 to the biplane, seagull, pigeon and eagle. Sub
 | 5 | 1 | IPD in millimetres |
 | 6 | 1 | Distortion setting |
 | 7 | 1 | Countdown in seconds |
-| 8 | 1 | Flags, with bits 0, 1, 2 and 3 for active remote input, airspace protection, working head sensors and Single View |
+| 8 | 1 | Flags, with bits 0, 1, 2, 3 and 4 for active remote input, airspace protection, working head sensors, Single View and five forward gears |
 | 9 | 1 | Vehicle index, 0–33 in WTFC |
 | 10 | 1 | Interaction, 0 normal, 1 work ready, 2 tool active, 3 busy, 4 flight-capable vehicle |
 | 11 | 1 | Reserved |

@@ -142,6 +142,7 @@ internal class ControllerSession(
     private var lastSampleMs: Long? = null
     private var inputSendAfterTicks = 0L
     private val pads = ControllerPads(
+        fiveGears = { hostState?.fiveGears == true },
         command = { code, parameter -> commands.addLast(QueuedCommand(code, parameter, fromPads = true)) },
         event = { event ->
             if (event == WireProtocol.Event.CALIBRATE && tilt != null) {
@@ -536,7 +537,7 @@ internal class ControllerSession(
         if (previous != null && ((state.sequence - previous.sequence) and 0xff) !in 1..127) return
         val sceneChanged = previous == null || previous.phase != state.phase ||
             previous.subject != state.subject || previous.vehicle != state.vehicle || previous.mode != state.mode
-        if (sceneChanged || previous.interaction != state.interaction) {
+        if (sceneChanged || previous.interaction != state.interaction || previous.fiveGears != state.fiveGears) {
             if (mode == ControllerMode.PURE) {
                 if (sceneChanged) releaseControls() else clearControlOutput()
             }

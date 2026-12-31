@@ -301,6 +301,7 @@ const EXACT_ZH := {
 	"W / S   CLIMB & DIVE     ·     A / D   TURN": "W / S 爬升俯衝  ·  A / D 轉彎",
 	"TILT TO STEER   ·   SLIDE GO UP FOR SPEED, DOWN TO REVERSE": "傾斜轉向  ·  上滑油門加速、下滑倒車",
 	"A/D  STEER    W/2/3  DRIVE    S  REVERSE    SPACE  BRAKE": "A/D 轉向   W/2/3 加速   S 倒車   空白鍵 煞車",
+	"A/D  STEER    W/2/3/4/5  DRIVE    S  REVERSE    SPACE  BRAKE": "A/D 轉向   W/2/3/4/5 加速   S 倒車   空白鍵 煞車",
 	"LANDING": "降落",
 	"TAKE OFF": "起飛",
 	"BOOST TAKE OFF": "加速起飛",

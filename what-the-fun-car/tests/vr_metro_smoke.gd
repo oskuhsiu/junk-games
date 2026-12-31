@@ -27,7 +27,11 @@ func _exercise(_vectors: Dictionary) -> void:
 				_check(false, "Expected Garage slot %d when cycling by %d" % [expected, direction])
 				return
 	_check(RacingGame.VEHICLE_IDS.size() == 34, "Next and previous wrap across all 34 Garage vehicles")
-	for id: String in ["baggage_tug", "mail_van", "broadcast_truck"]:
+	for id: String in ["baggage_tug", "mail_van", "broadcast_truck", "ambulance", "patrol_car"]:
+		if id == "ambulance" and not _press(_game.hud, "StereoVR"):
+			return
+		if id == "patrol_car" and not _press(_game.hud, "SingleView"):
+			return
 		var slot := RacingGame.VEHICLE_IDS.find(id)
 		var offset := slot - _latest_state().vehicle
 		for step in absi(offset):
@@ -40,16 +44,63 @@ func _exercise(_vectors: Dictionary) -> void:
 		await _pedals(_remote, 0, 210)
 		if not _check(_latest_state().phase == Protocol.Phase.FLIGHT and not _game.vr_drive.paused, id + " countdown ends"):
 			return
+		var five_gears := id in ["mail_van", "ambulance", "patrol_car"]
+		_check(bool(_latest_state().flags & 16) == five_gears, id + " advertises its gear count to the controller")
+		var buttons := [1, 17, 5, 33, 9] if five_gears else [1, 5, 9]
+		for index in buttons.size():
+			await _pedals(_remote, buttons[index], 3)
+			_check(_game.vr_drive.gear() == "D%d" % (index + 1), "%s receives gear %d" % [id, index + 1])
+		await _pedals(_remote, BRAKE, 12)
 		match id:
 			"baggage_tug": await _baggage()
 			"mail_van": await _mail()
 			"broadcast_truck": await _broadcast()
+			"ambulance", "patrol_car": await _siren(id)
 		_send(Command.RETURN_TO_SELECTION)
 		await process_frame
+		_check(not (_latest_state().flags & 16), "Selection releases the active gearbox")
 		if not _check(_game.vr_ble_host.connected and _game.vr_drive == null and _game.duty == null
 				and _latest_state().phase == Protocol.Phase.SELECTION and _latest_state().vehicle == slot,
 				id + " returns to selection with the same vehicle and BLE connection"):
 			return
+		_check(not _game.audio._siren.playing, id + " leaves the selection screen quiet")
+
+
+func _siren(id: String) -> void:
+	var siren := _game.audio._siren
+	var initial := _game.duty.wants_siren
+	_check(_game.vr_drive.single_view == (id == "patrol_car") and siren.playing == initial, id + " starts with its assigned siren state")
+	await _pedals(_remote, 0, 3)
+	await _pedals(_remote, BRAKE, 299)
+	_check(siren.playing == initial, id + " leaves the siren unchanged before five seconds")
+	await _pedals(_remote, BRAKE, 2)
+	_check(siren.playing != initial, id + " toggles its siren after a five-second brake hold")
+	await _pedals(_remote, BRAKE, 310)
+	_check(siren.playing != initial, id + " toggles only once per hold")
+	await _pedals(_remote, 0, 3)
+	await _pedals(_remote, BRAKE, 301)
+	_check(siren.playing == initial, id + " toggles back after releasing and holding again")
+	if id != "patrol_car":
+		return
+	await _pedals(_remote, 0, 3)
+	await _pedals(_remote, GO | BRAKE, 310)
+	_check(siren.playing, "Holding both pedals does not toggle the patrol siren")
+	for step in range(1, 11):
+		_remote.flags = step << 4
+		await _pedals(_remote, 0, 30)
+	_remote.flags = Protocol.FLIGHT_INPUT_ENABLED | Protocol.TILT_CALIBRATED
+	_check(siren.playing, "Wheel calibration does not toggle the patrol siren")
+	_game.vr_ble_host.set_connected(false)
+	await _pedals(_remote, 0, 310)
+	_check(siren.playing, "Automatic braking after disconnect does not toggle the siren")
+	_game.vr_ble_host.set_connected(true)
+	await _pedals(_remote, BRAKE, 180)
+	_send(Command.SET_PAUSE, 1)
+	_check(_game.vr_drive.paused and not siren.playing, "Pausing silences the patrol siren")
+	_send(Command.SET_PAUSE, 0)
+	await _pedals(_remote, 0, 210)
+	await _pedals(_remote, BRAKE, 180)
+	_check(not _game.vr_drive.paused and siren.playing, "Resume restores the siren and starts a fresh brake hold")
 
 
 func _place_at_stop(approach := 0.0) -> void:
@@ -74,7 +125,8 @@ func _baggage() -> void:
 	var tug := _game.car
 	var order := _game.duty
 	var pickup := order.target_position
-	await _pedals(_remote, BRAKE, 12)
+	await _pedals(_remote, BRAKE, 301)
+	_check(not _game.siren_on and not _game.audio._siren.playing, "A baggage tug has no siren to toggle")
 	await _pedals(_remote, 0, 5)
 	_send(Command.OPERATE)
 	_check(_latest_state().interaction == Interaction.NORMAL and not tug.freeze and order.stage == 0,

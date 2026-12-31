@@ -94,9 +94,9 @@ func _verify_repair_bay() -> void:
 	Input.action_release("accelerate")
 	_check(game._repair_remaining == 0.0 and not game.hud._work_button.visible, "A moving Sedan cannot start repairs")
 	await _park(center)
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_third")
 	await _frames(55)
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_third")
 	var damaged_speed := game.car.speed_kph
 
 	await _park(center)
@@ -146,9 +146,9 @@ func _verify_repair_bay() -> void:
 	_check(game.car._damage_body.scale.is_equal_approx(game.car._undamaged_scale) and game.car.global_transform.origin.distance_to(parked.origin) < 0.01 and game.car.global_basis.is_equal_approx(parked.basis), "Repair restores the body while keeping the parked pose")
 	_check(is_equal_approx(game.distance_driven, odometer) and tree.stage == FellableTree.Stage.FALLEN and tree.transform.is_equal_approx(fallen), "Repair preserves the odometer and the fallen tree pose")
 	await _park(center)
-	Input.action_press("accelerate")
+	Input.action_press("accelerate_third")
 	await _frames(55)
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_third")
 	var repaired_speed := game.car.speed_kph
 	print("Repair: damage %.3f -> %.3f, speed after 55 throttle ticks %.2f -> %.2f km/h, odometer retained %.1f m" % [damage, game.car.damage, damaged_speed, repaired_speed, odometer])
 	_check(repaired_speed > damaged_speed * 1.05 and game.distance_driven > odometer, "The same throttle restores acceleration and adds to the ongoing trip")
@@ -300,14 +300,14 @@ func _drive_into_farmhouse(pace: float) -> void:
 	wall_impact = 0.0
 	for frame in 900:
 		if game.car.speed_kph / 3.6 < pace:
-			Input.action_press("accelerate")
+			Input.action_press("accelerate_third")
 		else:
-			Input.action_release("accelerate")
+			Input.action_release("accelerate_third")
 		camera_before_impact = game.camera.global_transform
 		await physics_frame
 		if wall_impact > 0.0:
 			break
-	Input.action_release("accelerate")
+	Input.action_release("accelerate_third")
 	print("Farmhouse approach at %.0f m/s: wall impact %.0f, damage %.2f" % [pace, wall_impact, game.car.damage])
 
 

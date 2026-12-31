@@ -6,10 +6,14 @@ const BOTTOM_SWITCH_ANGLE := deg_to_rad(120.0)
 const GRAVITY_ANGLE_PRECISION := 0.0000001
 const GAMEPAD_STICK_DEADZONE := 0.16
 const GAMEPAD_TRIGGER_DEADZONE := 0.05
+const THROTTLE_ACTIONS: Array[StringName] = [
+	&"accelerate", &"accelerate_fast", &"accelerate_third", &"accelerate_fourth", &"accelerate_max",
+]
 
 var steering: float = 0.0
 var throttle: float = 0.0
 var drive_tier := 1
+var forward_gears := 3
 var brake: float = 0.0
 var visual_roll: float = 0.0
 var opposite_bottom := false
@@ -29,26 +33,22 @@ func sample(delta: float, use_gamepad := false) -> Vector3:
 	if not device_active and not OS.has_feature("mobile"):
 		_set_device_angle(-visual_roll + Input.get_axis("roll_left", "roll_right") * delta * 1.2)
 		steering = Input.get_axis("steer_left", "steer_right")
-	var reverse := Input.get_action_strength("reverse")
-	var maximum := Input.get_action_strength("accelerate_max")
-	var fast := Input.get_action_strength("accelerate_fast")
+	throttle = -Input.get_action_strength("reverse")
 	drive_tier = 1
-	if reverse > 0.0:
-		throttle = -reverse
-	elif maximum > 0.0:
-		throttle = maximum
-		drive_tier = 3
-	elif fast > 0.0:
-		throttle = fast
-		drive_tier = 2
-	else:
-		throttle = Input.get_action_strength("accelerate")
+	if throttle == 0.0:
+		for index in range(THROTTLE_ACTIONS.size() - 1, -1, -1):
+			throttle = Input.get_action_strength(THROTTLE_ACTIONS[index])
+			if throttle > 0.0:
+				drive_tier = mini(index + 1, forward_gears)
+				break
 	brake = Input.get_action_strength("brake")
 	if use_gamepad:
 		if not device_active and is_zero_approx(steering):
 			steering = _gamepad_steering
 		if is_zero_approx(throttle):
 			throttle = _gamepad_throttle
+			if forward_gears == 5 and throttle > 0.0:
+				drive_tier = ceili(throttle * forward_gears)
 		brake = maxf(brake, _gamepad_brake)
 	return gravity
 
