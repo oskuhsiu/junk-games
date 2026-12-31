@@ -4,6 +4,7 @@ const Dashboard = preload("res://scripts/vr_dashboard.gd")
 const BleHost = preload("res://scripts/vr_ble_host.gd")
 const Protocol = preload("res://scripts/vr_ble_protocol.gd")
 const MetroCity = preload("res://scripts/metro_city.gd")
+const SINGLE_VIEW_PARTICLE_DENSITY := 0.125
 
 var _host: BleHost
 var _dashboard: Dashboard
@@ -27,7 +28,9 @@ func _init(car: ArcadeCar, track: MetroCity, host: BleHost, can_fly: bool) -> vo
 
 func _ready() -> void:
 	vehicle.damage_enabled = single_view
-	if not single_view:
+	if single_view:
+		_set_particle_density(SINGLE_VIEW_PARTICLE_DENSITY)
+	else:
 		_dashboard = Dashboard.new()
 		add_child(_dashboard)
 	if flyable:
@@ -45,8 +48,15 @@ func _ready() -> void:
 
 func release_vehicle() -> void:
 	vehicle.damage_enabled = true
+	if single_view:
+		_set_particle_density(1.0)
 	if flyable:
 		super()
+
+
+func _set_particle_density(density: float) -> void:
+	vehicle.set_smoke_density(density)
+	world.crash_particle_density = density
 
 
 func needs_recovery() -> bool:

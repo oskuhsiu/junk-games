@@ -63,7 +63,7 @@ After connecting, use **Controls** on the phone. Tap the **left half** for drivi
 
 **VR Drive** takes place in Metro City. Turn the controller to steer, hold the right half to accelerate and hold the left half to brake. Slide up on the right to shift through the [available gears](#driving-controls). On five-speed vehicles the phone shows **D1** through **D5** while you hold the pedal. Slide down past your starting point to reverse, then slide back to drive forward. The vehicle slows before reversing. Looking around does not steer the car. Switching to Settings or Parent mode, disconnecting or losing input for over 300 ms brakes the vehicle on the ground.
 
-In **Single View**, collisions can damage your vehicle. The damage percentage appears beside the speedometer. At 100% damage on the road, a crane automatically takes your vehicle to a repair bay. Repairs take three seconds. Release the pedals and press again to continue the same job. **Stereo VR** keeps the vehicle free of damage. Aircraft and crashes in the air still use the airfield restart.
+In **Single View**, collisions can damage your vehicle. Smoke, sparks and debris appear in smaller amounts. The damage percentage appears beside the speedometer. At 100% damage on the road, a crane automatically takes your vehicle to a repair bay. Repairs take three seconds. Release the pedals and press again to continue the same job. **Stereo VR** keeps the vehicle free of damage. Aircraft and crashes in the air still use the airfield restart.
 
 In either display, hold the brake alone for five seconds to switch the siren and lights on or off in the Patrol Car, Fire Engine or Ambulance. Release the brake before the next hold.
 

@@ -158,13 +158,13 @@ class ImpactBurst extends Node3D:
 		add_child(light)
 		stop()
 
-	func burst(point: Vector3, direction: Vector3, kill: bool, intensity: float) -> void:
+	func burst(point: Vector3, direction: Vector3, kill: bool, intensity: float, density: float) -> void:
 		var outward := direction.normalized() if direction.length_squared() > 0.0001 else Vector3.UP
 		var ref_up := Vector3.RIGHT if absf(outward.y) > 0.96 else Vector3.UP
 		global_transform = Transform3D(Basis.looking_at(-outward, ref_up), point)
 		_local_down = global_basis.inverse() * Vector3.DOWN
 		var target_count := MAX_SPARKS if kill else HIT_SPARKS
-		var count := clampi(ceili(target_count * intensity), 1, target_count)
+		var count := clampi(ceili(target_count * intensity * density), 1, target_count)
 		_life = 0.44 if kill else 0.24
 		_core_life = 0.14 if kill else 0.085
 		_light_life = 0.18 if kill else 0.09
@@ -434,6 +434,7 @@ var _impact_bursts: Array[ImpactBurst] = []
 var _next_impact_burst := 0
 var _target_flashes: Array[TargetFlash] = []
 var _next_target_flash := 0
+var crash_particle_density := 1.0
 var crash_effect_intensity := 1.0:
 	set(value):
 		if crash_effect_intensity == value:
@@ -1067,7 +1068,8 @@ func spawn_crash_debris(point: Vector3, direction: Vector3, tint: Color, size: f
 		_crash_bursts.append(chips)
 	var burst := _crash_bursts[_next_crash_burst]
 	_next_crash_burst = (_next_crash_burst + 1) % CRASH_BURST_LIMIT
-	burst.scatter(_crash_chip_meshes[tint], point, direction, size, ceili(CrashChips.VELOCITIES.size() * crash_effect_intensity))
+	var count := ceili(CrashChips.VELOCITIES.size() * crash_effect_intensity * crash_particle_density)
+	burst.scatter(_crash_chip_meshes[tint], point, direction, size, count)
 
 
 func spawn_impact_feedback(point: Vector3, direction: Vector3, kill := false, flash_target: Node3D = null, flash_size := Vector3.ZERO, flash_pose := Transform3D.IDENTITY) -> void:
@@ -1098,7 +1100,7 @@ func spawn_impact_feedback(point: Vector3, direction: Vector3, kill := false, fl
 		_impact_bursts.append(impact_burst)
 	var burst := _impact_bursts[_next_impact_burst]
 	_next_impact_burst = (_next_impact_burst + 1) % IMPACT_BURST_LIMIT
-	burst.burst(point, direction, kill, crash_effect_intensity)
+	burst.burst(point, direction, kill, crash_effect_intensity, crash_particle_density)
 	if flash_target == null and flash_size == Vector3.ZERO:
 		return
 	flash_target_visual(flash_target, kill, flash_size, flash_pose)

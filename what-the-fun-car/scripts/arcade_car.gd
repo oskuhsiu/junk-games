@@ -35,6 +35,7 @@ const RAIL_SCALE := 0.72
 const PLANE_LIFT := Vector3(0.0, 0.425, 0.0)
 const SKID_CAPACITY: int = 384
 const SMOKE_TEXTURE: Texture2D = preload("res://assets/cars/smoke.png")
+const SMOKE_PARTICLES := 20
 const MIN_IMPACT_SPEED := 1.8
 const PROP_IMPACT_RELEASE := 0.6
 const IMPACT_COOLDOWN := 0.15
@@ -458,7 +459,7 @@ func _ready() -> void:
 				BODYWORK.block(_body, Vector3(side * 0.142, 0.358, -1.553), Vector3(0.078, 0.048, 0.022), Color("e5ad65"))
 		var smoke := CPUParticles3D.new()
 		smoke.emitting = false
-		smoke.amount = 20
+		smoke.amount = SMOKE_PARTICLES
 		smoke.lifetime = 0.75
 		smoke.local_coords = false
 		smoke.position = Vector3(side * (0.6875 if pickup else 0.805), -0.49, 0.821 if pickup else 1.1925)
@@ -859,6 +860,14 @@ func reset_to(spawn: Transform3D) -> void:
 		_skid_marks.visible_instance_count = 0
 		_skid_cursor = 0
 	stop_slip_feedback()
+
+
+func set_smoke_density(density: float) -> void:
+	var amount := ceili(SMOKE_PARTICLES * density)
+	for smoke in _smoke:
+		smoke.amount = amount
+	if _engine_smoke != null:
+		_engine_smoke.amount = amount
 
 
 func set_effect_intensity(intensity: float) -> void:

@@ -275,7 +275,6 @@ class VehicleDamage extends Node3D:
 			smoke = CPUParticles3D.new()
 			smoke.name = "EngineSmoke"
 			smoke.position = Vector3(0.0, hull.y * 0.48, -hull.z * 0.31)
-			smoke.amount = 24
 			smoke.lifetime = 1.55
 			smoke.direction = Vector3.UP
 			smoke.spread = 24.0
@@ -298,6 +297,9 @@ class VehicleDamage extends Node3D:
 			smoke.mesh = puff
 			smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(smoke)
+		var amount := ceili(24 * track.crash_particle_density)
+		if smoke.amount != amount:
+			smoke.amount = amount
 		var soot := Color("3a3735") if wrecked else Color("a4a6a3")
 		smoke.color_ramp.set_color(0, Color(soot, (0.76 if wrecked else 0.49) * intensity))
 		smoke.color_ramp.set_color(1, Color(soot, 0.0))
