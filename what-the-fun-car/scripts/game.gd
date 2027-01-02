@@ -123,7 +123,6 @@ var _follow_target: Vector3
 var _vr_vehicle := VEHICLE_IDS.find("baggage_tug")
 var _garage_vehicle: int
 var _garage_map: DrivingHud.Destination
-var _map_before_scooter := DrivingHud.Destination.METRO_CITY
 var vr_ble_host := VrBleHost.new()
 var _vr_state := VrBleProtocol.HostState.new()
 var _vr_stereo: VrStereo
@@ -251,7 +250,7 @@ func _ready() -> void:
 		_camera_initialized = false
 		hud.show_overlay("photo" if photo else "inspect"))
 	hud.exterior_requested.connect(_cycle_exterior)
-	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences, car.is_scooter))
+	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences, car.is_scooter and (duty is ScooterPickup or not _started)))
 	hud.preferences_applied.connect(_save_driving_preferences)
 	hud.vehicle_requested.connect(_cycle_vehicle)
 	hud.vehicle_previous_requested.connect(_cycle_vehicle.bind(-1))
@@ -391,7 +390,7 @@ func _build_course() -> void:
 		track = room
 	elif map == DrivingHud.Destination.METRO_CITY:
 		var city := MetroCity.new()
-		city.initial_traffic_density = _driving_preferences.traffic_density(vehicle_index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER)
+		city.initial_traffic_density = _driving_preferences.traffic_density(vehicle_index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER and not free_drive)
 		city.bucket_lamp_work = VEHICLE_IDS[vehicle_index] == "bucket_truck"
 		track = city
 	elif map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
@@ -517,13 +516,7 @@ func _cycle_vehicle(direction: int = 1) -> void:
 	var flying := hud._overlay_kind == "flight_select"
 	var count := STANDARD_VEHICLE_IDS.size() if flying else VEHICLE_IDS.size()
 	var index := posmod(vehicle_index + direction, count)
-	var map := hud.selected_free_drive_map
-	if index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER:
-		_map_before_scooter = map
-		map = DrivingHud.Destination.METRO_CITY
-	elif car.is_scooter:
-		map = _map_before_scooter
-	_set_road_selection(index, map)
+	_set_road_selection(index, hud.selected_free_drive_map)
 	_enter_grid(hud._overlay_kind)
 
 
@@ -546,8 +539,7 @@ func _enter_metro_duty(order: MetroOrder) -> void:
 		return
 	_metro_order = order
 	hud.selected_free_drive_map = DrivingHud.Destination.METRO_CITY
-	if not car.is_scooter:
-		_build_course()
+	_build_course()
 	_enter_grid()
 	start_run()
 
@@ -747,7 +739,7 @@ func enter_free_drive(challenge := false) -> void:
 	if running:
 		return
 	_destination_trial_selected = challenge
-	if car.is_scooter or (challenge and vehicle_index not in [0, ArcadeCar.OFFROAD_PICKUP]):
+	if challenge and vehicle_index not in [0, ArcadeCar.OFFROAD_PICKUP]:
 		vehicle_index = 0
 		_build_car()
 	_metro_order = MetroOrder.AUTOMATIC
@@ -901,7 +893,7 @@ func _leave_city_rail() -> void:
 
 func _leave_scooter() -> void:
 	if car.is_scooter:
-		_set_road_selection(0, _map_before_scooter)
+		_set_road_selection(0, hud.selected_free_drive_map)
 		_enter_grid(hud._overlay_kind)
 
 
@@ -966,10 +958,14 @@ func _select_remote_display(single: bool) -> void:
 
 
 func _vr_job() -> GDScript:
+	if _vr_vehicle == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER:
+		return ScooterPickup
 	return METRO_JOBS.get(VEHICLE_IDS[_vr_vehicle])
 
 
 func _vr_can_fly() -> bool:
+	if _vr_vehicle == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER:
+		return false
 	return ArcadeCar.AIRCRAFT_KINDS.has(_vr_vehicle) or not METRO_CHALLENGES.has(VEHICLE_IDS[_vr_vehicle])
 
 
@@ -987,8 +983,6 @@ func _vr_assignment() -> String:
 
 func _set_road_selection(index: int, map: DrivingHud.Destination) -> void:
 	var map_changed := hud.selected_free_drive_map != map
-	if index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER and map != DrivingHud.Destination.METRO_CITY:
-		index = 0
 	vehicle_index = index
 	hud.selected_free_drive_map = map
 	if map_changed or (track is MetroCity and track.bucket_lamp_work != (VEHICLE_IDS[index] == "bucket_truck")):
@@ -1000,7 +994,6 @@ func _set_road_selection(index: int, map: DrivingHud.Destination) -> void:
 func _start_vr() -> void:
 	if _started or railway != null or city_rail != null or flight != null or _vr_stereo != null:
 		return
-	_leave_scooter()
 	var driving := hud.vr_subject() == VrBleProtocol.CAR_SUBJECT
 	if driving:
 		_garage_vehicle = vehicle_index
@@ -1008,7 +1001,8 @@ func _start_vr() -> void:
 		_metro_order = MetroOrder.PRIMARY if _vr_job() != null else MetroOrder.AUTOMATIC
 		_set_road_selection(_vr_vehicle, DrivingHud.Destination.METRO_CITY)
 		_prepare_attempt(true)
-		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index], _driving_preferences.traffic_density())
+		var delivery_duty := car.is_scooter and not free_drive
+		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index], _driving_preferences.traffic_density(delivery_duty), delivery_duty)
 	else:
 		_set_road_active(false)
 	_vr_overlay.hide()
@@ -1157,7 +1151,7 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 			if _vr_stereo == null and command.parameter <= 1:
 				var step := 1 if command.parameter == 1 else -1
 				if hud.vr_subject() == VrBleProtocol.CAR_SUBJECT:
-					_vr_vehicle = posmod(_vr_vehicle + step, STANDARD_VEHICLE_IDS.size())
+					_vr_vehicle = posmod(_vr_vehicle + step, VEHICLE_IDS.size())
 					hud.set_vr_vehicle(VEHICLE_NAMES[_vr_vehicle])
 				else:
 					hud.set_vr_subject(posmod(hud.vr_subject() + step, BirdVisual.NAMES.size() + 1))
@@ -2120,7 +2114,7 @@ func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: b
 	if vr_drive != null and was_locked and (not duty.locked or duty.completed):
 		vr_drive.release_controls()
 	if was_locked != duty.locked:
-		if car.is_scooter:
+		if car.is_scooter and vr_drive == null:
 			_update_metro_navigation(track as MetroCity, 0.0)
 			hud.set_driving_enabled(not duty.locked)
 			if was_locked:
@@ -2357,14 +2351,8 @@ func _update_camera(delta: float) -> void:
 	var right := forward.cross(Vector3.UP)
 	var tall := vehicle_index == 3 or vehicle_index == 4
 	if car.is_scooter and car.scooter.handoff_active:
-		var pickup := duty as ScooterPickup
-		var subject := car.global_position.lerp(pickup.counter, 0.39) + Vector3.UP * 1.17
-		var rear := pickup.bay.global_basis.z
-		var side := pickup.bay.global_basis.x
-		var aspect := get_viewport().get_visible_rect().size.aspect()
 		camera.fov = 46.0
-		camera.global_position = subject + (rear * 8.65 - side * 3.2 + Vector3.UP * 1.66) * maxf(1.0, 1.55 / aspect)
-		camera.look_at(subject)
+		camera.global_transform = _scooter_handoff_pose(get_viewport().get_visible_rect().size.aspect())
 		camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
 		car.visible = true
 		_camera_initialized = false
@@ -2409,7 +2397,7 @@ func _update_camera(delta: float) -> void:
 	_impact_strength = move_toward(_impact_strength, 0.0, delta * 4.5)
 	hud.set_impact_feedback(_impact_strength * _effect_intensity, clampf(-_impact_offset.dot(right) / 0.10, -1.0, 1.0))
 	target_position += (side_motion + acceleration_motion) * _motion_scale
-	if not _camera_initialized or camera_mode == 0:
+	if not _camera_initialized or camera_mode == 0 or _camera_base.distance_to(target_position) > 30.0:
 		_camera_base = target_position
 	else:
 		_camera_base = _camera_base.lerp(target_position, 1.0 - exp(-12.0 * delta))
@@ -2436,10 +2424,7 @@ func _chase_framing(forward: Vector3, right: Vector3, tall: bool, speed_ratio: f
 	chase_forward = chase_forward * road_forward.slide(Vector3.UP).length() + Vector3.UP * road_forward.y
 	target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
 	look_target = car.global_position + road_forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
-	if car.is_scooter:
-		target_position = car.global_position - chase_forward * (3.9 + speed_ratio) + Vector3.UP * 2.5 + right * 1.39
-		look_target = car.global_position + road_forward * 1.66 + Vector3.UP * 0.30
-	elif duty is MetroCraneTowDuty:
+	if duty is MetroCraneTowDuty:
 		target_position = car.global_position - chase_forward * 14.5 + Vector3.UP * 5.25
 		look_target = car.global_position + road_forward + Vector3.UP * 0.5
 	elif duty is MetroBaggageDuty and duty.work_done > 0:
@@ -2475,9 +2460,25 @@ func _chase_framing(forward: Vector3, right: Vector3, tall: bool, speed_ratio: f
 	return [target_position, look_target]
 
 
+func _scooter_handoff_pose(aspect: float) -> Transform3D:
+	var pickup := duty as ScooterPickup
+	var subject := car.global_position.lerp(pickup.counter, 0.39) + Vector3.UP * 1.17
+	var rear := pickup.bay.global_basis.z
+	var side := pickup.bay.global_basis.x
+	var position := subject + (rear * 8.65 - side * 3.2 + Vector3.UP * 1.66) * maxf(1.0, 1.55 / aspect)
+	return Transform3D(Basis.looking_at(subject - position), position)
+
+
 func _remote_follow_pose(delta: float) -> Transform3D:
+	var follow_camera := _vr_stereo.flight_viewport.get_camera_3d()
 	if _metro_crane != null:
-		return _crane_camera_pose(_vr_stereo.flight_viewport.get_camera_3d().global_position, delta)
+		follow_camera.fov = 64.0
+		return _crane_camera_pose(follow_camera.global_position, delta)
+	if car.is_scooter and car.scooter.handoff_active:
+		follow_camera.fov = 46.0
+		_camera_initialized = false
+		return _scooter_handoff_pose(Vector2(_vr_stereo.flight_viewport.size).aspect())
+	follow_camera.fov = 64.0
 	var on_road := vr_drive.uses_road_controls()
 	var body: Node3D = car if on_road else vr_drive.plane
 	var direction := -body.global_basis.z
@@ -2567,12 +2568,9 @@ func start_run() -> void:
 	if running or finished:
 		return
 	if not _started and track is MetroCity:
-		if car.is_scooter:
-			_map_before_scooter = DrivingHud.Destination.METRO_CITY
-			if free_drive:
-				_leave_scooter()
 		var id: String = VEHICLE_IDS[vehicle_index]
-		(track as MetroCity).configure_vehicle(id, _driving_preferences.traffic_density(car.is_scooter))
+		var delivery_duty := car.is_scooter and not free_drive
+		(track as MetroCity).configure_vehicle(id, _driving_preferences.traffic_density(delivery_duty), delivery_duty)
 		metro_rules_active = _driving_preferences.values[&"metro_rules"] == 1
 		if metro_rules_active:
 			car.road_contact.connect(_on_road_contact)

@@ -20,9 +20,15 @@ func _run() -> void:
 	var hud := game.hud
 	_tap(hud._vehicle, 0.08)
 	await _frames(3)
-	if _check(game.car.is_scooter and game.track is City and hud._metro_duty_button.is_visible_in_tree()
-			and hud._vehicle_duty_label.text == AppLocale.t("METRO DUTY"), "Garage previews the scooter only in Metro and offers its duty"):
+	if _check(game.car.is_scooter and hud._metro_duty_button.is_visible_in_tree()
+			and hud._vehicle_duty_label.text == AppLocale.t("METRO DUTY"), "Garage previews the scooter and offers its duty"):
 		await _inspect_scooter()
+		_tap(hud._drive_button)
+		await _frames(20)
+		_check(game.running and game.free_drive and game.car.is_scooter and game.duty == null and game.car.grounded,
+			"Garage Drive starts Free Drive on the scooter")
+		_key(KEY_P)
+		_tap(hud._pause_garage)
 		_tap(hud._metro_duty_button)
 		await _frames(25)
 		if _check(game.running and game.track is City and game.duty is RacingGame.ScooterPickup and game.car.grounded,
@@ -62,7 +68,7 @@ func _inspect_scooter() -> void:
 	_check(bike.model.find_children("*Wheel", "Node3D", false, false).size() == 2 and bike.shell.find_child("Footboard", true, false).position.y < 0.3,
 		"Two small wheels surround a low step-through footboard")
 	_check(bike.box.get_parent().name == &"RearRack" and bike.box.is_ancestor_of(bike.lid)
-		and bike.box.find_children("SteamWheel", "MeshInstance3D", true, false).size() == 3, "Three insulated panels display the steam wheel under a hinged lid")
+		and bike.box.find_children("SteamWheel", "Node3D", true, false).size() == 3, "Three insulated panels display the steam wheel under a hinged lid")
 	for side: String in ["Left", "Right"]:
 		var sleeve := bike.rider.get_node(side + "Sleeve") as Node3D
 		_check(bike.shell.find_child(side + "Mirror", true, false).is_visible_in_tree() and sleeve.get_node("SteamWheel").is_visible_in_tree(),
@@ -99,7 +105,9 @@ func _ride() -> void:
 	var spawn := car.global_position
 	await _park(game.duty.bay)
 	var start := car.global_transform
+	_check(car.forward_gears == 5, "The scooter has five forward gears")
 	_check(front.position.z > 0.6 and rear.position.z < -0.6 and front.position.y < 0.3 and rear.position.y < 0.3, "Short wheels sit on separate centerline axles")
+	_check(absf((game.camera.global_position - car.global_position).dot(car.global_basis.x)) < 0.05, "Chase camera is centered behind the scooter")
 	_check(_framed([bike.rider.find_child("Helmet", true, false), bike.rider.get_node("LeftElbow"), bike.rider.get_node("RightElbow"), bike.lid]), "Chase frames helmet, both elbows and lid")
 	await _capture("chase")
 	Input.action_press("accelerate_max")
@@ -159,7 +167,11 @@ func _lean(label: String) -> float:
 func _nearest_depth(item: Node3D, door: Node3D) -> float:
 	var depth := INF
 	var to_door := door.global_transform.affine_inverse()
-	for part: MeshInstance3D in item.find_children("*", "MeshInstance3D", false, false):
+	var parts := item.find_children("*", "MeshInstance3D", false, false)
+	if parts.is_empty() and item.has_meta(&"local_aabb"):
+		var bounds := (to_door * item.global_transform) * (item.get_meta(&"local_aabb") as AABB)
+		return bounds.position.z
+	for part: MeshInstance3D in parts:
 		var bounds := (to_door * part.global_transform) * part.get_aabb()
 		depth = minf(depth, bounds.position.z)
 	return depth
@@ -345,10 +357,11 @@ func _check_exclusions() -> void:
 		_tap(hud._pause_maps)
 		_tap(hud._pages.free_drive_select.get_node(map))
 		await _frames(15)
-		_check(game.running and game.track.name == StringName(map) and game.car.vehicle_index == 0 and game.duty == null
-			and game.find_children("InsulatedBox", "Node3D", true, false).is_empty(), "Pause map change to %s excludes the scooter" % map)
+		_check(game.running and game.track.name == StringName(map) and game.car.is_scooter and game.duty == null,
+			"Pause map change to %s keeps the scooter in Free Drive" % map)
 		_key(KEY_P)
 		_tap(hud._pause_garage)
+		_tap(hud._vehicle)
 	_tap(hud._vehicle, 0.08)
 	_tap(hud._vr_button)
 	game.vr_ble_host.set_connected(true)
@@ -356,18 +369,18 @@ func _check_exclusions() -> void:
 	command.opcode = Protocol.CommandCode.SET_SUBJECT
 	command.parameter = Protocol.CAR_SUBJECT
 	game.vr_ble_host.receive_command(Protocol.encode_command(command))
-	_check(not game.car.is_scooter and game._vr_state.vehicle == 20 and hud._vr_vehicle.text == AppLocale.t("Baggage Tug"),
-		"VR selection leaves the scooter behind and opens on the baggage tug")
+	_check(game.car.is_scooter and game._vr_state.vehicle == 20 and hud._vr_vehicle.text == AppLocale.t("Baggage Tug"),
+		"VR selection preserves the Garage scooter and opens on the baggage tug")
 	command.opcode = Protocol.CommandCode.CYCLE_CHOICE
 	command.parameter = 1
-	for step in 34:
+	var count := VrSmoke.WIRE_VEHICLES.size()
+	for step in count:
 		command.sequence += 1
 		game.vr_ble_host.receive_command(Protocol.encode_command(command))
-		var slot := (21 + step) % 34
+		var slot := (21 + step) % count
 		_check(game._vr_state.vehicle == slot and RacingGame.VEHICLE_IDS[slot] == VrSmoke.WIRE_VEHICLES[slot],
-			"VR stays on the original wire roster at slot %d" % slot)
+			"VR cycles wire roster slot %d" % slot)
 	_key(KEY_ESCAPE)
-	_tap(hud._vehicle, 0.08)
 	_key(KEY_F1)
 	await _frames(3)
 	_check(game.formula != null and game.car.vehicle_index == 0 and game.find_children("InsulatedBox", "Node3D", true, false).is_empty(), "The circuit menu leaves the scooter behind")

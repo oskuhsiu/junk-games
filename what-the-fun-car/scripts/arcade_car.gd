@@ -376,7 +376,7 @@ func _ready() -> void:
 		_speed_limit = spec.get("speed_limit", INF)
 		chase_scale = spec.get("chase_scale", clampf(size.z / 4.35, 0.96, 1.52))
 		cockpit_eye = spec.get("cockpit_eye", Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92))
-	if not is_aircraft and _top_speed(_drive_acceleration) * THREE_SPEED[0] * 3.6 >= FIVE_SPEED_THRESHOLD_KPH:
+	if not is_aircraft and (is_scooter or _top_speed(_drive_acceleration) * THREE_SPEED[0] * 3.6 >= FIVE_SPEED_THRESHOLD_KPH):
 		_gear_ratios = FIVE_SPEED
 	if not is_scooter:
 		flight_profile = FlightProfile.new(vehicle_index, size.z)

@@ -125,7 +125,7 @@ const CHASSIS := {
 	Kind.DELIVERY_SCOOTER: {
 		"size": Vector3(0.78, 1.76, 2.06), "radius": 0.265, "front_axle": 0.72, "rear_axle": -0.72,
 		"mass": 210, "acceleration": 8.2, "braking": 16.5, "parking_steer": 0.48, "road_steer": 0.16,
-		"yaw": 1.55, "lean": 0.52, "speed_limit": 18.0, "chase_scale": 0.65, "cockpit_eye": Vector3(0, 0.86, -0.18),
+		"yaw": 1.55, "lean": 0.52, "speed_limit": 28.5, "chase_scale": 0.65, "cockpit_eye": Vector3(0, 0.86, -0.18),
 	},
 }
 

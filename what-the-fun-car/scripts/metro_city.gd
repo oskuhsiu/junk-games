@@ -190,7 +190,7 @@ func reserve_work_lane(owner: Node3D, start: Vector3, end: Vector3) -> void:
 	actors._dispatch_crash = lane
 	owner.tree_exiting.connect(func() -> void: actors._dispatch_crash = AABB(), CONNECT_ONE_SHOT)
 	for proxy in actors._proxies.duplicate():
-		if lane.intersects(proxy.visual.transform * actors._models[proxy.kind].bounds):
+		if lane.intersects(proxy.pose * actors._models[proxy.kind].bounds):
 			actors._remove_proxy(proxy)
 	for driver in actors.traffic_cars.duplicate():
 		if lane.intersects(driver.body.transform * actors._models[driver.kind].bounds):
@@ -300,7 +300,7 @@ func update_city(player_pos: Vector3, delta: float) -> void:
 	elevated_rail.step_automatic(delta)
 
 
-func configure_vehicle(vehicle_id: String, density: DrivingPreferences.TrafficDensity) -> void:
+func configure_vehicle(vehicle_id: String, density: DrivingPreferences.TrafficDensity, delivery_duty := false) -> void:
 	if for_flight:
 		return
 	actors.configure_traffic(density)
@@ -308,7 +308,8 @@ func configure_vehicle(vehicle_id: String, density: DrivingPreferences.TrafficDe
 	active_service_mode = "free"
 	match vehicle_id:
 		"delivery_scooter":
-			active_service_mode = "delivery"
+			if delivery_duty:
+				active_service_mode = "delivery"
 		"metro_bus", "city_bus":
 			active_service_mode = "bus"
 		"metro_taxi":

@@ -25,7 +25,7 @@ var _elapsed := 0.0
 static func build_clinic(parent: Node3D, site: Dictionary, builder: RefCounted) -> void:
 	var door: Vector3 = site.door
 	builder.box(parent, door + Vector3(0, 4.5, -6), Vector3(28, 9, 9), site.facade, "Clinic")
-	builder.box(parent, door + Vector3(0, 9.18, -6), Vector3(28.8, 0.44, 9.8), site.roof, "ClinicRoof")
+	builder.box(parent, door + Vector3(0, 9.18, -6), Vector3(28.8, 0.44, 9.8), site.roof, "+")
 	builder.box(parent, door + Vector3(0, 2.1, -1.4), Vector3(8.8, 4.2, 0.24), INK)
 	builder.box(parent, door + Vector3(0, 5.15, 4.25), Vector3(13.4, 0.9, 11.5), TEAL, "Canopy")
 	builder.box(parent, door + Vector3(0, 4.82, 10.03), Vector3(13.4, 0.14, 0.10), MINT)
@@ -36,7 +36,7 @@ static func build_clinic(parent: Node3D, site: Dictionary, builder: RefCounted) 
 	builder.box(parent, badge + Vector3.BACK * 0.29, Vector3(1, 3.2, 0.16), IVORY)
 	builder.box(parent, badge + Vector3.BACK * 0.31, Vector3(3.2, 1, 0.16), IVORY)
 	for side: float in [-1, 1]:
-		builder.box(parent, door + Vector3(6.05 * side, 2.35, 8.85), Vector3(0.42, 4.7, 0.42), IVORY, "LeftPost" if side < 0 else "RightPost")
+		builder.box(parent, door + Vector3(6.05 * side, 2.35, 8.85), Vector3(0.42, 4.7, 0.42), IVORY, "+")
 		builder.box(parent, door + Vector3(1.04 * side, 1.78, -1.24), Vector3(2, 3.56, 0.14), MINT)
 		builder.box(parent, door + Vector3(1.04 * side, 1.45, -1.13), Vector3(2, 0.18, 0.12), TEAL)
 		builder.box(parent, door + Vector3(3.24 * side, 2, -1.25), Vector3(1.9, 3.42, 0.12), TEAL)

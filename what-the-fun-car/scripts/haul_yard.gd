@@ -19,7 +19,7 @@ static func build_warehouse(parent: Node3D, site: Dictionary, builder: RefCounte
 	var anchors: Dictionary = site.anchors
 	var door: Vector3 = site.door
 	builder.box(parent, Vector3(0, 5.4, -34.9), Vector3(41, 10.8, 8.6), site.facade, "WarehouseHall")
-	builder.box(parent, Vector3(0, 10.96, -34.8), Vector3(42, 0.48, 9.6), site.roof, "WarehouseRoof")
+	builder.box(parent, Vector3(0, 10.96, -34.8), Vector3(42, 0.48, 9.6), site.roof, "+")
 	for x: float in [anchors.rack_a.x, anchors.rack_b.x, door.x, 14]:
 		builder.box(parent, Vector3(x, 8.92, -30.55), Vector3(8.4, 1.92, 0.22), INK)
 		for pane in 4:
@@ -42,7 +42,7 @@ static func build_warehouse(parent: Node3D, site: Dictionary, builder: RefCounte
 		for center: Vector3 in [pallet, rack]:
 			builder.mark_bay(parent, Rect2(center.x - 1.75, center.z - 2.65, 3.5, 5.3), accent)
 		for post in Works.RACK_POSTS.size():
-			builder.box(parent, rack + Works.RACK_POSTS[post], Works.RACK_POST_SIZE, INK, "Rack%sPost%d" % [letter, post])
+			builder.box(parent, rack + Works.RACK_POSTS[post], Works.RACK_POST_SIZE, INK, "+")
 		for level in Works.RACK_DECKS.size():
 			var shelf: Vector3 = rack + Works.RACK_DECKS[level] - Vector3.UP * Works.RACK_DECK_SIZE.y * 0.5
 			var rear_beam := shelf + Vector3.FORWARD * (Works.RACK_DECK_SIZE.z * 0.5)
@@ -51,13 +51,13 @@ static func build_warehouse(parent: Node3D, site: Dictionary, builder: RefCounte
 				builder.box(parent, shelf + Vector3.RIGHT * side * 1.29, Vector3(0.32, 0.15, 2), accent)
 				builder.box(parent, shelf + Vector3.RIGHT * side * 1.05, Vector3(0.16, 0.15, 2), STEEL)
 		builder.box(parent, rack + Vector3(0, 3.87, -2.96), Vector3(3.2, 0.68, 0.26), INK)
-		builder.location_sign(parent, "RackSign" + letter, letter, rack + Vector3(0, 3.87, -2.8), 0.009)
+		builder.location_sign(parent, "RackSign" + letter, letter, rack + Vector3(0, 3.87, -2.8), 0.009, 110.0)
 	var recovery: Vector3 = anchors.recovery
 	var handover: Vector3 = anchors.handover
 	builder.mark_bay(parent, Rect2(recovery.x - 2.15, recovery.z - 2.65, 4.3, 5.3), IVORY)
 	builder.mark_bay(parent, Rect2(handover.x - 1.85, handover.z - 2.45, 3.7, 4.9), GOLD)
-	builder.location_sign(parent, "RecoveryMark", "Recovery Bay", recovery + Vector3.UP * 0.16, 0.008).rotation.x = -PI * 0.5
-	builder.location_sign(parent, "HandoverMark", "Handover", handover + Vector3.UP * 0.16, 0.008).rotation.x = -PI * 0.5
+	builder.location_sign(parent, "RecoveryMark", "Recovery Bay", recovery + Vector3.UP * 0.16, 0.008, 110.0).rotation.x = -PI * 0.5
+	builder.location_sign(parent, "HandoverMark", "Handover", handover + Vector3.UP * 0.16, 0.008, 110.0).rotation.x = -PI * 0.5
 
 
 static func group(parent: Node3D, pos: Vector3) -> Node3D:

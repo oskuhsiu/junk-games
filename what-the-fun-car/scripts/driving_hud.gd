@@ -2565,7 +2565,7 @@ func _record_time(seconds: float) -> String:
 
 func show_overlay(kind: String) -> void:
 	assert(kind in ["hidden", "flight", "vr_flight", "inspect", "photo"] or _pages.has(kind))
-	if _overlay_kind == "start" and kind in ["flight_select", "vr_select", "rail_select"]:
+	if _overlay_kind == "start" and kind in ["flight_select", "rail_select"]:
 		standard_vehicle_requested.emit()
 	var previous := _overlay_kind
 	_overlay_kind = kind

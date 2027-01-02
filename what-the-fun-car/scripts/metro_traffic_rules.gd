@@ -2,7 +2,10 @@ extends RefCounted
 
 const Actors = preload("res://scripts/metro_city_actors.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
-const CAMERA_IDS := ["core_w_n", "fin_e_n", "mid_e", "transit_w", "transit_arts"]
+const CAMERA_IDS := [
+	"core_w_n", "fin_e_n", "mid_e", "transit_w", "transit_arts",
+	"west_civic_inner", "north_terminal_inner", "east_mid_inner", "south_financial_inner",
+]
 const NOTICE_DISTANCE := 60.0
 const GRACE := 2.0
 const FINE := 2

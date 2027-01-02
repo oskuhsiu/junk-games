@@ -47,6 +47,7 @@ var _color_batches: Dictionary[Vector2i, Dictionary] = {}
 var _facade_batches: Array[Dictionary] = []
 var _drawing_building: BreakableBuilding
 var _building_frame := Transform3D.IDENTITY
+var _facility_compound: StaticBody3D
 var _box_arrays: Array
 var _cyl_arrays: Array
 var _crown_arrays: Array
@@ -515,6 +516,7 @@ func _place_store_sign(parent: Node3D, center: Vector2, size: Vector3, face: int
 	label.modulate = GOLD if hero else CREAM
 	label.outline_size = 0
 	label.visibility_range_end = 175.0
+	label.visibility_range_end_margin = 15.0
 	label.transform = Transform3D(rot, Vector3(pos_2d.x + normal.x * 0.12, y, pos_2d.y + normal.y * 0.12) - parent.position)
 	parent.add_child(label)
 
@@ -538,6 +540,7 @@ func _place_alley_neon_sign(parent: Node3D, center: Vector2, size: Vector3, face
 		label.modulate = INK if seed_i % 4 in [1, 3] else CREAM
 		label.outline_size = 0
 		label.visibility_range_end = 120.0
+		label.visibility_range_end_margin = 12.0
 		var n_side := side_rot.z
 		label.transform = Transform3D(side_rot, Vector3(pos_2d.x + n_side.x * 0.13, 5.4, pos_2d.y + n_side.z * 0.13) - parent.position)
 		parent.add_child(label)
@@ -679,7 +682,7 @@ func _pedestrian_entrance(parent: Node3D) -> void:
 		_batch_box("steel", STEEL, frame * Vector3(side * 2.05, 1.5, 0), Vector3(0.18, 3.0, 0.22))
 	_batch_box("sign", INK, frame * Vector3(0, 2.93, 0), Vector3(4.35, 0.75, 0.32))
 	_batch_box("rim", GOLD, frame * Vector3(0, 3.34, 0), Vector3(4.54, 0.1, 0.52))
-	location_sign(entrance, "EntranceName", gate.name.to_upper(), Vector3(0, 2.93, 0.17), 0.007)
+	location_sign(entrance, "EntranceName", gate.name.to_upper(), Vector3(0, 2.93, 0.17), 0.007, 130.0)
 
 
 func _build_uptown_park() -> void:
@@ -804,6 +807,7 @@ void fragment() {
 	var seawall := Node3D.new()
 	seawall.name = "HarborSeawall"
 	bay.add_child(seawall)
+	var seawall_body := _compound_body(seawall, "SeawallBody")
 	var wall := Roads.offset_points(coastline, -2.6)
 	var rail := Roads.offset_points(coastline, -2.15)
 	for i in range(coastline.size() - 1):
@@ -828,7 +832,7 @@ void fragment() {
 			var wall_center := (wall_start + wall_end) * 0.5
 			var wall_direction := wall_start.direction_to(wall_end)
 			var rotation := Basis(Vector3.UP, atan2(wall_direction.x, wall_direction.y))
-			_solid_box(seawall, "Seawall_%02d_%d" % [i, int(span.y == 1.0)], Vector3(wall_center.x, 0.46, wall_center.y),
+			_solid_part(seawall_body, Vector3(wall_center.x, 0.46, wall_center.y),
 				Vector3(0.9, 0.9, length + 0.12), "harbor_seawall", Color("b0b2a7"), rotation)
 			var rail_start := rail[i].lerp(rail[i + 1], span.x)
 			var rail_end := rail[i].lerp(rail[i + 1], span.y)
@@ -917,6 +921,7 @@ func _build_skyline_drive() -> void:
 	var heights := Node3D.new()
 	heights.name = "SkylineDrive"
 	_root.add_child(heights)
+	var retaining := _compound_body(heights, "RetainingWalls")
 	var surface := _empty_uv_batch()
 	var across := Vector3.BACK * Roads.SKYLINE_DECK.size.y * 0.5
 	for i in range(1, Roads.SKYLINE_PROFILE.size()):
@@ -930,7 +935,7 @@ func _build_skyline_drive() -> void:
 		_append_uv_quad(surface, a + across, b + across, b - across, a - across, grade.y, length / 3.2, Roads.SKYLINE_DECK.size.y / 3.2)
 		for side: float in [-1.0, 1.0]:
 			var edge := center + across * side
-			_solid_box(heights, "RetainingWall", edge - Vector3.UP * 6.0, Vector3(length, 13.4, 0.55), "concrete", Color("4b636b"), grade)
+			_solid_part(retaining, edge - Vector3.UP * 6.0, Vector3(length, 13.4, 0.55), "concrete", Color("4b636b"), grade)
 			_batch_box("fascia", TEAL, edge + Vector3(0, -0.52, side * 0.33), Vector3(length, 1.6, 0.25), false, grade)
 			_batch_box("rim", GOLD, edge + Vector3.UP * 0.56, Vector3(length, 0.17, 0.64), false, grade)
 			_batch_box("steel", STEEL, edge + Vector3.UP * 1.1, Vector3(length, 0.11, 0.16), false, grade)
@@ -952,6 +957,7 @@ func _build_skyline_drive() -> void:
 	collider.shape = deck.mesh.create_trimesh_shape()
 	body.add_child(collider)
 	deck.add_child(body)
+	var lamp_body := _compound_body(heights, "SkylineLamps")
 	for side: float in [-1.0, 1.0]:
 		for x in range(-250, 201, 40):
 			var lamp := Vector3(x, Roads.ground_height(Vector2(x, Roads.SKYLINE_Z)) + 0.65, Roads.SKYLINE_Z + side * 9.0)
@@ -961,7 +967,7 @@ func _build_skyline_drive() -> void:
 				var offset := x - int(Roads.NODE_POSITIONS.heights_west.x)
 				if offset in street.bays:
 					work_index = Layout.lamp_index("North Heights", street.bays.find(offset))
-			_place_streetlamp(lamp, 0, -side, heights, work_index)
+			_place_streetlamp(lamp, 0, -side, heights, work_index, lamp_body)
 			var flag := lamp + Vector3(0, 4.1, side * 0.96)
 			_batch_box("pennant", CORAL, flag, Vector3(0.12, 2.6, 1.92))
 			_batch_box("border", GOLD, flag - Vector3.UP * 1.04, Vector3(0.16, 0.22, 1.92))
@@ -976,6 +982,7 @@ func _build_skyline_drive() -> void:
 
 
 func _build_heights_park(heights: Node3D) -> void:
+	var terraces := _compound_body(heights, "Terraces")
 	for side: float in [-1.0, 1.0]:
 		var grass_z := Roads.SKYLINE_Z + side * 45.0
 		_batch_box("park_grass", SAGE, Vector3(-30, 0.07, grass_z), Vector3(500, 0.1, 18))
@@ -985,7 +992,7 @@ func _build_heights_park(heights: Node3D) -> void:
 				var z := Roads.SKYLINE_Z + side * (16.0 + tier * 12.0)
 				var height := 0.65 + rise * (0.65 - tier * 0.35)
 				var bed := Vector3(x, height * 0.5, z)
-				_solid_box(heights, "Terrace", bed, Vector3(30, height, 12), "garden_wall", Color("bda88a"))
+				_solid_part(terraces, bed, Vector3(30, height, 12), "garden_wall", Color("bda88a"))
 				_batch_box("park_grass", LEAF_LIGHT if tier == 0 else SAGE, Vector3(x, height, z), Vector3(30, 0.3, 12))
 				_place_tree(Vector2(x - 6, z), 1.3 + 0.2 * tier, height)
 				_place_tree(Vector2(x + 7, z), 1.65 - 0.2 * tier, height)
@@ -1017,9 +1024,10 @@ func _build_outer_districts() -> void:
 	var foundry := Node3D.new()
 	foundry.name = "FoundryRow"
 	_root.add_child(foundry)
+	var mills := _compound_body(foundry, "BrickMills")
 	for hall in 4:
 		var center := Vector3(Layout.FOUNDRY.get_center().x, 0, Layout.FOUNDRY.position.y + 27 + hall * 60)
-		_solid_box(foundry, "BrickMill", center + Vector3.UP * 5.0, Vector3(56, 10, 46), "mill_brick", Color("9f4e37"))
+		_solid_part(mills, center + Vector3.UP * 5.0, Vector3(56, 10, 46), "mill_brick", Color("9f4e37"))
 		for bay in 5:
 			var module := center + Vector3(0, 0, (bay - 2) * 9.0)
 			_batch_box("roof", CHARCOAL, module + Vector3.UP * 11.4, Vector3(57, 0.42, 9.6), false, Basis(Vector3.RIGHT, -0.29))
@@ -1036,6 +1044,8 @@ func _build_outer_districts() -> void:
 	var quay := Node3D.new()
 	quay.name = "Quayside"
 	_root.add_child(quay)
+	var containers := _compound_body(quay, "Containers")
+	var cranes := _compound_body(quay, "GantryCranes")
 	var paints := [TEAL, CORAL, GOLD, GLASS]
 	for row in 6:
 		for bay in 3:
@@ -1043,14 +1053,14 @@ func _build_outer_districts() -> void:
 			for level in range(1 + (row + bay * 2) % 3):
 				var at := base + Vector3.UP * (1.5 + level * 3)
 				var paint: Color = paints[(row + bay + level) % paints.size()]
-				_solid_box(quay, "Container", at, Vector3(12, 3, 3.2), "container", paint)
+				_solid_part(containers, at, Vector3(12, 3, 3.2), "container", paint)
 				for rib in 7:
 					_batch_box("rail", paint.darkened(0.15), at + Vector3(6.04, 0, (rib - 3) * 0.44), Vector3(0.16, 2.8, 0.12))
 		if row % 2 == 0:
 			var crane := Vector3(Layout.QUAY_YARD.get_center().x, 0, Layout.QUAY_YARD.position.y + 21 + row * 33)
 			for side: float in [-1.0, 1.0]:
-				_solid_box(quay, "CraneLeg", crane + Vector3(26 * side, 10, 0), Vector3(1.6, 20, 2), "gantry", GOLD)
-			_solid_box(quay, "CraneBeam", crane + Vector3.UP * 20, Vector3(62, 2, 2.5), "gantry", GOLD)
+				_solid_part(cranes, crane + Vector3(26 * side, 10, 0), Vector3(1.6, 20, 2), "gantry", GOLD)
+			_solid_part(cranes, crane + Vector3.UP * 20, Vector3(62, 2, 2.5), "gantry", GOLD)
 			_batch_box("cab", GLASS, crane + Vector3(22, 17.5, 0), Vector3(4, 3, 3))
 			for side: float in [-1.0, 1.0]:
 				_batch_box("cable", INK, crane + Vector3(3 * side, 14, 0), Vector3(0.1, 10, 0.1))
@@ -1058,12 +1068,13 @@ func _build_outer_districts() -> void:
 	var gardens := Node3D.new()
 	gardens.name = "SouthGardens"
 	_root.add_child(gardens)
+	var garden_walls := _compound_body(gardens, "GardenWalls")
 	for i in 7:
 		var terrace := Vector3(Layout.GARDENS.position.x + 28 + i * 58, 0, Layout.GARDENS.get_center().y)
 		for tier in 3:
 			var width := 46.0 - tier * 10.0
 			var center := terrace + Vector3.UP * (tier * 2.1 + 1.05)
-			_solid_box(gardens, "GardenWall", center, Vector3(width, 2.1, width), "stone", CURB_STONE)
+			_solid_part(garden_walls, center, Vector3(width, 2.1, width), "stone", CURB_STONE)
 			_batch_box("lawn", SAGE, center + Vector3.UP * 1.1, Vector3(width + 0.4, 0.18, width + 0.4))
 			for side: float in [-1.0, 1.0]:
 				_batch_box("blooms", Color("d96076") if tier % 2 == 0 else GOLD, center + Vector3(0, 1.42, (width * 0.5 - 1.0) * side), Vector3(width - 2, 0.7, 1.1))
@@ -1089,6 +1100,7 @@ func _build_facilities() -> void:
 		var parent := repairs if site.kind == "repair" else district_sites
 		parent.add_child(station)
 		_building_frame = site.pose
+		_facility_compound = null
 		var size: Vector2 = site.size
 		var deck := Vector3(size.x - 0.5, 0.035, size.y)
 		box(station, Vector3(0, 0.09, -size.y * 0.5), deck, pavement)
@@ -1108,6 +1120,7 @@ func _build_facilities() -> void:
 				Yard.build_warehouse(station, site, self)
 			"transfer":
 				Works.build_transfer(station, site, self)
+	_facility_compound = null
 	_building_frame = Transform3D.IDENTITY
 	_commit_batch(_root, "FacilityDriveways", driveways, _mat("facility_driveways", pavement), false)
 
@@ -1115,8 +1128,18 @@ func _build_facilities() -> void:
 func box(parent: Node3D, center: Vector3, size: Vector3, color: Color, solid_name := "", orientation := Basis.IDENTITY) -> void:
 	if solid_name.is_empty():
 		_batch_box("facility", color, center, size, false, orientation)
+	elif solid_name == "+" and _facility_compound != null:
+		_batch_box("facility", color, center, size, false, orientation)
+		var shape := BoxShape3D.new()
+		shape.size = size
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.transform = _facility_compound.transform.affine_inverse() * Transform3D(orientation, center)
+		_facility_compound.add_child(collider)
 	else:
-		_solid_box(parent, solid_name, center, size, "facility", color, orientation)
+		var body := _solid_box(parent, solid_name, center, size, "facility", color, orientation)
+		if _facility_compound == null:
+			_facility_compound = body
 
 
 func mark_bay(parent: Node3D, bay: Rect2, color: Color) -> void:
@@ -1141,12 +1164,31 @@ func _build_repair(station: Node3D, site: Dictionary) -> void:
 		box(station, Vector3(4.9 * side, 0.12, bay.end.y * 0.5), Vector3(0.24, 0.014, -bay.end.y), GOLD)
 		box(station, Vector3(x, height * 0.5, bay.end.y - 0.25), Vector3(0.8, height, 1.3), TEAL)
 		_batch_box("repair_lights", CREAM, Vector3(4 * side, height + 0.04, z), Vector3(0.3, 0.075, 9), true)
-		var blade := location_sign(station, "RepairBlade", "REPAIR", Vector3(side * (bay.size.x * 0.5 + 1.02), height + 0.76, bay.end.y - 1.75), 0.020)
+		var blade := location_sign(station, "RepairBlade", "REPAIR", Vector3(side * (bay.size.x * 0.5 + 1.02), height + 0.76, bay.end.y - 1.75), 0.020, 140.0)
 		blade.rotation.y = side * PI * 0.5
 		for jaw: float in [-1, 1]:
 			box(station, Vector3(side * 7.98 + jaw * 0.19, height + 1.05, bay.end.y + 0.73), Vector3(0.16, 0.48, 0.06), CREAM, "", Basis(Vector3.BACK, -jaw * 0.36))
 		box(station, Vector3(side * 7.98, height + 0.53, bay.end.y + 0.73), Vector3(0.18, 0.72, 0.06), CREAM)
-	location_sign(station, "RepairStationName", site.name.to_upper(), Vector3(0, height + 0.75, bay.end.y + 0.73), 0.024)
+	location_sign(station, "RepairStationName", site.name.to_upper(), Vector3(0, height + 0.75, bay.end.y + 0.73), 0.024, 180.0)
+
+
+func _compound_body(parent: Node3D, node_name: String) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
+	body.set_meta(&"impact_sound_cue", &"wall_hit")
+	parent.add_child(body)
+	return body
+
+
+func _solid_part(body: StaticBody3D, center: Vector3, size: Vector3, key: String, color: Color, orientation := Basis.IDENTITY) -> void:
+	_batch_box(key, color, center, size, false, orientation)
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.transform = Transform3D(orientation, center)
+	body.add_child(collider)
 
 
 func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector3, key: String, color: Color, orientation := Basis.IDENTITY) -> StaticBody3D:
@@ -1169,6 +1211,7 @@ func _build_street_furniture() -> void:
 	var furniture := Node3D.new()
 	furniture.name = "StreetFurniture"
 	_root.add_child(furniture)
+	var colliders := _compound_body(furniture, "StreetFurnitureColliders")
 	var service_poles: Array[Vector2] = []
 	if not bucket_lamps.is_empty():
 		for district: String in Layout.WORK_STREETS:
@@ -1181,7 +1224,7 @@ func _build_street_furniture() -> void:
 				var inward: Vector2 = -sample.right * street.side
 				var point: Vector2 = sample.pos - inward * (edge.width * 0.5 + 3.1)
 				service_poles.append(point)
-				_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture, Layout.lamp_index(district, i))
+				_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture, Layout.lamp_index(district, i), colliders)
 	for item in Layout.street_furniture():
 		var point: Vector2 = item.point
 		if service_poles.any(func(pole: Vector2) -> bool: return pole.distance_squared_to(point) < 36.0):
@@ -1189,9 +1232,10 @@ func _build_street_furniture() -> void:
 		if item.index % 2 == 0:
 			var lamp_work := BUCKET_LAMP_EDGES.find(item.edge_id) if not bucket_lamps.is_empty() else -1
 			var work_index := lamp_work if lamp_work >= 0 and item.index == BUCKET_LAMP_SAMPLES[lamp_work] and item.side > 0.0 else -1
-			_place_streetlamp(Vector3(point.x, 0.09, point.y), item.inward.x, item.inward.y, furniture, work_index)
+			_place_streetlamp(Vector3(point.x, 0.09, point.y), item.inward.x, item.inward.y, furniture, work_index, colliders)
 		else:
 			_place_tree(point, 1.0)
+	var bay_paint := _empty_uv_batch()
 	for anchor: Dictionary in Roads.bus_stop_anchors():
 		var direction: Vector2 = anchor.dir
 		var point: Vector2 = anchor.curb_pos + Roads.right_of(direction) * BUS_SHELTER_OFFSET
@@ -1200,12 +1244,17 @@ func _build_street_furniture() -> void:
 		shelter.set_meta(&"edge_id", anchor.edge_id)
 		shelter.set_meta(&"curb_pos", anchor.curb_pos)
 		furniture.add_child(shelter)
-		_place_bus_stop(Vector3(point.x, Roads.ground_height(point) + 0.09, point.y), atan2(direction.y, -direction.x), shelter)
-		_place_bus_bay(anchor, shelter)
-		_place_bus_sign(anchor, shelter)
+		var shelter_body := _compound_body(shelter, "ShelterBody")
+		_place_bus_stop(Vector3(point.x, Roads.ground_height(point) + 0.09, point.y), atan2(direction.y, -direction.x), shelter_body)
+		_place_bus_bay(anchor, shelter, bay_paint)
+		_place_bus_sign(anchor, shelter, shelter_body)
+	var bays := _commit_batch(furniture, "CityBusStopBays", bay_paint, _mat("bus_bay_paint", Color("ffd349"), 0.78, 0.0, GOLD, 0.18), false)
+	if bays != null:
+		bays.visibility_range_end = 360.0 + bays.mesh.get_aabb().size.length() * 0.5
+		bays.visibility_range_end_margin = 20.0
 
 
-func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
+func _place_bus_bay(anchor: Dictionary, parent: Node3D, paint: Dictionary) -> void:
 	var center: Vector2 = anchor.pos
 	var direction: Vector2 = anchor.dir
 	var right := Roads.right_of(direction)
@@ -1216,7 +1265,7 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 		center + direction * half.y + right * half.x,
 		center - direction * half.y + right * half.x,
 	])
-	var paint := _empty_uv_batch()
+	var first_vertex: int = (paint.v as PackedVector3Array).size()
 	for index in corners.size():
 		_paint_stroke(paint, PackedVector2Array([corners[index], corners[(index + 1) % corners.size()]]), 0.0, 0.18)
 	for index in range(8):
@@ -1226,13 +1275,16 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 			center + direction * (along + 0.65) + right * (half.x - 0.12),
 		]), 0.0, 0.12)
 	var vertices: PackedVector3Array = paint.v
-	for i in vertices.size():
+	for i in range(first_vertex, vertices.size()):
 		vertices[i].y = Roads.ground_height(Vector2(vertices[i].x, vertices[i].z)) + 0.030
 	paint.v = vertices
-	var bay := _commit_batch(parent, "DesignatedStopBay", paint, _mat("bus_bay_paint", Color("ffd349"), 0.78, 0.0, GOLD, 0.18), false)
+	var bay := MeshInstance3D.new()
+	bay.name = "DesignatedStopBay"
+	bay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bay.set_meta(&"stop_id", anchor.id)
 	bay.set_meta(&"center", center)
 	bay.set_meta(&"size", Transit.BAY_SIZE)
+	parent.add_child(bay)
 	var marking := Label3D.new()
 	marking.name = "BusGroundMarking"
 	marking.text = "BUS STOP"
@@ -1240,7 +1292,8 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 	marking.font_size = 96
 	marking.modulate = Color("ffd349")
 	marking.outline_size = 0
-	marking.visibility_range_end = 140.0
+	marking.visibility_range_end = 120.0
+	marking.visibility_range_end_margin = 12.0
 	marking.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pose := Roads.road_pose(center - right * 0.35, direction, 0.5)
 	marking.transform = pose.translated(Vector3.UP * 0.036).rotated_local(Vector3.RIGHT, -PI * 0.5)
@@ -1248,7 +1301,7 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 	_localized_signs[marking] = marking.text
 
 
-func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
+func _place_bus_sign(anchor: Dictionary, parent: Node3D, colliders: StaticBody3D) -> void:
 	var direction: Vector2 = anchor.dir
 	var right := Roads.right_of(direction)
 	var point: Vector2 = anchor.curb_pos + right * BUS_SHELTER_OFFSET + direction * 3.6
@@ -1277,25 +1330,22 @@ func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
 		label.font_size = 64
 		label.modulate = line.color
 		label.outline_size = 0
-		label.visibility_range_end = 160.0
+		label.visibility_range_end = 150.0
+		label.visibility_range_end_margin = 15.0
 		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		label.transform = Transform3D(facing, Vector3.UP * float(line.y) + facing.z * 0.15)
 		sign.add_child(label)
 		_localized_signs[label] = label.text
-	var body := StaticBody3D.new()
-	body.name = "SignpostBody"
-	body.position.y = 2.05
-	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	var collider := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.14
 	shape.height = 4.1
 	collider.shape = shape
-	body.add_child(collider)
-	sign.add_child(body)
+	collider.position = origin + Vector3.UP * 2.05
+	colliders.add_child(collider)
 
 
-func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D, work_index: int) -> void:
+func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D, work_index: int, colliders: StaticBody3D) -> void:
 	var arm := Vector3(arm_x, 0.0, arm_z)
 	var rotation := Basis(Vector3.UP, atan2(arm_x, arm_z))
 	var height := 6.95
@@ -1320,36 +1370,28 @@ func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D,
 		bucket_lamps[work_index] = lens
 	else:
 		_batch_box("lamp_glow", Color("fff1c4"), lens_pos, lens_size, true, rotation)
-	var body := StaticBody3D.new()
-	body.name = "Streetlamp"
-	body.position = pos + Vector3.UP * 1.8
-	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.18
 	shape.height = 3.6
 	col.shape = shape
-	body.add_child(col)
-	parent.add_child(body)
+	col.position = pos + Vector3.UP * 1.8
+	colliders.add_child(col)
 
 
-func _place_bus_stop(pos: Vector3, yaw: float, parent: Node3D) -> void:
+func _place_bus_stop(pos: Vector3, yaw: float, colliders: StaticBody3D) -> void:
 	var rot := Basis(Vector3.UP, yaw)
 	_batch_box("charcoal", CHARCOAL, pos + rot * Vector3(0.0, 2.85, 0.0), Vector3(4.8, 0.20, 2.0), false, rot)
 	_batch_box("teal_glass", Color("45969c"), pos + rot * Vector3(0.0, 1.5, -0.82), Vector3(4.4, 2.4, 0.10), false, rot)
 	for sx: float in [-2.15, 2.15]:
 		_batch_box("charcoal", CHARCOAL, pos + rot * Vector3(sx, 1.4, -0.82), Vector3(0.16, 2.8, 0.16), false, rot)
 	_batch_box("wood", WOOD, pos + rot * Vector3(0.0, 0.52, -0.35), Vector3(3.2, 0.14, 0.56), false, rot)
-	var body := StaticBody3D.new()
-	body.position = pos + rot * Vector3(0.0, 1.4, -0.5)
-	body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
-	body.basis = rot
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(4.6, 2.8, 0.9)
 	col.shape = shape
-	body.add_child(col)
-	parent.add_child(body)
+	col.transform = Transform3D(rot, pos + rot * Vector3(0.0, 1.4, -0.5))
+	colliders.add_child(col)
 
 
 func _place_tree(pt: Vector2, scale_f: float, elevation := 0.0) -> void:
@@ -1418,9 +1460,10 @@ func _build_viaduct() -> void:
 	var piers := Node3D.new()
 	piers.name = "MetroViaductPiers"
 	_root.add_child(piers)
+	var piers_body := _compound_body(piers, "ViaductPiersBody")
 	for point in Layout.viaduct_piers():
 		var side := signf(point.y - vz)
-		_solid_box(piers, "ViaductPier_%d_%d" % [point.x, int(side)], Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
+		_solid_part(piers_body, Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
 		_batch_box("viaduct_deck", Color("9a9c99"), Vector3(point.x, vy - 1.0, vz + side * 8.0), Vector3(3.0, 1.3, 15.5))
 
 	var terminal := Node3D.new()
@@ -1473,7 +1516,7 @@ func _build_rail_platform(parent: Node3D, id: String, label: String, x: float) -
 				sign.rotation.y = PI
 
 
-func location_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float) -> Label3D:
+func location_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float, range_end := 180.0) -> Label3D:
 	var sign := Label3D.new()
 	sign.name = sign_name
 	sign.text = caption
@@ -1483,7 +1526,8 @@ func location_sign(parent: Node3D, sign_name: String, caption: String, at: Vecto
 	sign.position = at
 	sign.modulate = GOLD
 	sign.outline_size = 0
-	sign.visibility_range_end = 220.0
+	sign.visibility_range_end = range_end
+	sign.visibility_range_end_margin = 15.0
 	parent.add_child(sign, true)
 	_localized_signs[sign] = caption
 	return sign
@@ -1542,11 +1586,7 @@ func _batch_cyl(key: String, color: Color, center: Vector3, size: Vector3, emiss
 func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, emissive: bool) -> void:
 	xform = _building_frame * xform
 	var cast_shadow := not (key.ends_with("_paint") or key == "curb" or emissive or key == "plaza_tile" or key == "park_grass")
-	var batch_key := "opaque" if cast_shadow else "paint"
-	if emissive:
-		batch_key = key + "_em"
-	elif key == "steel":
-		batch_key = key
+	var batch_key := "emissive" if emissive else ("opaque" if cast_shadow else "paint")
 	var center := _drawing_building.position if _drawing_building != null else xform.origin
 	var cell := Vector2i(floori(center.x / SCENERY_CELL_SIZE), floori(center.z / SCENERY_CELL_SIZE))
 	if not _color_batches.has(cell):
@@ -1558,7 +1598,6 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 			"n": PackedVector3Array(),
 			"idx": PackedInt32Array(),
 			"colors": PackedColorArray(),
-			"color": color if emissive else Color.WHITE,
 			"emissive": emissive,
 			"cast_shadow": cast_shadow,
 		}
@@ -1576,15 +1615,13 @@ func _append_prim(key: String, color: Color, source: Array, xform: Transform3D, 
 	for i in range(sv.size()):
 		verts.append(xform * sv[i])
 		norms.append((n_basis * sn[i]).normalized())
-	if not emissive:
-		for _i in range(sv.size()):
-			colors.append(color)
-		b.colors = colors
+		colors.append(color)
 	for idx in si:
 		indices.append(offset + idx)
 	b.v = verts
 	b.n = norms
 	b.idx = indices
+	b.colors = colors
 	_record_building_span(b, batch_key, offset, first_index)
 
 
@@ -1608,15 +1645,23 @@ func _flush_batches() -> void:
 	var static_root := Node3D.new()
 	static_root.name = "CityBatchedGeometry"
 	_root.add_child(static_root)
+	var emissive_mat := StandardMaterial3D.new()
+	emissive_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	emissive_mat.vertex_color_use_as_albedo = true
+	emissive_mat.vertex_color_is_srgb = true
+	var lit_mat := _mat("batch_opaque", Color.WHITE, 0.84)
+	lit_mat.vertex_color_use_as_albedo = true
+	lit_mat.vertex_color_is_srgb = true
 	for cell in _color_batches:
 		var batches := _color_batches[cell]
 		for key: String in batches:
 			var b: Dictionary = batches[key]
-			var em_energy := 0.55 if key.begins_with("neon_") else (1.10 if b.emissive else 0.0)
-			var mat := _mat("batch_" + key, b.color, 0.84, 0.08 if key == "steel" else 0.0, b.color if b.emissive else Color.BLACK, em_energy)
-			mat.vertex_color_use_as_albedo = not b.emissive
-			mat.vertex_color_is_srgb = true
-			_commit_batch(static_root, "Batch_%s_%d_%d" % [key, cell.x, cell.y], b, mat, b.cast_shadow)
+			var mat := emissive_mat if b.emissive else lit_mat
+			var inst := _commit_batch(static_root, "Batch_%s_%d_%d" % [key, cell.x, cell.y], b, mat, b.cast_shadow)
+			if inst != null and (key == "paint" or key == "emissive"):
+				var radius := inst.mesh.get_aabb().size.length() * 0.5
+				inst.visibility_range_end = (340.0 if key == "paint" else 420.0) + radius
+				inst.visibility_range_end_margin = 20.0
 	_color_batches.clear()
 
 

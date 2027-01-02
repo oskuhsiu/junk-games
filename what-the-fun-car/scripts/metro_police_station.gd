@@ -12,6 +12,9 @@ var _panels: Array[Transform3D] = []
 var _colors := PackedColorArray()
 var _site: Dictionary
 
+static var _shared_box: BoxMesh
+static var _shared_finish: StandardMaterial3D
+
 
 static func station_pose() -> Transform3D:
 	return Layout.Facilities.by_id("metro_police").bay_pose
@@ -37,23 +40,30 @@ func _ready() -> void:
 	_build_lobby()
 	_build_wings(wall_color, roof_color)
 	_build_forecourt()
+	if _shared_box == null:
+		_shared_box = BoxMesh.new()
+	if _shared_finish == null:
+		_shared_finish = StandardMaterial3D.new()
+		_shared_finish.vertex_color_use_as_albedo = true
+		_shared_finish.vertex_color_is_srgb = true
 	var masonry := MultiMesh.new()
 	masonry.transform_format = MultiMesh.TRANSFORM_3D
 	masonry.use_colors = true
-	masonry.mesh = BoxMesh.new()
+	masonry.mesh = _shared_box
 	masonry.instance_count = _panels.size()
+	masonry.custom_aabb = AABB(Vector3(-19.0, -0.5, -29.0), Vector3(38.0, 17.5, 42.0))
 	for index in _panels.size():
 		masonry.set_instance_transform(index, _panels[index])
 		masonry.set_instance_color(index, _colors[index])
 	_panels.clear()
 	_colors.clear()
-	var finish := StandardMaterial3D.new()
-	finish.vertex_color_use_as_albedo = true
-	finish.vertex_color_is_srgb = true
 	var facade := MultiMeshInstance3D.new()
 	facade.name = "Facade"
 	facade.multimesh = masonry
-	facade.material_override = finish
+	facade.material_override = _shared_finish
+	if not _site.is_empty():
+		facade.visibility_range_end = 650.0
+		facade.visibility_range_end_margin = 25.0
 	add_child(facade)
 	_sign.name = "StationSign"
 	_sign.position = Vector3(0, 5.1, -11.32)
@@ -61,6 +71,8 @@ func _ready() -> void:
 	_sign.font_size = 80
 	_sign.modulate = GOLD
 	_sign.outline_size = 0
+	_sign.visibility_range_end = 200.0
+	_sign.visibility_range_end_margin = 15.0
 	add_child(_sign)
 	_localize_sign()
 
@@ -105,6 +117,8 @@ func _build_lobby() -> void:
 	badge.pixel_size = 0.032
 	badge.modulate = GOLD
 	badge.outline_size = 0
+	badge.visibility_range_end = 200.0
+	badge.visibility_range_end_margin = 15.0
 	badge.position = Vector3(0, 9.88, -10.97)
 	add_child(badge)
 

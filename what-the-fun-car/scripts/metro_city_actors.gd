@@ -27,8 +27,14 @@ const PROXY_LOOKAHEAD := ENTRY_GAP + 10.0
 const VIRTUAL_SPEED := 12.0
 const SIGNAL_GRID_CELL := 128.0
 const CROSSWALK_GRID_CELL := 64.0
+const TRAFFIC_PAIR_CELL := 24.0
 const STATIC_ACTOR_BATCH_SIZE := 256.0
 const PEDESTRIAN_BATCH_SIZE := 96.0
+const MAX_OCCLUSION_RAYS := 36
+const PED_NEAR_RADIUS_SQ := 160.0 * 160.0
+const PED_MID_RADIUS_SQ := 300.0 * 300.0
+const PROXY_INITIAL_CAPACITY := 32
+const PROXY_BOUNDS := AABB(Vector3(-1200.0, -5.0, -1200.0), Vector3(2400.0, 30.0, 2400.0))
 const PED_MAX_SWING := 0.55
 const PED_SWING_SCALE := 1 << 16
 const RIGHT_ARM := {"mesh": "arm", "joint": "right_arm", "pivot": Vector3(0.30, 1.12, 0.0), "offset": Vector3(0.0, -0.22, 0.0), "color_row": 1, "swing_scale": 0.65}
@@ -58,6 +64,7 @@ class BreakableSignalPost extends BatchedStaticActor:
 	const KILL_HITSTOP := 0.04
 
 	var track: Node3D
+	var actors: Node3D
 	var visual: Node3D
 	var stump: MeshInstance3D
 	var colliders: Array[CollisionShape3D] = []
@@ -88,6 +95,8 @@ class BreakableSignalPost extends BatchedStaticActor:
 		if broken:
 			return &""
 		set_batched(false)
+		if actors != null:
+			actors._track_signal(self)
 		var contact := point if point.is_finite() else global_position + Vector3.UP * 0.55
 		var local_push := (global_basis.inverse() * direction).slide(Vector3.UP).normalized()
 		if local_push.is_zero_approx():
@@ -122,28 +131,29 @@ class BreakableSignalPost extends BatchedStaticActor:
 	func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
 		return apply_crash_impact(BREAK_STRENGTH, direction, point)
 
-	func step_fall(delta: float) -> void:
+	func step_fall(delta: float) -> bool:
 		if not broken:
 			if _shudder_time <= 0.0:
-				return
+				return false
 			_shudder_time = maxf(0.0, _shudder_time - delta)
 			if _shudder_time <= 0.0:
 				visual.basis = Basis.IDENTITY
-			else:
-				var sway := sin(_shudder_time * 58.0) * 0.12 * (_shudder_time / 0.14)
-				visual.basis = Basis(_shudder_axis, sway)
-			return
+				return false
+			var sway := sin(_shudder_time * 58.0) * 0.12 * (_shudder_time / 0.14)
+			visual.basis = Basis(_shudder_axis, sway)
+			return true
 		var fall_span := FALL_SECONDS - KILL_HITSTOP
 		if _fall_time >= fall_span:
-			return
+			return false
 		if _hitstop > 0.0:
 			_hitstop = maxf(0.0, _hitstop - delta)
-			return
+			return true
 		_fall_time = minf(_fall_time + delta, fall_span)
 		var t := _fall_time / fall_span
 		var fall := t * t
 		visual.basis = Basis(Vector3.UP.cross(_fall_direction), _fall_angle * fall)
 		visual.position = Vector3.UP * (0.16 * fall) + _fall_direction * (0.36 * fall)
+		return _fall_time < fall_span
 
 	func reset() -> void:
 		_hitstop = 0.0
@@ -497,6 +507,7 @@ class BatchedStaticActor extends StaticBody3D:
 
 
 class ParkedCar extends BatchedStaticActor:
+	var actors: Node3D
 	var damage: VehicleDamage
 
 	func reset() -> void:
@@ -505,10 +516,98 @@ class ParkedCar extends BatchedStaticActor:
 
 	func apply_crash_impact(strength: float, direction: Vector3, point: Vector3) -> StringName:
 		set_batched(false)
+		if actors != null:
+			actors._track_parked(self)
 		return damage.apply_impact(strength, direction, point)
 
 	func apply_cannon_hit(direction: Vector3, point: Vector3) -> StringName:
 		return apply_crash_impact(damage.cannon_strength(), direction, point)
+
+
+class ProxyBatch extends RefCounted:
+	var trim: MultiMeshInstance3D
+	var paint: MultiMeshInstance3D
+	var paint_pose: Transform3D
+	var entries: Array[Dictionary] = []
+	var capacity := 0
+
+	func _init(parent: Node3D, model: Dictionary, trim_mat: Material, paint_mat: Material, initial: int) -> void:
+		paint_pose = model.paint_pose
+		capacity = initial
+		trim = _make_layer(parent, model.trim, trim_mat, false, initial)
+		paint = _make_layer(parent, model.paint_mesh, paint_mat, true, initial)
+
+	func _make_layer(parent: Node3D, mesh: Mesh, mat: Material, use_colors: bool, initial: int) -> MultiMeshInstance3D:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = use_colors
+		mm.mesh = mesh
+		mm.instance_count = initial
+		mm.visible_instance_count = 0
+		mm.custom_aabb = PROXY_BOUNDS
+		var inst := MultiMeshInstance3D.new()
+		inst.multimesh = mm
+		inst.material_override = mat
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		inst.visible = false
+		parent.add_child(inst)
+		return inst
+
+	func _grow() -> void:
+		capacity *= 2
+		trim.multimesh.instance_count = capacity
+		paint.multimesh.instance_count = capacity
+		for i in entries.size():
+			var entry := entries[i]
+			var pose: Transform3D = entry.pose
+			trim.multimesh.set_instance_transform(i, pose)
+			paint.multimesh.set_instance_transform(i, pose * paint_pose)
+			paint.multimesh.set_instance_color(i, (entry.paint as StandardMaterial3D).albedo_color)
+
+	func add(entry: Dictionary) -> void:
+		if entries.size() >= capacity:
+			_grow()
+		var idx := entries.size()
+		entry.batch_index = idx
+		entries.append(entry)
+		var pose: Transform3D = entry.pose
+		trim.multimesh.set_instance_transform(idx, pose)
+		paint.multimesh.set_instance_transform(idx, pose * paint_pose)
+		paint.multimesh.set_instance_color(idx, (entry.paint as StandardMaterial3D).albedo_color)
+		var count := entries.size()
+		trim.multimesh.visible_instance_count = count
+		paint.multimesh.visible_instance_count = count
+		trim.visible = true
+		paint.visible = true
+
+	func update(entry: Dictionary) -> void:
+		var idx: int = entry.batch_index
+		var pose: Transform3D = entry.pose
+		trim.multimesh.set_instance_transform(idx, pose)
+		paint.multimesh.set_instance_transform(idx, pose * paint_pose)
+
+	func remove(entry: Dictionary) -> void:
+		var idx: int = entry.batch_index
+		var last: Dictionary = entries.pop_back()
+		if last != entry:
+			entries[idx] = last
+			last.batch_index = idx
+			var pose: Transform3D = last.pose
+			trim.multimesh.set_instance_transform(idx, pose)
+			paint.multimesh.set_instance_transform(idx, pose * paint_pose)
+			paint.multimesh.set_instance_color(idx, (last.paint as StandardMaterial3D).albedo_color)
+		var count := entries.size()
+		trim.multimesh.visible_instance_count = count
+		paint.multimesh.visible_instance_count = count
+		trim.visible = count > 0
+		paint.visible = count > 0
+
+	func clear() -> void:
+		entries.clear()
+		trim.multimesh.visible_instance_count = 0
+		paint.multimesh.visible_instance_count = 0
+		trim.visible = false
+		paint.visible = false
 
 
 class TrafficCar extends AnimatableBody3D:
@@ -572,6 +671,13 @@ var _waiting_since: Dictionary[int, float] = {}
 var _next_arrival: Dictionary[int, float] = {}
 var _pool: Array[TrafficCar] = []
 var _proxies: Array[Dictionary] = []
+var _proxy_root: Node3D
+var _proxy_batches: Array[ProxyBatch] = []
+var _active_signals: Array[BreakableSignalPost] = []
+var _active_parked: Array[ParkedCar] = []
+var _active_traffic_grid: Dictionary[Vector2i, Array] = {}
+var _ped_tick := 0
+var _occlusion_rays_left := 0
 var _incidents: Array[TrafficCar] = []
 var _wrecks: Array[VehicleDamage] = []
 var _crash_areas: Dictionary[bool, AABB] = {}
@@ -605,18 +711,34 @@ func _ready() -> void:
 	_build_pedestrians()
 	_batch_pedestrians()
 	for group: Node3D in [parked_root, signal_root, signal_batches]:
-		_set_android_visibility(group)
+		_set_actor_visibility(group)
 	_update_signal_materials()
 
 
-func _set_android_visibility(group: Node3D) -> void:
-	if not OS.has_feature("android"):
-		return
+func _set_actor_visibility(group: Node3D) -> void:
+	var android := OS.has_feature("android")
 	for part: GeometryInstance3D in group.find_children("*", "GeometryInstance3D", true, false):
+		if not android and not (part is StaticActorBatch):
+			continue
 		var radius: float = part.multimesh.custom_aabb.size.length() * 0.5 if part is StaticActorBatch else 0.0
 		var is_body := _car_materials.has(part.material_override) or part.material_override == _batched_car_paint_mat
-		part.visibility_range_end = (440.0 if is_body else 220.0) + radius
+		var base_range := (420.0 if is_body else 200.0) if android else (480.0 if is_body else 260.0)
+		part.visibility_range_end = base_range + radius
 		part.visibility_range_end_margin = 15.0
+
+
+func _track_signal(post: BreakableSignalPost) -> void:
+	if post not in _active_signals:
+		_active_signals.append(post)
+
+
+func _track_parked(body: ParkedCar) -> void:
+	if body not in _active_parked:
+		_active_parked.append(body)
+
+
+func _proxy_batch(kind: int, horizon: bool) -> ProxyBatch:
+	return _proxy_batches[kind * 2 + int(horizon)]
 
 
 func configure_traffic(density: DrivingPreferences.TrafficDensity) -> void:
@@ -628,8 +750,8 @@ func configure_traffic(density: DrivingPreferences.TrafficDensity) -> void:
 
 
 func _clear_traffic() -> void:
-	for proxy in _proxies:
-		proxy.visual.free()
+	for batch in _proxy_batches:
+		batch.clear()
 	_proxies.clear()
 	_occupied.clear()
 	_next_arrival.clear()
@@ -653,9 +775,14 @@ func _clear_traffic() -> void:
 func reset_actors() -> void:
 	_clear_traffic()
 	elapsed = 0.0
+	_ped_tick = 0
 	_update_signal_materials()
-	for post: BreakableSignalPost in signal_root.get_children():
+	for post in _active_signals:
 		post.reset()
+	_active_signals.clear()
+	for body in _active_parked:
+		body.reset()
+	_active_parked.clear()
 	for body in parked_bodies:
 		body.reset()
 	for ped in pedestrians:
@@ -664,6 +791,7 @@ func reset_actors() -> void:
 		ped.dodge = Vector2.ZERO
 		ped.hop = 0.0
 		ped.stride = 0.0
+		ped.pending_delta = 0.0
 		_place_pedestrian(ped, 0.0, Vector3(9999.0, 0.0, 9999.0))
 
 
@@ -687,6 +815,7 @@ func hold_for_crash(body: PhysicsBody3D) -> void:
 	_crash_areas[below] = _crash_areas[below].merge(zone) if _crash_areas.has(below) else zone
 	if body is ParkedCar:
 		body.set_batched(false)
+		_track_parked(body)
 	else:
 		_detach_incident(body)
 		body.drive.speed = 0.0
@@ -737,10 +866,13 @@ func release_crash(involved: Array[PhysicsBody3D], response: Node3D = null) -> v
 func step_city(delta: float, player_pos: Vector3) -> void:
 	elapsed += delta
 	_update_signal_materials()
-	for post: BreakableSignalPost in signal_root.get_children():
-		post.step_fall(delta)
+	for i in range(_active_signals.size() - 1, -1, -1):
+		var post := _active_signals[i]
+		if not post.step_fall(delta) and not post.broken:
+			_active_signals.remove_at(i)
 	_wrecks.clear()
-	for body in parked_bodies:
+	for i in range(_active_parked.size() - 1, -1, -1):
+		var body := _active_parked[i]
 		if body.damage.recovery != VehicleDamage.Recovery.NONE:
 			continue
 		if body.damage.wrecked:
@@ -748,6 +880,8 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 			_wrecks.append(body.damage)
 		else:
 			body.damage.step_shudder(delta)
+			if body.damage._shudder_time <= 0.0:
+				_active_parked.remove_at(i)
 	for driver in traffic_cars:
 		driver.body.damage.step_shudder(delta)
 	for body in _incidents:
@@ -900,6 +1034,7 @@ func _build_traffic_signals() -> void:
 			post.name = "Signal_%s_%d" % [intersection.id, c_idx]
 			post.add_to_group(&"metro_city_signals")
 			post.track = get_parent()
+			post.actors = self
 			post.position = Vector3(post_pos.x, 0.09, post_pos.y)
 			post.rotation.y = atan2(outward.x, outward.y)
 			signal_root.add_child(post)
@@ -994,6 +1129,7 @@ func _build_parked_cars() -> void:
 		var spot := spots[i]
 		var body := ParkedCar.new()
 		body.name = "ParkedCar_%02d" % i
+		body.actors = self
 		body.add_to_group(&"metro_city_parked_cars")
 		body.position = spot.pos
 		body.rotation.y = spot.yaw
@@ -1081,6 +1217,15 @@ func _build_traffic_cars() -> void:
 		_models.append({"bounds": bounds.grow(0.15), "wheelbase": chassis.wheel_z, "trim": trim.commit(),
 			"paint_mesh": panel.mesh, "paint_pose": panel.transform})
 		chassis.free()
+	_proxy_root = Node3D.new()
+	_proxy_root.name = "DistantTrafficBatches"
+	add_child(_proxy_root)
+	var horizon_trim := _horizon_material(_wheel_mat)
+	var horizon_paint := _horizon_material(_batched_car_paint_mat)
+	for kind in 6:
+		var model: Dictionary = _models[kind]
+		_proxy_batches.append(ProxyBatch.new(_proxy_root, model, _wheel_mat, _batched_car_paint_mat, PROXY_INITIAL_CAPACITY))
+		_proxy_batches.append(ProxyBatch.new(_proxy_root, model, horizon_trim, horizon_paint, PROXY_INITIAL_CAPACITY))
 	for junction in Roads.nodes():
 		if junction.kind in ["intersection", "t_junction", "roundabout"]:
 			var zone := Rect2(junction.pos, Vector2.ZERO).grow(14.0)
@@ -1153,6 +1298,7 @@ func _traffic_views() -> Array[Array]:
 
 func _schedule_traffic(focus: Vector3, before_view: bool) -> void:
 	traffic_center = focus
+	_occlusion_rays_left = MAX_OCCLUSION_RAYS
 	var views := _traffic_views()
 	for i in range(traffic_cars.size() - 1, -1, -1):
 		var car := traffic_cars[i]
@@ -1164,7 +1310,7 @@ func _schedule_traffic(focus: Vector3, before_view: bool) -> void:
 			_make_proxy(car, pose)
 	for i in range(_proxies.size() - 1, -1, -1):
 		var proxy := _proxies[i]
-		var pose: Transform3D = proxy.visual.transform
+		var pose: Transform3D = proxy.pose
 		if focus.distance_squared_to(pose.origin) <= ENTRY_RADIUS * ENTRY_RADIUS:
 			if _spawn_clear(pose, proxy.kind, focus, proxy):
 				_remove_proxy(proxy)
@@ -1235,7 +1381,7 @@ func _reserve_proxy_gaps() -> void:
 		return
 	var lanes: Dictionary[Vector2i, Array] = {}
 	for proxy in _proxies:
-		var pose: Transform3D = proxy.visual.transform
+		var pose: Transform3D = proxy.pose
 		proxy.pos = pose.origin
 		proxy.forward = -pose.basis.z.slide(Vector3.UP).normalized()
 		proxy.travel_left = INF
@@ -1289,11 +1435,16 @@ func _hidden_approach(views: Array[Array], pose: Transform3D, kind: int, radius:
 		var eye := camera.get_camera_transform().origin
 		if radius >= PROXY_HORIZON and eye.distance_to(pose.origin) >= PROXY_HORIZON and (pose.origin - eye).dot(pose.basis.z) > 0.0:
 			continue
+		if _occlusion_rays_left <= 0:
+			return false
 		var ray := PhysicsRayQueryParameters3D.create(eye, pose * box.get_center(), 1 | Layout.WRECK_OBSTACLE_MASK)
 		var space := get_world_3d().direct_space_state
 		for corner in range(-1, 8):
+			if _occlusion_rays_left <= 0:
+				return false
 			if corner >= 0:
 				ray.to = pose * box.get_endpoint(corner)
+			_occlusion_rays_left -= 1
 			var hit := space.intersect_ray(ray)
 			if hit.is_empty() or not (hit.collider.is_in_group(&"metro_city_buildings") or hit.collider.is_in_group(&"driving_terrain")):
 				return false
@@ -1328,7 +1479,7 @@ func _spawn_clear(pose: Transform3D, kind: int, player_pos: Vector3, existing :=
 	for proxy in _proxies:
 		if not existing.is_empty() and proxy.slot == existing.slot:
 			continue
-		if not _vehicle_clear(pose, kind, proxy.visual.transform, proxy.kind, not existing.is_empty()):
+		if not _vehicle_clear(pose, kind, proxy.pose, proxy.kind, not existing.is_empty()):
 			return false
 	return true
 
@@ -1350,7 +1501,7 @@ func _lane_clear(pose: Transform3D, kind: int, player_pos: Vector3, existing := 
 	var bounds: AABB = pose * _models[kind].bounds
 	var work_area := _reserved_work_area()
 	if bounds.intersects(work_area):
-		if existing.is_empty() or bounds.intersects(_dispatch_crash) or (pose != existing.visual.transform and _approaching_work_site(pose, kind)):
+		if existing.is_empty() or bounds.intersects(_dispatch_crash) or (pose != existing.pose and _approaching_work_site(pose, kind)):
 			return false
 	elif get_parent().overlaps_work_bay(bounds):
 		return false
@@ -1370,21 +1521,12 @@ func _lane_clear(pose: Transform3D, kind: int, player_pos: Vector3, existing := 
 
 
 func _make_proxy(car: Dictionary, pose: Transform3D, horizon := false) -> void:
-	var model: Dictionary = _models[car.kind]
-	var visual := MeshInstance3D.new()
-	visual.name = "DistantTraffic"
-	visual.mesh = model.trim
-	visual.material_override = _horizon_material(_wheel_mat) if horizon else _wheel_mat
-	add_child(visual)
-	visual.transform = pose
-	var panel := MeshInstance3D.new()
-	panel.mesh = model.paint_mesh
-	panel.material_override = _horizon_material(car.paint) if horizon else car.paint
-	panel.transform = model.paint_pose
-	visual.add_child(panel)
-	_proxies.append({"visual": visual, "slot": car.slot, "dist": car.dist, "start_dist": car.start_dist,
+	var entry := {"pose": pose, "pos": pose.origin, "forward": -pose.basis.z.slide(Vector3.UP).normalized(),
+		"horizon": horizon, "batch_index": -1, "slot": car.slot, "dist": car.dist, "start_dist": car.start_dist,
 		"loop_id": car.loop_id, "pts": car.pts, "segs": car.segs, "total": car.total, "kind": car.kind,
-		"paint": car.paint, "cruise_speed": car.cruise_speed})
+		"paint": car.paint, "cruise_speed": car.cruise_speed, "travel_left": INF}
+	_proxy_batch(car.kind, horizon).add(entry)
+	_proxies.append(entry)
 	_waiting_since.erase(car.slot)
 	_occupied[car.slot] = true
 
@@ -1392,8 +1534,9 @@ func _make_proxy(car: Dictionary, pose: Transform3D, horizon := false) -> void:
 func _remove_proxy(proxy: Dictionary) -> void:
 	_occupied.erase(proxy.slot)
 	_proxies.erase(proxy)
-	proxy.visual.free()
-	proxy.erase("visual")
+	_proxy_batch(proxy.kind, proxy.horizon).remove(proxy)
+	proxy.batch_index = -1
+	proxy.erase("pose")
 
 
 func _move_proxies(delta: float, focus: Vector3) -> void:
@@ -1414,7 +1557,9 @@ func _move_proxies(delta: float, focus: Vector3) -> void:
 				continue
 		proxy.travel_left -= travel
 		proxy.dist = next
-		proxy.visual.transform = pose
+		proxy.pose = pose
+		proxy.pos = pose.origin
+		_proxy_batch(proxy.kind, proxy.horizon).update(proxy)
 
 
 func _activate(car: Dictionary, distance: float, from_proxy: bool) -> void:
@@ -1431,7 +1576,7 @@ func _activate(car: Dictionary, distance: float, from_proxy: bool) -> void:
 		body.wrecked.connect(_detach_incident)
 		traffic_root.add_child(body)
 		body.damage = _populate_vehicle(body, car.kind, car.paint, true)
-		_set_android_visibility(body)
+		_set_actor_visibility(body)
 	else:
 		body.damage.paint = car.paint
 		for panel in body.damage.paint_meshes:
@@ -1485,7 +1630,7 @@ func reserve_crash_site(site: Node3D) -> void:
 	_dispatch_crash = AABB(site.global_position - CRASH_CLEARANCE, CRASH_CLEARANCE * 2.0)
 	site.tree_exiting.connect(func() -> void: _dispatch_crash = AABB(), CONNECT_ONE_SHOT)
 	for proxy in _proxies.duplicate():
-		if _dispatch_crash.intersects(proxy.visual.transform * _models[proxy.kind].bounds):
+		if _dispatch_crash.intersects(proxy.pose * _models[proxy.kind].bounds):
 			_remove_proxy(proxy)
 	for driver in traffic_cars.duplicate():
 		if _dispatch_crash.intersects(driver.body.transform * _models[driver.kind].bounds):
@@ -1523,7 +1668,7 @@ func _pickup_occupied(bounds: AABB) -> bool:
 		if (body.visible or not body.damage.collider.disabled) and bounds.intersects(body.transform * _models[body.drive.kind].bounds):
 			return true
 	for proxy in _proxies:
-		if bounds.intersects(proxy.visual.transform * _models[proxy.kind].bounds):
+		if bounds.intersects(proxy.pose * _models[proxy.kind].bounds):
 			return true
 	return false
 
@@ -1579,6 +1724,7 @@ func _populate_vehicle(body: PhysicsBody3D, kind: int, paint: StandardMaterial3D
 			var w := MeshInstance3D.new()
 			w.mesh = _wheel_mesh
 			w.material_override = _wheel_mat
+			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			w.rotation.z = PI * 0.5
 			w.position = Vector3(sx * parent.wheel_x, 0.36, sz * parent.wheel_z)
 			damage.add_child(w)
@@ -1609,11 +1755,19 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 			restricted = restricted.duplicate()
 			restricted[below] = restricted[below].merge(AABB(player_pos - CRASH_CLEARANCE, CRASH_CLEARANCE * 2.0))
 	var work_area := _reserved_work_area()
-	_traffic_positions.resize(traffic_cars.size())
-	for i in traffic_cars.size():
-		_traffic_positions[i] = traffic_cars[i].pos
+	var count := traffic_cars.size()
+	_traffic_positions.resize(count)
+	_active_traffic_grid.clear()
+	for i in count:
+		var p: Vector3 = traffic_cars[i].pos
+		_traffic_positions[i] = p
+		var cell := Vector2i(floori(p.x / TRAFFIC_PAIR_CELL), floori(p.z / TRAFFIC_PAIR_CELL))
+		if not _active_traffic_grid.has(cell):
+			_active_traffic_grid[cell] = [i]
+		else:
+			_active_traffic_grid[cell].append(i)
 
-	for i in traffic_cars.size():
+	for i in count:
 		traffic_steps += 1
 		var car := traffic_cars[i]
 		var body: TrafficCar = car.body
@@ -1656,23 +1810,29 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 			else:
 				target_speed = minf(target_speed, cruise * clampf((gap - 2.4) / 10.0, 0.0, 1.0))
 
-		for j in _traffic_positions.size():
-			if i == j:
-				continue
-			ai_pair_checks += 1
-			var rel := _traffic_positions[j] - pos
-			if rel.length_squared() > 360.0 or not _same_road_layer(pos, _traffic_positions[j]):
-				continue
-			var other := traffic_cars[j]
-			var o_fwd := rel.dot(fwd)
-			var o_lat := absf(rel.x * fwd.z - rel.z * fwd.x)
-			var other_fwd: Vector3 = other.forward
-			var other_half: float = other.half_len
-			var align := fwd.dot(other_fwd)
-			var lat_lim := 2.4 if align > 0.5 else 3.2
-			if o_fwd > 0.2 and o_fwd < half_len + other_half + 13.0 and o_lat < lat_lim:
-				var gap: float = o_fwd - half_len - other_half
-				target_speed = minf(target_speed, _traffic_gap_speed(gap, cruise))
+		var car_cell := Vector2i(floori(pos.x / TRAFFIC_PAIR_CELL), floori(pos.z / TRAFFIC_PAIR_CELL))
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				var bucket: Variant = _active_traffic_grid.get(Vector2i(car_cell.x + dx, car_cell.y + dz))
+				if bucket == null:
+					continue
+				for j: int in bucket:
+					if i == j:
+						continue
+					ai_pair_checks += 1
+					var rel := _traffic_positions[j] - pos
+					if rel.length_squared() > 360.0 or not _same_road_layer(pos, _traffic_positions[j]):
+						continue
+					var other := traffic_cars[j]
+					var o_fwd := rel.dot(fwd)
+					var o_lat := absf(rel.x * fwd.z - rel.z * fwd.x)
+					var other_fwd: Vector3 = other.forward
+					var other_half: float = other.half_len
+					var align := fwd.dot(other_fwd)
+					var lat_lim := 2.4 if align > 0.5 else 3.2
+					if o_fwd > 0.2 and o_fwd < half_len + other_half + 13.0 and o_lat < lat_lim:
+						var gap: float = o_fwd - half_len - other_half
+						target_speed = minf(target_speed, _traffic_gap_speed(gap, cruise))
 
 		var across := fwd.cross(Vector3.UP)
 		var half_width := body.damage.hull.x * 0.5
@@ -1857,6 +2017,7 @@ func _batch_pedestrians() -> void:
 		batch.name = "PedestrianBatch"
 		batch.multimesh = instances
 		pedestrians_root.add_child(batch, true)
+		var bounds := AABB()
 		for slot in group.size():
 			var i: int = group[slot]
 			var ped := pedestrians[i]
@@ -1868,6 +2029,25 @@ func _batch_pedestrians() -> void:
 			ped.render_step = -1
 			var swing := sin(ped.stride) * PED_MAX_SWING if ped.moving else 0.0
 			_update_pedestrian_pose(ped, instances, root, swing)
+			var path_box := _pedestrian_bounds(ped)
+			bounds = path_box if slot == 0 else bounds.merge(path_box)
+		instances.custom_aabb = bounds
+		batch.visibility_range_end = 260.0 + bounds.size.length() * 0.5
+		batch.visibility_range_end_margin = 15.0
+
+
+func _pedestrian_bounds(ped: Dictionary) -> AABB:
+	var y: float = ped.ground_y
+	if ped.kind == "crosswalk":
+		var a: Vector2 = ped.a
+		var b: Vector2 = ped.b
+		var box := AABB(Vector3(a.x, y, a.y), Vector3.ZERO).expand(Vector3(b.x, y + 2.2, b.y))
+		return box.grow(2.8)
+	var pts: PackedVector2Array = ped.pts
+	var box := AABB(Vector3(pts[0].x, y, pts[0].y), Vector3.ZERO)
+	for p in pts:
+		box = box.expand(Vector3(p.x, y + 2.2, p.y))
+	return box.grow(2.8)
 
 
 func waiting_passenger_mesh(palette: Image) -> ArrayMesh:
@@ -1955,7 +2135,8 @@ func _make_pedestrian_node(ped_id: int, rng: RandomNumberGenerator) -> Dictionar
 	var node := Node3D.new()
 	node.name = "Pedestrian_%02d" % ped_id
 	pedestrians_root.add_child(node)
-	return {"node": node, "hair": rng.randf() < 0.65, "stride": rng.randf() * TAU, "dodge": Vector2.ZERO, "hop": 0.0, "moving": true, "render_group": null}
+	return {"node": node, "hair": rng.randf() < 0.65, "stride": rng.randf() * TAU, "dodge": Vector2.ZERO,
+		"hop": 0.0, "moving": true, "render_group": null, "pos_2d": Vector2.ZERO, "pending_delta": 0.0, "palette_index": ped_id}
 
 
 func make_pedestrian_figure(parent: Node3D, figure_name: String, pants: Material, coat: Material, skin: Material, hair: Material) -> Dictionary:
@@ -1992,8 +2173,25 @@ func _ped_mesh(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> MeshI
 
 
 func _update_pedestrians(delta: float, player_pos: Vector3) -> void:
+	_ped_tick += 1
+	var p2 := Vector2(player_pos.x, player_pos.z)
 	for ped in pedestrians:
-		_place_pedestrian(ped, delta, player_pos)
+		if ped.kind == "crosswalk":
+			_place_pedestrian(ped, delta, player_pos)
+			continue
+		var d2: float = (ped.pos_2d as Vector2).distance_squared_to(p2)
+		if d2 <= PED_NEAR_RADIUS_SQ:
+			var step_dt: float = delta + ped.pending_delta
+			ped.pending_delta = 0.0
+			_place_pedestrian(ped, step_dt, player_pos)
+		elif d2 <= PED_MID_RADIUS_SQ:
+			ped.pending_delta += delta
+			if ((ped.palette_index as int) + _ped_tick) & 3 == 0:
+				var step_dt: float = ped.pending_delta
+				ped.pending_delta = 0.0
+				_place_pedestrian(ped, step_dt, player_pos)
+		else:
+			ped.pending_delta += delta
 
 
 func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> void:
@@ -2069,6 +2267,7 @@ func _place_pedestrian(ped: Dictionary, delta: float, player_pos: Vector3) -> vo
 	ped.hop = hop
 
 	var final_2d := base_2d + dodge
+	ped.pos_2d = final_2d
 	var on_road := kind == "crosswalk" and dist > 1.8 and dist < total - 1.8
 	var ground_y: float = 0.02 if on_road else ped.ground_y
 	var hop_y := sin(hop * PI) * (0.34 + close_approach * 0.22)

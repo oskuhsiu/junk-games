@@ -1348,12 +1348,14 @@ class ControllerSessionTest {
         assertNull(h.view.hostState)
 
         val valid = hostState(sequence = 9, ipd = 64)
-        val malformed = listOf(0 to 2, 2 to 5, 4 to 3, 5 to 49, 5 to 75, 6 to 3, 9 to 34, 10 to 5)
+        val malformed = listOf(0 to 2, 2 to 5, 4 to 3, 5 to 49, 5 to 75, 6 to 3, 9 to 35, 10 to 5)
         for ((offset, value) in malformed) {
             h.session.onHostStateChanged(valid.copyOf().apply { this[offset] = value.toByte() })
             assertNull(h.view.hostState)
             assertFalse(h.view.parentAvailable)
         }
+        val scooter = WireProtocol.decodeHostState(valid.copyOf().apply { this[9] = 34.toByte() })
+        assertEquals(34, scooter?.vehicle)
         h.completeStateRead(valid)
         assertEquals(9, h.view.hostState?.sequence)
         assertTrue(h.view.parentAvailable)

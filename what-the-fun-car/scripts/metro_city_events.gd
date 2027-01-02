@@ -71,16 +71,65 @@ func delivery_event(district: String) -> StringName:
 	return &""
 
 
+static var _event_mat: StandardMaterial3D
+
+
+static func _vertex_color_mat() -> StandardMaterial3D:
+	if _event_mat == null:
+		_event_mat = StandardMaterial3D.new()
+		_event_mat.vertex_color_use_as_albedo = true
+		_event_mat.vertex_color_is_srgb = true
+		_event_mat.roughness = 0.72
+	return _event_mat
+
+
+static func _append_colored(st: SurfaceTool, mesh: Mesh, xform: Transform3D, color: Color) -> void:
+	var arrays := mesh.surface_get_arrays(0)
+	var sv: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var sn: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var si: Variant = arrays[Mesh.ARRAY_INDEX]
+	var n_basis := xform.basis.inverse().transposed()
+	st.set_color(color)
+	if si != null and not (si as PackedInt32Array).is_empty():
+		for index: int in si:
+			st.set_normal((n_basis * sn[index]).normalized())
+			st.add_vertex(xform * sv[index])
+	else:
+		for i in sv.size():
+			st.set_normal((n_basis * sn[i]).normalized())
+			st.add_vertex(xform * sv[i])
+
+
+static func _commit_prop(parent: Node3D, node_name: String, st: SurfaceTool) -> MeshInstance3D:
+	var inst := MeshInstance3D.new()
+	inst.name = node_name
+	inst.mesh = st.commit()
+	inst.material_override = _vertex_color_mat()
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(inst)
+	return inst
+
+
 static func equip_vendor(customer: Node3D) -> void:
 	var vendor := Node3D.new()
 	vendor.name = "RegattaVendor"
 	customer.add_child(vendor)
-	Parts.cylinder(vendor, Vector3.UP * 1.59, 0.215, 0.125, Scenery.CREAM, 12)
-	Parts.cylinder(vendor, Vector3.UP * 1.54, 0.22, 0.06, SAIL_COLORS[1], 12)
-	Parts.block(vendor, Vector3(0, 1.515, 0.18), Vector3(0.32, 0.035, 0.2), Scenery.INK)
-	Parts.block(vendor, Vector3(0, 0.78, 0.14), Vector3(0.38, 0.61, 0.032), Scenery.CREAM)
-	Parts.block(vendor, Vector3(0, 0.69, 0.16), Vector3(0.28, 0.155, 0.025), SAIL_COLORS[1])
-	Parts.block(vendor, Vector3(0, 0.77, 0.16), Vector3(0.29, 0.044, 0.03), SAIL_COLORS[0])
+	var box := BoxMesh.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.0
+	cyl.bottom_radius = 1.0
+	cyl.height = 1.0
+	cyl.radial_segments = 12
+	cyl.rings = 0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_colored(st, cyl, Transform3D(Basis.from_scale(Vector3(0.215, 0.125, 0.215)), Vector3.UP * 1.59), Scenery.CREAM)
+	_append_colored(st, cyl, Transform3D(Basis.from_scale(Vector3(0.22, 0.06, 0.22)), Vector3.UP * 1.54), SAIL_COLORS[1])
+	_append_colored(st, box, Transform3D(Basis.from_scale(Vector3(0.32, 0.035, 0.2)), Vector3(0, 1.515, 0.18)), Scenery.INK)
+	_append_colored(st, box, Transform3D(Basis.from_scale(Vector3(0.38, 0.61, 0.032)), Vector3(0, 0.78, 0.14)), Scenery.CREAM)
+	_append_colored(st, box, Transform3D(Basis.from_scale(Vector3(0.28, 0.155, 0.025)), Vector3(0, 0.69, 0.16)), SAIL_COLORS[1])
+	_append_colored(st, box, Transform3D(Basis.from_scale(Vector3(0.29, 0.044, 0.03)), Vector3(0, 0.77, 0.16)), SAIL_COLORS[0])
+	_commit_prop(vendor, "VendorMesh", st)
 
 
 static func equip_soup(meal: Node3D) -> Node3D:
@@ -88,21 +137,39 @@ static func equip_soup(meal: Node3D) -> Node3D:
 	bowl.name = "SoupBowl"
 	bowl.position = Vector3(0, -0.108, 0.12)
 	meal.add_child(bowl)
-	var ceramic := Parts.cylinder(bowl, Vector3.ZERO, 0.104, 0.108, Scenery.CREAM, 16)
-	ceramic.mesh.bottom_radius = 0.055
-	Parts.cylinder(bowl, Vector3.UP * 0.05, 0.109, 0.017, SAIL_COLORS[1], 16)
-	Parts.cylinder(bowl, Vector3.UP * 0.059, 0.095, 0.006, Color("fa8623"), 16)
+	var box := BoxMesh.new()
+	var ceramic := CylinderMesh.new()
+	ceramic.top_radius = 0.104
+	ceramic.bottom_radius = 0.055
+	ceramic.height = 0.108
+	ceramic.radial_segments = 12
+	ceramic.rings = 0
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.0
+	cyl.bottom_radius = 1.0
+	cyl.height = 1.0
+	cyl.radial_segments = 12
+	cyl.rings = 0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_colored(st, ceramic, Transform3D.IDENTITY, Scenery.CREAM)
+	_append_colored(st, cyl, Transform3D(Basis.from_scale(Vector3(0.109, 0.017, 0.109)), Vector3.UP * 0.05), SAIL_COLORS[1])
+	_append_colored(st, cyl, Transform3D(Basis.from_scale(Vector3(0.095, 0.006, 0.095)), Vector3.UP * 0.059), Color("fa8623"))
 	for garnish: Vector3 in [Vector3(-0.042, 0.063, 0.016), Vector3(0.024, 0.063, 0.04)]:
-		Parts.block(bowl, garnish, Vector3(0.043, 0.009, 0.023), Color("488439")).rotation.y = 0.55
+		_append_colored(st, box, Transform3D(Basis(Vector3.UP, 0.55) * Basis.from_scale(Vector3(0.043, 0.009, 0.023)), garnish), Color("488439"))
+	_commit_prop(bowl, "BowlMesh", st)
 	var stain := Node3D.new()
 	stain.name = "SoupStain"
 	stain.hide()
 	meal.add_child(stain)
 	var broth := Color("b53d0c")
+	var stain_st := SurfaceTool.new()
+	stain_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for side: float in [-1.0, 1.0]:
-		Parts.block(stain, Vector3(-0.027, -0.104, side * 0.084), Vector3(0.19, 0.045, 0.013), broth)
+		_append_colored(stain_st, box, Transform3D(Basis.from_scale(Vector3(0.19, 0.045, 0.013)), Vector3(-0.027, -0.104, side * 0.084)), broth)
 		for drip: Vector2 in [Vector2(-0.085, 0.143), Vector2(-0.032, 0.075), Vector2(0.042, 0.109)]:
-			Parts.block(stain, Vector3(drip.x, -0.115 - drip.y * 0.5, side * 0.084), Vector3(0.032, drip.y, 0.019), broth)
+			_append_colored(stain_st, box, Transform3D(Basis.from_scale(Vector3(0.032, drip.y, 0.019)), Vector3(drip.x, -0.115 - drip.y * 0.5, side * 0.084)), broth)
+	_commit_prop(stain, "StainMesh", stain_st)
 	return stain
 
 

@@ -93,11 +93,16 @@ func _run() -> void:
 	var start := Transform3D(Basis.IDENTITY, Vector3(64, 0.75, 0))
 	bike.reset_to(start)
 	await _frames(45)
-	assert(bike.grounded and bike.flight_profile == null, "The scooter is stable on the road and has no flight profile")
+	assert(bike.grounded and bike.flight_profile == null and bike.forward_gears == 5, "The scooter is stable on the road, has no flight profile and uses five gears")
 	var front := bike.model.get_node("FrontWheel") as Node3D
 	var rear := bike.model.get_node("RearWheel") as Node3D
 	var front_at_rest := front.position
 	var rear_at_rest := rear.position
+	bike.set_controls(0.0, 1.0, 0.0, 5)
+	await _frames(420)
+	assert(bike.speed_kph > 95.0 and bike.speed_kph < 105.0, "Scooter top gear reaches near 100 km/h (got %.2f)" % bike.speed_kph)
+	bike.reset_to(start)
+	await _frames(45)
 	bike.set_controls(-1.0, 1.0, 0.0)
 	await _frames(30)
 	var slow_lean := bike.model.basis.y.x

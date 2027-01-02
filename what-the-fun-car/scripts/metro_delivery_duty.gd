@@ -113,20 +113,26 @@ class Dispatch:
 				open.append(site)
 		if open.is_empty():
 			return {}
+		var need_exact := not alternate.is_empty()
 		for shop in shops:
 			if not MetroMap.CityScenery.delivery_site_open(city, shop.id):
 				continue
-			if MetroMap.Roads.delivery_route_from(start, shop).is_empty():
-				continue
+			var chosen: Dictionary
 			for customer in open:
-				var route := MetroMap.Roads.delivery_route(shop.bay, customer, shop.forward, true)
-				if route.is_empty():
+				var distance := MetroMap.Roads.delivery_pair_distance(shop, customer, need_exact)
+				if distance < 0.0:
 					continue
-				if not alternate.is_empty():
-					var side := MetroMap.Roads.delivery_route(shop.bay, alternate, shop.forward, true)
-					if side.is_empty() or side.distance_m <= route.distance_m:
+				if need_exact:
+					var side := MetroMap.Roads.delivery_pair_distance(shop, alternate, true)
+					if side < 0.0 or side <= distance:
 						continue
-				return {"shop": shop, "customer": customer}
+				chosen = customer
+				break
+			if chosen.is_empty():
+				continue
+			if not MetroMap.Roads.delivery_reachable_from(start, shop):
+				continue
+			return {"shop": shop, "customer": chosen}
 		return {}
 
 
@@ -168,12 +174,16 @@ func setup(vehicle_id: String, course: RacingTrack) -> void:
 	door = Node3D.new()
 	door.name = "DeliveryDoor"
 	add_child(door)
-	BAY_PARTS.block(door, Vector3(0, 1.48, 0), Vector3(2.25, 2.96, 0.24), Color("213842"))
-	BAY_PARTS.block(door, Vector3(0, 1.47, 0.13), Vector3(1.96, 2.74, 0.06), Color("d37849"))
-	BAY_PARTS.block(door, Vector3(0, 1.75, 0.17), Vector3(1.67, 1.81, 0.04), Color("234d58"))
-	BAY_PARTS.block(door, Vector3(0, 2.32, 0.2), Vector3(1.65, 0.44, 0.04), Color("ffd687"))
-	BAY_PARTS.block(door, Vector3(-0.75, 1.15, 0.25), Vector3(0.08, 0.65, 0.13), LINE_COLOR)
-	BAY_PARTS.block(door, Vector3(0, 3.04, 0.43), Vector3(2.67, 0.18, 1.21), Color("df5650"))
+	var door_box := BoxMesh.new()
+	var door_st := SurfaceTool.new()
+	door_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MetroMap.CityEvents._append_colored(door_st, door_box, Transform3D(Basis.from_scale(Vector3(2.25, 2.96, 0.24)), Vector3(0, 1.48, 0)), Color("213842"))
+	MetroMap.CityEvents._append_colored(door_st, door_box, Transform3D(Basis.from_scale(Vector3(1.96, 2.74, 0.06)), Vector3(0, 1.47, 0.13)), Color("d37849"))
+	MetroMap.CityEvents._append_colored(door_st, door_box, Transform3D(Basis.from_scale(Vector3(1.67, 1.81, 0.04)), Vector3(0, 1.75, 0.17)), Color("234d58"))
+	MetroMap.CityEvents._append_colored(door_st, door_box, Transform3D(Basis.from_scale(Vector3(1.65, 0.44, 0.04)), Vector3(0, 2.32, 0.2)), Color("ffd687"))
+	MetroMap.CityEvents._append_colored(door_st, door_box, Transform3D(Basis.from_scale(Vector3(0.08, 0.65, 0.13)), Vector3(-0.75, 1.15, 0.25)), LINE_COLOR)
+	MetroMap.CityEvents._append_colored(door_st, door_box, Transform3D(Basis.from_scale(Vector3(2.67, 0.18, 1.21)), Vector3(0, 3.04, 0.43)), Color("df5650"))
+	MetroMap.CityEvents._commit_prop(door, "DoorMesh", door_st)
 	clerk = _person("DeliveryClerk", Color("268b88"))
 	customer = _person("WaitingCustomer", Color("e59534"))
 	clerk_hand = clerk.get_node("Hand")
@@ -290,9 +300,9 @@ func _select_replacement_customer(start := {}) -> bool:
 	for site: Dictionary in dispatch.destinations[district]:
 		if not MetroMap.CityScenery.delivery_site_open(_city, site.id):
 			continue
-		if MetroMap.Roads.delivery_route(shop.bay, site, shop.forward, true).is_empty():
+		if MetroMap.Roads.delivery_pair_distance(shop, site) < 0.0:
 			continue
-		if not start.is_empty() and MetroMap.Roads.delivery_route_from(start, site).is_empty():
+		if not start.is_empty() and not MetroMap.Roads.delivery_reachable_from(start, site):
 			continue
 		order.dropoff_site_id = site.id
 		return true

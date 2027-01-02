@@ -97,6 +97,10 @@ const NODE_POSITIONS := {
 const SIGNAL_GROUPS := {
 	"core_w_n": 0, "fin_w_n": 1, "fin_e_n": 1, "arts_hub": 0, "mid_e": 1,
 	"transit_park": 1, "transit_w": 0, "transit_e": 1, "transit_arts": 0, "south_w": 0,
+	"west_civic_inner": 0, "west_market_inner": 1, "foundry_center": 1,
+	"north_terminal_inner": 1, "north_arts_inner": 0, "north_arts_outer": 1,
+	"east_mid_inner": 1, "east_north_outer": 0,
+	"south_financial_inner": 1, "south_market_inner": 0, "south_marina_outer": 0,
 }
 const BUS_STOPS := [
 	["midtown_plaza", "Midtown Plaza", "core_e_s", "core_e_n", 34.0],
@@ -164,6 +168,8 @@ static var _coastline := PackedVector2Array()
 static var _pavement: Dictionary[String, Array] = {}
 static var _footprints: Array[Dictionary] = []
 static var _land: Array[PackedVector2Array] = []
+static var _delivery_pair_distances: Dictionary[String, float] = {}
+static var _delivery_site_starts: Dictionary[StringName, Dictionary] = {}
 
 
 static func nodes() -> Array[Dictionary]:
@@ -320,6 +326,82 @@ static func delivery_route(from_pos: Vector3, site: Dictionary, departure: Vecto
 	if start.is_empty():
 		return {}
 	return delivery_route_from(start, site, delivery_leg)
+
+
+static func _delivery_site_valid(site: Dictionary) -> Dictionary:
+	var edge := edge_by_id(site.edge_id)
+	if edge.is_empty() or not edge.bus_allowed or edge.one_way or edge.width < 14.0:
+		return {}
+	var bay := Vector2(site.bay.x, site.bay.z)
+	var target := sample_edge(edge, site.dist_m)
+	var arrival := Vector2(site.forward.x, site.forward.z).normalized()
+	var offset: Vector2 = bay - target.pos
+	if offset.length() >= edge.width * 0.5 or offset.normalized().dot(right_of(arrival)) < CURB_ALIGNMENT:
+		return {}
+	return {"edge": edge, "pos": target.pos, "dist_m": site.dist_m, "bay": bay, "arrival": arrival, "dir": target.dir}
+
+
+static func delivery_reachable_from(start: Dictionary, site: Dictionary) -> bool:
+	var goal := _delivery_site_valid(site)
+	if goal.is_empty():
+		return false
+	var start_tangent: Vector2 = sample_edge(start.edge, start.dist_m).dir if start.has("edge") else sample_edge(start.road.edge, start.road.dist_m).dir
+	var road: Dictionary = start.road
+	var departure := 1.0 if road.edge.one_way or start.heading.dot(start_tangent) >= 0.0 else -1.0
+	var arrival := 1.0 if site.dir.dot(goal.dir) > 0.0 else -1.0
+	var legs := _find_route(road, goal, ROUTE_START, ROUTE_GOAL, true, departure, arrival)
+	if legs.is_empty():
+		return false
+	var total := 0.0
+	for leg in legs:
+		total += absf(leg.end_m - leg.start_m)
+	if total < 20.0:
+		return not delivery_route_from(start, site, false).is_empty()
+	return _leg_direction(legs[-1], legs[-1].end_m).dot(goal.arrival) >= CURB_ALIGNMENT
+
+
+static func delivery_pair_distance(shop: Dictionary, customer: Dictionary, need_exact := false) -> float:
+	var key := String(shop.id) + ">" + String(customer.id)
+	if _delivery_pair_distances.has(key):
+		var cached: float = _delivery_pair_distances[key]
+		if not need_exact or cached <= 0.0 or cached != INF:
+			return cached
+	var shop_id: StringName = shop.id
+	var start: Dictionary
+	if _delivery_site_starts.has(shop_id):
+		start = _delivery_site_starts[shop_id]
+	else:
+		start = delivery_start(shop.bay, shop.forward)
+		_delivery_site_starts[shop_id] = start
+	if start.is_empty():
+		_delivery_pair_distances[key] = -1.0
+		return -1.0
+	var goal := _delivery_site_valid(customer)
+	if goal.is_empty() or start.point.distance_to(goal.bay) < 60.0:
+		_delivery_pair_distances[key] = -1.0
+		return -1.0
+	if not need_exact:
+		var road: Dictionary = start.road
+		var start_tangent: Vector2 = sample_edge(road.edge, road.dist_m).dir
+		var departure := 1.0 if road.edge.one_way or start.heading.dot(start_tangent) >= 0.0 else -1.0
+		var arrival := 1.0 if customer.dir.dot(goal.dir) > 0.0 else -1.0
+		var legs := _find_route(road, goal, ROUTE_START, ROUTE_GOAL, true, departure, arrival)
+		if legs.is_empty():
+			_delivery_pair_distances[key] = -1.0
+			return -1.0
+		var raw_len := 0.0
+		for leg in legs:
+			raw_len += absf(leg.end_m - leg.start_m)
+		if raw_len < 100.0:
+			_delivery_pair_distances[key] = -1.0
+			return -1.0
+		if raw_len >= 150.0 and _leg_direction(legs[0], legs[0].start_m).dot(start.heading) >= CURB_ALIGNMENT and _leg_direction(legs[-1], legs[-1].end_m).dot(goal.arrival) >= CURB_ALIGNMENT:
+			_delivery_pair_distances[key] = INF
+			return INF
+	var route := delivery_route_from(start, customer, true)
+	var distance := -1.0 if route.is_empty() else float(route.distance_m)
+	_delivery_pair_distances[key] = distance
+	return distance
 
 
 static func delivery_route_from(start: Dictionary, site: Dictionary, delivery_leg := false) -> Dictionary:
@@ -595,43 +677,106 @@ static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, g
 			connectors[goal_edge.to_id] = [_route_leg(goal_edge, goal_id, goal_edge.length, goal.dist_m)]
 	var destination: Vector2 = goal.pos
 	var origin: Vector2 = start.pos
-	var frontier: Dictionary[String, float] = {start_id: origin.distance_to(destination) * MIN_WEIGHT}
+	var start_f := origin.distance_to(destination) * MIN_WEIGHT
+	var heap_f := PackedFloat64Array([start_f])
+	var heap_seq := PackedInt32Array([0])
+	var heap_s: Array[String] = [start_id]
+	var next_seq := 1
+	var seq_of: Dictionary[String, int] = {start_id: 0}
+	var best_f: Dictionary[String, float] = {start_id: start_f}
 	var costs: Dictionary[String, float] = {start_id: 0.0}
 	var previous: Dictionary[String, Dictionary] = {}
 	var locations: Dictionary[String, String] = {start_id: start_id}
 	var directional := departure != 0.0 or arrival != 0.0
-	while not frontier.is_empty():
-		var current := ""
-		var best := INF
-		for candidate: String in frontier:
-			if frontier[candidate] < best:
-				current = candidate
-				best = frontier[candidate]
+	var goal_edge_id: String = goal_edge.id
+	while not heap_s.is_empty():
+		var pop_f := heap_f[0]
+		var current: String = heap_s[0]
+		var last_idx := heap_s.size() - 1
+		if last_idx > 0:
+			var top_f := heap_f[last_idx]
+			var top_seq := heap_seq[last_idx]
+			var top_s := heap_s[last_idx]
+			heap_f.resize(last_idx)
+			heap_seq.resize(last_idx)
+			heap_s.resize(last_idx)
+			var idx := 0
+			while true:
+				var left := idx * 2 + 1
+				if left >= last_idx:
+					break
+				var smallest := left
+				var right := left + 1
+				if right < last_idx and (heap_f[right] < heap_f[left] or (heap_f[right] == heap_f[left] and heap_seq[right] < heap_seq[left])):
+					smallest = right
+				if top_f < heap_f[smallest] or (top_f == heap_f[smallest] and top_seq <= heap_seq[smallest]):
+					break
+				heap_f[idx] = heap_f[smallest]
+				heap_seq[idx] = heap_seq[smallest]
+				heap_s[idx] = heap_s[smallest]
+				idx = smallest
+			heap_f[idx] = top_f
+			heap_seq[idx] = top_seq
+			heap_s[idx] = top_s
+		else:
+			heap_f.clear()
+			heap_seq.clear()
+			heap_s.clear()
+		if pop_f > best_f.get(current, -INF):
+			continue
 		if current == goal_id:
 			break
-		frontier.erase(current)
+		best_f.erase(current)
+		seq_of.erase(current)
+		var cur_cost := costs[current]
 		var location := locations[current]
-		var outgoing: Array = _incident.get(location, [])
-		if connectors.has(location):
-			outgoing = outgoing + connectors[location]
-		for leg: Dictionary in outgoing:
-			if (leg.reverse and leg.edge.one_way) or (bus_only and not leg.edge.bus_allowed):
+		var prev_edge_id: String = previous[current].leg.edge.id if directional and current != start_id else ""
+		var has_conn := connectors.has(location)
+		var base_legs: Array = _incident.get(location, [])
+		var conn_legs: Array = connectors[location] if has_conn else []
+		var total_legs := base_legs.size() + conn_legs.size()
+		for leg_i in total_legs:
+			var leg: Dictionary = base_legs[leg_i] if leg_i < base_legs.size() else conn_legs[leg_i - base_legs.size()]
+			var edge: Dictionary = leg.edge
+			if (leg.reverse and edge.one_way) or (bus_only and not edge.bus_allowed):
 				continue
 			var next_location: String = leg.to
 			var next := next_location
-			if directional and current != start_id:
-				if leg.edge.id == previous[current].leg.edge.id or (not shortest and leg.edge.id == goal_edge.id and next_location != goal_id):
-					continue
-			if directional and next_location != goal_id:
-				next = leg.edge.id + ":" + next_location
-			var cost := costs[current] + (absf(leg.end_m - leg.start_m) if shortest else float(leg.cost))
+			if directional:
+				if current != start_id:
+					if edge.id == prev_edge_id or (not shortest and edge.id == goal_edge_id and next_location != goal_id):
+						continue
+				if next_location != goal_id:
+					next = leg.dir_key
+			var cost := cur_cost + (absf(leg.end_m - leg.start_m) if shortest else float(leg.cost))
 			if cost >= costs.get(next, INF):
 				continue
 			costs[next] = cost
 			locations[next] = next_location
-			var next_pos: Vector2 = destination if next == goal_id else _nodes_by_id[next_location].pos
-			frontier[next] = cost + next_pos.distance_to(destination) * MIN_WEIGHT
 			previous[next] = {"from": current, "leg": leg}
+			var next_pos: Vector2 = destination if next == goal_id else _nodes_by_id[next_location].pos
+			var f := cost + next_pos.distance_to(destination) * MIN_WEIGHT
+			var seq: int = seq_of.get(next, -1)
+			if seq < 0:
+				seq = next_seq
+				next_seq += 1
+				seq_of[next] = seq
+			best_f[next] = f
+			var pos := heap_s.size()
+			heap_f.append(f)
+			heap_seq.append(seq)
+			heap_s.append(next)
+			while pos > 0:
+				var parent := (pos - 1) >> 1
+				if f > heap_f[parent] or (f == heap_f[parent] and seq >= heap_seq[parent]):
+					break
+				heap_f[pos] = heap_f[parent]
+				heap_seq[pos] = heap_seq[parent]
+				heap_s[pos] = heap_s[parent]
+				pos = parent
+			heap_f[pos] = f
+			heap_seq[pos] = seq
+			heap_s[pos] = next
 	var path: Array[Dictionary] = []
 	var current := goal_id
 	while previous.has(current):
@@ -646,6 +791,7 @@ static func _route_leg(edge: Dictionary, to_id: String, start_m: float, end_m: f
 	return {
 		"edge": edge, "to": to_id, "start_m": start_m, "end_m": end_m,
 		"reverse": start_m > end_m, "cost": absf(end_m - start_m) * float(edge.speed_weight),
+		"dir_key": edge.id + ":" + to_id,
 	}
 
 
@@ -822,14 +968,15 @@ static func stop_line_distance(approach: Dictionary, point: Vector2, heading: Ve
 	return relative.dot(outward)
 
 
-static func junction_clearance(edge: Dictionary, from_start: bool) -> float:
+static func junction_clearance(edge: Dictionary, from_start: bool, outer_signals := true) -> float:
 	var id: String = edge.from_id if from_start else edge.to_id
 	var legs: Array = _incident[id]
 	if legs.size() == 2 and (legs[0].dir as Vector2).dot(legs[1].dir) < -0.92:
 		return 0.0
 	for leg: Dictionary in legs:
 		if leg.edge.id == edge.id:
-			var trim := _junction_reach(id, leg) + (5.6 if SIGNAL_GROUPS.has(id) else 1.4)
+			var signaled := SIGNAL_GROUPS.has(id) and (outer_signals or INNER_BOUNDS.has_point(_nodes_by_id[id].pos))
+			var trim := _junction_reach(id, leg) + (5.6 if signaled else 1.4)
 			return minf(trim, float(edge.length) * 0.49)
 	return 0.0
 

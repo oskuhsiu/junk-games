@@ -4,7 +4,10 @@ const Rules = preload("res://scripts/metro_traffic_rules.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Actors = preload("res://scripts/metro_city_actors.gd")
 const Shift = preload("res://tests/metro_shift_check.gd")
-const CAMERAS := ["core_w_n", "fin_e_n", "mid_e", "transit_w", "transit_arts"]
+const CAMERAS := [
+	"core_w_n", "fin_e_n", "mid_e", "transit_w", "transit_arts",
+	"west_civic_inner", "north_terminal_inner", "east_mid_inner", "south_financial_inner",
+]
 
 var _captured_at := 0.0
 
@@ -193,7 +196,10 @@ func _verify_lines(city: City) -> void:
 	var actors := city.actors
 	var rules := Rules.new(game.car)
 	var signs := city.guidance.get_node("RulesSigns")
-	_check(signs.get_child_count() == 40, "Each signal approach has an enforcement sign")
+	var expected_approaches := 0
+	for junction in Roads.signal_intersections():
+		expected_approaches += junction.approaches.size()
+	_check(signs.get_child_count() == expected_approaches, "Each signal approach has an enforcement sign")
 	for junction in Roads.signal_intersections():
 		for lane: Dictionary in junction.approaches:
 			var heading: Vector2 = -lane.dir

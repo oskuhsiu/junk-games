@@ -225,8 +225,8 @@ static func buildings() -> Array[Dictionary]:
 		for edge in streets:
 			var curb_gap := 7.0 if edge.cobble else 12.0
 			var min_end := 15.0 if edge.cobble else 23.0
-			var first := maxf(min_end, Roads.junction_clearance(edge, true) + curb_gap)
-			var end := minf(edge.length - min_end, edge.length - Roads.junction_clearance(edge, false) - curb_gap)
+			var first := maxf(min_end, Roads.junction_clearance(edge, true, false) + curb_gap)
+			var end := minf(edge.length - min_end, edge.length - Roads.junction_clearance(edge, false, false) - curb_gap)
 			var distance := first + pass_index * 18.0
 			while distance <= end:
 				var sample := Roads.sample_edge(edge, distance)

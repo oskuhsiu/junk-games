@@ -12,7 +12,7 @@ const WIRE_VEHICLES := [
 	"flatbed_tow", "mail_van", "baggage_tug", "refuse_truck",
 	"street_sweeper", "snowplow", "bucket_truck", "mobile_crane",
 	"concrete_mixer", "excavator", "forklift", "farm_tractor",
-	"broadcast_truck", "offroad_pickup", "metro_taxi", "metro_bus",
+	"broadcast_truck", "offroad_pickup", "metro_taxi", "metro_bus", "delivery_scooter",
 ]
 
 var _remote := Protocol.ControlInput.new()
@@ -20,7 +20,7 @@ var _remote := Protocol.ControlInput.new()
 
 func _exercise(_vectors: Dictionary) -> void:
 	_game.hud.vehicle_previous_requested.emit()
-	if not _check(_game.car.is_scooter and _game.track is RacingGame.MetroCity, "Garage previews the Metro scooter before VR selection"):
+	if not _check(_game.car.is_scooter, "Garage previews the scooter before VR selection"):
 		return
 	if not _press(_game.hud, "VRFlight"):
 		return
@@ -57,7 +57,7 @@ func _exercise(_vectors: Dictionary) -> void:
 			if not _check(_latest_state().phase == Protocol.Phase.SELECTION and _latest_state().vehicle == expected,
 					"VR returns to slot %d" % expected):
 				return
-	for id: String in ["baggage_tug", "mail_van", "broadcast_truck", "ambulance", "patrol_car"]:
+	for id: String in ["baggage_tug", "mail_van", "broadcast_truck", "ambulance", "patrol_car", "delivery_scooter"]:
 		if id == "ambulance" and not _press(_game.hud, "StereoVR"):
 			return
 		if id == "patrol_car" and not _press(_game.hud, "SingleView"):
@@ -74,7 +74,7 @@ func _exercise(_vectors: Dictionary) -> void:
 		await _pedals(_remote, 0, 210)
 		if not _check(_latest_state().phase == Protocol.Phase.FLIGHT and not _game.vr_drive.paused, id + " countdown ends"):
 			return
-		var five_gears := id in ["mail_van", "ambulance", "patrol_car"]
+		var five_gears := id in ["mail_van", "ambulance", "patrol_car", "delivery_scooter"]
 		_check(bool(_latest_state().flags & 16) == five_gears, id + " advertises its gear count to the controller")
 		var buttons := [1, 17, 5, 33, 9] if five_gears else [1, 5, 9]
 		for index in buttons.size():
@@ -86,6 +86,7 @@ func _exercise(_vectors: Dictionary) -> void:
 			"mail_van": await _mail()
 			"broadcast_truck": await _broadcast()
 			"ambulance", "patrol_car": await _siren(id)
+			"delivery_scooter": await _delivery()
 		_send(Command.RETURN_TO_SELECTION)
 		await process_frame
 		_check(not (_latest_state().flags & 16), "Selection releases the active gearbox")
@@ -241,3 +242,41 @@ func _broadcast() -> void:
 		await _pedals(_remote, GO, 24)
 		_check(_game.car.speed_kph > 1.0, "A fresh accelerator press drives again")
 	_check(_game.duty.completed, "Both clips complete the broadcast order")
+
+
+func _delivery() -> void:
+	var bike := _game.car
+	var order := _game.duty as RacingGame.ScooterPickup
+	var camera := _game._vr_stereo.flight_viewport.get_camera_3d()
+	_check(absf((camera.global_position - bike.global_position).dot(bike.global_basis.x)) < 0.05, "Remote scooter follow camera is centered")
+	for stage in 2:
+		var bay := order.bay
+		bike.reset_to(Transform3D(bay.global_basis, bay.global_position + Vector3.UP * 0.76))
+		await _pedals(_remote, 0, 25)
+		if not await _stop_for_work():
+			return
+		_send(Command.OPERATE)
+		await _pedals(_remote, 0, 5)
+		if not _check(_latest_state().interaction == Interaction.BUSY and bike.freeze and bike.scooter.handoff_active and is_equal_approx(camera.fov, 46.0),
+				"Remote delivery stage %d starts handoff and exterior framing" % (stage + 1)):
+			return
+		for tick in 900:
+			await _pedals(_remote, 0, 1)
+			if not bike.scooter.handoff_active:
+				break
+		if not _check(not bike.scooter.handoff_active and not bike.freeze and _latest_state().interaction == Interaction.NORMAL
+				and is_equal_approx(camera.fov, 64.0) and not _game.hud._driving_enabled,
+				"Remote delivery stage %d finishes handoff without exposing touch pedals" % (stage + 1)):
+			return
+	_check(order.completed and _game.track.nav_target_name.is_empty(), "Remote delivery completes the meal order")
+	await _pedals(_remote, 0, 380)
+	_check(_game.car == bike and _game.duty is RacingGame.ScooterPickup and not _game.duty.completed
+		and not _game.track.nav_target_name.is_empty(), "Remote delivery dispatches the next order")
+	_send(Command.RETURN_TO_SELECTION)
+	await process_frame
+	if not _press(_game.hud, "StereoVR"):
+		return
+	_send(Command.START)
+	await _pedals(_remote, 0, 210)
+	_check(_latest_state().phase == Protocol.Phase.FLIGHT and _game.car.is_scooter and not _game.vr_drive.single_view
+		and bool(_latest_state().flags & 16), "Stereo VR launches the 5-gear scooter delivery")

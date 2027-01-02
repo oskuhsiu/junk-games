@@ -474,6 +474,7 @@ func _verify_aircraft() -> bool:
 
 
 func _verify_scooter_exit() -> bool:
+	var scooter := RacingGame.VEHICLE_IDS.find("delivery_scooter")
 	for entry: String in ["Garage Change Map", "Pause Change Map", "Garage Drive"]:
 		await _select_vehicle("delivery_scooter")
 		if not _check(game.car.is_scooter, entry + " begins with the scooter selected"):
@@ -494,8 +495,8 @@ func _verify_scooter_exit() -> bool:
 				return false
 		await _frames(35)
 		_check(game.running and game.free_drive and game.track is RacingGame.MetroCity and game.duty == null
-			and game.car.vehicle_index == 0 and game.vehicle_index == 0 and game.car.grounded and game.track.actors.equivalent_count == 77,
-			entry + " starts ordinary Metro City Free Drive in the pickup", {"vehicle": game.car.vehicle_index, "traffic": game.track.actors.equivalent_count})
+			and game.car.vehicle_index == scooter and game.vehicle_index == scooter and game.car.grounded and game.track.actors.equivalent_count == 77,
+			entry + " starts Metro City Free Drive on the scooter", {"vehicle": game.car.vehicle_index, "traffic": game.track.actors.equivalent_count})
 		if not await _return_to_garage():
 			return false
 	await _select_vehicle("delivery_scooter")
@@ -504,7 +505,7 @@ func _verify_scooter_exit() -> bool:
 	var picker := await _open_picker(true)
 	if picker == null or not await _choose(picker, "PinePass"):
 		return false
-	_check(game.track.name == &"PinePass" and game.car.vehicle_index == 0 and game.car.grounded, "Changing map during scooter duty starts the pickup in Pine Pass")
+	_check(game.track.name == &"PinePass" and game.car.vehicle_index == scooter and game.car.grounded, "Changing map during scooter duty keeps the scooter in Pine Pass")
 	if not await _return_to_garage():
 		return false
 	await _select_vehicle("delivery_scooter")

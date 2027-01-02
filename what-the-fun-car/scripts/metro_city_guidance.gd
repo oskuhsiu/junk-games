@@ -139,8 +139,13 @@ func build_rules_signs(camera_ids: Array) -> void:
 			sign.rotation.y = atan2(direction.x, direction.y)
 			sign.double_sided = false
 			sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			sign.visibility_range_end = 180.0
+			sign.visibility_range_end_margin = 15.0
 			_rules_signs.add_child(sign)
-			_guidance_mesh(sign, "Post", post, steel, -2.0).position.z = -0.08
+			var sign_post := _guidance_mesh(sign, "Post", post, steel, -2.0)
+			sign_post.position.z = -0.08
+			sign_post.visibility_range_end = 180.0
+			sign_post.visibility_range_end_margin = 15.0
 
 
 func reset_guidance() -> void:

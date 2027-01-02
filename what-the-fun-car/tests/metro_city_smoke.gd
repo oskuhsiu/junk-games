@@ -537,7 +537,13 @@ func _financial_traffic() -> Dictionary:
 func _verify_signals_and_traffic() -> bool:
 	var city := game.track as MetroCity
 	var actors := city.actors
-	_check(actors.signal_root.get_child_count() == Roads.signal_intersections().size() * 4, "Every signalized intersection has four traffic signal posts", {"posts": actors.signal_root.get_child_count()})
+	var expected_posts := 0
+	var outer_signals := 0
+	for junction in Roads.signal_intersections():
+		expected_posts += junction.approaches.size()
+		if not Roads.INNER_BOUNDS.has_point(junction.pos):
+			outer_signals += 1
+	_check(actors.signal_root.get_child_count() == expected_posts and outer_signals >= 8, "Every signalized approach across inner and outer districts has a traffic signal post", {"posts": actors.signal_root.get_child_count(), "expected": expected_posts, "outer": outer_signals})
 	var pair := await _financial_traffic()
 	if pair.is_empty():
 		return false
@@ -611,7 +617,10 @@ func _verify_signal_impact() -> bool:
 	var live_materials: Array[Material] = []
 	for lens in post.lenses:
 		live_materials.append(lens.material_override)
-	_check(get_nodes_in_group(&"metro_city_signals").size() == Roads.signal_intersections().size() * 4 and live_materials.size() == 5, "All signal posts can break and have five controllable lenses")
+	var expected_posts := 0
+	for junction in Roads.signal_intersections():
+		expected_posts += junction.approaches.size()
+	_check(get_nodes_in_group(&"metro_city_signals").size() == expected_posts and live_materials.size() == 5, "All signal posts can break and have five controllable lenses")
 	var start := post.global_position
 	_check(post.apply_crash_impact(6999.0, Vector3.RIGHT, start + Vector3.UP) == &"sign_hit" and not post.broken, "A subthreshold nudge leaves the signal upright")
 	await _place_at(start + Vector3(-18.0, 0.67, 0.0), -PI * 0.5)

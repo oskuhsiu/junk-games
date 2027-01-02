@@ -122,7 +122,7 @@ func _benchmark(tier: int) -> void:
 	RenderingServer.frame_post_draw.disconnect(_finish_draw)
 	var expected: int = 42 if tier < 0 else TOTALS[tier]
 	_check((active.max() < expected if lod else active.min() == expected and active.max() == expected)
-			and (not full or (pair_checks.min() == expected * (expected - 1) and proxy_counts.max() == 0))
+			and (not full or (pair_checks.max() < expected * (expected - 1) and proxy_counts.max() == 0))
 			and not near_crossings.is_empty()
 			and is_equal_approx(actors.elapsed, 62.0) and game.running, "One minute of uninterrupted driving with signal crossings")
 	if DisplayServer.get_name() != "headless":
@@ -190,11 +190,11 @@ func _verify_traffic() -> void:
 	game.toggle_pause()
 	var clock := actors.elapsed
 	var positions := actors.traffic_cars.map(func(car: Dictionary) -> Vector3: return car.pos)
-	var visuals := actors._proxies.map(func(car: Dictionary) -> Vector3: return car.visual.position)
+	var visuals := actors._proxies.map(func(car: Dictionary) -> Vector3: return car.pose.origin)
 	await _frames(35)
 	_check(not positions.is_empty() and actors.elapsed == clock
 			and actors.traffic_cars.map(func(car: Dictionary) -> Vector3: return car.pos) == positions
-			and actors._proxies.map(func(car: Dictionary) -> Vector3: return car.visual.position) == visuals,
+			and actors._proxies.map(func(car: Dictionary) -> Vector3: return car.pose.origin) == visuals,
 			"Pause freezes traffic time, drivers and distant movement")
 	game.toggle_pause()
 	await _frames(12)
@@ -254,7 +254,7 @@ func _verify_routes(actors: Actors) -> void:
 		actors.refresh_traffic(Vector3(0, 0.76, -150))
 		actors.step_city(1.0 / 60.0, Vector3(0, 0.76, -150))
 		var n := actors.active_ai_count
-		_check(n > 1 and n < TOTALS[tier] and actors.traffic_steps == n and actors.ai_pair_checks == n * (n - 1)
+		_check(n > 1 and n < TOTALS[tier] and actors.traffic_steps == n and actors.ai_pair_checks <= n * (n - 1)
 				and get_nodes_in_group(&"metro_city_traffic").size() == n, "Only nearby drivers update, compare and collide at tier %d" % tier)
 		_district_access(actors, tier)
 		if tier == DrivingPreferences.TrafficDensity.HIGH:
@@ -535,18 +535,21 @@ func _long_approach(actors: Actors) -> void:
 	var proxy := _by_slot(actors._proxies, slot)
 	if not _check(not proxy.is_empty() and _by_slot(actors.traffic_cars, slot).is_empty(), "A visible 252 m approach starts visual-only"):
 		return
-	var visual: Node3D = proxy.visual
-	var paint: Material = proxy.paint
+	var paint: StandardMaterial3D = proxy.paint
 	var kind: int = proxy.kind
-	var last := visual.global_position
-	_check(visual.find_children("*", "CollisionObject3D", true, false).is_empty() and not visual is CollisionObject3D
-			and visual.get_child(0).material_override == paint, "The painted proxy has no driver or collision object")
+	var last: Vector3 = actors.to_global(proxy.pose.origin)
+	var batch := actors._proxy_batch(kind, proxy.horizon)
+	var color_ok := DisplayServer.get_name() == "headless" or batch.paint.multimesh.get_instance_color(proxy.batch_index).to_rgba32() == paint.albedo_color.to_rgba32()
+	_check(actors._proxy_root.find_children("*", "CollisionObject3D", true, false).is_empty()
+			and batch.entries[proxy.batch_index] == proxy and color_ok,
+			"The painted proxy has no driver or collision object")
 	var smooth := true
 	for frame in 900:
 		actors.step_city(1.0 / 60.0, focus)
-		if not is_instance_valid(visual):
+		var current := _by_slot(actors._proxies, slot)
+		if current.is_empty():
 			break
-		var pos := visual.global_position
+		var pos := actors.to_global(current.pose.origin)
 		smooth = smooth and pos.x > last.x and pos.distance_to(last) < 0.3 and absf(pos.y - Roads.ground_height(Vector2(pos.x, pos.z))) < 0.08
 		last = pos
 	var driver := _by_slot(actors.traffic_cars, slot)
@@ -564,17 +567,17 @@ func _long_approach(actors: Actors) -> void:
 	query.shape = shape
 	query.transform.origin = outgoing + Vector3.UP
 	var contacts := game.get_world_3d().direct_space_state.intersect_shape(query)
-	if not _check(not outbound.is_empty() and outbound.visual.position.distance_to(outgoing) < 0.01
+	if not _check(not outbound.is_empty() and outbound.pose.origin.distance_to(outgoing) < 0.01
 			and outbound.kind == kind and outbound.paint == paint and not actors.traffic_cars.has(driver)
 			and not contacts.any(func(hit: Dictionary) -> bool: return hit.collider is Actors.TrafficCar),
 			"Visible departures keep the same model and pose with the old collider disabled"):
 		return
-	var departing: Node3D = outbound.visual
 	actors.step_city(0.2, away)
-	_check(departing.position.x > outgoing.x + 1.0, "An outgoing visual keeps moving past 220 m")
+	var moved := _by_slot(actors._proxies, slot)
+	_check(not moved.is_empty() and moved.pose.origin.x > outgoing.x + 1.0, "An outgoing visual keeps moving past 220 m")
 	game.camera.look_at(game.camera.position + Vector3.RIGHT)
 	actors.step_city(0.2, away)
-	_check(not is_instance_valid(departing) and _by_slot(actors._proxies, slot).is_empty(), "Turning away retires the distant visual")
+	_check(_by_slot(actors._proxies, slot).is_empty(), "Turning away retires the distant visual")
 
 
 func _crossing_at_boundary(actors: Actors) -> void:
@@ -587,13 +590,13 @@ func _crossing_at_boundary(actors: Actors) -> void:
 	var proxy := _by_slot(actors._proxies, slot)
 	if not _check(not proxy.is_empty(), "Northgate approach begins as a visible car beyond the junction"):
 		return
-	var visual: Node3D = proxy.visual
 	var crossed := false
 	for tick in 200:
 		actors.step_city(1.0 / 15.0, focus)
-		if not is_instance_valid(visual):
+		var current := _by_slot(actors._proxies, slot)
+		if current.is_empty():
 			break
-		if absf(visual.position.x + 60) < 2.0:
+		if absf(current.pose.origin.x + 60) < 2.0:
 			crossed = true
 	var driver := _by_slot(actors.traffic_cars, slot)
 	_check(crossed and not driver.is_empty() and driver.pos.x < -74.0 and driver.pos.distance_to(focus) > 135.0,
@@ -780,16 +783,16 @@ func _single_view_handoff() -> void:
 	actors.refresh_traffic(focus)
 	var proxy := _by_slot(actors._proxies, 76)
 	if _check(root.disable_3d and follow.name == "FollowCamera" and not proxy.is_empty()
-			and follow.is_position_in_frustum(proxy.visual.position) and not game.camera.is_position_in_frustum(proxy.visual.position),
+			and follow.is_position_in_frustum(proxy.pose.origin) and not game.camera.is_position_in_frustum(proxy.pose.origin),
 			"Single View shows a westbound approach outside the root camera"):
-		var visual: Node3D = proxy.visual
-		var start := visual.position
+		var start: Vector3 = proxy.pose.origin
 		actors.step_city(0.2, focus)
-		_check(is_instance_valid(visual) and visual.position.x < start.x and follow.is_position_in_frustum(visual.position),
+		var moved := _by_slot(actors._proxies, 76)
+		_check(not moved.is_empty() and moved.pose.origin.x < start.x and follow.is_position_in_frustum(moved.pose.origin),
 				"The displayed approach keeps moving on the first 0.2 s tick")
 		actors.step_city(0.2, focus)
 		var driver := _by_slot(actors.traffic_cars, 76)
-		_check(not driver.is_empty() and not is_instance_valid(visual) and driver.pos.distance_to(start) < 6.0
+		_check(not driver.is_empty() and _by_slot(actors._proxies, 76).is_empty() and driver.pos.distance_to(start) < 6.0
 				and driver.body.visible and not driver.body.damage.collider.disabled and follow.is_position_in_frustum(driver.pos),
 				"Single View hands the westbound car to physics without a missing frame")
 	game._leave_vr()
@@ -813,7 +816,7 @@ func _open_sightline(actors: Actors) -> void:
 		actors.step_city(0.2, focus)
 		var proxy := _by_slot(actors._proxies, 64)
 		if not proxy.is_empty():
-			var point: Vector3 = proxy.visual.position + Vector3.UP
+			var point: Vector3 = proxy.pose.origin + Vector3.UP
 			sight.to = point
 			appeared = game.camera.is_position_in_frustum(point) and game.get_world_3d().direct_space_state.intersect_ray(sight).is_empty()
 			break
@@ -880,7 +883,7 @@ func _waiting_west_queue(actors: Actors, from_behind: bool) -> void:
 		var lead := _by_slot(actors._proxies, 75)
 		var tail := _by_slot(actors._proxies, 74)
 		if not lead.is_empty() and not tail.is_empty():
-			gap = minf(gap, lead.visual.position.distance_to(tail.visual.position))
+			gap = minf(gap, lead.pose.origin.distance_to(tail.pose.origin))
 	_check(gap >= 8.0 and gap < 32.0, "After 35.2 s two westbound visuals wait with safe separation, minimum %.3f m" % gap)
 	if from_behind:
 		focus.x = -580
@@ -892,7 +895,7 @@ func _waiting_west_queue(actors: Actors, from_behind: bool) -> void:
 		if _check(not rear.is_empty() and not front.is_empty(), "Approaching from behind promotes only the rear driver first"):
 			for frame in 240:
 				actors.step_city(1.0 / 60.0, focus)
-			var headway: float = rear.pos.x - front.visual.position.x
+			var headway: float = rear.pos.x - front.pose.origin.x
 			_check(headway > 6.0 and headway < 20.0 and rear.braking, "The active follower brakes safely behind the visual")
 	focus.x = -620.0 if from_behind else -781.5
 	game.camera.position = focus + Vector3.UP * 4
@@ -945,7 +948,7 @@ func _distant_pickup(actors: Actors) -> void:
 		for proxy in actors._proxies:
 			if proxy.loop_id != "west":
 				continue
-			var offset: Vector3 = proxy.visual.position - order.target_position
+			var offset: Vector3 = proxy.pose.origin - order.target_position
 			if tick < 140:
 				clear = clear and offset.length() > 10.0
 				if offset.x > 10 and offset.x < 19 and absf(offset.z) < 1:
@@ -981,8 +984,8 @@ func _shared_lane(actors: Actors) -> void:
 		var taxi := _by_slot(actors._proxies, 50)
 		if bus.is_empty() or taxi.is_empty():
 			continue
-		var a: Transform3D = bus.visual.transform
-		var b: Transform3D = taxi.visual.transform
+		var a: Transform3D = bus.pose
+		var b: Transform3D = taxi.pose
 		if a.basis.z.dot(b.basis.z) < 0.9 or absf((a.origin - b.origin).dot(a.basis.x)) > 2.0:
 			continue
 		if bus.loop_id == "financial" and taxi.loop_id == "liberty" and bus.kind == 5 and taxi.kind == 1:
@@ -1007,7 +1010,7 @@ func _shared_lane(actors: Actors) -> void:
 		for tick in 180:
 			actors.step_city(1.0 / 60.0, focus)
 			var follower := _by_slot(actors._proxies, 50)
-			if follower.is_empty() or follower.visual.position.z < lead.pos.z + 7.0:
+			if follower.is_empty() or follower.pose.origin.z < lead.pos.z + 7.0:
 				stopped = false
 				break
 		_check(stopped, "The Liberty visual waits behind a held active bus on the shared lane")
@@ -1020,7 +1023,7 @@ func _occluded_approach(actors: Actors) -> void:
 	var bus := _by_slot(actors._proxies, 0)
 	if not _check(not bus.is_empty(), "The seeded Financial bus starts beyond the near circle"):
 		return
-	var pose: Transform3D = bus.visual.global_transform
+	var pose: Transform3D = actors.global_transform * bus.pose
 	var bounds: AABB = actors._models[bus.kind].bounds
 	actors.step_city(0.2, focus)
 	pose.origin.z += 4.8
@@ -1034,8 +1037,8 @@ func _occluded_approach(actors: Actors) -> void:
 	_check(blocked and _by_slot(actors._proxies, 0).is_empty(), "City buildings obscure the entire in-frustum bus position")
 	actors.step_city(0.2, focus)
 	var placed := _by_slot(actors._proxies, 0)
-	_check(not placed.is_empty() and placed.visual.position.distance_to(pose.origin) < 2.0
-			and placed.visual.position.distance_to(focus) > 160.0, "A fully occluded approach admits the bus while it is still visual-only")
+	_check(not placed.is_empty() and placed.pose.origin.distance_to(pose.origin) < 2.0
+			and placed.pose.origin.distance_to(focus) > 160.0, "A fully occluded approach admits the bus while it is still visual-only")
 
 
 func _render_horizon(actors: Actors) -> void:
@@ -1082,8 +1085,8 @@ func _south_approach(actors: Actors) -> void:
 		for entry in actors.traffic_cars + actors._proxies:
 			if entry.loop_id != "south":
 				continue
-			var visual: Node3D = entry.visual if entry.has("visual") else entry.body
-			var point := visual.global_position + Vector3.UP
+			var origin: Vector3 = (entry.body as Node3D).global_position if entry.has("body") else actors.to_global(entry.pose.origin)
+			var point := origin + Vector3.UP
 			var ahead := point.x - focus.x
 			if ahead < 10.0 or absf(point.z - 645.5) > 2.0 or not game.camera.is_position_in_frustum(point):
 				continue
@@ -1110,20 +1113,20 @@ func _departing_proxy(actors: Actors) -> void:
 	var proxy := _by_slot(actors._proxies, 76)
 	if not _check(not proxy.is_empty(), "The westbound car is visual-only when the pickup appears"):
 		return
-	var visual: Node3D = proxy.visual
-	var start := visual.position
+	var start: Vector3 = proxy.pose.origin
 	var order := _west_pickup()
 	actors.reserve_tow_pickup(order, focus)
 	for tick in 12:
 		actors.step_city(1.0 / 60.0, focus)
-	var advanced := is_instance_valid(visual) and visual.position.x < start.x - 1.0
+	var moved := _by_slot(actors._proxies, 76)
+	var advanced: bool = not moved.is_empty() and moved.pose.origin.x < start.x - 1.0
 	focus.x = -791.04
 	game.car.reset_to(Transform3D(Basis.looking_at(Vector3.RIGHT), focus))
 	game._camera_initialized = false
 	game._update_camera(1.0)
 	actors.refresh_traffic(focus)
 	var driver := _by_slot(actors.traffic_cars, 76)
-	_check(advanced and not driver.is_empty() and not is_instance_valid(visual) and driver.body.visible
+	_check(advanced and not driver.is_empty() and _by_slot(actors._proxies, 76).is_empty() and driver.body.visible
 			and not driver.body.damage.collider.disabled and driver.pos.distance_to(start) < 3.0,
 			"A westbound visual already past the coupe rolls out and promotes on approach inside the reservation")
 	order.free()
@@ -1138,7 +1141,7 @@ func _upstream_proxy(actors: Actors) -> void:
 	var proxy := _by_slot(actors._proxies, 75)
 	if not _check(not proxy.is_empty(), "West slot 75 is still a visual at 16.65 seconds"):
 		return
-	var waiting: Vector3 = proxy.visual.position
+	var waiting: Vector3 = proxy.pose.origin
 	var order := _west_pickup()
 	actors.reserve_tow_pickup(order, focus)
 	actors.step_city(0.2, focus)
@@ -1248,7 +1251,7 @@ func _stationary(actors: Actors) -> void:
 		for tick in 1800:
 			actors.step_city(1.0 / 15.0, focus)
 			var n := actors.active_ai_count
-			updates_match = updates_match and actors.traffic_steps == n and actors.ai_pair_checks == n * (n - 1)
+			updates_match = updates_match and actors.traffic_steps == n and actors.ai_pair_checks <= n * (n - 1)
 			var now := {}
 			for driver in actors.traffic_cars:
 				if driver.loop_id != id:

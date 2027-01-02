@@ -77,7 +77,7 @@ When Host State flag bit 5 is set, command 13 selects Stereo VR (0) or Single Vi
 | 6 | 1 | Distortion setting |
 | 7 | 1 | Countdown in seconds |
 | 8 | 1 | Flags, with bits 0 through 5 for active remote input, airspace protection, working head sensors, Single View, five forward gears and permission to change the display |
-| 9 | 1 | Vehicle index, 0–33 in WTFC |
+| 9 | 1 | Vehicle index, 0–34 in WTFC |
 | 10 | 1 | Interaction, 0 normal, 1 work ready, 2 tool active, 3 busy, 4 flight-capable vehicle |
 | 11 | 1 | Reserved |
 

@@ -138,7 +138,7 @@ object WireProtocol {
         val distortion = packet[6].toInt() and 0xff
         val vehicle = packet[9].toInt()
         val interaction = Interaction.entries.firstOrNull { it.wireValue == packet[10].toInt() } ?: return null
-        if (ipdMm !in MIN_IPD_MM..MAX_IPD_MM || distortion !in 0..2 || vehicle !in 0..33) return null
+        if (ipdMm !in MIN_IPD_MM..MAX_IPD_MM || distortion !in 0..2 || vehicle !in 0..34) return null
         return HostState(
             sequence = packet[1].toInt() and 0xff,
             phase = phase,

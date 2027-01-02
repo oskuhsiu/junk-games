@@ -109,8 +109,8 @@ func _late_crash(promote_first: bool) -> void:
 	for tick in 1100:
 		actors.step_city(1.0 / 60.0, focus)
 		for proxy in actors._proxies:
-			if proxy.slot == 43 and proxy.visual.position.x >= -22.0:
-				proxy_pose = proxy.visual.global_transform
+			if proxy.slot == 43 and proxy.pose.origin.x >= -22.0:
+				proxy_pose = actors.global_transform * proxy.pose
 				break
 		if proxy_pose != Transform3D.IDENTITY:
 			break
@@ -125,7 +125,7 @@ func _late_crash(promote_first: bool) -> void:
 	var wreck := shapes[1] as CollisionShape3D
 	_check(game.duty.district == "North Heights" and proxy_pose.origin.distance_to(wreck.global_position) < 2.0,
 		"Slot 43 is already over the second wreck on dispatch at %s" % proxy_pose.origin)
-	_check(actors._proxies.all(func(proxy): return proxy.visual.position.distance_to(wreck.global_position) > 2.0),
+	_check(actors._proxies.all(func(proxy): return proxy.pose.origin.distance_to(wreck.global_position) > 2.0),
 		"Late dispatch clears the visual overlapping the second wreck")
 	actors.refresh_traffic(focus)
 	var overlaps := 0

@@ -97,21 +97,25 @@ func build(kind: int, paint: StandardMaterial3D, active_lights: bool) -> Chassis
 	if kind == 4:
 		parent.paint_panel = _v_box(parent, body_size, body_center, paint)
 		_v_box(parent, Vector3(1.98, 0.72, 3.15), Vector3(0.0, 1.56, 0.74), _van_roof_mat)
-		_v_box(parent, Vector3(1.80, 0.56, 0.14), Vector3(0.0, 1.44, -2.35), _glass_mat)
+		_v_box(parent, Vector3(1.80, 0.56, 0.14), Vector3(0.0, 1.44, -2.35), _glass_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	elif kind == 5:
 		parent.paint_panel = _v_box(parent, body_size, body_center, paint)
 		var route_mat := material(Color("ffc773"), 0.4, 0.0, Color("f5a548"), 0.9)
-		parent.lights.append(_v_box(parent, Vector3(1.44, 0.132, 0.036), Vector3(0.0, 2.434, -4.375), route_mat))
+		var route_box := _v_box(parent, Vector3(1.44, 0.132, 0.036), Vector3(0.0, 2.434, -4.375), route_mat)
+		route_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.lights.append(route_box)
 		_traffic_label(parent, "M1  METRO PLAZA", Vector3(0.0, 2.434, -4.397), 0.0043, PI)
 	else:
 		parent.paint_panel = _vehicle_box_pair(parent, paint, body_size, body_center, cabin_size, cabin_off)
 		var glass_center := cabin_off + Vector3(0.0, -0.02, 0.0)
 		var side_glass := Vector3(cabin_size.x + 0.06, cabin_size.y * 0.70, cabin_size.z - 0.22)
 		var end_glass := Vector3(cabin_size.x - 0.18, cabin_size.y * 0.70, cabin_size.z + 0.06)
-		_vehicle_box_pair(parent, _glass_mat, side_glass, glass_center, end_glass, glass_center)
+		_vehicle_box_pair(parent, _glass_mat, side_glass, glass_center, end_glass, glass_center).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if kind == TAXI:
 			var beacon := cabin_off + Vector3(0.0, cabin_size.y * 0.5 + 0.115, -0.15)
-			parent.lights.append(_v_box(parent, Vector3(0.62, 0.17, 0.30), beacon, taxi_sign_lens))
+			var sign_box := _v_box(parent, Vector3(0.62, 0.17, 0.30), beacon, taxi_sign_lens)
+			sign_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.lights.append(sign_box)
 			for end: float in [-1.0, 1.0]:
 				var yaw := PI if end < 0.0 else 0.0
 				_traffic_label(parent, "TAXI", beacon + Vector3(0.0, 0.001, end * 0.153), 0.0047, yaw)
@@ -120,12 +124,14 @@ func build(kind: int, paint: StandardMaterial3D, active_lights: bool) -> Chassis
 	if kind == TAXI or kind == 5:
 		if not _vehicle_details.has(kind):
 			_vehicle_details[kind] = _taxi_details(body_size, cabin_size, cabin_off) if kind == TAXI else _bus_details()
-		Parts.part(parent, Vector3.ZERO, _vehicle_details[kind], null).name = "TaxiDetails" if kind == TAXI else "BusDetails"
+		var details := Parts.part(parent, Vector3.ZERO, _vehicle_details[kind], null)
+		details.name = "TaxiDetails" if kind == TAXI else "BusDetails"
+		details.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var bumper_z := body_size.z * 0.5 + 0.03
 	var bumper_y := 0.40 if kind == TAXI or kind == 5 else 0.38
 	var bumper_size := Vector3(body_size.x * 0.92, 0.20, 0.14)
-	_vehicle_box_pair(parent, _trim_mat, bumper_size, Vector3(0.0, bumper_y, -bumper_z), bumper_size, Vector3(0.0, bumper_y, bumper_z))
+	_vehicle_box_pair(parent, _trim_mat, bumper_size, Vector3(0.0, bumper_y, -bumper_z), bumper_size, Vector3(0.0, bumper_y, bumper_z)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var hl_y := 0.72 if kind < 5 else 0.88
 	var hl_x := body_size.x * 0.34
@@ -133,18 +139,20 @@ func build(kind: int, paint: StandardMaterial3D, active_lights: bool) -> Chassis
 	var headlight_size := Vector3(0.32, 0.16, 0.08)
 	var left_headlight := Vector3(-hl_x, hl_y, -bumper_z - 0.02)
 	var right_headlight := Vector3(hl_x, hl_y, -bumper_z - 0.02)
-	parent.lights.append(_vehicle_box_pair(parent, headlight_material, headlight_size, left_headlight, headlight_size, right_headlight))
+	var headlights := _vehicle_box_pair(parent, headlight_material, headlight_size, left_headlight, headlight_size, right_headlight)
+	headlights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.lights.append(headlights)
 
 	parent.add_child(parent.brake_lights)
 	var taillight_size := Vector3(0.34, 0.15, 0.08)
 	var left_taillight := Vector3(-hl_x, hl_y, bumper_z + 0.02)
 	var right_taillight := Vector3(hl_x, hl_y, bumper_z + 0.02)
-	_vehicle_box_pair(parent, _taillight_mat, taillight_size, left_taillight, taillight_size, right_taillight)
+	_vehicle_box_pair(parent, _taillight_mat, taillight_size, left_taillight, taillight_size, right_taillight).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if active_lights:
 		var brake_size := Vector3(0.38, 0.18, 0.10)
 		var left_brake := Vector3(-hl_x, hl_y, bumper_z + 0.04)
 		var right_brake := Vector3(hl_x, hl_y, bumper_z + 0.04)
-		_vehicle_box_pair(parent.brake_lights, brake, brake_size, left_brake, brake_size, right_brake)
+		_vehicle_box_pair(parent.brake_lights, brake, brake_size, left_brake, brake_size, right_brake).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.brake_lights.hide()
 	return parent
 
@@ -246,6 +254,9 @@ func _traffic_label(parent: Node3D, caption: String, point: Vector3, pixel_size:
 	label.pixel_size = pixel_size
 	label.modulate = INK
 	label.outline_size = 0
+	label.visibility_range_end = 65.0
+	label.visibility_range_end_margin = 6.0
+	label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	label.position = point
 	label.rotation.y = yaw
 	parent.add_child(label)
