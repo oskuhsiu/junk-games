@@ -9,6 +9,7 @@
 - [iPad 體感賽車構想](../what-the-fun-car/docs/racing-game-concept.md)：地球重力對齊、油門與剎車、封閉賽道、駕駛與事件回饋、擴充範圍及名稱候選。
 - [賽車開源與素材調查](../what-the-fun-car/docs/racing-oss-scouting-report.md)：Godot 車控與賽車候選、完整開源授權條件、NVIDIA／Kenney／Quaternius 等素材來源及最小原型範圍。
 - [What the Fun Car 規格與派工計畫](../what-the-fun-car/docs/PLAN.md)：正式 SPEC、完整延伸路線、aye 任務編號、依賴與 agent 接手入口。
+- [WTFC Metro City 外送騎士](../what-the-fun-car/docs/metro-delivery-concept.md) 涵蓋[八區任務與分站](../what-the-fun-car/docs/metro-district-jobs.md)、[三段車流與近距離 AI](../what-the-fun-car/docs/metro-traffic-design.md)和[開源案例比較](../what-the-fun-car/docs/metro-delivery-oss-scouting-report.md)。
 - [WTFC 火車模式玩法調查](wtfc-train-game-research.md) 比較推桿、停靠、車門、載客和結算。
 - [sakurai-skill 在 WTFC 火車模式的用法](wtfc-train-sakurai-notes.md) 整理操作回饋、停站節奏和試玩檢查。
 - [WTFC Cardboard VR 與雙機搖桿發展計畫](wtfc-vr-plan.md) 整理兒童 VR 高空飛行、另一台 iPhone／Android 無線搖桿與家長遙控台、Switch Joy-Con 及後續鐵路／開車擴展計畫。
