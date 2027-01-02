@@ -15,6 +15,7 @@ const ROAD_ENGINES := {
 	"offroad_pickup": preload("res://assets/audio/engine.ogg"),
 	"comet_gt_v1": preload("res://assets/audio/world/gt_exhaust.wav"),
 	"patrol_car": preload("res://assets/audio/world/gt_exhaust.wav"),
+	"delivery_scooter": preload("res://assets/audio/city_hatch_motor.wav"),
 	"city_hatch": preload("res://assets/audio/city_hatch_motor.wav"),
 	"metro_taxi": preload("res://assets/audio/family_sedan_motor.wav"),
 	"family_sedan": preload("res://assets/audio/family_sedan_motor.wav"),

@@ -22,6 +22,7 @@ enum Kind {
 	BROADCAST_TRUCK,
 	METRO_TAXI = 32,
 	METRO_BUS = 33,
+	DELIVERY_SCOOTER = 34,
 }
 
 const FORK_TIP_REACH := 1.65
@@ -120,6 +121,11 @@ const CHASSIS := {
 		"size": Vector3(2.44, 2.86, 8.20), "radius": 0.46, "front_axle": 2.52, "rear_axle": -2.42,
 		"mass": 5600, "acceleration": 6.9, "braking": 16.5, "parking_steer": 0.20, "road_steer": 0.10,
 		"yaw": 0.82, "lean": 0.15, "chase_scale": 1.62, "cockpit_eye": Vector3(-0.62, 1.32, -3.76),
+	},
+	Kind.DELIVERY_SCOOTER: {
+		"size": Vector3(0.78, 1.76, 2.06), "radius": 0.265, "front_axle": 0.72, "rear_axle": -0.72,
+		"mass": 210, "acceleration": 8.2, "braking": 16.5, "parking_steer": 0.48, "road_steer": 0.16,
+		"yaw": 1.55, "lean": 0.52, "speed_limit": 18.0, "chase_scale": 0.65, "cockpit_eye": Vector3(0, 0.86, -0.18),
 	},
 }
 

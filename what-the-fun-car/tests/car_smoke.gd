@@ -87,6 +87,37 @@ func _run() -> void:
 	car.reset_to(Transform3D(Basis.IDENTITY, Vector3(8.0, 0.75, 8.0)))
 	await _frames(90)
 	assert(car.speed_kph < 0.5 and car.position.distance_to(Vector3(8.0, 0.675, 8.0)) < 0.15, "Reset must clear motion and controls")
+	var bike := Car.new()
+	bike.vehicle_index = Car.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER
+	world.add_child(bike)
+	var start := Transform3D(Basis.IDENTITY, Vector3(64, 0.75, 0))
+	bike.reset_to(start)
+	await _frames(45)
+	assert(bike.grounded and bike.flight_profile == null, "The scooter is stable on the road and has no flight profile")
+	var front := bike.model.get_node("FrontWheel") as Node3D
+	var rear := bike.model.get_node("RearWheel") as Node3D
+	var front_at_rest := front.position
+	var rear_at_rest := rear.position
+	bike.set_controls(-1.0, 1.0, 0.0)
+	await _frames(30)
+	var slow_lean := bike.model.basis.y.x
+	assert(slow_lean < 0.0 and slow_lean > -0.12, "The scooter leans gently into a slow left turn")
+	await _frames(100)
+	assert(bike.position.x < start.origin.x and bike.model.basis.y.x < slow_lean - 0.2, "Left turns bank further with speed")
+	assert(front.basis.x.z < -0.4 and rear.basis.x.is_equal_approx(Vector3.RIGHT), "Only the scooter front axle steers")
+	bike.set_controls(1.0, 0.0, 1.0)
+	await _frames(100)
+	assert(bike.speed_kph < 0.5 and bike.model.basis.y.is_equal_approx(Vector3.UP), "Holding full lock at rest keeps the scooter upright")
+	var seated := bike.scooter.rider.global_transform
+	bike.resolve_free_drive_impact(30.0 * bike.mass, wall, Vector3.BACK)
+	assert(bike.damage == 1.0 and bike.scooter.rider.global_transform.is_equal_approx(seated), "Wreck deformation affects the scooter, leaving the rider intact")
+	assert(not rear.position.is_equal_approx(rear_at_rest) or not front.position.is_equal_approx(front_at_rest), "The damaged axle moves on impact")
+	bike.reset_to(start)
+	await _frames(45)
+	assert(bike.damage == 0.0 and rear.position.is_equal_approx(rear_at_rest) and front.position.is_equal_approx(front_at_rest), "Restart restores both scooter wheels")
+	bike.set_controls(1.0, 1.0, 0.0)
+	await _frames(75)
+	assert(bike.position.x > start.origin.x and bike.model.basis.y.x > 0.15, "The repaired scooter can accelerate and bank right")
 	print("CAR_SMOKE_PASS acceleration_4s_kph=%.2f max_kph=%.2f drift_angle=%.3f drift_strength=%.3f wall_impact_mps=%.2f rest_y=%.3f" % [acceleration_speed, maximum_speed, drift_angle, drift_amount, impact_speed, car.position.y])
 	quit()
 

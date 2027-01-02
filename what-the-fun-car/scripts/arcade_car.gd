@@ -10,6 +10,7 @@ const BODYWORK = preload("res://assets/cars/rally_bodywork.gd")
 const EMERGENCY_BODYWORK = preload("res://assets/cars/emergency_bodywork.gd")
 const FLEET_BODYWORK = preload("res://assets/cars/fleet_bodywork.gd")
 const VEHICLE_BODYWORK = preload("res://assets/cars/vehicle_bodywork.gd")
+const SCOOTER_BODYWORK = preload("res://assets/cars/delivery_scooter.gd")
 const OFFROAD_BODYWORK = preload("res://assets/cars/offroad_bodywork.gd")
 const OFFROAD_PICKUP := 31
 const RAIL_STOCK = preload("res://scripts/alder_rail_stock.gd")
@@ -25,7 +26,7 @@ const DEFAULT_PAINT: Array[Color] = [
 	Color("25b5ac"), Color("e45035"), Color("fff0cd"), Color("f8bb39"),
 	Color("e45035"), Color("f8bb39"), Color("f8bb39"), Color("25b5ac"),
 	Color("fff0cd"), Color("4f6050"),
-	Color("f8bb39"), Color("25b5ac"),
+	Color("f8bb39"), Color("25b5ac"), Color("ef2677"),
 ]
 const AIRCRAFT_KINDS := {
 	10: AIRPLANE.Kind.SINGLE, 11: AIRPLANE.Kind.BIPLANE,
@@ -99,6 +100,10 @@ var block_taxi := false
 var is_aircraft: bool:
 	get:
 		return AIRCRAFT_KINDS.has(vehicle_index)
+var is_scooter: bool:
+	get:
+		return vehicle_index == VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER
+var scooter: SCOOTER_BODYWORK
 var _road_hull: CollisionShape3D
 var model: Node3D
 var cockpit_eye := Vector3(0.0, 0.85, -0.45)
@@ -144,6 +149,7 @@ var _pending_reset: bool = false
 var _reset_transform: Transform3D = Transform3D.IDENTITY
 var _body: MeshInstance3D
 var _wheels: Array[Node3D] = []
+var _wheels_per_axle := 2
 var _smoke: Array[CPUParticles3D] = []
 var _engine_smoke: CPUParticles3D
 var _wreck_bodywork: WRECK_BODYWORK
@@ -363,12 +369,17 @@ func _ready() -> void:
 			VEHICLE_BODYWORK.Kind.METRO_BUS:
 				_road_grip = 8.6
 				_sliding_grip = 2.2
+			VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER:
+				_road_grip = 12.0
+				_sliding_grip = 3.4
+				_wheels_per_axle = 1
 		_speed_limit = spec.get("speed_limit", INF)
 		chase_scale = spec.get("chase_scale", clampf(size.z / 4.35, 0.96, 1.52))
 		cockpit_eye = spec.get("cockpit_eye", Vector3(-size.x * 0.19, size.y * 0.73 - 0.675, -spec.front_axle * 0.92))
 	if not is_aircraft and _top_speed(_drive_acceleration) * THREE_SPEED[0] * 3.6 >= FIVE_SPEED_THRESHOLD_KPH:
 		_gear_ratios = FIVE_SPEED
-	flight_profile = FlightProfile.new(vehicle_index, size.z)
+	if not is_scooter:
+		flight_profile = FlightProfile.new(vehicle_index, size.z)
 	if not _paint_selected:
 		_paint_color = DEFAULT_PAINT[vehicle_index]
 	var main_wheel := Vector3(0.91, -1.0, -0.72)
@@ -415,6 +426,10 @@ func _ready() -> void:
 		model = _offroad_bodywork.model
 		model.scale = Vector3.ONE * 1.25
 		_brake_material = _offroad_bodywork.brake
+	elif is_scooter:
+		scooter = SCOOTER_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color)
+		model = scooter.model
+		_brake_material = scooter.brake
 	elif VEHICLE_BODYWORK.CHASSIS.has(vehicle_index):
 		_fleet_bodywork = VEHICLE_BODYWORK.new(vehicle_index, _wheel_radius, _paint_color, block_taxi)
 		model = _fleet_bodywork.model
@@ -439,9 +454,11 @@ func _ready() -> void:
 	if _rail_stock == null and _airplane == null:
 		model.rotation.y = PI
 		_body = model.get_node("body") as MeshInstance3D
-		for wheel_name: String in BODYWORK.WHEEL_NAMES:
+		for wheel_name: String in (SCOOTER_BODYWORK.WHEEL_NAMES if is_scooter else BODYWORK.WHEEL_NAMES):
 			_wheels.append(model.get_node(wheel_name) as Node3D)
 	_damage_body = _body if _body != null else model
+	if is_scooter:
+		_damage_body = scooter.shell
 	_undamaged_scale = _damage_body.scale
 	add_child(model)
 	if is_aircraft:
@@ -451,7 +468,8 @@ func _ready() -> void:
 	set_exterior(_exterior_fitted)
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.2, 0.14, 0.05) if pickup else Vector3(0.29, 0.071, 0.029)
-	for side: float in [-1.0, 1.0]:
+	for wheel_index in _wheels_per_axle:
+		var side := -1.0 if wheel_index == 0 else 1.0
 		if vehicle_index <= 1:
 			var lamp_pos := Vector3(side * 0.57, 0.28, -1.415) if pickup else Vector3(side * 0.366, 0.358, -1.555)
 			BODYWORK.part(_body, lamp_pos, lamp, _brake_material)
@@ -468,7 +486,7 @@ func _ready() -> void:
 		elif _rail_stock != null:
 			smoke.position = model.transform * Vector3(side * 0.72, 0.12, 4.2)
 		elif vehicle_index >= 2:
-			var rear_wheel := _wheels[2 if side < 0.0 else 3]
+			var rear_wheel := _wheels[_wheels_per_axle + wheel_index]
 			smoke.position = model.transform * rear_wheel.position - Vector3.UP * _wheel_radius * 0.6
 		smoke.direction = Vector3.UP
 		smoke.spread = 65.0
@@ -664,6 +682,8 @@ func set_flight_drive_paused(value: bool) -> void:
 
 
 func set_exterior(fitted: bool) -> void:
+	if is_scooter:
+		return
 	_exterior_fitted = fitted
 	if model == null:
 		return
@@ -691,6 +711,8 @@ func set_controls(steering: float, throttle: float, brake: float, drive_tier: in
 
 
 func set_paint(color: Color) -> void:
+	if is_scooter:
+		return
 	_paint_color = color
 	_paint_selected = true
 	if model == null:
@@ -779,6 +801,8 @@ func resolve_free_drive_impact(strength: float, target: PhysicsBody3D, normal: V
 		_engine_smoke.color_ramp = Gradient.new()
 		add_child(_engine_smoke)
 	var engine := Vector3(0.18, cockpit_eye.y, cockpit_eye.z - 0.7)
+	if is_scooter:
+		engine = model.transform * Vector3(0.14, 0.42, -0.54)
 	if _wreck_bodywork != null:
 		engine = model.transform * _wreck_bodywork.folded_point(model.transform.affine_inverse() * engine)
 	_engine_smoke.position = engine
@@ -827,6 +851,9 @@ func reset_to(spawn: Transform3D) -> void:
 	axis_lock_angular_z = true
 	center_of_mass_mode = CENTER_OF_MASS_MODE_AUTO
 	repair_damage()
+	if scooter != null:
+		model.rotation.z = 0.0
+		scooter.cancel_handoff()
 	set_work_pose(0.0)
 	set_taxi_occupied(false)
 	_reset_transform = spawn
@@ -884,6 +911,7 @@ func set_effect_intensity(intensity: float) -> void:
 func stop_slip_feedback() -> void:
 	_last_skid_points.clear()
 	for smoke: CPUParticles3D in _smoke:
+		smoke.hide()
 		smoke.restart()
 		smoke.emitting = false
 
@@ -1075,22 +1103,28 @@ func _road_steering_blend(speed_mps: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
-	if _wreck_bodywork != null:
+	if _wreck_bodywork != null or (scooter != null and scooter.handoff_active):
 		return
 	var forward_speed := linear_velocity.dot(-global_basis.z)
 	var wheel_lock := lerpf(deg_to_rad(39.0), 0.5, _road_steering_blend(speed_kph / 3.6))
 	_wheel_spin = fmod(_wheel_spin + forward_speed * delta / _wheel_radius, TAU)
 	var steer_wheels := vehicle_index not in [6, 8, VEHICLE_BODYWORK.Kind.EXCAVATOR]
 	for index: int in _wheels.size():
-		var yaw := -_steering * wheel_lock if steer_wheels and index < 2 else 0.0
+		var yaw := -_steering * wheel_lock if steer_wheels and index < _wheels_per_axle else 0.0
 		if vehicle_index == VEHICLE_BODYWORK.Kind.FORKLIFT:
-			yaw = _steering * wheel_lock if index >= 2 else 0.0
+			yaw = _steering * wheel_lock if index >= _wheels_per_axle else 0.0
 		_wheels[index].rotation = Vector3(_wheel_spin, yaw, 0.0)
 	if _fleet_bodywork != null:
 		_fleet_bodywork.update_motion(forward_speed * delta)
 	if _rail_stock != null:
 		_rail_stock.set_wheel_angle(-_wheel_spin)
-	if _body != null:
+	if scooter != null:
+		var speed := absf(forward_speed)
+		var limit := _body_lean * smoothstep(0.6, 14.0, speed)
+		var bank := lerp_angle(model.rotation.z, _steering * limit, 1.0 - exp(-10.0 * delta))
+		model.rotation.z = clampf(bank, -limit, limit)
+		scooter.set_ride_pose(speed, delta)
+	elif _body != null:
 		var lean := -_steering * clampf(speed_kph / 100.0, 0.0, 1.0) * _body_lean
 		_body.rotation.z = lerp_angle(_body.rotation.z, lean, delta * 7.0)
 		_body.rotation.x = lerp_angle(_body.rotation.x, (_brake * 0.08 - _throttle * 0.035) if grounded else 0.0, delta * 5.0)
@@ -1107,6 +1141,8 @@ func _physics_process(delta: float) -> void:
 		_brake_material.emission_energy_multiplier = 3.0 if _brake > 0.05 else 0.15
 	var skidding := _effect_intensity > 0.0 and grounded and drift_strength > 0.2 and speed_kph > 25.0
 	for smoke: CPUParticles3D in _smoke:
+		if skidding:
+			smoke.show()
 		smoke.emitting = skidding
 	if skidding:
 		_update_skid_marks()
