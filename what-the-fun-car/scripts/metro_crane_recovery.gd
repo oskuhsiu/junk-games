@@ -83,7 +83,8 @@ func setup(vehicle: ArcadeCar, dispatch: Dictionary, onsite: Bodywork = null) ->
 	car.set_physics_process(false)
 	var points: PackedVector2Array = dispatch.path
 	_road_bay_entry = points[-1]
-	_unload = dispatch.site.entrance + Layout.REPAIR_BAY.get_center()
+	var unload: Vector3 = dispatch.site.pose * dispatch.site.anchors.unload
+	_unload = Vector2(unload.x, unload.z)
 	_route_end_direction = points[-2].direction_to(points[-1])
 	_route.add_point(points[0])
 	for i in range(1, points.size() - 1):
@@ -159,7 +160,7 @@ func advance(delta: float) -> bool:
 				phase = Phase.UNLOADING
 				_stage_time = 0.0
 		Phase.UNLOADING:
-			car.global_position.y = lerpf(CARRY_HEIGHT, Layout.SPAWN.y, smoothstep(0.0, 1.56, _stage_time))
+			car.global_position.y = Roads.ground_height(_unload) + lerpf(CARRY_HEIGHT, Layout.SPAWN.y, smoothstep(0.0, 1.56, _stage_time))
 			var retract := smoothstep(1.56, 2.42, _stage_time)
 			_crane.reach_with_crane(to_local(_car_hook()).lerp(_stowed_hook, retract), 0.0)
 			if _stage_time >= 2.42:
@@ -198,7 +199,7 @@ func _sample_road(offset: float) -> Vector2:
 
 
 func _pose(point: Vector2, heading: Vector2, height: float, crane := false) -> Transform3D:
-	return Transform3D(Basis.looking_at(Vector3(heading.x, 0.0, heading.y), Vector3.UP, crane), Vector3(point.x, height, point.y))
+	return Transform3D(Basis.looking_at(Vector3(heading.x, 0.0, heading.y), Vector3.UP, crane), Vector3(point.x, Roads.ground_height(point) + height, point.y))
 
 
 func _car_hook() -> Vector3:

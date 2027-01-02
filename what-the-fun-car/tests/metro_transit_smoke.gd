@@ -10,7 +10,15 @@ const LANDMARK_NAMES := [
 	"Central Terminal", "Arts Museum", "Harbor Pier", "Old Town Market",
 ]
 
+const ROUTE_STARTS := {
+	"M1": "Midtown Plaza", "M2": "Old Town Market", "M3": "Central Terminal",
+	"M4": "Civic Circle", "M5": "Central Terminal", "M6": "Arts Museum", "M7": "Harbor Pier",
+}
+
 var game: RacingGame
+var longest_pickup: Dictionary
+var longest_destination: Dictionary
+var longest_route: Dictionary
 var checks := 0
 var failures := 0
 
@@ -26,7 +34,7 @@ func _run() -> void:
 	for scenario: StringName in [&"_verify_bus_initial_state", &"_verify_bus_transfers", &"_verify_bus_cancellation", &"_verify_bus_bay_rules", &"_verify_bus_capacity", &"_verify_bus_refill_and_rush", &"_verify_bus_route_changes"]:
 		if call(scenario) != true:
 			_check(false, "Bus scenario did not complete " + String(scenario))
-	for scenario: Callable in [_verify_taxi_roster, _verify_taxi_targets_and_horn, _verify_taxi_transfers, _verify_taxi_payouts]:
+	for scenario: Callable in [_verify_taxi_targets_and_horn, _verify_taxi_transfers, _verify_taxi_payouts]:
 		if scenario.call() != true:
 			_check(false, "Taxi scenario did not complete " + String(scenario.get_method()))
 	var storage := DirAccess.create_temp("metro-transit-smoke")
@@ -37,8 +45,12 @@ func _run() -> void:
 		game.record_path = storage.get_current_dir().path_join("record.cfg")
 		root.add_child(game)
 		await process_frame
+		RenderingServer.render_loop_enabled = false
 		if await _verify_gameplay() != true:
 			_check(false, "Metro gameplay scenario did not complete")
+		else:
+			await _verify_paid_routes()
+		RenderingServer.render_loop_enabled = true
 		game.queue_free()
 		await process_frame
 		OS.delay_msec(100)
@@ -55,8 +67,8 @@ func _verify_routes() -> void:
 	for i in landmarks.size():
 		_check(landmarks[i].name == LANDMARK_NAMES[i], "Landmark order includes " + LANDMARK_NAMES[i])
 		var entrance: Vector2 = landmarks[i].pos
-		_check(landmarks[i].id == bus_stops[i].id and entrance != bus_stops[i].pos and entrance != bus_stops[i].curb_pos \
-			and Roads.distance_to_roads(entrance).dist_asphalt < -3.0, "Landmark entrance is driveable and separate from the bay for " + LANDMARK_NAMES[i])
+		_check(Roads.distance_to_roads(entrance).dist_asphalt < -3.0 and bus_stops.all(func(stop: Dictionary) -> bool:
+			return entrance != stop.pos and entrance != stop.curb_pos), "Landmark entrance is driveable and separate from all bays for " + LANDMARK_NAMES[i])
 	for bus_only: bool in [false, true]:
 		var destinations := bus_stops if bus_only else landmarks
 		for start in destinations:
@@ -125,7 +137,11 @@ func _verify_bus_route_approaches() -> void:
 	var anchors := Roads.bus_stop_anchors()
 	var service := Transit.BusService.new()
 	service.reset(anchors)
+	var outer_legs := 0
 	for route: Dictionary in Transit.BusService.ROUTES.values():
+		service.reset(anchors)
+		for switch in int(route.code.substr(1)) - 1:
+			service.cycle_route()
 		for i in route.stops.size():
 			var start := service.stop_state(route.stops[i]).anchor
 			var stop := service.stop_state(route.stops[(i + 1) % route.stops.size()]).anchor
@@ -136,11 +152,28 @@ func _verify_bus_route_approaches() -> void:
 				continue
 			_check(points[0] == start.pos and points[0].direction_to(points[1]).dot(start.dir) >= 0.98 and path.edge_ids[0] == start.edge_id, context + " pulls out forward from the prior bay")
 			_check(path.edge_ids.count(stop.edge_id) == 1, context + " only enters the destination street in its arrival direction")
-			_check(_bus_route_stays_in_lanes(path), context + " stays within the right-hand lanes between intersections and has continuous turns")
+			if _check(_bus_route_stays_in_lanes(path), context + " stays within the right-hand lanes at 1 m intervals and has continuous turns") and (start.outer or stop.outer):
+				outer_legs += 1
+			service.step(0.4, start.pos, -start.dir, 0.0, true)
+			_check(service.phase == Transit.BusService.Phase.DRIVING and service.current_passenger == null, context + " rejects a wrong-way stop")
+			var fare := service.fare_total
+			var due := service.onboard.filter(func(rider) -> bool: return rider.destination_id == start.id)
+			for passenger in due:
+				var event := service.step(0.28, start.pos, start.dir, 0.0, true)
+				_check(event.earned_delta == 1 and event.boarded_delta == 0 and not service.onboard.has(passenger), context + " alights first")
+			for seat in 3:
+				var event := service.step(0.28, start.pos, start.dir, 0.0, true)
+				var expected: String = route.stops[(i + 1 + seat % 2) % route.stops.size()]
+				_check(event.boarded_delta == 1 and service.onboard[-1].destination_id == expected, context + " boards for " + expected)
+			_check(service.stop_completed and service.fare_total == fare + due.size() and service.next_stop_anchor() == stop, context + " advances after single fares")
+			_bus_leave(service)
 			for edge_index in range(1, path.edge_ids.size()):
 				_check(path.edge_ids[edge_index - 1] != path.edge_ids[edge_index], context + " never immediately reverses on the same street")
 			if start.id == "midtown_plaza" and stop.id == "financial_core":
 				_check(path.node_ids == ["core_e_n", "fin_e_n", "fin_w_n", "core_w_n"] and path.turns.values() == ["left", "left", "left"], "Midtown reaches Financial Core via the neighboring avenues and enters eastbound without passing the stop")
+
+	_check(outer_legs == 12, "M4–M7 have twelve directed legs including returns")
+	print("Outer bus paths: %d/12 at <=1 m intervals" % outer_legs)
 
 
 func _bus_route_approaches(route: Dictionary, stop: Dictionary) -> bool:
@@ -161,7 +194,7 @@ func _bus_route_stays_in_lanes(route: Dictionary) -> bool:
 		var direction := a.direction_to(b)
 		if a.is_equal_approx(b) or (i + 1 < points.size() and direction.dot(b.direction_to(points[i + 1])) <= 0.5):
 			return false
-		var intervals := ceili(a.distance_to(b) / 4.0)
+		var intervals := ceili(a.distance_to(b))
 		for step in range(intervals + 1):
 			var point := a.lerp(b, float(step) / intervals)
 			var road := Roads.distance_to_roads(point)
@@ -217,7 +250,7 @@ func _verify_maneuvers() -> void:
 func _verify_bus_initial_state() -> bool:
 	var service := Transit.BusService.new()
 	service.reset(Roads.bus_stop_anchors())
-	_check(service.all_stops().size() == 8 and service.onboard.is_empty() and service.fare_total == 0 and service.delivered_total == 0, "Bus reset creates eight stops, empty seats and zero fares")
+	_check(service.all_stops().size() == 16 and service.onboard.is_empty() and service.fare_total == 0 and service.delivered_total == 0, "Bus reset creates sixteen stops, empty seats and zero fares")
 	_check(service.elapsed == 0.0 and service.perfect_stops == 0 and service.smooth_streak == 0 and service.phase == Transit.BusService.Phase.DRIVING, "Bus reset clears all timing and stop awards")
 	_check(service.active_route().code == "M1" and service.route_index == 0 and service.next_stop_index == 0 and service.next_stop_anchor().id == "midtown_plaza", "Bus reset starts M1 at Midtown Plaza")
 	var ids := {}
@@ -333,7 +366,7 @@ func _verify_bus_cancellation() -> bool:
 			var unique_ids := {}
 			for owned_passenger in owned_passengers:
 				unique_ids[owned_passenger.id] = true
-			_check(owned_passengers.size() == 24 - service.delivered_total and unique_ids.size() == owned_passengers.size(), "Cancellation preserves every undelivered passenger exactly once " + context)
+			_check(owned_passengers.size() == 48 - service.delivered_total and unique_ids.size() == owned_passengers.size(), "Cancellation preserves every undelivered passenger exactly once " + context)
 	return true
 
 
@@ -469,9 +502,9 @@ func _verify_bus_route_changes() -> bool:
 	var destinations: Array[String] = []
 	for passenger in passengers:
 		destinations.append(passenger.destination_id)
-	for code: String in ["M2", "M3", "M1"]:
+	for code: String in ["M2", "M3", "M4", "M5", "M6", "M7", "M1"]:
 		var route := service.cycle_route()
-		_check(route.code == code and service.active_route().code == code and service.next_stop_index == 0 and service.next_stop_anchor().id == route.stops[0], "Route cycle selects " + code + " and its first stop")
+		_check(route.code == code and service.active_route().code == code and service.next_stop_index == 0 and service.next_stop_anchor().name == ROUTE_STARTS[code], "Route cycle selects " + code + " and its first stop")
 		var aligned := true
 		for stop_id: String in route.stops:
 			for passenger in service.stop_state(stop_id).waiting:
@@ -495,24 +528,61 @@ func _verify_bus_route_changes() -> bool:
 	_check(second.just_completed_stop and service.next_stop_anchor().id == "central_terminal", "Completing an off-route stop preserves the selected route's next stop")
 	service.reset(Roads.bus_stop_anchors())
 	_check(service.active_route().code == "M1" and service.onboard.is_empty() and service.fare_total == 0 and service.delivered_total == 0 and service.perfect_stops == 0 and service.smooth_streak == 0 and service.stop_state("financial_core").waiting.size() == 3, "Reset after route changes rebuilds the complete initial bus session")
+	for code: String in ["M5", "M6", "M5"]:
+		for change in Transit.BusService.ROUTES.size():
+			if service.cycle_route().code == code:
+				break
+		if service.onboard.size() == Transit.BusService.CAPACITY:
+			break
+		var hub: String = service.next_stop_anchor().id
+		_bus_stop_step(service, hub, Transit.BusService.RUSH_INTERVAL_SECONDS, 10.0)
+		for seat in 6:
+			_bus_stop_step(service, hub, Transit.BusService.PERFECT_TRANSFER_SECONDS)
+		_bus_leave(service)
+	var terminal := service.stop_state("central_terminal").anchor
+	_check(service.active_route().code == "M5" and service.next_stop_anchor() == terminal and service.onboard.size() == 12
+		and service.destination_counts() == [
+			{"stop_id": "northgate", "count": 3}, {"stop_id": "north_heights", "count": 3},
+			{"stop_id": "east_shore", "count": 3}, {"stop_id": "quayside", "count": 3}],
+		"Returning to M5 keeps six M5 and six M6 passengers aboard")
+	service.step(0.4, terminal.pos, -terminal.dir, 0.0, true)
+	service.step(0.4, terminal.pos + Roads.right_of(terminal.dir) * 3.0, terminal.dir, 0.0, true)
+	_check(service.phase == Transit.BusService.Phase.DRIVING and service.next_stop_anchor() == terminal, "Wrong-way and out-of-bay stops cannot advance M5")
+	for visit in 2:
+		var event := _bus_stop_step(service, "central_terminal", 0.4)
+		_check(service.phase == Transit.BusService.Phase.STOP_COMPLETE and service.next_stop_anchor().id == "northgate"
+			and service.onboard.size() == 12 and event.earned_delta == 0 and event.boarded_delta == 0 and not event.just_completed_stop
+			and service.fare_total == 0 and service.delivered_total == 0 and service.perfect_stops == 2 and service.smooth_streak == 2,
+			"Full bus at Central Terminal advances once to Northgate without transfers or stop awards")
 	return true
 
 
-func _verify_taxi_roster() -> bool:
+func _verify_taxi_roster(city: City) -> bool:
 	var pois := Roads.taxi_poi_anchors()
+	var valid := 0
+	for pickup in pois:
+		_check(Roads.taxi_poi_by_id(pickup.id) == pickup, "Stable taxi lookup " + pickup.id)
+		for destination in pois:
+			if pickup.id == destination.id:
+				continue
+			var route := Roads.compute_route(pickup.pos, destination.pos)
+			if _check(route.valid and route.distance_m > 1.0 and _follows_roads(route, false),
+					"Reachable taxi trip from %s to %s" % [pickup.name, destination.name]):
+				valid += 1
+				if longest_route.is_empty() or route.distance_m > longest_route.distance_m:
+					longest_route = route
+					longest_pickup = pickup
+					longest_destination = destination
+	_check(valid == 992, "All 992 distinct taxi journeys are reachable")
+	print("Taxi routes: %d/992, longest %s to %s %.2f m" % [valid, longest_pickup.name, longest_destination.name, longest_route.distance_m])
 	var service := TaxiService.new()
 	service.reset(pois)
 	var tiers := {}
 	var pickup_ids := {}
 	var districts := {}
-	_check(pois.size() == 16 and service.hailers.size() == 5 and service.phase == TaxiService.Phase.SEARCHING and not service.is_occupied(), "Taxi reset creates five waiting hailers at the sixteen city POIs")
+	_check(pois.size() == 32 and service.hailers.size() == 5 and service.phase == TaxiService.Phase.SEARCHING and not service.is_occupied(), "Taxi reset creates five waiting hailers at the thirty-two city POIs")
 	for hailer in service.hailers:
 		_check(not pickup_ids.has(hailer.pickup.id) and not districts.has(hailer.pickup.district) and hailer.pickup.id != hailer.destination.id, "Taxi hailer has a distinct pickup, district and destination at " + hailer.pickup.name)
-		var route := Roads.compute_route(hailer.pickup.pos, hailer.destination.pos, false)
-		var tier := "short" if route.distance_m < 280.0 else ("cross" if route.distance_m <= 520.0 else "vip")
-		var terms: Array = {"short": [3, 55.0], "cross": [5, 80.0], "vip": [8, 105.0]}[tier]
-		_check(route.valid and route.distance_m > 0.0 and is_equal_approx(hailer.route_distance_m, route.distance_m) and hailer.tier == tier \
-			and hailer.base_fare == terms[0] and hailer.duration == terms[1], "Taxi fare uses actual road distance and the correct tier terms at " + hailer.pickup.name)
 		pickup_ids[hailer.pickup.id] = true
 		districts[hailer.pickup.district] = true
 		tiers[hailer.tier] = true
@@ -520,19 +590,81 @@ func _verify_taxi_roster() -> bool:
 	var first := service.target_hailer(spawn)
 	_check(first.pickup.id == "midtown_cinema" and spawn.distance_to(first.pickup.pos) < 75.0 and tiers.size() == 3, "Taxi starts near Midtown Cinema with all three fare tiers available")
 	var initial := _taxi_roster(service)
-	for trip in 24:
+	var arrivals := {}
+	var local := {}
+	var outbound := {}
+	var extended_outer_vips := 0
+	for trip in 80:
 		var hailer := service.hailers[0]
+		var route := Roads.compute_route(hailer.pickup.pos, hailer.destination.pos)
+		var tier := "short" if route.distance_m < 280.0 else ("cross" if route.distance_m <= 520.0 else "vip")
+		var terms: Array = {"short": [3, 55.0], "cross": [5, 80.0], "vip": [8, maxf(105.0, ceilf(route.distance_m / 7.0))]}[tier]
+		_check(route.valid and route.distance_m > 1.0 and is_equal_approx(hailer.route_distance_m, route.distance_m) and hailer.tier == tier
+			and hailer.base_fare == terms[0] and hailer.duration == terms[1], "Dispatched fare and timer use road distance from " + hailer.pickup.name)
+		if hailer.pickup.outer and tier == "vip" and terms[1] > 105.0:
+			extended_outer_vips += 1
 		pickup_ids[hailer.pickup.id] = true
 		districts[hailer.pickup.district] = true
-		_board_taxi(service, hailer)
-		service.step(0.0, hailer.destination.pos, 0.0, true)
-		service.step(0.4, hailer.destination.pos, 0.0, true)
-	_check(pickup_ids.size() == 16 and districts.size() == 8, "Continuing Taxi Service rotates through sixteen pickups across all eight districts")
+		var pickup := _taxi_transfer(city, service, hailer.pickup)
+		_check(pickup.get("picked_up", false) and service.active_fare == hailer and service.trip_remaining == terms[1], "Board with the correct meter at " + hailer.pickup.name)
+		var payout := _taxi_transfer(city, service, hailer.destination)
+		_check(payout.get("destination_name") == hailer.destination.name and payout.base_fare == hailer.base_fare and service.delivered_total == trip + 1, "Deliver once to " + hailer.destination.name)
+		arrivals[hailer.destination.id] = true
+		if hailer.pickup.district == hailer.destination.district:
+			local[hailer.pickup.district] = true
+		else:
+			outbound[hailer.pickup.district] = true
+		var waiting := {}
+		for rider in service.hailers:
+			waiting[rider.pickup.district] = true
+		_check(service.hailers.size() == 5 and waiting.size() == 5, "Five distinct districts after leaving " + hailer.destination.name)
+	_check(extended_outer_vips > 0, "Replenishment dispatches outer VIP trips beyond the 105-second minimum")
+	for poi in pois:
+		if poi.outer:
+			_check(arrivals.has(poi.id) and local.has(poi.district) and outbound.has(poi.district), "Local dropoff and cross-district fare for " + poi.name)
+	city.guidance.sync_taxi(service, Transform3D.IDENTITY, false, 0.0)
+	print("Taxi rotation: %d pickups in %d districts, %d trips, %d extended outer VIP fares" % [pickup_ids.size(), districts.size(), service.delivered_total, extended_outer_vips])
+	_check(pickup_ids.size() == 32 and districts.size() == 16, "Continuing Taxi Service rotates through all thirty-two pickups across sixteen districts")
 	service.reset(pois)
 	_check(_taxi_roster(service) == initial and service.hailers[0] != first and service.fare_total == 0 and service.delivered_total == 0 \
 		and service.trip_streak == 0 and service.elapsed == 0.0 and service.trip_remaining == 0.0 and service.trip_rough_hits == 0 \
 		and service.pinned_hailer_id == -1 and service.active_fare == null, "Taxi reset reproduces the starting roster and clears trip state, income and time")
 	return true
+
+
+func _taxi_transfer(city: City, service: TaxiService, anchor: Dictionary) -> Dictionary:
+	var pose := Roads.road_pose(anchor.pos, anchor.dir, 1.0).translated(Vector3.UP * 0.76)
+	city.guidance.sync_taxi(service, pose, true, 0.0)
+	if service.is_occupied():
+		var zone := city.guidance.get_node("TaxiTransit/TaxiDropoffZone") as Node3D
+		_check(zone.visible and zone.position.is_equal_approx(pose.origin - Vector3.UP * 0.76), "Grounded dropoff at " + anchor.name)
+	else:
+		var hailer: Node3D = city.guidance._taxi_hailers[0].figure.node
+		_check(hailer.is_visible_in_tree() and _passenger_clear(hailer), "Hailer clear of walls at " + anchor.name)
+	service.step(0.0, anchor.pos, 0.0, true)
+	var clear := true
+	var event: Dictionary
+	for step in 5:
+		city.guidance.sync_taxi(service, pose, true, 0.0)
+		var walker: Node3D = city.guidance._taxi_walker.node
+		clear = clear and walker.is_visible_in_tree() and _passenger_clear(walker)
+		event = service.step(TaxiService.TRANSFER_SECONDS / 5.0, anchor.pos, 0.0, true)
+	_check(clear, "Clear path between door and sidewalk at " + anchor.name)
+	return event
+
+
+func _passenger_clear(person: Node3D) -> bool:
+	var point := person.global_position
+	var ground := Roads.ground_height(Vector2(point.x, point.z))
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.3
+	shape.height = 1.7
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.exclude = [game.car.get_rid()]
+	query.transform.origin = point + Vector3.UP * 0.88
+	var hits := game.get_world_3d().direct_space_state.intersect_shape(query)
+	return point.y >= ground and hits.all(func(hit: Dictionary) -> bool: return hit.collider is City.CityActors.TrafficCar)
 
 
 func _taxi_roster(service: TaxiService) -> Array:
@@ -682,6 +814,10 @@ func _verify_gameplay() -> bool:
 		return false
 	_check(game.vehicle_index == 0 and city.active_service_mode == "free" and not hud._metro_status_panel.visible, "Rally Pickup keeps landmark exploration and hides the transit card")
 	_verify_stop_scenery(city)
+	if not _verify_taxi_roster(city):
+		return false
+	if DisplayServer.get_name() != "headless":
+		await _view_outer_stops(city)
 	_verify_landmark_frontage(city)
 	var guidance := city.guidance
 	var chevrons := guidance.get_node("RouteChevrons") as MultiMeshInstance3D
@@ -772,6 +908,7 @@ func _verify_stop_scenery(city: City) -> void:
 		_check(bay.get_meta("size") == Vector2(4.2, 12.5) and bay.get_meta("center") == anchor.pos and marking.text == "BUS STOP", "Yellow bay and ground marking at " + anchor.name)
 		_check(stop_name.text == String(anchor.name).to_upper() and codes.text == " · ".join(routes), "Illuminated sign lists the stop and its routes at " + anchor.name)
 		var figures: Array = city.guidance._bus_visuals[anchor.id].queue
+		_check(figures.all(func(figure: Dictionary) -> bool: return _passenger_clear(figure.node)), "All six queue positions clear of walls and shelter at " + anchor.name)
 		var visible := figures.filter(func(figure: Dictionary) -> bool: return figure.node.is_visible_in_tree())
 		var direction: Vector2 = anchor.dir
 		var right := Roads.right_of(direction)
@@ -876,7 +1013,25 @@ func _verify_activity_destination(city: City, bus: bool) -> void:
 		and hud._metro_mode_button.visible and hud._metro_mode_button.text == _shortcut(mode_label, "L"), "Ending the activity restores the current vehicle's guidance")
 
 
+func _isolate_moving_traffic(city: City) -> void:
+	var traffic := city.actors.traffic_root
+	for body in traffic.get_children():
+		game.car.add_collision_exception_with(body)
+	if not traffic.child_entered_tree.is_connected(game.car.add_collision_exception_with):
+		traffic.child_entered_tree.connect(game.car.add_collision_exception_with)
+
+
+func _verify_hud_cycle(city: City, codes: Array) -> void:
+	var hud := game.hud
+	for code: String in codes:
+		_tap(hud._metro_mode_button)
+		_check(city.bus_service.active_route().code == code and city.nav_target_name == ROUTE_STARTS[code]
+			and city.nav_bus_only and hud._metro_service_badge.text == code and hud._metro_mode_button.text == _shortcut(code, "L")
+			and hud._metro_target_label.text.begins_with(ROUTE_STARTS[code]), "HUD switches to %s at %s" % [code, ROUTE_STARTS[code]])
+
+
 func _verify_bus_activation(city: City, vehicle_index: int) -> bool:
+	_isolate_moving_traffic(city)
 	var hud := game.hud
 	var context: String = RacingGame.VEHICLE_IDS[vehicle_index]
 	if not _check(game.running and game.vehicle_index == vehicle_index and city.active_service_mode == "bus", "%s activates transit from the Garage" % context):
@@ -956,7 +1111,7 @@ func _verify_bus_driving(city: City) -> bool:
 	if not _check(pulled_away and game.car.speed_kph > Transit.BusService.LEAVE_SPEED_KPH and service.fare_total == 1 and service.onboard.size() == before_departure and service.onboard.has(second) and financial.waiting.size() == waiting_before and not walker.visible, "Accelerating away cancels the second alighting walk and keeps that rider aboard"):
 		return false
 	var prior_streak := service.smooth_streak
-	if not _check(await _wait_service_frames(func() -> bool: return service.stop_completed, 120), "Braking again resumes and completes the remaining transfers"):
+	if not _check(await _wait_service_frames(func() -> bool: return service.stop_completed, 180), "Braking again resumes and completes the remaining transfers, at %s, phase %d, %d waiting" % [_car_point(), service.phase, financial.waiting.size()]):
 		return false
 	_check(service.fare_total == 2 and service.delivered_total == 2 and not service.onboard.has(second) and hud._metro_service_fare.text == "$2" and financial.waiting.is_empty(), "Financial Core pays exactly $2 for two riders before boarding its waiting queue")
 	var award := int(service.perfect_stop)
@@ -972,8 +1127,8 @@ func _verify_bus_driving(city: City) -> bool:
 	_check(service.active_route().code == "M2" and city.nav_target_name == "Old Town Market" and hud._metro_service_badge.text == "M2" and hud._message.text == "M2 DIAGONAL EXPRESS", "L selects M2, updates the card and redirects GPS")
 	_press_key(KEY_L)
 	_check(service.active_route().code == "M3" and city.nav_target_name == "Central Terminal" and service.onboard == riders and hud._metro_service_fare.text == "$2", "L selects M3 while retaining the existing riders and fares")
-	_tap(hud._metro_mode_button)
-	_check(service.active_route().code == "M1" and city.nav_target_name == "Midtown Plaza" and city.nav_bus_only, "HUD route control wraps M3 to M1 and keeps bus road permissions")
+	_verify_hud_cycle(city, ["M4", "M5", "M6", "M7", "M1"])
+	_check(service.onboard == riders and hud._metro_service_fare.text == "$2", "Outer route switches preserve riders and fare")
 	Input.action_release("brake")
 	_press_key(KEY_L)
 	_press_key(KEY_P)
@@ -1007,7 +1162,7 @@ func _verify_bus_wrong_way_recovery(city: City, target: Dictionary) -> void:
 	game._update_metro_navigation(city, 0.0)
 
 
-func _drive_bus_guidance(city: City, frame_limit: int, cruise_speed := 5.8) -> bool:
+func _drive_bus_guidance(city: City, frame_limit: int, cruise_speed := 5.8, inner_loop := false) -> bool:
 	var route: PackedVector2Array = game.hud._map.nav_path
 	var target := city.bus_service.next_stop_anchor()
 	if not _check(route.size() > 1 and route[-1] == target.pos and route == city.guidance._path, "The minimap and ground arrows guide the bus to " + target.name):
@@ -1015,19 +1170,29 @@ func _drive_bus_guidance(city: City, frame_limit: int, cruise_speed := 5.8) -> b
 	var curve := Curve2D.new()
 	for point in route:
 		curve.add_point(point)
-	return await _drive_service_stop(curve, frame_limit, Transit.BusService.STOP_SPEED_KPH, cruise_speed, target.dir)
+	return await _drive_service_stop(curve, frame_limit, Transit.BusService.STOP_SPEED_KPH, cruise_speed, target.dir, inner_loop)
 
 
-func _drive_service_stop(curve: Curve2D, frame_limit: int, stop_speed := Transit.BusService.STOP_SPEED_KPH, cruise_speed := 5.8, stop_heading := Vector2.ZERO) -> bool:
+func _drive_service_stop(curve: Curve2D, frame_limit: int, stop_speed := Transit.BusService.STOP_SPEED_KPH, cruise_speed := 5.8, stop_heading := Vector2.ZERO, inner_loop := false) -> bool:
 	var length := curve.get_baked_length()
 	var braking := false
 	var stopped := false
+	var progress := 0.0
 	for frame in frame_limit:
 		var point := _car_point()
 		var distance := curve.get_closest_offset(point)
+		if inner_loop:
+			if absf(distance - progress) > 5.0:
+				var start := curve.sample_baked(progress)
+				var ahead := curve.sample_baked(minf(progress + 1.0, length))
+				distance = progress + clampf((point - start).dot(start.direction_to(ahead)), 0.0, 1.0)
+			progress = maxf(progress, distance)
 		var remaining := length - distance
 		var forward := Vector2(-game.car.global_basis.z.x, -game.car.global_basis.z.z).normalized()
-		var aim := curve.sample_baked(minf(distance + 4.2, length), true) + stop_heading * maxf(0.0, 4.2 - remaining)
+		var approach := smoothstep(8.0, 27.0, remaining) if inner_loop else 0.0
+		var lead := 4.2 + 2.6 * approach
+		var aim := curve.sample_baked(minf(distance + lead, length), true) + stop_heading * maxf(0.0, lead - remaining)
+		aim -= Roads.right_of(curve.sample_baked(distance).direction_to(aim)) * (1.6 * approach)
 		var steering := clampf(forward.angle_to(point.direction_to(aim)) * 3.1, -1.0, 1.0)
 		Input.action_release("steer_left")
 		Input.action_release("steer_right")
@@ -1038,15 +1203,26 @@ func _drive_service_stop(curve: Curve2D, frame_limit: int, stop_speed := Transit
 		braking = braking or remaining <= 1.35
 		var speed := game.car.speed_kph / 3.6
 		var requested_speed := cruise_speed if remaining > 12.0 else 4.4
-		if braking:
+		var red := false
+		if inner_loop and (absf(steering) > 0.3 or forward.dot(point.direction_to(curve.sample_baked(minf(distance + 16.0, length)))) < 0.985):
+			requested_speed = minf(requested_speed, 5.8)
+		if game.metro_rules_active:
+			var ahead := curve.sample_baked(minf(distance + 20.0, length))
+			if remaining < 22.0 or absf(steering) > 0.3 or forward.dot(point.direction_to(ahead)) < 0.985:
+				requested_speed = minf(requested_speed, 6.0)
+			var signals := game._traffic_rules
+			if signals.color == City.CityActors.SignalColor.RED or signals.color == City.CityActors.SignalColor.AMBER:
+				var gap := Roads.stop_line_distance(signals.approach, signals.front_position(game.car), forward)
+				red = gap >= 0.0 and gap <= 14.0
+		if braking or red:
 			Input.action_press("brake")
 		elif speed < requested_speed:
 			Input.action_press("accelerate", clampf((requested_speed - speed) * 0.75, 0.01, 1.0))
 		elif speed > requested_speed + 0.3:
-			Input.action_press("brake", 0.2)
+			Input.action_press("brake", clampf((speed - requested_speed) * 0.4, 0.2, 1.0))
 		await process_frame
 		stopped = braking and game.car.grounded and game.car.speed_kph <= stop_speed
-		if stopped or game.car.damage >= 1.0:
+		if stopped or game.car.damage >= 1.0 or game._road_crash.active or game._road_response != null:
 			break
 	Input.action_release("steer_left")
 	Input.action_release("steer_right")
@@ -1104,11 +1280,8 @@ func _verify_taxi_gameplay(city: City) -> bool:
 	_press_key(KEY_L)
 	_check(service.pinned_hailer_id == first.id and city.nav_target_name == first.pickup.name, "L wraps to the first hailer")
 
-	for traffic in city.actors.traffic_cars:
-		game.car.add_collision_exception_with(traffic.body)
+	_isolate_moving_traffic(city)
 	var completed := await _verify_taxi_trip(city)
-	for traffic in city.actors.traffic_cars:
-		game.car.remove_collision_exception_with(traffic.body)
 	Input.action_release("brake")
 	if not completed:
 		return false
@@ -1280,10 +1453,10 @@ func _verify_other_modes(city: City) -> bool:
 	_press_key(KEY_P)
 	hud.selection_requested.emit()
 	_check(hud._overlay_kind == "start" and _navigation_hidden() and not city.guidance.get_node("RouteChevrons").visible, "Returning to Garage clears Metro navigation")
-	hud.vehicle_previous_requested.emit()
-	_check(game.vehicle_index == 33 and _garage_metro_navigation_cleared(city), "Selecting Metro Bus in the Garage keeps service guidance inactive")
+	_select_vehicle("metro_bus")
+	_check(RacingGame.VEHICLE_IDS[game.vehicle_index] == "metro_bus" and _garage_metro_navigation_cleared(city), "Selecting Metro Bus in the Garage keeps service guidance inactive")
 	hud._drive_button.pressed.emit()
-	if await _verify_bus_activation(city, 33) != true:
+	if await _verify_bus_activation(city, RacingGame.VEHICLE_IDS.find("metro_bus")) != true:
 		return false
 	await _verify_activity_destination(city, true)
 	if await _verify_bus_driving(city) != true:
@@ -1292,19 +1465,19 @@ func _verify_other_modes(city: City) -> bool:
 	_press_key(KEY_P)
 	hud.selection_requested.emit()
 	_check(_garage_metro_navigation_cleared(city), "Returning from Bus Service clears the route, stop highlights and all Metro controls in the Garage")
-	hud.vehicle_requested.emit()
+	_select_vehicle("rally_pickup_v1")
 	hud._drive_button.pressed.emit()
-	_check(game.vehicle_index == 0 and city.active_service_mode == "free" and _no_destination(city) \
+	_check(RacingGame.VEHICLE_IDS[game.vehicle_index] == "rally_pickup_v1" and city.active_service_mode == "free" and _no_destination(city) \
 		and not city.nav_bus_only and hud._metro_service_status.is_empty() and not hud._metro_fare_pop.visible, "Switching from a bus to the pickup clears all guidance")
 	_press_key(KEY_P)
 	hud.selection_requested.emit()
-	hud.vehicle_previous_requested.emit()
+	_select_vehicle("metro_bus")
 	hud._drive_button.pressed.emit()
 	_check(city.active_service_mode == "bus" and city.bus_service.active_route().code == "M1" and hud._metro_service_fare.text == "$0" \
 		and city.guidance._bus_visuals.midtown_plaza.highlight.visible, "Selecting Metro Bus again starts fresh bus service")
 	_press_key(KEY_P)
 	hud.selection_requested.emit()
-	hud.vehicle_previous_requested.emit()
+	_select_vehicle("metro_taxi")
 	hud._drive_button.pressed.emit()
 	await _verify_activity_destination(city, false)
 	if await _verify_taxi_gameplay(city) != true:
@@ -1353,8 +1526,15 @@ func _garage_metro_navigation_cleared(city: City) -> bool:
 			return not visual.highlight.visible and not visual.accent.visible)
 
 
+func _select_vehicle(vehicle_id: String) -> void:
+	var target := RacingGame.VEHICLE_IDS.find(vehicle_id)
+	assert(target >= 0)
+	game._cycle_vehicle(target - game.vehicle_index)
+
+
 func _verify_city_bus_driving(city: City) -> bool:
 	var service := city.bus_service
+	_verify_hud_cycle(city, ["M2", "M3", "M4", "M5", "M6", "M7", "M1"])
 	if not _check(await _drive_bus_guidance(city, 1250) and service.phase == Transit.BusService.Phase.BOARDING \
 		and service.current_stop_id == "midtown_plaza", "City Bus drives into Midtown Plaza and boards at the right-hand curb"):
 		return false
@@ -1421,3 +1601,180 @@ func _check(condition: bool, label: String) -> bool:
 		failures += 1
 		push_error("FAIL " + label)
 	return condition
+
+
+func _view_outer_stops(city: City) -> void:
+	var camera := Camera3D.new()
+	city.add_child(camera)
+	game.hud.hide()
+	camera.make_current()
+	camera.fov = 48.0
+	RenderingServer.render_loop_enabled = true
+	for language in [AppLocale.LanguageMode.ZH_TW, AppLocale.LanguageMode.EN]:
+		AppLocale.set_mode(language)
+		for stop in Roads.bus_stop_anchors():
+			if not stop.outer:
+				continue
+			var curb: Vector2 = stop.curb_pos
+			var pose := Roads.road_pose(curb, stop.dir, 1.0)
+			camera.global_position = pose * Vector3(-11.5, 6.8, 2.8)
+			camera.look_at(pose * Vector3(0, 1.45, 0))
+			camera.reset_physics_interpolation()
+			await RenderingServer.frame_post_draw
+			var shelter := city.get_node("StreetFurniture/BusShelter_" + stop.id)
+			var sign := shelter.get_node("IlluminatedBusStopSign/StopName") as Label3D
+			var queue: Node3D = city.guidance._bus_visuals[stop.id].queue[0].node
+			_check(camera.is_current() and camera.is_position_in_frustum(sign.global_position) and camera.is_position_in_frustum(queue.global_position)
+				and camera.is_position_in_frustum(shelter.get_node("BusGroundMarking").global_position), "Desktop frames stop, queue and marking at " + stop.name)
+			if OS.get_cmdline_user_args().has("--pictures"):
+				var path := "/tmp/wtfc04-%s-%s.png" % [stop.id, AppLocale.active_locale()]
+				_check(root.get_texture().get_image().save_png(path) == OK, "Saved " + path)
+	RenderingServer.render_loop_enabled = false
+	camera.free()
+	game.camera.make_current()
+	game.hud.show()
+
+
+func _verify_paid_routes() -> void:
+	_press_key(KEY_P)
+	game.hud.selection_requested.emit()
+	var prefs := DrivingPreferences.new()
+	prefs.values[&"language"] = AppLocale.LanguageMode.EN
+	prefs.values[&"metro_rules"] = 1
+	game.hud.preferences_applied.emit(prefs)
+	game._cycle_vehicle(TAXI_INDEX - game.vehicle_index)
+	game.hud.open_free_drive_maps()
+	game.hud._destination_buttons[DrivingHud.Destination.METRO_CITY].pressed.emit()
+	await _frames(3)
+	var city := game.track as City
+	_isolate_moving_traffic(city)
+	_check(game.metro_rules_active and city.active_service_mode == "taxi", "Meter and wallet use Metro rules")
+	await _verify_longest_trip(city)
+	Input.action_release("brake")
+	_press_key(KEY_P)
+	game.hud.selection_requested.emit()
+	game.hud.vehicle_requested.emit()
+	game.hud._drive_button.pressed.emit()
+	_isolate_moving_traffic(city)
+	game._driving_preferences.values[&"metro_rules"] = 0
+	var parked_hits: Array[StringName] = []
+	var watch_curb := func(body: PhysicsBody3D, _strength: float, _normal: Vector3) -> void:
+		if body.is_in_group(&"metro_city_parked_cars"):
+			parked_hits.append(body.name)
+	game.car.free_drive_impact.connect(watch_curb)
+	var inner_legs := 0
+	for line in range(1, 4):
+		_press_key(KEY_R)
+		for change in line - 1:
+			_press_key(KEY_L)
+		inner_legs += await _drive_bus_loop(city)
+		Input.action_release("brake")
+	game.car.free_drive_impact.disconnect(watch_curb)
+	_check(parked_hits.is_empty(), "M1–M3 clear parked cars through the inner turns %s" % [parked_hits])
+	_check(inner_legs == 16, "M1–M3 complete full passenger loops including returns")
+	print("Inner bus drives: %d/16 legs" % inner_legs)
+	game._driving_preferences.values[&"metro_rules"] = 1
+	var legs := 0
+	for line in range(4, 8):
+		_press_key(KEY_R)
+		for change in line - 1:
+			_press_key(KEY_L)
+		legs += await _drive_bus_loop(city)
+		Input.action_release("brake")
+	_check(legs == 12, "All outer bus loops drive continuously back to the hub")
+	print("Outer bus drives: %d/12 legs" % legs)
+
+
+func _verify_longest_trip(city: City) -> void:
+	var service := city.taxi_service
+	var balance := game.metro_wallet.balance
+	var path: PackedVector2Array = longest_route.polyline
+	var departure := path[0].direction_to(path[1])
+	var arrival := path[-2].direction_to(path[-1])
+	var trip := TaxiService.TaxiHailer.new(service.hailers[0].id, longest_pickup, longest_destination, longest_route.distance_m)
+	service.hailers[0] = trip
+	game.car.reset_to(Roads.road_pose(trip.pickup.pos, departure, 1.0).translated(Vector3.UP * 0.76))
+	if not _check(await _wait_service_frames(service.is_occupied, 80) and service.active_fare == trip and trip.tier == "vip", "Board longest VIP fare at " + trip.pickup.name):
+		return
+	var lane := Roads.offset_points(path, 3.0)
+	var curve := Curve2D.new()
+	curve.add_point(trip.pickup.pos)
+	curve.add_point(lane[0] + departure * 35.0)
+	for i in range(1, lane.size() - 1):
+		curve.add_point(lane[i])
+	curve.add_point(lane[-1] - arrival * 35.0)
+	curve.add_point(trip.destination.pos)
+	var start := service.elapsed
+	var drove := await _drive_service_stop(curve, 24000, TaxiService.STOP_SPEED_KPH, 11.0, arrival)
+	print("Taxi drove %.2f m in %.2f s of %.0f s, %.2f s left at %s" % [longest_route.distance_m, service.elapsed - start, trip.duration, service.trip_remaining, _car_point()])
+	if not _check(drove and service.phase == TaxiService.Phase.ALIGHTING and service.trip_remaining > 0.0 and game.car.damage == 0.0,
+			"Longest VIP ride reaches the dropoff under normal steering and braking"):
+		return
+	var ratio := service.trip_remaining / trip.duration
+	var speed_tip := 2 if ratio > 0.40 else (1 if ratio > 0.15 else 0)
+	await _frames(60)
+	_check(service.delivered_total == 1 and service.fare_total == 8 + speed_tip + 1 and game.metro_wallet.balance == balance + service.fare_total, "On-time VIP fare and tips post once")
+	Input.action_release("brake")
+	var next := service.hailers[0]
+	game.car.reset_to(Roads.road_pose(next.pickup.pos, next.pickup.dir, 1.0).translated(Vector3.UP * 0.76))
+	if not _check(await _wait_service_frames(service.is_occupied, 80), "Board another fare for red and late checks"):
+		return
+	game.car.reset_to(Transform3D(Basis.IDENTITY, Vector3(-56.5, 0.76, -33)))
+	city.actors.elapsed = 12.0
+	await _frames(20)
+	var before := service.trip_remaining
+	await _frames(55)
+	_check(game._traffic_rules.waiting and before > 0 and service.trip_remaining == before, "Occupied meter freezes at the red stop line")
+	city.actors.elapsed = 0.0
+	await _frames(10)
+	_check(not game._traffic_rules.waiting and service.trip_remaining < before, "Green resumes the trip clock")
+	game._update_metro_service(city, next.duration + 1.0)
+	_check(service.trip_remaining == 0.0 and game.hud._metro_service_occupancy.text == "LATE", "Expired fare remains aboard")
+	balance = game.metro_wallet.balance
+	game.car.reset_to(Roads.road_pose(next.destination.pos, next.destination.dir, 1.0).translated(Vector3.UP * 0.76))
+	await _frames(90)
+	_check(service.delivered_total == 2 and service.trip_streak == 0 and game.metro_wallet.balance == balance + 2, "Late delivery pays two dollars once even when parked")
+
+
+func _drive_bus_loop(city: City) -> int:
+	var service := city.bus_service
+	var route := service.active_route()
+	var hub := service.next_stop_anchor()
+	game.car.reset_to(Roads.road_pose(hub.pos, hub.dir, 1.0).translated(Vector3.UP * 0.76))
+	if not _check(await _wait_service_frames(func() -> bool: return service.stop_completed, 100) and service.onboard.size() == 3,
+			route.code + " boards its first three passengers at " + hub.name):
+		return 0
+	var inner: bool = route.code in ["M1", "M2", "M3"]
+	_check(game.metro_rules_active != inner, route.code + " uses the selected traffic rules")
+	for leg in route.stops.size():
+		var target := service.next_stop_anchor()
+		var label := "%s to %s" % [route.code, target.name]
+		var due := service.onboard.filter(func(rider) -> bool: return rider.destination_id == target.id)
+		var balance := game.metro_wallet.balance
+		var fare := service.fare_total
+		var drove := await _drive_bus_guidance(city, 20000, 9.0 if inner else 11.0, inner)
+		print(label, " stopped at ", _car_point(), " target ", target.pos, " damage ", game.car.damage, " due ", due.size())
+		if not _check(drove and game.car.damage == 0 and not due.is_empty() and service.current_stop_id == target.id
+				and service.phase == Transit.BusService.Phase.ALIGHTING and service.fare_total == fare, label + " docks on the right and alights first"):
+			return leg
+		var clear := true
+		var walker: Node3D = city.guidance._bus_walker.node
+		for frame in 200:
+			if service.phase != Transit.BusService.Phase.ALIGHTING:
+				break
+			clear = clear and walker.visible and _passenger_clear(walker)
+			await process_frame
+		if not _check(service.phase == Transit.BusService.Phase.BOARDING and service.fare_total == fare + due.size() and game.metro_wallet.balance == balance + (0 if inner else due.size())
+				and due.all(func(rider) -> bool: return not service.onboard.has(rider)), label + " credits each alighting rider exactly once before boarding"):
+			return leg
+		for frame in 180:
+			if service.stop_completed:
+				break
+			clear = clear and walker.visible and _passenger_clear(walker)
+			await process_frame
+		_check(clear, label + " keeps transfer walkers clear of the shelter and buildings")
+		if not _check(service.stop_completed and service.onboard.size() <= Transit.BusService.CAPACITY and service.onboard.all(func(rider) -> bool:
+					return rider.destination_id in route.stops and rider.destination_id != target.id)
+				and service.next_stop_anchor().id == route.stops[(leg + 2) % route.stops.size()], label + " boards for the next two stops and advances"):
+			return leg
+	return route.stops.size()

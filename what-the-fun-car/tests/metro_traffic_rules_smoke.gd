@@ -30,6 +30,13 @@ func _run() -> void:
 	await _taxi_wait()
 	await _redispatch()
 	await _trailer_and_notices()
+	await _start_metro_drive("family_sedan")
+	await _skyline_crash()
+	_key(KEY_R)
+	await _frames(12)
+	await _skyline_crash(true)
+	_key(KEY_R)
+	await _frames(12)
 	_key(KEY_P)
 	game.hud.open_preferences(game._driving_preferences)
 	game.hud._adjust_preference(&"metro_rules", -1)
@@ -44,6 +51,142 @@ func _run() -> void:
 	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
 	print("Metro traffic rules: %d checks, %d failures" % [checks, failures])
 	quit(int(failures > 0))
+
+
+func _skyline_crash(third_point := false) -> void:
+	if third_point:
+		game.metro_wallet.points = 2
+		game.metro_wallet.safe_metres = 0.0
+	var actors := (game.track as City).actors
+	var crest := Vector3(-30, 12, Roads.SKYLINE_Z + 4.5)
+	var car := game.car
+	car.reset_to(Transform3D(Basis.looking_at(Vector3.LEFT), crest + Vector3(-40, 0.76, -9)))
+	actors.refresh_traffic(car.global_position)
+	var north: Array[Dictionary]
+	for frame in 1440:
+		north = actors.traffic_cars.filter(func(driver: Dictionary) -> bool:
+			return driver.loop_id == "north" and absf(driver.pos.z - crest.z) < 0.1 and driver.pos.distance_to(car.global_position) <= 160.0)
+		if north.size() >= 2:
+			break
+		await process_frame
+	if not _check(game.metro_rules_active and north.size() >= 2, "Two near cars reach Skyline Drive with rules enabled"):
+		return
+	north.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.pos.distance_squared_to(crest) < b.pos.distance_squared_to(crest))
+	var lead: Dictionary = north[0]
+	var follower: Dictionary = north[1]
+	lead.dist += crest.x - lead.pos.x
+	lead.speed = 0.0
+	lead.hold = 2.0
+	follower.dist = lead.dist - 24.0
+	actors._place_traffic_car(lead, 0.0)
+	actors._place_traffic_car(follower, 0.0)
+	var target: Actors.TrafficCar = lead.body
+	if not _check(target.global_position.distance_to(crest) < 0.05, "The lead car is on the 12 m crest"):
+		return
+	car.reset_to(target.global_transform.translated_local(Vector3(0, 0.76, lead.half_len + 3.0)))
+	await _frames(20)
+	car.linear_velocity = Vector3.RIGHT * 11.0
+	for frame in 150:
+		if game._road_response != null:
+			break
+		await process_frame
+	var response := game._road_response as RacingGame.MetroAccidentResponse
+	if not _check(response != null and response.tow_target == target and game._road_crash.position.distance_to(crest) < 4.0,
+			"A physical crest impact opens an elevated crash case with a tow"):
+		return
+	var patrol := response.get_node("PatrolResponder") as Node3D
+	var crane := response.get_node("AccidentCrane") as Node3D
+	var officer := response.get_node("TicketOfficer") as Node3D
+	var patrol_start := patrol.global_position
+	var crane_start := crane.global_position
+	_check(_on_crest(patrol) and _on_crest(crane) and not officer.visible, "Both responders stage above ground before dismount")
+	var patrol_stop := Vector3.INF
+	var crane_stop := Vector3.INF
+	var officer_start := Vector3.INF
+	var directed := false
+	var lifted := false
+	var departed := false
+	var on_deck := true
+	for frame in 430:
+		if not game._road_response is RacingGame.MetroAccidentResponse:
+			break
+		on_deck = on_deck and _on_crest(patrol) and _on_crest(crane) and _on_crest(target, 1.61) and _on_crest(car, 1.0)
+		if officer.is_visible_in_tree():
+			on_deck = on_deck and _on_crest(officer, 0.12)
+			if officer_start == Vector3.INF:
+				patrol_stop = patrol.global_position
+				crane_stop = crane.global_position
+				officer_start = officer.global_position
+				_check(patrol_start.distance_to(patrol_stop) > 0.9 and crane_start.distance_to(crane_stop) > 0.9,
+						"Police and tow approach their stops on Skyline Drive")
+			if not directed and officer.global_position.distance_to(officer_start) > 1.0:
+				directed = true
+				_check(patrol.global_position.is_equal_approx(patrol_stop) and crane.global_position.is_equal_approx(crane_stop),
+						"Both responders stay parked as the officer walks into position")
+		if target.global_position.y > 13.5:
+			lifted = true
+			departed = crane_stop.is_finite() and crane.global_position.distance_to(crane_stop) > 0.9
+		await process_frame
+	_check(directed and lifted and departed and on_deck, "Dismount, lift and departure stay on the 12 m roadway")
+	if third_point:
+		await _skyline_station_escort(crane)
+		return
+	_check(game._road_response == null and not game._road_crash.active and not target.visible and target.damage.collider.disabled,
+			"Clearance removes the wreck and releases the driver")
+	var probe := PhysicsShapeQueryParameters3D.new()
+	probe.shape = BoxShape3D.new()
+	probe.shape.size = Vector3(42, 1.5, 2.4)
+	probe.transform.origin = Vector3(crest.x, 1.0, crest.z)
+	_check(car.get_world_3d().direct_space_state.intersect_shape(probe).is_empty(), "No collision body remains below the incident")
+	await _frames(2)
+	Input.action_press("accelerate")
+	var passed := false
+	for frame in 360:
+		passed = passed or (car.global_position.x > crest.x + 3.0 and car.global_position.y >= 12.0 and absf(car.global_position.z - crest.z) < 1.0)
+		if follower.pos.x > crest.x + 3.0:
+			break
+		await process_frame
+	Input.action_release("accelerate")
+	_check(passed and follower.pos.x > crest.x + 3.0 and follower.pos.y >= 12.0 and not game._road_crash.active,
+			"Player and following traffic pass the cleared lane without another impact")
+
+
+func _skyline_station_escort(crane: Node3D) -> void:
+	var escort := game._road_response as RacingGame.MetroStationEscort
+	if not _check(escort != null and escort.get_node("AccidentCrane") == crane and game.metro_wallet.history[-1].kind == "station",
+			"The third point hands the same crane to the station escort"):
+		return
+	var patrol := escort.get_node("PatrolResponder") as Node3D
+	var officer := escort.get_node("TicketOfficer") as Node3D
+	var driver := escort.get_node("EscortedDriver") as Node3D
+	var patrol_start := patrol.global_position
+	var driver_start := driver.global_position
+	var walked := false
+	var departed := false
+	var on_deck := true
+	for frame in 240:
+		if not game.car.visible:
+			break
+		on_deck = on_deck and _on_crest(patrol) and _on_crest(crane) and _on_crest(game.car, 2.2) \
+				and _on_crest(officer, 0.12) and _on_crest(driver, 0.12)
+		if officer.visible and driver.visible:
+			walked = walked or driver.global_position.distance_to(driver_start) > 1.0
+		elif not officer.visible and not driver.visible:
+			departed = game.car.global_position.y > 13.5 and patrol.global_position.distance_to(patrol_start) > 1.0
+		await process_frame
+	_check(on_deck and walked and departed, "Driver, officer, patrol, crane and lifted car remain on Skyline through escort departure")
+	_check(not game.car.visible and not crane.visible and not _on_crest(patrol), "Only the cut to the station leaves the crest")
+	for frame in 140:
+		if game.finished:
+			break
+		await process_frame
+	_check(game.hud._station_restart.is_visible_in_tree(), "The third-point escort reaches the station result")
+
+
+func _on_crest(body: Node3D, clearance := 0.06) -> bool:
+	var pos := body.global_position
+	var road := Roads.ground_height(Vector2(pos.x, pos.z))
+	return is_equal_approx(road, 12.0) and pos.y >= road and pos.y <= road + clearance
 
 
 func _verify_lines(city: City) -> void:

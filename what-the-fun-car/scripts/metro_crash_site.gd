@@ -18,7 +18,8 @@ var _clock := 0.0
 func _init(city: City, bay: Node3D, behind := -11.0) -> void:
 	name = "CrashSite"
 	_city = city
-	transform = bay.transform.translated_local(Vector3(0, 0.04, behind))
+	transform = bay.transform.translated_local(Vector3.BACK * behind)
+	position.y = city.ground_height(Vector2(position.x, position.z)) + 0.04
 	add_child(coupe)
 	coupe.rotation.y = PI
 	coupe.get_node("wheel-front-left").rotation.y = 0.72
@@ -60,6 +61,10 @@ static func obstacle(vehicle: Node3D, dimensions: Vector3) -> StaticBody3D:
 	collider.position.y = dimensions.y * 0.5
 	body.add_child(collider)
 	return body
+
+
+func _enter_tree() -> void:
+	_city.actors.reserve_crash_site(self)
 
 
 func _process(delta: float) -> void:

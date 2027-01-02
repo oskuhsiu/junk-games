@@ -63,6 +63,75 @@ func advance(player_pos: Vector3, delta: float) -> void:
 		_release_lanterns(_festival.elapsed)
 
 
+func delivery_event(district: String) -> StringName:
+	if district == "Civic Circle" and _festival.elapsed < _festival.duration:
+		return &"lantern_festival"
+	if district == "Harborfront" and _regatta.elapsed < _regatta.duration:
+		return &"harbor_soup"
+	return &""
+
+
+static func equip_vendor(customer: Node3D) -> void:
+	var vendor := Node3D.new()
+	vendor.name = "RegattaVendor"
+	customer.add_child(vendor)
+	Parts.cylinder(vendor, Vector3.UP * 1.59, 0.215, 0.125, Scenery.CREAM, 12)
+	Parts.cylinder(vendor, Vector3.UP * 1.54, 0.22, 0.06, SAIL_COLORS[1], 12)
+	Parts.block(vendor, Vector3(0, 1.515, 0.18), Vector3(0.32, 0.035, 0.2), Scenery.INK)
+	Parts.block(vendor, Vector3(0, 0.78, 0.14), Vector3(0.38, 0.61, 0.032), Scenery.CREAM)
+	Parts.block(vendor, Vector3(0, 0.69, 0.16), Vector3(0.28, 0.155, 0.025), SAIL_COLORS[1])
+	Parts.block(vendor, Vector3(0, 0.77, 0.16), Vector3(0.29, 0.044, 0.03), SAIL_COLORS[0])
+
+
+static func equip_soup(meal: Node3D) -> Node3D:
+	var bowl := Node3D.new()
+	bowl.name = "SoupBowl"
+	bowl.position = Vector3(0, -0.108, 0.12)
+	meal.add_child(bowl)
+	var ceramic := Parts.cylinder(bowl, Vector3.ZERO, 0.104, 0.108, Scenery.CREAM, 16)
+	ceramic.mesh.bottom_radius = 0.055
+	Parts.cylinder(bowl, Vector3.UP * 0.05, 0.109, 0.017, SAIL_COLORS[1], 16)
+	Parts.cylinder(bowl, Vector3.UP * 0.059, 0.095, 0.006, Color("fa8623"), 16)
+	for garnish: Vector3 in [Vector3(-0.042, 0.063, 0.016), Vector3(0.024, 0.063, 0.04)]:
+		Parts.block(bowl, garnish, Vector3(0.043, 0.009, 0.023), Color("488439")).rotation.y = 0.55
+	var stain := Node3D.new()
+	stain.name = "SoupStain"
+	stain.hide()
+	meal.add_child(stain)
+	var broth := Color("b53d0c")
+	for side: float in [-1.0, 1.0]:
+		Parts.block(stain, Vector3(-0.027, -0.104, side * 0.084), Vector3(0.19, 0.045, 0.013), broth)
+		for drip: Vector2 in [Vector2(-0.085, 0.143), Vector2(-0.032, 0.075), Vector2(0.042, 0.109)]:
+			Parts.block(stain, Vector3(drip.x, -0.115 - drip.y * 0.5, side * 0.084), Vector3(0.032, drip.y, 0.019), broth)
+	return stain
+
+
+static func equip_lantern(customer: Node3D) -> void:
+	var arm := customer.get_node("RightArm") as Node3D
+	arm.rotation.z = 2.45
+	var grip := arm.transform * (Vector3.DOWN * 0.46)
+	Parts.block(customer, grip, Vector3(0.135, 0.14, 0.14), Color("ba8166"))
+	Parts.cylinder(customer, grip + Vector3.UP * 0.08, 0.029, 0.39, Scenery.INK, 8)
+	var lantern := _lantern(customer, "CustomerLantern", Color("f11971"), Color("fffaf4"))
+	lantern.position = grip + Vector3.UP * 0.54
+	lantern.scale = Vector3.ONE * 0.35
+	Parts.cylinder(lantern, Vector3.ZERO, 0.793, 0.17, Color("fffaf4"), 8)
+
+
+static func _lantern(parent: Node3D, title: String, color: Color, trim: Color) -> Node3D:
+	var lantern := Node3D.new()
+	lantern.name = title
+	parent.add_child(lantern)
+	var paper := Parts.cylinder(lantern, Vector3.ZERO, 0.78, 1.6, color, 8)
+	var glow := paper.material_override as StandardMaterial3D
+	glow.emission_enabled = true
+	glow.emission = color
+	glow.emission_energy_multiplier = 0.6
+	for y: float in [-0.76, 0.76]:
+		Parts.cylinder(lantern, Vector3.UP * y, 0.81, 0.11, trim, 8)
+	return lantern
+
+
 func _build_boat(color: Color) -> void:
 	var boat := Node3D.new()
 	boat.name = "Sailboat%d" % (_boats.size() + 1)
@@ -116,17 +185,8 @@ func _build_festival(actors: Actors) -> void:
 		var skin := Parts.material(Actors.SKIN_COLORS[i % Actors.SKIN_COLORS.size()])
 		var dancer := actors.make_pedestrian_figure(_festival, "Dancer%d" % i, trousers, Parts.material(color), skin, hair)
 		_dancers.append(dancer)
-		var lantern := Node3D.new()
-		lantern.name = "SkyLantern%d" % i
-		_festival.add_child(lantern)
+		var lantern := _lantern(_festival, "SkyLantern%d" % i, color, Color("ffe295"))
 		_lanterns.append(lantern)
-		var paper := Parts.cylinder(lantern, Vector3.ZERO, 0.78, 1.6, color, 8)
-		var glow := paper.material_override as StandardMaterial3D
-		glow.emission_enabled = true
-		glow.emission = color
-		glow.emission_energy_multiplier = 0.6
-		for y: float in [-0.76, 0.76]:
-			Parts.cylinder(lantern, Vector3.UP * y, 0.81, 0.11, Color("ffe295"), 8)
 		Parts.cylinder(lantern, Vector3.DOWN * 0.93, 0.36, 0.22, Color("ffd359"), 8)
 
 

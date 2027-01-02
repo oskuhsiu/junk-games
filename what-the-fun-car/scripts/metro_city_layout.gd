@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Roads = preload("res://scripts/metro_city_roads.gd")
+const Facilities = preload("res://scripts/metro_city_facilities.gd")
 
 const HALF_EXTENT := Roads.HALF_EXTENT
 const BARRIER_LIMIT := Roads.BARRIER_LIMIT
@@ -43,12 +44,29 @@ const FOUNDRY := Rect2(-1050, 4, 67, 240)
 const GARDENS := Rect2(-398, 936, 406, 70)
 const QUAY_YARD := Rect2(994, -567, 56, 198)
 const TERMINAL_HALL := Rect2(-30, -403, 60, 27)
-const REPAIR_BAY := Rect2(-8.0, 12.0, 16.0, 22.0)
-const REPAIR_CLEARANCE := 7.0
-const REPAIR_STATIONS := [
-	{"id": "Midtown", "name": "Midtown Repair", "entrance": Vector2(0.0, 439.0)},
-	{"id": "WestEnd", "name": "West End Repair", "entrance": Vector2(-814.0, -226.0)},
-]
+const REPAIR_BAY := Facilities.REPAIR_BAY
+const REPAIR_CLEARANCE := Facilities.REPAIR_CLEARANCE
+const REPAIR_STATIONS := Facilities.REPAIR_STATIONS
+const REPLACEMENT_LOTS := {
+	"north_heights_police": Vector2(338, -1047),
+	"north_heights_repair": Vector2(338, -1009),
+	"north_heights_transit": Vector2(-400, -1007),
+	"north_heights_warehouse": Vector2(-400, -1045),
+	"foundry_row_police": Vector2(-1040, -196),
+	"foundry_row_warehouse": Vector2(-1099, -77),
+	"foundry_row_transit": Vector2(-1101, 260),
+}
+const PARKING_CLEARANCE := 5.0
+const WORK_STREETS := {
+	"West End": {"edge": "west_civic_outer__west_civic_inner", "side": 1, "bays": [56, 94], "surface": 75, "parade": 36},
+	"East Shore": {"edge": "east_mid_inner__east_mid_outer", "side": 1, "bays": [56, 158], "surface": 158, "parade": 130},
+	"Northgate": {"edge": "north_terminal_outer__north_terminal_inner", "side": 1, "bays": [130, 158], "surface": 144, "parade": 60},
+	"Southbank": {"edge": "south_financial_outer__south_financial_inner", "side": 1, "bays": [65, 111], "surface": 88, "parade": 65},
+	"North Heights": {"edge": "heights_west__heights_east", "side": -1, "bays": [309, 269], "surface": 289, "parade": 251},
+	"Foundry Row": {"edge": "foundry_center__foundry_south", "side": -1, "bays": [94, 58], "surface": 76, "parade": 190},
+	"Quayside": {"edge": "quay_north__quay_south", "side": -1, "bays": [94, 56], "surface": 75, "parade": 40},
+	"South Gardens": {"edge": "gardens_west__gardens_east", "side": -1, "bays": [342, 300], "surface": 321, "parade": 280},
+}
 
 const STORE_SIGNS := [
 	"METRO CAFE", "RAMEN BAR", "CITY BOOKS", "ARCADE 24H", "BAKERY",
@@ -57,6 +75,15 @@ const STORE_SIGNS := [
 	"FLOWER BAR", "ESPRESSO", "BISTRO", "PHARMACY", "STATIONERY",
 ]
 const ALLEY_SIGNS := ["RAMEN", "24H", "BAR", "ARCADE", "CAFE", "JAZZ", "GYOZA", "BOOKS", "STUDIO", "NOODLES"]
+const FOOD_SIGNS := [
+	"METRO CAFE", "RAMEN BAR", "BAKERY", "NOODLE HOUSE", "ROASTERY", "DELI & SUBS", "PIZZA CO.",
+	"ESPRESSO", "BISTRO", "RAMEN", "CAFE", "GYOZA", "NOODLES",
+]
+const PUBLIC_ENTRANCES := {
+	&"CentralTerminal": {"kind": "station", "name": "Central Terminal", "point": Vector2(36, -372.5), "normal": Vector2.DOWN},
+	&"UptownBotanicalPark": {"kind": "park", "name": "Uptown Park", "point": Vector2(-216, -219.5), "normal": Vector2.UP},
+}
+const DELIVERY_CURB_INSET := 1.25
 const LOT_PROFILES := {
 	"Financial Core": {"limit": 24, "width": Vector2(24, 37), "depth": Vector2(20, 35), "height": Vector2(43, 88), "styles": [0, 1, 5]},
 	"Midtown Strip": {"limit": 27, "width": Vector2(19, 36), "depth": Vector2(19, 33), "height": Vector2(22, 64), "styles": [0, 1, 3, 5]},
@@ -87,12 +114,44 @@ const ROADWORK := [
 ]
 
 static var _buildings: Array[Dictionary] = []
+static var _delivery_sites: Array[Dictionary] = []
+static var _viaduct_piers := PackedVector2Array()
+static var _street_furniture: Array[Dictionary] = []
 static var _parking: Array[Dictionary] = []
 static var _traffic: Array[Dictionary] = []
 static var _pedestrians: Array[Dictionary] = []
+static var _district_reservations: Array[Rect2] = []
+
+
+static func parade_pose(district: String, along: float) -> Transform3D:
+	var street: Dictionary = WORK_STREETS[district]
+	var sample := Roads.sample_edge(Roads.edge_by_id(street.edge), street.parade + along)
+	return Roads.road_pose(sample.pos, sample.dir, 1.5)
+
+
+static func lamp_index(district: String, index: int) -> int:
+	return (WORK_STREETS.keys().find(district) + 1) * 2 + index
 
 
 static func curb_reserved(point: Vector2, padding := 0.0) -> bool:
+	return _base_curb_reserved(point, padding) or district_reserved(point, padding)
+
+
+static func district_reserved(point: Vector2, padding := 0.0) -> bool:
+	if _district_reservations.is_empty():
+		for site in Facilities.outer_sites():
+			_district_reservations.append(Roads.point_bounds(site.footprint))
+			if site.apron.has_area():
+				_district_reservations.append(Roads.point_bounds(site.driveway))
+		for curb in Facilities.planned_curbs():
+			_district_reservations.append(Roads.point_bounds(curb.footprint))
+	for area in _district_reservations:
+		if area.grow(padding + 0.001).has_point(point):
+			return true
+	return false
+
+
+static func _base_curb_reserved(point: Vector2, padding: float) -> bool:
 	if POLICE_STATION.grow(padding).has_point(point) or Roads.SKYLINE_DECK.grow(7.0 + padding).has_point(point):
 		return true
 	if RAIL_ENTRY.grow(padding).has_point(point):
@@ -102,9 +161,13 @@ static func curb_reserved(point: Vector2, padding := 0.0) -> bool:
 	if point.distance_to(Vector2(SPAWN.x, SPAWN.z)) < 18.0 + padding or point.distance_to(Vector2(AIRFIELD_SPAWN.x, AIRFIELD_SPAWN.z)) < 22.0 + padding:
 		return true
 	for anchor in Roads.bus_stop_anchors():
+		if anchor.outer:
+			continue
 		if point.distance_to(anchor.pos) < 18.0 + padding or point.distance_to(anchor.curb_pos) < 18.0 + padding:
 			return true
 	for anchor in Roads.taxi_poi_anchors():
+		if anchor.outer:
+			continue
 		if point.distance_to(anchor.pos) < 12.0 + padding or point.distance_to(anchor.curb_pos) < 12.0 + padding:
 			return true
 	return false
@@ -201,6 +264,14 @@ static func buildings() -> Array[Dictionary]:
 					counts[district] = counts.get(district, 0) + 1
 				distance += 25.0 if edge.cobble else 38.0
 
+	for id: String in REPLACEMENT_LOTS:
+		var site := Facilities.by_id(id)
+		for lot in _buildings:
+			if Geometry2D.is_point_in_polygon(lot.center, site.footprint):
+				lot.center = REPLACEMENT_LOTS[id]
+				if site.district == "Foundry Row":
+					lot.yaw = PI * 0.5
+				break
 	_append_skyline(rng)
 	return _buildings
 
@@ -222,11 +293,11 @@ static func _lot(center: Vector2, size: Vector3, yaw: float, style: int) -> Dict
 
 static func _lot_fits(center: Vector2, half: Vector2, yaw: float, shore: PackedVector2Array) -> bool:
 	var radius := half.length()
-	if landmark_reserved(center, radius) or curb_reserved(center, radius):
+	if landmark_reserved(center, radius) or _base_curb_reserved(center, radius):
 		return false
 	if absf(center.y - VIADUCT_Z) < 5.0 + radius:
 		return false
-	var corners := _lot_corners(center, half, yaw)
+	var corners := lot_corners(center, half, yaw)
 	for point in corners:
 		if absf(point.x) > BARRIER_LIMIT - 3.0 or absf(point.y) > BARRIER_LIMIT - 3.0 or not Geometry2D.is_point_in_polygon(point, shore):
 			return false
@@ -237,12 +308,12 @@ static func _lot_fits(center: Vector2, half: Vector2, yaw: float, shore: PackedV
 		var other_half := Vector2(size.x, size.z) * 0.5
 		if center.distance_squared_to(other.center) > pow(radius + other_half.length() + 2.0, 2):
 			continue
-		if not Geometry2D.intersect_polygons(corners, _lot_corners(other.center, other_half + Vector2.ONE * 1.5, other.yaw)).is_empty():
+		if not Geometry2D.intersect_polygons(corners, lot_corners(other.center, other_half + Vector2.ONE * 1.5, other.yaw)).is_empty():
 			return false
 	return true
 
 
-static func _lot_corners(center: Vector2, half: Vector2, yaw: float) -> PackedVector2Array:
+static func lot_corners(center: Vector2, half: Vector2, yaw: float) -> PackedVector2Array:
 	return PackedVector2Array([
 		center + (-half).rotated(-yaw),
 		center + Vector2(half.x, -half.y).rotated(-yaw),
@@ -269,6 +340,137 @@ static func _append_skyline(rng: RandomNumberGenerator) -> void:
 		_buildings.append(lot)
 
 
+static func _work_zone_reserved(point: Vector2) -> bool:
+	for site: Array in CRASH_SITES:
+		if point.distance_to(site[0]) < 16.0:
+			return true
+	return Roads.point_bounds(Facilities.by_id("Midtown").footprint).grow(2.5).has_point(point)
+
+
+static func street_furniture() -> Array[Dictionary]:
+	if not _street_furniture.is_empty():
+		return _street_furniture
+	for edge: Dictionary in Roads.edges():
+		if edge.road_class == "alley":
+			continue
+		var distance := maxf(25.0, Roads.junction_clearance(edge, true) + 10.0)
+		var end := float(edge.length) - maxf(25.0, Roads.junction_clearance(edge, false) + 10.0)
+		var index := 0
+		while distance < end:
+			var sample := Roads.sample_edge(edge, distance)
+			for side: float in [-1.0, 1.0]:
+				var point: Vector2 = sample.pos + sample.right * side * (float(edge.width) * 0.5 + 3.1)
+				if _work_zone_reserved(point) or curb_reserved(point, 3.0) or landmark_reserved(point, 3.0):
+					continue
+				if float(Roads.distance_to_roads(point).dist_asphalt) < 2.8:
+					continue
+				_street_furniture.append({"point": point, "edge_id": edge.id, "index": index, "side": side, "inward": -sample.right * side})
+			index += 1
+			distance += 32.0
+	_street_furniture.make_read_only()
+	return _street_furniture
+
+
+static func viaduct_piers() -> PackedVector2Array:
+	if _viaduct_piers.is_empty():
+		for x in range(int(VIADUCT_WEST) + 20, int(VIADUCT_EAST) - 10, 42):
+			for side: float in [-1.0, 1.0]:
+				var point := Vector2(x, VIADUCT_Z + side * 15.0)
+				if float(Roads.distance_to_roads(point).dist_asphalt) >= 2.2 and not curb_reserved(point, 2.0):
+					_viaduct_piers.append(point)
+	return _viaduct_piers
+
+
+static func building_id(index: int) -> StringName:
+	return StringName("CityBuilding_%03d" % index)
+
+
+static func delivery_sites() -> Array[Dictionary]:
+	if not _delivery_sites.is_empty():
+		return _delivery_sites
+	var lots := buildings()
+	for index in lots.size():
+		var lot := lots[index]
+		if lot.backdrop:
+			continue
+		var alley_food: bool = lot.alley_sign in FOOD_SIGNS
+		var sign: String = lot.alley_sign if alley_food else lot.sign
+		var face: int = lot.alley_face if alley_food else lot.sign_face
+		var normal := Vector2.UP.rotated(face * PI * 0.5 - lot.yaw)
+		var depth: float = lot.size.z if face % 2 == 0 else lot.size.x
+		var facade: Vector2 = lot.center + normal * depth * 0.5
+		var kind := "residential" if sign.is_empty() and lot.size.y < 44.0 else "office"
+		_add_delivery_site(building_id(index), kind, sign, facade, normal)
+	for id: StringName in PUBLIC_ENTRANCES:
+		var gate: Dictionary = PUBLIC_ENTRANCES[id]
+		_add_delivery_site(id, gate.kind, gate.name, gate.point, gate.normal)
+	_delivery_sites.make_read_only()
+	return _delivery_sites
+
+
+static func _add_delivery_site(id: StringName, kind: String, sign: String, facade: Vector2, normal: Vector2) -> void:
+	var road := Roads.distance_to_roads(facade)
+	var edge: Dictionary = road.edge
+	if edge.one_way or edge.width < 14.0 or normal.dot(facade.direction_to(road.closest_point)) < 0.999:
+		return
+	if road.dist_m < Roads.junction_clearance(edge, true) + 3.0 or edge.length - road.dist_m < Roads.junction_clearance(edge, false) + 3.0:
+		return
+	var side := -1 if Roads.right_of(road.tangent).dot(normal) > 0.0 else 1
+	var heading: Vector2 = road.tangent * side
+	var inward := Roads.right_of(heading)
+	var curb: Vector2 = road.closest_point + inward * (edge.width * 0.5)
+	var bay := curb - inward * DELIVERY_CURB_INSET
+	var entrance := facade + normal * 1.6
+	var district := Roads.district_at(bay)
+	if bay.distance_to(entrance) > 10.0 or district != Roads.district_at(facade) or not _delivery_walk_clear(bay, curb, facade):
+		return
+	var pose := Roads.road_pose(curb, heading, 0.72)
+	var site := {
+		"id": id, "kind": kind, "name": sign, "food": sign in FOOD_SIGNS, "district": district,
+		"edge_id": edge.id, "dist_m": road.dist_m, "side": side, "pos": bay, "dir": heading,
+		"bay": Vector3(bay.x, pose.origin.y, bay.y), "forward": -pose.basis.z, "curb": pose,
+		"facade": Vector3(facade.x, 0.09, facade.y), "entrance": Vector3(entrance.x, 0.09, entrance.y),
+	}
+	site.make_read_only()
+	_delivery_sites.append(site)
+
+
+static func _distance_to_walk(point: Vector2, bay: Vector2, facade: Vector2) -> float:
+	return point.distance_to(Geometry2D.get_closest_point_to_segment(point, bay, facade))
+
+
+static func _delivery_walk_clear(bay: Vector2, curb: Vector2, facade: Vector2) -> bool:
+	if curb_reserved(bay, 2.5) or curb_reserved(curb, 2.5):
+		return false
+	for i in 9:
+		var point := curb.lerp(facade, i / 8.0)
+		if curb_reserved(point, 1.0) or landmark_reserved(point, 1.0):
+			return false
+		if Roads.distance_to_roads(point).dist_asphalt < -0.05:
+			return false
+	for spot in parked_spots():
+		if bay.distance_to(Vector2(spot.pos.x, spot.pos.z)) < PARKING_CLEARANCE:
+			return false
+	for prop: Dictionary in ROADWORK:
+		if _distance_to_walk(prop.point, bay, facade) < 5.0:
+			return false
+	for pier in viaduct_piers():
+		if _distance_to_walk(pier, bay, facade) < 3.0:
+			return false
+	for item in street_furniture():
+		var point: Vector2 = item.point
+		if point.distance_squared_to(bay) < 144.0 and _distance_to_walk(point, bay, facade) < 1.8:
+			return false
+	var walk := PackedVector2Array([bay, facade.move_toward(curb, 0.75)])
+	for lot in buildings():
+		if lot.backdrop or bay.distance_squared_to(lot.center) > 2500.0:
+			continue
+		var half := Vector2(lot.size.x, lot.size.z) * 0.5 + Vector2.ONE * 0.5
+		if not Geometry2D.intersect_polyline_with_polygon(walk, lot_corners(lot.center, half, lot.yaw)).is_empty():
+			return false
+	return true
+
+
 static func parked_spots() -> Array[Dictionary]:
 	if not _parking.is_empty():
 		return _parking
@@ -285,12 +487,24 @@ static func parked_spots() -> Array[Dictionary]:
 			while distance < end:
 				var sample := Roads.sample_edge(edge, distance)
 				var point: Vector2 = sample.pos + sample.right * side * (edge.width * 0.5 - 1.45)
-				var clear := not curb_reserved(point, 3.0)
+				var clear := not _base_curb_reserved(point, 3.0)
 				for prop: Dictionary in ROADWORK:
 					if point.distance_to(prop.point) < 7.0:
 						clear = false
 						break
 				if clear and Roads.distance_to_roads(point).edge.id == edge.id and rng.randf() < 0.62:
+					if district_reserved(point, PARKING_CLEARANCE):
+						var district := Roads.district_at(point)
+						for offset: float in [24.0, -24.0]:
+							if distance + offset < first or distance + offset > end:
+								continue
+							var shifted := Roads.sample_edge(edge, distance + offset)
+							var candidate: Vector2 = shifted.pos + shifted.right * side * (edge.width * 0.5 - 1.45)
+							if Roads.district_at(candidate) == district and not curb_reserved(candidate, PARKING_CLEARANCE):
+								point = candidate
+								sample = shifted
+								break
+						assert(not district_reserved(point, PARKING_CLEARANCE), "No clear parking along " + edge.id)
 					var tangent: Vector2 = sample.dir * side
 					_parking.append({
 						"pos": Vector3(point.x, 0.0, point.y), "yaw": atan2(-tangent.x, -tangent.y),
@@ -303,26 +517,42 @@ static func parked_spots() -> Array[Dictionary]:
 static func traffic_loops() -> Array[Dictionary]:
 	if not _traffic.is_empty():
 		return _traffic
-	_add_traffic_loop("financial", ["fin_e_n", "core_e_n", "alley_n", "core_w_n", "fin_w_n"], 2, true, 0.37)
-	_add_traffic_loop("financial_return", ["fin_e_n", "fin_w_n", "core_w_n", "alley_n", "core_e_n"], 3, false, 0.70)
-	_add_traffic_loop("civic", ["circle_0", "circle_1", "circle_2", "circle_3", "circle_4", "circle_5"], 4, false, 0.31)
-	_add_traffic_loop("harbor", ["mid_e", "harbor_gate", "harbor_pier", "harbor_south", "ring_marina", "south_e", "harbor_inner"], 7, true, 0.53)
-	_add_traffic_loop("uptown", ["park_e", "park_n", "park_w", "park_s"], 4, false, 0.69)
-	_add_traffic_loop("arts_express", ["core_e_n", "arts_hub", "arts_museum", "transit_arts", "transit_e", "fin_e_n"], 5, true, 0.35)
-	_add_traffic_loop("liberty", ["park_s", "circle_2", "circle_3", "circle_4", "circle_5", "circle_0", "core_w_n", "fin_w_n", "uptown_gate", "park_e", "park_n", "park_w"], 5, false, 0.48)
+	_add_traffic_loop("financial", ["fin_e_n", "core_e_n", "alley_n", "core_w_n", "fin_w_n"], [2, 3, 4], true, 0.37)
+	_add_traffic_loop("financial_return", ["fin_e_n", "fin_w_n", "core_w_n", "alley_n", "core_e_n"], [3, 5, 6], false, 0.70)
+	_add_traffic_loop("civic", ["circle_0", "circle_1", "circle_2", "circle_3", "circle_4", "circle_5"], [4, 6, 8], false, 0.31)
+	_add_traffic_loop("harbor", ["mid_e", "harbor_gate", "harbor_pier", "harbor_south", "ring_marina", "south_e", "harbor_inner"], [7, 10, 14], true, 0.53)
+	_add_traffic_loop("uptown", ["park_e", "park_n", "park_w", "park_s"], [4, 6, 8], false, 0.69)
+	_add_traffic_loop("arts_express", ["core_e_n", "arts_hub", "arts_museum", "transit_arts", "transit_e", "fin_e_n"], [5, 8, 10], true, 0.35)
+	_add_traffic_loop("liberty", ["park_s", "circle_2", "circle_3", "circle_4", "circle_5", "circle_0", "core_w_n", "fin_w_n", "uptown_gate", "park_e", "park_n", "park_w"], [5, 7, 10], false, 0.48)
 	_add_traffic_loop("outer_ring", [
 		"ring_nw", "ring_n_park", "ring_n_w", "ring_n_e", "ring_n_arts", "ring_ne", "transit_outer_e", "ring_e_arts",
 		"coast_n", "harbor_gate", "harbor_pier", "harbor_south", "ring_marina", "ring_s_e", "ring_s_w",
 		"ring_old_e", "ring_market", "ring_sw", "ring_w_s", "ring_w_old", "ring_w_civic", "ring_w_park", "transit_outer_w",
-	], 9, true, 0.60)
+	], [9, 14, 18], true, 0.60)
 	_add_traffic_loop("old_town", [
 		"old_market", "old_shortcut_n", "old_north", "old_lane_t", "old_south_e", "old_offset_e",
 		"old_shortcut_s", "old_south_w", "market_lane_t",
-	], 3, false, 0.61)
+	], [3, 4, 6], false, 0.61)
+	_add_traffic_loop("north", [
+		"north_park_outer", "heights_west", "heights_east", "north_arts_outer",
+		"north_arts_inner", "north_terminal_inner", "north_park_inner",
+	], [9, 14, 18], false, 0.5)
+	_add_traffic_loop("east", [
+		"east_north_outer", "quay_north", "quay_south", "east_shore_outer",
+		"east_shore_inner", "east_mid_inner", "east_north_inner",
+	], [8, 12, 16], false, 0.5)
+	_add_traffic_loop("south", [
+		"south_west_outer", "gardens_west", "gardens_east", "south_marina_outer",
+		"south_marina_inner", "south_financial_inner", "south_market_inner", "south_west_inner",
+	], [9, 14, 18], false, 0.5)
+	_add_traffic_loop("west", [
+		"west_park_outer", "foundry_north", "foundry_center", "foundry_south", "west_south_outer",
+		"west_south_inner", "west_market_inner", "west_civic_inner", "west_park_inner",
+	], [9, 13, 18], false, 0.5)
 	return _traffic
 
 
-static func _add_traffic_loop(id: String, nodes: Array, count: int, bus: bool, phase: float) -> void:
+static func _add_traffic_loop(id: String, nodes: Array, counts: Array[int], bus: bool, phase: float) -> void:
 	var lanes: Array[PackedVector2Array] = []
 	for i in range(nodes.size()):
 		var edge := Roads.edge_between(nodes[i], nodes[(i + 1) % nodes.size()])
@@ -372,7 +602,7 @@ static func _add_traffic_loop(id: String, nodes: Array, count: int, bus: bool, p
 			path.append(a.bezier_interpolate(handle_a, handle_b, b, float(j) / steps))
 	if path[0].distance_squared_to(path[-1]) < 0.0004:
 		path.resize(path.size() - 1)
-	_traffic.append({"id": id, "points": path, "count": count, "bus": bus, "phase": phase})
+	_traffic.append({"id": id, "points": path, "counts": counts, "bus": bus, "phase": phase})
 
 
 static func _trim_lane(points: PackedVector2Array, distance: float) -> PackedVector2Array:

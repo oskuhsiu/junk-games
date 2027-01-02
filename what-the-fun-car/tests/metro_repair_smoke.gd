@@ -14,6 +14,29 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	await _setup_game()
+	for vehicle: String in ["city_bus", "mobile_crane", "flatbed_tow"]:
+		var city := await _start_vehicle(vehicle)
+		if city == null:
+			break
+		if vehicle == "city_bus":
+			_verify_station_layout(city)
+			await _verify_navigation(city)
+		for site: Dictionary in Layout.REPAIR_STATIONS:
+			await _drive_site(city.facility_by_id(site.id))
+		if vehicle == "flatbed_tow":
+			await _verify_restart(city)
+	await _verify_rotated_repairs()
+	game.queue_free()
+	await process_frame
+	OS.delay_msec(120)
+	await process_frame
+	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
+	print("Metro repair: %d checks, %d failures" % [checks, failures])
+	quit(1 if failures else 0)
+
+
+func _setup_game() -> void:
 	var storage := DirAccess.create_temp("metro-repair-smoke")
 	root.size = Vector2i(1280, 800)
 	game = preload("res://scenes/main.tscn").instantiate()
@@ -23,33 +46,28 @@ func _run() -> void:
 	var preferences := DrivingPreferences.new()
 	preferences.values[&"language"] = AppLocale.LanguageMode.EN
 	game.hud.preferences_applied.emit(preferences)
-	for vehicle: String in ["city_bus", "mobile_crane", "flatbed_tow"]:
-		game._cycle_vehicle(RacingGame.VEHICLE_IDS.find(vehicle) - game.vehicle_index)
-		if game.track is City:
-			_tap(game.hud._drive_button)
-		else:
-			_tap(game.hud._free_drive_button)
-			_tap(game.hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
-		await _frames(20)
-		var city := game.track as City
-		if not _check(game.running and city != null and RacingGame.VEHICLE_IDS[game.vehicle_index] == vehicle, vehicle + " starts Metro City"):
-			break
-		if vehicle == "city_bus":
-			_verify_station_layout(city)
-			await _verify_navigation(city)
-		for site: Dictionary in Layout.REPAIR_STATIONS:
-			await _verify_driving_and_repair(city, site, vehicle)
-		if vehicle == "flatbed_tow":
-			await _verify_restart(city)
+
+
+func _start_vehicle(vehicle: String, isolate_moving_traffic := false) -> City:
+	if game.running:
 		_press(KEY_P)
 		game.hud.selection_requested.emit()
-	game.queue_free()
-	await process_frame
-	OS.delay_msec(120)
-	await process_frame
-	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
-	print("Metro repair: %d checks, %d failures" % [checks, failures])
-	quit(1 if failures else 0)
+	game._cycle_vehicle(RacingGame.VEHICLE_IDS.find(vehicle) - game.vehicle_index)
+	if game.track is City:
+		_tap(game.hud._drive_button)
+	else:
+		_tap(game.hud._free_drive_button)
+		_tap(game.hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	await _frames(20)
+	var city := game.track as City
+	if not _check(game.running and city != null and RacingGame.VEHICLE_IDS[game.vehicle_index] == vehicle, vehicle + " starts Metro City"):
+		return null
+	if isolate_moving_traffic:
+		var traffic := city.actors.traffic_root
+		for body in traffic.get_children():
+			game.car.add_collision_exception_with(body)
+		traffic.child_entered_tree.connect(game.car.add_collision_exception_with)
+	return city
 
 
 func _verify_station_layout(city: City) -> void:
@@ -78,7 +96,7 @@ func _verify_station_layout(city: City) -> void:
 
 func _verify_navigation(city: City) -> void:
 	var hud := game.hud
-	await _position_on_road(Layout.REPAIR_STATIONS[0].entrance)
+	await _position_on_road(_approach_curve(city.facility_by_id("Midtown")), false)
 	_damage_at_station(city, Layout.REPAIR_STATIONS[0], 0.299)
 	_press(KEY_J)
 	await process_frame
@@ -102,11 +120,28 @@ func _verify_navigation(city: City) -> void:
 	_check(city.route_assist_enabled, "The normal GPS control is available again")
 
 
-func _verify_driving_and_repair(city: City, site: Dictionary, vehicle: String) -> void:
+func _drive_site(site: Dictionary) -> void:
+	var city := game.track as City
+	var vehicle: String = RacingGame.VEHICLE_IDS[game.vehicle_index]
 	var label: String = vehicle + " at " + site.name
+	var curve := _approach_curve(site)
+	var backing: bool = site.kind == "er"
+	await _position_on_road(curve, backing)
+	if site.kind != "repair":
+		var entered := await _drive(curve, curve.get_baked_length(), backing)
+		var footprint := _site_footprint(site)
+		var alignment: float = site.bay_pose.basis.z.dot(game.car.global_basis.z)
+		if not _check(entered and site.bay.encloses(footprint) and game.car.grounded
+			and game.car.speed_kph < 1.0 and alignment > 0.97
+			and game.car.damage == 0.0, label + " parks fully in the marked bay without contact (%s)" % footprint):
+			return
+		var exited := await _drive(curve, 2.0, not backing, true)
+		_check(exited and _site_footprint(site).position.y > site.apron.end.y
+			and Roads.distance_to_roads(_point()).dist_asphalt < 0.0 and game.car.damage == 0.0,
+			label + " returns to the street without contact (%s)" % _point())
+		return
 	var inspect_lifecycle: bool = vehicle == "city_bus" and site.id == "Midtown"
 	var use_gps: bool = vehicle == "city_bus" or (vehicle == "mobile_crane" and site.id == "WestEnd")
-	await _position_on_road(site.entrance)
 	_damage_at_station(city, site, 0.30 if use_gps else 0.20)
 	await process_frame
 	var original_target := city.nav_target_pos
@@ -119,18 +154,20 @@ func _verify_driving_and_repair(city: City, site: Dictionary, vehicle: String) -
 		_check(not game.hud._metro_repair_button.is_visible_in_tree(), label + " can self-repair below 30%")
 	var car := game.car
 	var damage := car.damage
-	var bay := Layout.REPAIR_BAY
-	bay.position += site.entrance
-	var curve := _approach_curve(site.entrance)
 	var start := _point()
 	var approach_odometer := game.distance_driven
+	var moving_bay := Rect2()
 	if inspect_lifecycle:
+		var bay := Layout.REPAIR_BAY
+		bay.position += site.entrance
+		moving_bay = bay
 		var partial := await _drive(curve, curve.get_closest_offset(site.entrance + Vector2(0.0, 11.0)), false)
 		_press(KEY_F)
 		_check(partial and car.road_footprint().intersects(bay) and not bay.encloses(car.road_footprint()) and game._repair_remaining == 0.0
 			and not game.hud._work_button.is_visible_in_tree(), label + " work key rejects a stopped vehicle partly inside")
-	var parked := await _drive(curve, curve.get_baked_length(), false, bay if inspect_lifecycle else Rect2())
-	if not _check(parked and bay.encloses(car.road_footprint()) and car.grounded and car.speed_kph < 1.0
+	var parked := await _drive(curve, curve.get_baked_length(), false, false, moving_bay)
+	if not _check(parked and site.bay.encloses(_site_footprint(site)) and city.encloses_repair_vehicle(car)
+		and car.grounded and car.speed_kph < 1.0
 		and car.damage == damage and _point().distance_to(start) > 30.0, label + " steers from the roadway to a full stop inside without collision (%s)" % _point()):
 		return
 	_check(game.hud._work_button.is_visible_in_tree(), label + " presents the work button in the bay")
@@ -172,11 +209,62 @@ func _verify_driving_and_repair(city: City, site: Dictionary, vehicle: String) -
 			label + " completion restores the work order and its action")
 	_press(KEY_F)
 	_check(game._repair_remaining == 0.0, label + " F does not repair an undamaged vehicle")
-	var left := await _drive(curve, 2.0, true)
-	_check(left and car.road_footprint().end.y < site.entrance.y and game.distance_driven > odometer + 30.0
+	var left := await _drive(curve, 2.0, true, true)
+	_check(left and _site_footprint(site).position.y > site.apron.end.y and Roads.distance_to_roads(_point()).dist_asphalt < 0.0
+		and game.distance_driven > odometer + 30.0
 		and car.damage == 0.0, label + " reverses onto the roadway without collision (%s)" % _point())
 	if left:
 		print("%s drove %.1f m into the bay and %.1f m back to the road" % [label, odometer - approach_odometer, game.distance_driven - odometer])
+
+
+func _verify_centerline_navigation(city: City) -> void:
+	for row: Array in [
+		[18.0, Vector3.RIGHT, "south_gardens_repair", 353.85],
+		[-18.0, Vector3.LEFT, "Midtown", 542.0],
+	]:
+		var start := Vector3(row[0], Layout.SPAWN.y, 870)
+		var site := city.facility_by_id(row[2])
+		game.car.reset_to(Transform3D(Basis.looking_at(row[1]), start))
+		await _frames(18)
+		_damage_at_station(city, site, 0.35)
+		_press(KEY_J)
+		await process_frame
+		_check(_navigation_matches(city, site) and absf(city.active_route.distance_m - row[3]) < 0.05,
+			"Repair GPS from %s selects %s at %.2f m" % [start, site.name, row[3]])
+		var dispatch := city.crane_recovery_route(game.car.global_position, -game.car.global_basis.z)
+		_check(dispatch.site.id == site.id and absf(dispatch.distance - row[3]) < 0.05,
+			"Crane recovery uses the same heading and distance to " + site.name)
+		_press(KEY_J)
+		await process_frame
+
+
+func _verify_rotated_repairs() -> void:
+	for vehicle: String in ["family_sedan", "mobile_crane"]:
+		var city := await _start_vehicle(vehicle)
+		if vehicle == "family_sedan":
+			await _verify_centerline_navigation(city)
+		var site := city.facility_by_id("south_gardens_repair")
+		var car := game.car
+		var offset := 6.75 if vehicle == "family_sedan" else 6.5
+		for side: float in [-1, 1]:
+			var label := "%s at local x %.2f" % [vehicle, side * offset]
+			var parked: Transform3D = site.bay_pose.translated_local(Vector3(side * offset, Layout.SPAWN.y, 0))
+			car.reset_to(parked.rotated_local(Vector3.UP, 0.35))
+			_check(not site.bay.encloses(_site_footprint(site)) and not city.encloses_repair_vehicle(car),
+				label + " rejects a corner crossing the wall")
+			car.reset_to(parked)
+			await _frames(22)
+			_damage_at_station(city, site, 0.2)
+			await _frames(3)
+			var hull := _site_footprint(site)
+			var outer_edge := maxf(absf(hull.position.x), absf(hull.end.x))
+			_check(site.bay.encloses(hull) and outer_edge > 7.7 and outer_edge < 7.8 and car.grounded
+				and city.encloses_repair_vehicle(car), label + " fits the rotated bay with less than 30 cm to spare")
+			_press(KEY_F)
+			await _frames(5)
+			_check(game._repair_remaining > 0 and car.freeze, label + " starts a real repair")
+			await _frames(185)
+			_check(game._repair_remaining == 0 and car.damage == 0 and not car.freeze, label + " completes repair")
 
 
 func _verify_restart(city: City) -> void:
@@ -212,9 +300,19 @@ func _navigation_matches(city: City, site: Dictionary) -> bool:
 	return true
 
 
-func _position_on_road(entrance: Vector2) -> void:
-	var point := _approach_curve(entrance).get_point_position(0)
-	game.car.reset_to(Transform3D(Basis.looking_at(Vector3.RIGHT), Vector3(point.x, 0.76, point.y)))
+func _site_footprint(site: Dictionary) -> Rect2:
+	var hull := game.car._road_hull
+	var size: Vector3 = hull.shape.size
+	var bounds: AABB = site.pose.inverse() * hull.global_transform * AABB(-size * 0.5, size)
+	return Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z)
+
+
+func _position_on_road(curve: Curve2D, backing: bool) -> void:
+	var point := curve.get_point_position(0)
+	var forward := point.direction_to(curve.get_point_position(1)) * (-1.0 if backing else 1.0)
+	var start := Roads.road_pose(point, forward, 1.5)
+	start.origin.y += Layout.SPAWN.y
+	game.car.reset_to(start)
 	await _frames(22)
 
 
@@ -227,16 +325,23 @@ func _damage_at_station(city: City, site: Dictionary, damage: float) -> void:
 	game.hud.set_free_drive_damage(damage)
 
 
-func _approach_curve(entrance: Vector2) -> Curve2D:
+func _approach_curve(site: Dictionary) -> Curve2D:
 	var curve := Curve2D.new()
-	for offset: Vector2 in [Vector2(-29.0, -4.5), Vector2(-12.0, -4.5), Vector2(-7.0, -3.5), Vector2(-3.0, -0.5),
-		Vector2(-0.7, 3.5), Vector2(0.0, 8.5), Vector2(0.0, Layout.REPAIR_BAY.get_center().y)]:
-		curve.add_point(entrance + offset)
+	var frame: Transform3D = site.pose
+	var along := Vector2(frame.basis.x.x, frame.basis.x.z) * (-1.0 if site.kind == "er" else 1.0)
+	var outward := Vector2(frame.basis.z.x, frame.basis.z.z)
+	var start := 29.0 if site.kind == "repair" else 16.0
+	for offset: Vector2 in [Vector2(start, 4.5), Vector2(12.0, 4.5), Vector2(7.0, 3.5), Vector2(3.0, 0.5),
+		Vector2(0.7, -3.5), Vector2(0.0, -8.5)]:
+		curve.add_point(site.entrance + along * offset.x + outward * offset.y)
+	var target: Vector3 = site.bay_pose.origin
+	curve.add_point(Vector2(target.x, target.z))
 	return curve
 
 
-func _drive(curve: Curve2D, stop_offset: float, reverse: bool, moving_bay := Rect2()) -> bool:
-	var sign := -1.0 if reverse else 1.0
+func _drive(curve: Curve2D, stop_offset: float, reverse: bool, exiting := false, moving_bay := Rect2()) -> bool:
+	var sign := -1.0 if exiting else 1.0
+	var gear := -1.0 if reverse else 1.0
 	var braking := false
 	var collision := false
 	var moving_checked := moving_bay.size == Vector2.ZERO
@@ -247,7 +352,7 @@ func _drive(curve: Curve2D, stop_offset: float, reverse: bool, moving_bay := Rec
 		var remaining := (stop_offset - offset) * sign
 		var aim := curve.sample_baked(clampf(offset + sign * 4.2, 0.0, curve.get_baked_length()), true)
 		var forward := Vector2(-car.global_basis.z.x, -car.global_basis.z.z)
-		var steering := clampf((forward * sign).angle_to(point.direction_to(aim)) * sign * 3.1, -1.0, 1.0)
+		var steering := clampf((forward * gear).angle_to(point.direction_to(aim)) * gear * 3.1, -1.0, 1.0)
 		_clear_drive_inputs()
 		if absf(steering) > 0.001:
 			Input.action_press("steer_right" if steering > 0.0 else "steer_left", absf(steering))
@@ -267,6 +372,8 @@ func _drive(curve: Curve2D, stop_offset: float, reverse: bool, moving_bay := Rec
 			_check(game._repair_remaining == 0.0 and not game.hud._work_button.is_visible_in_tree(), "F rejects a moving Bus fully inside the painted bay")
 			moving_checked = true
 		if braking and car.grounded and car.speed_kph < 0.25:
+			if not RenderingServer.render_loop_enabled and DisplayServer.get_name() != "headless":
+				RenderingServer.force_draw()
 			_clear_drive_inputs()
 			await process_frame
 			return not collision and moving_checked

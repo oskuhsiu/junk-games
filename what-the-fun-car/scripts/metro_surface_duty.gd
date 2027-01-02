@@ -21,10 +21,20 @@ var _contact_time := 0.0
 @abstract func _work_patch(patch: Node3D, car: ArcadeCar) -> void
 
 
-static func street_pose(edge_id: String, distance: float, offset: float) -> Transform3D:
+static func street_pose(edge_id: String, distance: float, offset: float, side := 1) -> Transform3D:
 	var sample := MetroCityRoads.sample_edge(MetroCityRoads.edge_by_id(edge_id), distance)
 	var point: Vector2 = sample.pos + sample.right * offset
-	return Transform3D(Basis.looking_at(Vector3(sample.dir.x, 0, sample.dir.y)), Vector3(point.x, 0.012, point.y))
+	return MetroCityRoads.road_pose(point, sample.dir * side, 1.5).translated(Vector3.UP * 0.012)
+
+
+func district_lane() -> Transform3D:
+	var street: Dictionary = MetroMap.CityLayout.WORK_STREETS[district]
+	var direction: int = -street.side if shift_seed & 2 else street.side
+	return street_pose(street.edge, street.surface, 0.0, direction)
+
+
+func order_spawn() -> Transform3D:
+	return super.order_spawn() if district.is_empty() else ahead_of(district_lane(), -38.0, 0.76)
 
 
 func add_strip(pose: Transform3D, count: int) -> Node3D:
@@ -39,6 +49,9 @@ func add_strip(pose: Transform3D, count: int) -> Node3D:
 
 
 func start_work(title: String, deploy: String, stow: String, instruction: String) -> void:
+	if not district.is_empty():
+		var lane := district_lane()
+		(_track as MetroMap).reserve_work_lane(self, lane * (Vector3.BACK * 34.0), lane * (Vector3.FORWARD * 34.0))
 	_deploy_action = deploy
 	_stow_action = stow
 	_instruction = instruction
@@ -87,7 +100,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	for i in range(_pending.size() - 1, -1, -1):
 		var patch := _pending[i]
 		var offset := patch.to_local(car.global_position)
-		if absf(offset.x) <= HALF_WIDTH and absf(offset.z) <= PATCH_REACH:
+		if absf(offset.y) < MetroMap.CityActors.LAYER_CLEARANCE and absf(offset.x) <= HALF_WIDTH and absf(offset.z) <= PATCH_REACH:
 			_work_patch(patch, car)
 			_pending.remove_at(i)
 			work_done += 1

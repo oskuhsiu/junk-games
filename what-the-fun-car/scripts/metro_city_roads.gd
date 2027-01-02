@@ -1,10 +1,13 @@
 class_name MetroCityRoads
 extends RefCounted
 
+const Facilities = preload("res://scripts/metro_city_facilities.gd")
+
 const HALF_EXTENT := 1140.0
 const BARRIER_LIMIT := HALF_EXTENT - 14.0
 const BOUNDS := Rect2(-HALF_EXTENT, -HALF_EXTENT, HALF_EXTENT * 2.0, HALF_EXTENT * 2.0)
 const INNER_CITY_HALF_EXTENT := 500.0
+const INNER_BOUNDS := Rect2(-INNER_CITY_HALF_EXTENT, -INNER_CITY_HALF_EXTENT, INNER_CITY_HALF_EXTENT * 2.0, INNER_CITY_HALF_EXTENT * 2.0)
 const SKYLINE_Z := -1070.0
 const SKYLINE_DECK := Rect2(-280.0, SKYLINE_Z - 9.0, 500.0, 18.0)
 const SKYLINE_PROFILE := [
@@ -24,6 +27,7 @@ const ROUTE_NEARBY_RADIUS := 48.0
 const ROUTE_START := "@start"
 const ROUTE_GOAL := "@goal"
 const TURN_ALIGNMENT := cos(deg_to_rad(28.0))
+const CURB_ALIGNMENT := cos(deg_to_rad(5.0))
 
 const ROAD_PROFILES := {
 	"boulevard": Vector3(22.0, 5.0, 0.85),
@@ -132,6 +136,16 @@ const TAXI_POIS := [
 	["beacon_walk", "Beacon Walk", "harbor_pier", "harbor_south", 57.0],
 	["harbor_cafe", "Harbor Cafe", "harbor_inner", "harbor_pier", 63.0],
 ]
+const OUTER_TAXI_NAMES := {
+	"west_end_taxi_a": "Cedar Square", "west_end_taxi_b": "Cedar Library",
+	"east_shore_taxi_a": "Shore Market", "east_shore_taxi_b": "East Promenade",
+	"northgate_taxi_a": "Northgate Mall", "northgate_taxi_b": "North Depot",
+	"southbank_taxi_a": "Southbank Market", "southbank_taxi_b": "River Steps",
+	"north_heights_taxi_a": "Summit Lodge", "north_heights_taxi_b": "Heights Lookout",
+	"foundry_row_taxi_a": "Brickworks", "foundry_row_taxi_b": "Foundry Gate",
+	"quayside_taxi_a": "Quay Wharf", "quayside_taxi_b": "Crane Yard",
+	"south_gardens_taxi_a": "Garden Terrace", "south_gardens_taxi_b": "Rose Gate",
+}
 
 static var _nodes: Array[Dictionary] = []
 static var _edges: Array[Dictionary] = []
@@ -145,6 +159,7 @@ static var _signals: Array[Dictionary] = []
 static var _bus_stops: Array[Dictionary] = []
 static var _landmarks: Array[Dictionary] = []
 static var _taxi_pois: Array[Dictionary] = []
+static var _taxi_by_id: Dictionary[String, Dictionary] = {}
 static var _coastline := PackedVector2Array()
 static var _pavement: Dictionary[String, Array] = {}
 static var _footprints: Array[Dictionary] = []
@@ -198,6 +213,10 @@ static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false)
 	var start_id: String = start.node_id if start.node_id != "" else ROUTE_START
 	var goal_id: String = goal.node_id if goal.node_id != "" else ROUTE_GOAL
 	var legs := _find_route(start, goal, start_id, goal_id, bus_only)
+	return _route_from_legs(start, goal, start_id, goal_id, legs)
+
+
+static func _route_from_legs(start: Dictionary, goal: Dictionary, start_id: String, goal_id: String, legs: Array[Dictionary]) -> Dictionary:
 	var valid := start_id == goal_id or not legs.is_empty()
 	var polyline := PackedVector2Array()
 	var edge_ids: Array[String] = []
@@ -234,9 +253,105 @@ static func compute_route(from_pos: Vector2, to_pos: Vector2, bus_only := false)
 	return route
 
 
+static func route_to_curb(point: Vector2, forward: Vector2, site: Dictionary, bus_only := false) -> Dictionary:
+	var edge := edge_by_id(site.edge_id)
+	if (bus_only and not edge.bus_allowed) or (edge.one_way and site.side < 0):
+		return {}
+	var start := _nearest_route_edge(point, bus_only)
+	var heading: Vector2 = sample_edge(start.edge, start.dist_m).dir
+	var lane := right_of(heading).dot(point - start.pos)
+	var departure := signf(heading.dot(forward))
+	var target := sample_edge(edge, site.dist_m)
+	if start.edge.id == edge.id and absf(start.dist_m - site.dist_m) < 0.001:
+		start.dist_m = site.dist_m
+		start.pos = target.pos
+	if forward.is_zero_approx() and absf(lane) > 0.001:
+		departure = signf(lane)
+	if start.edge.one_way:
+		departure = 1.0
+	var goal := {"edge": edge, "pos": target.pos, "dist_m": site.dist_m}
+	var legs := _find_route(start, goal, ROUTE_START, ROUTE_GOAL, bus_only, departure, site.side, true)
+	if legs.is_empty():
+		return {}
+	return _route_from_legs(start, goal, ROUTE_START, ROUTE_GOAL, legs)
+
+
+static func _in_departure_lane(edge: Dictionary, offset: float) -> bool:
+	return absf(offset) < edge.width * 0.5 and (edge.one_way or offset > 0.0)
+
+
+static func delivery_start(from_pos: Vector3, departure: Vector3) -> Dictionary:
+	var point := Vector2(from_pos.x, from_pos.z)
+	var heading := Vector2(departure.x, departure.z).normalized()
+	if not BOUNDS.has_point(point) or heading.is_zero_approx():
+		return {}
+	_build_graph()
+	var road := _nearest_route_edge(point, true)
+	var driveway := PackedVector2Array()
+	if point.distance_to(road.pos) >= road.edge.width * 0.5:
+		for repair in Facilities.sites():
+			if repair.kind != "repair":
+				continue
+			var local: Vector3 = repair.pose.inverse() * from_pos
+			if not repair.bay.merge(repair.apron).has_point(Vector2(local.x, local.z)):
+				continue
+			driveway.append(point)
+			driveway.append(repair.entrance)
+			point = repair.pos
+			heading = repair.dir
+			road = _nearest_route_edge(point, true)
+			break
+		if driveway.is_empty():
+			return {}
+	var tangent: Vector2 = sample_edge(road.edge, road.dist_m).dir
+	var lane := right_of(tangent).dot(point - road.pos)
+	if lane < 0.0 and not road.edge.one_way:
+		tangent = -tangent
+	var alignment := heading.dot(tangent)
+	if alignment < TURN_ALIGNMENT and not is_equal_approx(alignment, TURN_ALIGNMENT):
+		return {}
+	if not _in_departure_lane(road.edge, right_of(tangent).dot(point - road.pos)):
+		return {}
+	return {"road": road, "point": point, "heading": heading, "driveway": driveway}
+
+
+static func delivery_route(from_pos: Vector3, site: Dictionary, departure: Vector3, delivery_leg := false) -> Dictionary:
+	var start := delivery_start(from_pos, departure)
+	if start.is_empty():
+		return {}
+	return delivery_route_from(start, site, delivery_leg)
+
+
+static func delivery_route_from(start: Dictionary, site: Dictionary, delivery_leg := false) -> Dictionary:
+	var bay := Vector2(site.bay.x, site.bay.z)
+	if delivery_leg and start.point.distance_to(bay) < 60.0:
+		return {}
+	var edge := edge_by_id(site.edge_id)
+	if edge.is_empty() or not edge.bus_allowed or edge.one_way or edge.width < 14.0:
+		return {}
+	var target := sample_edge(edge, site.dist_m)
+	var arrival := Vector2(site.forward.x, site.forward.z).normalized()
+	var offset: Vector2 = bay - target.pos
+	if offset.length() >= edge.width * 0.5 or offset.normalized().dot(right_of(arrival)) < CURB_ALIGNMENT:
+		return {}
+	var route := _bus_route_from(start.road, start.point, start.heading, site, start.driveway)
+	var path: PackedVector2Array = route.polyline
+	var origin: int = start.driveway.size()
+	if not route.valid or path.size() < origin + 2 or not path[-1].is_equal_approx(bay):
+		return {}
+	if not path[origin].is_equal_approx(start.point) or path[-2].direction_to(path[-1]).dot(arrival) < CURB_ALIGNMENT:
+		return {}
+	if delivery_leg and (route.distance_m < 120.0 or path[origin].direction_to(path[origin + 1]).dot(start.heading) < CURB_ALIGNMENT):
+		return {}
+	return route
+
+
 static func compute_bus_route(from_pos: Vector2, from_forward: Vector2, stop: Dictionary) -> Dictionary:
 	_build_graph()
-	var start := _nearest_route_edge(from_pos, true)
+	return _bus_route_from(_nearest_route_edge(from_pos, true), from_pos, from_forward, stop)
+
+
+static func _bus_route_from(start: Dictionary, from_pos: Vector2, from_forward: Vector2, stop: Dictionary, driveway := PackedVector2Array()) -> Dictionary:
 	var goal_edge := edge_by_id(stop.edge_id)
 	var goal_sample := sample_edge(goal_edge, stop.dist_m)
 	var goal := {"edge": goal_edge, "pos": goal_sample.pos, "dist_m": stop.dist_m}
@@ -244,7 +359,7 @@ static func compute_bus_route(from_pos: Vector2, from_forward: Vector2, stop: Di
 	var departure := 1.0 if start.edge.one_way or from_forward.dot(start_tangent) >= 0.0 else -1.0
 	var arrival := 1.0 if stop.dir.dot(goal_sample.dir) > 0.0 else -1.0
 	var legs := _find_route(start, goal, ROUTE_START, ROUTE_GOAL, true, departure, arrival)
-	var polyline := PackedVector2Array()
+	var polyline := driveway.duplicate()
 	var edge_ids: Array[String] = []
 	var node_ids: Array[String] = []
 	var turns: Dictionary[int, String] = {}
@@ -270,9 +385,9 @@ static func compute_bus_route(from_pos: Vector2, from_forward: Vector2, stop: Di
 		if length < 0.001:
 			continue
 		var start_side := right_of(start_dir).dot(from_pos - start.pos)
-		var from_right_lane := first and start_side > 0.0 and start_side < float(edge.width) * 0.5
+		var from_lane := first and _in_departure_lane(edge, start_side)
 		var offset := _bus_lane_offset(edge)
-		var start_blend := minf(18.0, length * 0.42) if from_right_lane and absf(start_side - offset) > 0.05 else 0.0
+		var start_blend := minf(18.0, length * 0.42) if from_lane and absf(start_side - offset) > 0.05 else 0.0
 		var end_blend := minf(22.0, length * 0.45) if last else 0.0
 		var begin_m: float = leg.start_m + dir_sign * maxf(start_blend, minf(trims[i], length * 0.28))
 		var end_m: float = leg.end_m - dir_sign * maxf(end_blend, minf(trims[i + 1], length * 0.28))
@@ -280,7 +395,7 @@ static func compute_bus_route(from_pos: Vector2, from_forward: Vector2, stop: Di
 		centerline.append_array(_intermediate_points(edge, begin_m, end_m))
 		centerline.append(sample_edge(edge, end_m).pos)
 		var lane := offset_points(centerline, offset)
-		if from_right_lane:
+		if from_lane:
 			polyline.append(from_pos)
 			if start_blend > 0.0:
 				polyline.append(from_pos + start_dir * minf(2.0, start_blend * 0.15))
@@ -308,7 +423,7 @@ static func compute_bus_route(from_pos: Vector2, from_forward: Vector2, stop: Di
 		"valid": not legs.is_empty(), "polyline": polyline, "edge_ids": edge_ids,
 		"node_ids": node_ids, "turns": turns,
 	}
-	var maneuver := analyze_maneuver(route, from_pos, from_forward)
+	var maneuver := analyze_maneuver(route, from_pos if driveway.is_empty() else driveway[0], from_forward)
 	route["distance_m"] = maneuver.remaining_m
 	route["next_turn"] = maneuver.next_turn
 	route["turn_dist_m"] = maneuver.turn_dist_m
@@ -332,7 +447,11 @@ static func _leg_direction(leg: Dictionary, distance: float) -> Vector2:
 
 
 static func _bus_lane_offset(edge: Dictionary) -> float:
-	return 2.15 if edge.one_way else float(edge.width) * (0.22 if edge.road_class == "old_street" else 0.25)
+	if edge.one_way:
+		return 2.15
+	if edge.width >= 18.0 and not INNER_BOUNDS.encloses(edge.bounds):
+		return float(edge.width) * 0.14
+	return float(edge.width) * (0.22 if edge.road_class == "old_street" else 0.25)
 
 
 static func _join_bus_lane(path: PackedVector2Array, to: Vector2, incoming: Vector2, outgoing: Vector2) -> void:
@@ -455,7 +574,7 @@ static func _project_on_polyline(points: PackedVector2Array, point: Vector2, for
 	return {"pos": pos, "end_index": end_index, "distance_squared": best}
 
 
-static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, goal_id: String, bus_only: bool, departure := 0.0, arrival := 0.0) -> Array[Dictionary]:
+static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, goal_id: String, bus_only: bool, departure := 0.0, arrival := 0.0, shortest := false) -> Array[Dictionary]:
 	var start_edge: Dictionary = start.edge
 	var goal_edge: Dictionary = goal.edge
 	var connectors: Dictionary[String, Array] = {}
@@ -466,7 +585,7 @@ static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, g
 		if departure <= 0.0 and not start_edge.one_way:
 			exits.append(_route_leg(start_edge, start_edge.from_id, start.dist_m, 0.0))
 		if goal_id == ROUTE_GOAL and start_edge.id == goal_edge.id and (not start_edge.one_way or start.dist_m <= goal.dist_m):
-			if departure == arrival and (goal.dist_m - start.dist_m) * arrival >= 0.0:
+			if (departure == 0.0 or departure == arrival) and (goal.dist_m - start.dist_m) * arrival >= 0.0:
 				exits.append(_route_leg(start_edge, goal_id, start.dist_m, goal.dist_m))
 		connectors[start_id] = exits
 	if goal_id == ROUTE_GOAL:
@@ -480,7 +599,7 @@ static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, g
 	var costs: Dictionary[String, float] = {start_id: 0.0}
 	var previous: Dictionary[String, Dictionary] = {}
 	var locations: Dictionary[String, String] = {start_id: start_id}
-	var directional := departure != 0.0
+	var directional := departure != 0.0 or arrival != 0.0
 	while not frontier.is_empty():
 		var current := ""
 		var best := INF
@@ -501,11 +620,11 @@ static func _find_route(start: Dictionary, goal: Dictionary, start_id: String, g
 			var next_location: String = leg.to
 			var next := next_location
 			if directional and current != start_id:
-				if leg.edge.id == previous[current].leg.edge.id or (leg.edge.id == goal_edge.id and next_location != goal_id):
+				if leg.edge.id == previous[current].leg.edge.id or (not shortest and leg.edge.id == goal_edge.id and next_location != goal_id):
 					continue
 			if directional and next_location != goal_id:
 				next = leg.edge.id + ":" + next_location
-			var cost := costs[current] + float(leg.cost)
+			var cost := costs[current] + (absf(leg.end_m - leg.start_m) if shortest else float(leg.cost))
 			if cost >= costs.get(next, INF):
 				continue
 			costs[next] = cost
@@ -544,6 +663,7 @@ static func distance_to_roads(point: Vector2) -> Dictionary:
 static func _distance_to_road_edges(point: Vector2, candidates: Array, dist_asphalt: float) -> Dictionary:
 	var nearest: Dictionary
 	var dist_center := INF
+	var dist_m := 0.0
 	var closest := Vector2.ZERO
 	var tangent := Vector2.ZERO
 	for edge: Dictionary in candidates:
@@ -565,10 +685,11 @@ static func _distance_to_road_edges(point: Vector2, candidates: Array, dist_asph
 				nearest = edge
 				closest = projection
 				tangent = points[i - 1].direction_to(points[i])
+				dist_m = edge.distances[i - 1] + points[i - 1].distance_to(projection)
 	if nearest.is_empty():
 		return {}
 	return {
-		"edge": nearest, "dist_center": dist_center, "dist_asphalt": dist_asphalt,
+		"edge": nearest, "dist_center": dist_center, "dist_asphalt": dist_asphalt, "dist_m": dist_m,
 		"dist_walk": dist_asphalt - float(nearest.walk_width), "closest_point": closest, "tangent": tangent,
 	}
 
@@ -611,6 +732,18 @@ static func ground_height(point: Vector2) -> float:
 			var a: Vector2 = SKYLINE_PROFILE[i - 1]
 			return maxf(0.0, remap(point.x, a.x, b.x, a.y, b.y))
 	return 0.0
+
+
+static func road_pose(sample: Vector2, direction: Vector2, half_wheelbase: float) -> Transform3D:
+	var axle := direction * half_wheelbase
+	var front := ground_height(sample + axle)
+	var rear := ground_height(sample - axle)
+	var forward := Vector3(axle.x * 2.0, front - rear, axle.y * 2.0)
+	return Transform3D(Basis.looking_at(forward), Vector3(sample.x, (front + rear) * 0.5, sample.y))
+
+
+static func below_skyline(position: Vector3) -> bool:
+	return position.y + 0.1 < ground_height(Vector2(position.x, position.z))
 
 
 static func district_at(point: Vector2) -> String:
@@ -751,7 +884,7 @@ static func offset_points(points: PackedVector2Array, offset: float) -> PackedVe
 
 static func bus_stop_anchors() -> Array[Dictionary]:
 	if _bus_stops.is_empty():
-		_bus_stops = _build_anchors(BUS_STOPS)
+		_bus_stops = _build_anchors(BUS_STOPS, "bus")
 	return _bus_stops
 
 
@@ -770,8 +903,15 @@ static func landmarks() -> Array[Dictionary]:
 
 static func taxi_poi_anchors() -> Array[Dictionary]:
 	if _taxi_pois.is_empty():
-		_taxi_pois = _build_anchors(TAXI_POIS)
+		_taxi_pois = _build_anchors(TAXI_POIS, "taxi")
+		for poi in _taxi_pois:
+			_taxi_by_id[poi.id] = poi
 	return _taxi_pois
+
+
+static func taxi_poi_by_id(id: String) -> Dictionary:
+	taxi_poi_anchors()
+	return _taxi_by_id.get(id, {})
 
 
 static func pavement_polygons() -> Dictionary[String, Array]:
@@ -947,7 +1087,7 @@ static func _add_edge(from_id: String, to_id: String, road_class: String, road_n
 	_max_half_width = maxf(_max_half_width, half_width)
 	_max_walk_reach = maxf(_max_walk_reach, half_width + profile.y)
 	var edge := {
-		"id": id, "from_id": from_id, "to_id": to_id, "points": points, "distances": distances, "bounds": _point_bounds(points),
+		"id": id, "from_id": from_id, "to_id": to_id, "points": points, "distances": distances, "bounds": point_bounds(points),
 		"width": profile.x, "walk_width": profile.y, "road_class": road_class, "name": road_name,
 		"one_way": road_class == "roundabout", "bus_allowed": road_class != "alley", "speed_weight": profile.z,
 		"length": length, "cobble": road_class == "alley" and from_id != "alley_n",
@@ -994,7 +1134,7 @@ static func _bezier(a: Vector2, handle_a: Vector2, handle_b: Vector2, b: Vector2
 	return points
 
 
-static func _point_bounds(points: PackedVector2Array) -> Rect2:
+static func point_bounds(points: PackedVector2Array) -> Rect2:
 	var bounds := Rect2(points[0], Vector2.ZERO)
 	for p in points:
 		bounds = bounds.expand(p)
@@ -1018,7 +1158,7 @@ static func _junction_reach(id: String, leg: Dictionary) -> float:
 	return reach
 
 
-static func _build_anchors(rows: Array) -> Array[Dictionary]:
+static func _build_anchors(rows: Array, kind: String) -> Array[Dictionary]:
 	var anchors: Array[Dictionary] = []
 	for row: Array in rows:
 		var edge := edge_between(row[2], row[3])
@@ -1033,7 +1173,19 @@ static func _build_anchors(rows: Array) -> Array[Dictionary]:
 		var anchor := {
 			"id": row[0], "name": row[1], "district": district_at(curb), "edge_id": edge.id,
 			"pos": center + right * (half - 2.15), "curb_pos": curb, "dir": direction, "dist_m": distance,
+			"outer": false, "side": -1 if reverse else 1,
 		}
+		anchor.make_read_only()
+		anchors.append(anchor)
+	for curb in Facilities.planned_curbs():
+		if curb.kind != kind:
+			continue
+		var anchor := curb.duplicate()
+		if kind == "bus":
+			anchor.id = String(curb.district).to_snake_case()
+			anchor.name = curb.district
+		else:
+			anchor.name = OUTER_TAXI_NAMES[curb.id]
 		anchor.make_read_only()
 		anchors.append(anchor)
 	anchors.make_read_only()
@@ -1076,14 +1228,14 @@ static func _build_pavement() -> void:
 		var polygons: Array[PackedVector2Array] = []
 		for outline in Geometry2D.offset_polyline(edge.points, edge.width * 0.5, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
 			polygons.append_array(_outside_footprints(outline, _footprints))
-			_footprints.append({"polygon": outline, "bounds": _point_bounds(outline)})
+			_footprints.append({"polygon": outline, "bounds": point_bounds(outline)})
 		polygons.make_read_only()
 		_pavement[edge.id] = polygons
 	_pavement.make_read_only()
 
 
 static func _outside_footprints(face: PackedVector2Array, asphalt: Array[Dictionary]) -> Array[PackedVector2Array]:
-	var bounds := _point_bounds(face)
+	var bounds := point_bounds(face)
 	var patches: Array[PackedVector2Array] = [face]
 	for footprint in asphalt:
 		if not bounds.intersects(footprint.bounds):

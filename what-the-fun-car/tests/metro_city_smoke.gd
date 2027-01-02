@@ -31,10 +31,12 @@ func _run() -> void:
 	game.record_path = record_path
 	root.add_child(game)
 	await _frames(4)
+	game._shift_random.seed = 111
 	for scenario: Callable in [
 		_verify_picker_and_entry,
 		_verify_road_graph,
 		_verify_pause_map_entry,
+		_verify_landmark_navigation,
 		_verify_expanded_streets,
 		_verify_skyline_drive,
 		_verify_expanded_barriers,
@@ -54,6 +56,7 @@ func _run() -> void:
 		_verify_props_and_restart,
 		_verify_building_impact,
 		_verify_aircraft_taxi,
+		_verify_bus_lines,
 	]:
 		if await scenario.call() != true:
 			_check(false, "Scenario did not complete: " + scenario.get_method())
@@ -158,7 +161,7 @@ func _verify_road_graph() -> bool:
 				var point := start.move_toward(finish, step * 4.0)
 				on_asphalt = on_asphalt and Roads.distance_to_roads(point).dist_asphalt <= -0.3
 		_check(on_asphalt, "Traffic loop follows drivable graph asphalt " + loop.id)
-	_check(loop_ids.size() >= 6, "Traffic covers roundabout, harbor, park, diagonals, central boulevards and outer ring", {"loops": loop_ids.keys()})
+	_check(loop_ids.size() == 13, "Traffic covers nine inner and four outer routes", {"loops": loop_ids.keys()})
 	print("Metro topology: nodes=%d edges=%d length_m=%.1f buildings=%d signals=%d traffic=%d pedestrians=%d parked=%d" % [Roads.nodes().size(), Roads.edges().size(), total_length, city.get_node("CityBuildings").get_child_count(), city.actors.signal_root.get_child_count(), city.actors.traffic_cars.size(), city.actors.pedestrians.size(), city.actors.parked_bodies.size()])
 	return true
 
@@ -184,10 +187,50 @@ func _verify_pause_map_entry() -> bool:
 	return true
 
 
-func _verify_expanded_streets() -> bool:
+func _verify_landmark_navigation() -> bool:
 	var city := game.track as MetroCity
 	var hud := game.hud
 	_check(city.nav_target_name.is_empty() and hud._map.nav_path.is_empty(), "Returning to Metro City starts without a route")
+	var entrances := [
+		["Midtown Plaza", "core_w_s__alley_s", 36.0],
+		["Financial Core", "core_w_n__core_w_s", 35.5],
+		["Civic Circle", "circle_3__circle_4", 20.0],
+		["Uptown Park", "park_e__uptown_gate", 20.0],
+		["Central Terminal", "transit_w__transit_e", 60.0],
+		["Arts Museum", "arts_museum__ring_e_arts", 18.0],
+		["Harbor Pier", "harbor_pier__harbor_south", 13.0],
+		["Old Town Market", "old_market__market_lane_t", 33.0],
+	]
+	var landmarks := Roads.landmarks()
+	if not _check(landmarks.size() == entrances.size(), "Route Assist retains eight landmarks"):
+		return false
+	var curbs := Roads.bus_stop_anchors() + Roads.taxi_poi_anchors()
+	var half_bay := MetroCity.Transit.BAY_SIZE * 0.5
+	for i in entrances.size():
+		var row: Array = entrances[i]
+		var title: String = row[0]
+		var point: Vector2 = Roads.sample_edge(Roads.edge_by_id(row[1]), row[2]).pos
+		_check(landmarks[i].name == title and landmarks[i].id == title.to_snake_case() and landmarks[i].pos.is_equal_approx(point),
+			"Original landmark order and street entrance for " + title)
+		_check(curbs.all(func(anchor: Dictionary) -> bool:
+			var offset: Vector2 = point - anchor.pos
+			return not point.is_equal_approx(anchor.curb_pos) and (absf(offset.dot(anchor.dir)) > half_bay.y or absf(offset.cross(anchor.dir)) > half_bay.x)),
+			"Landmark entrance clears service bays and curbs at " + title)
+		_tap(hud._metro_mode_button)
+		var path := hud._map.nav_path
+		_check(city.nav_target_name == title and city.nav_target_pos.is_equal_approx(point) and not city.nav_bus_only
+			and city.active_route.valid and path.size() > 1 and path[-1].is_equal_approx(point)
+			and hud._map.poi_markers.size() == 8 and hud._metro_target_label.text == AppLocale.t(title, true),
+			"Route Assist guides to the entrance of " + title)
+	_tap(hud._metro_mode_button)
+	_check(city.nav_target_name.is_empty() and hud._map.nav_path.is_empty() and hud._map.poi_markers.is_empty(),
+		"Cycling past Old Town Market clears the landmark route")
+	return true
+
+
+func _verify_expanded_streets() -> bool:
+	var city := game.track as MetroCity
+	var hud := game.hud
 	_tap(hud._metro_mode_button)
 	var midtown: Dictionary = Roads.landmarks()[0]
 	var chevrons := city.guidance.get_node("RouteChevrons") as MultiMeshInstance3D
@@ -207,6 +250,8 @@ func _verify_expanded_streets() -> bool:
 		var boundary: int = connection[3]
 		var lane_offset := Roads.right_of(outward) * 4.0
 		var lane := origin + lane_offset
+		city.actors.reset_actors()
+		await _frames(120)
 		await _place_at(Vector3(lane.x, 0.76, lane.y), atan2(-outward.x, -outward.y))
 		await _accelerate(255)
 		var position := game.car.global_position
@@ -228,7 +273,7 @@ func _verify_expanded_streets() -> bool:
 
 func _verify_skyline_drive() -> bool:
 	var city := game.track as MetroCity
-	await _place_at(Vector3(-290, 0.76, -1066), -PI * 0.5)
+	await _place_at(Vector3(-290, 0.76, -1074), -PI * 0.5)
 	city.set_activity_destination(Vector2(-30, -1070), "Skyline Drive", Color.GOLD)
 	await _frames(5)
 	var marker := city.guidance.get_node("DestinationMarker") as Node3D
@@ -351,25 +396,44 @@ func _verify_curbs_and_runways() -> bool:
 	var city := game.track as MetroCity
 	var bus_stops := Roads.bus_stop_anchors()
 	var taxi_pois := Roads.taxi_poi_anchors()
-	_check(bus_stops.size() == 8 and taxi_pois.size() == 16, "Eight bus stops and sixteen taxi POIs reserve future curb access")
-	var districts := {}
+	_check(bus_stops.size() == 16 and taxi_pois.size() == 32, "Sixteen bus stops and thirty-two taxi POIs have curb access")
+	var stops_by_district := {}
+	var taxis_by_district := {}
+	var anchors := {}
 	for anchor: Dictionary in bus_stops + taxi_pois:
+		_check(not anchors.has(anchor.id), "Unique service curb ID " + anchor.id)
+		anchors[anchor.id] = anchor
 		var edge := Roads.edge_by_id(anchor.edge_id)
 		var curb: Vector2 = anchor.curb_pos
 		var direction: Vector2 = anchor.dir
 		var nearest := Roads.distance_to_roads(curb)
 		_check(is_equal_approx(direction.length(), 1.0) and absf(nearest.dist_asphalt) < 0.1 and absf((nearest.tangent as Vector2).dot(direction)) > 0.97, "Anchor follows the road curb " + anchor.id)
 		_check(CityLayout.curb_reserved(curb) and anchor.district == Roads.district_at(curb), "Anchor has a reserved curb and correct district " + anchor.id)
+		_check((curb - Roads.right_of(direction) * 2.15).is_equal_approx(anchor.pos), "Service bay faces the right curb at " + anchor.id)
 		if anchor in bus_stops:
+			stops_by_district[anchor.district] = stops_by_district.get(anchor.district, 0) + 1
 			_check(edge.bus_allowed and edge.width >= 16.0 and city.has_node("StreetFurniture/BusShelter_" + anchor.id), "Bus stop has a shelter on a permitted wide road " + anchor.id)
 		else:
-			districts[anchor.district] = true
+			taxis_by_district[anchor.district] = taxis_by_district.get(anchor.district, 0) + 1
 		var parking_clear := true
 		for parked in city.actors.parked_bodies:
 			var point := Vector2(parked.position.x, parked.position.z)
 			parking_clear = parking_clear and point.distance_to(curb) >= (18.0 if anchor in bus_stops else 12.0)
 		_check(parking_clear, "Parked cars leave curb access clear " + anchor.id)
-	_check(districts.size() == 8, "Taxi POIs cover all eight districts", {"districts": districts.keys()})
+	_check(stops_by_district.size() == 16 and taxis_by_district.size() == 16, "Bus and taxi service each cover sixteen districts")
+	for district: String in stops_by_district:
+		_check(stops_by_district[district] == 1 and taxis_by_district.get(district) == 2, "One stop and two taxi POIs in " + district)
+	var plan := MetroCity.Facilities.planned_curbs()
+	_check(plan.size() == 24, "The outer districts reserve twenty-four transit curbs")
+	for site in plan:
+		var id: String = site.id.trim_suffix("_bus")
+		if not _check(anchors.has(id), "Live service for " + site.id):
+			continue
+		var anchor: Dictionary = anchors[id]
+		_check((anchor in bus_stops) == (site.kind == "bus") and anchor.district == site.district
+			and anchor.edge_id == site.edge_id and is_equal_approx(anchor.dist_m, site.dist_m)
+			and anchor.side == site.side and anchor.dir.is_equal_approx(site.dir) and anchor.curb_pos.is_equal_approx(site.curb_pos),
+			"Live curb matches the reserved road, distance and side for " + site.id)
 	var first_stop: Dictionary = bus_stops.filter(func(anchor: Dictionary) -> bool: return anchor.id == "midtown_plaza")[0]
 	_check(first_stop.dir.dot(Vector2.UP) > 0.99 and first_stop.curb_pos.x > 70.0 and first_stop.pos.y < 40.0, "First bus stop is on the east curb ahead of Midtown spawn")
 	var static_exclusions: Array[RID] = [game.car.get_rid()]
@@ -443,36 +507,63 @@ func _verify_curbs_and_runways() -> bool:
 	return true
 
 
+func _financial_traffic() -> Dictionary:
+	game.restart_run()
+	var actors := (game.track as MetroCity).actors
+	game.car.reset_to(Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.76, -60.0)))
+	game._camera_initialized = false
+	actors.refresh_traffic(game.car.global_position)
+	var pair := {}
+	for attempt in 30:
+		await _frames(12)
+		pair.clear()
+		for driver in actors.traffic_cars:
+			if driver.pos.distance_to(game.car.global_position) > 160.0:
+				continue
+			var body: CityActors.TrafficCar = driver.body
+			if not body.is_visible_in_tree() or body.damage.collider.disabled or driver.speed <= 0.5:
+				continue
+			if driver.loop_id == "financial" and driver.kind == 5:
+				pair.bus = driver
+			elif driver.loop_id == "arts_express" and driver.kind == 0:
+				pair.car = driver
+		if pair.has("bus") and pair.has("car"):
+			break
+	if not _check(pair.has("bus") and pair.has("car"), "A moving sedan and bus have live colliders within 160 m of Financial Core", {"time": actors.elapsed, "found": pair.keys()}):
+		return {}
+	return pair
+
+
 func _verify_signals_and_traffic() -> bool:
 	var city := game.track as MetroCity
 	var actors := city.actors
 	_check(actors.signal_root.get_child_count() == Roads.signal_intersections().size() * 4, "Every signalized intersection has four traffic signal posts", {"posts": actors.signal_root.get_child_count()})
-	_check(actors.traffic_cars.size() >= 24, "Active AI traffic fleet populates avenues", {"traffic": actors.traffic_cars.size()})
+	var pair := await _financial_traffic()
+	if pair.is_empty():
+		return false
+	var car_start: Vector3 = pair.car.pos
+	var bus_start: Vector3 = pair.bus.pos
+	await _frames(60)
+	_check(pair.car.pos.distance_to(car_start) > 3.0 and pair.bus.pos.distance_to(bus_start) > 3.0, "Both nearby AI vehicles drive along city avenues")
 	var seen_states := {}
-	var initial_positions: Array[Vector3] = []
-	for c in actors.traffic_cars:
-		initial_positions.append(c.pos)
-	await _place_at(Vector3(62.4, 0.76, 86.0), 0.0)
-	await _capture("02-intersection-traffic-lights")
-	for step in range(13):
-		seen_states[actors.signal_state(0, 0)] = true
-		actors.step_city(1.0, game.car.global_position)
-	_check(seen_states.has(CityActors.SignalColor.GREEN) and seen_states.has(CityActors.SignalColor.AMBER) and seen_states.has(CityActors.SignalColor.RED), "Traffic lights cycle cleanly through Green, Amber, and Red", {"states": seen_states.keys()})
-	var moved_count := 0
-	for i in range(actors.traffic_cars.size()):
-		if actors.traffic_cars[i].pos.distance_to(initial_positions[i]) > 3.0:
-			moved_count += 1
-	_check(moved_count >= 16, "AI traffic vehicles actively drive along city avenues", {"moved": moved_count})
 	var stopped_for_red := false
-	actors.elapsed = 12.0
-	for _frame in range(180):
-		actors.step_city(1.0 / 60.0, Vector3(999.0, 0.0, 999.0))
-		for c in actors.traffic_cars:
-			if c.speed < 0.35 and c.braking:
-				stopped_for_red = true
-				break
+	await _capture("02-intersection-traffic-lights")
+	for frame in 1320:
+		await physics_frame
+		seen_states[actors.signal_state(0, 0)] = true
 		if stopped_for_red:
-			break
+			continue
+		for driver in actors.traffic_cars:
+			if driver.speed >= 0.35 or not driver.braking or not driver.brake_lights.visible:
+				continue
+			var point := Vector2(driver.pos.x, driver.pos.z)
+			var heading := Vector2(driver.forward.x, driver.forward.z)
+			for junction in Roads.signal_intersections():
+				for approach: Dictionary in junction.approaches:
+					var gap: float = Roads.stop_line_distance(approach, point, heading) - driver.half_len
+					if gap >= 0.0 and gap < 2.0 and actors.signal_state(junction.signal_group, approach.axis) == CityActors.SignalColor.RED:
+						stopped_for_red = true
+	_check(seen_states.has(CityActors.SignalColor.GREEN) and seen_states.has(CityActors.SignalColor.AMBER) and seen_states.has(CityActors.SignalColor.RED), "Traffic lights cycle cleanly through Green, Amber, and Red", {"states": seen_states.keys()})
 	_check(stopped_for_red, "AI traffic brakes and stops cleanly for red lights")
 	var diagonal_approaches := 0
 	for intersection in Roads.signal_intersections():
@@ -492,12 +583,13 @@ func _verify_signals_and_traffic() -> bool:
 			if absf(outward.x) > 0.2 and absf(outward.y) > 0.2:
 				diagonal_approaches += 1
 	_check(diagonal_approaches >= 4, "Signal tests include diagonal approaches", {"approaches": diagonal_approaches})
-	actors.reset_actors()
-	var probe: Dictionary = actors.traffic_cars[1]
+	pair = await _financial_traffic()
+	if pair.is_empty():
+		return false
+	var probe: Dictionary = pair.car
 	var ahead: Vector3 = probe.pos + probe.forward * (probe.half_len + 2.0)
 	actors.step_city(1.0 / 60.0, ahead + Vector3.UP * 88.0)
 	_check(probe.hold == 0.0, "AI traffic ignores an aircraft overhead")
-	actors.reset_actors()
 	actors.step_city(1.0 / 60.0, ahead + Vector3.UP * 0.76)
 	_check(probe.hold >= 0.8, "AI traffic yields to the same approach at street level")
 	return true
@@ -603,9 +695,10 @@ func _verify_parked_cars_and_collision() -> bool:
 
 
 func _verify_moving_traffic_damage() -> bool:
-	var city := game.track as MetroCity
-	var actors := city.actors
-	var entry: Dictionary = actors.traffic_cars[1]
+	var pair := await _financial_traffic()
+	if pair.is_empty():
+		return false
+	var entry: Dictionary = pair.car
 	var traffic: CityActors.TrafficCar = entry.body
 	var damage := traffic.damage
 	var paint := damage.paint
@@ -613,6 +706,7 @@ func _verify_moving_traffic_damage() -> bool:
 	var visible_lights := damage.light_materials.duplicate()
 	var oncoming: Vector3 = entry.forward
 	var moving_start := traffic.global_position
+	var initial_dist: float = entry.dist
 	await _place_at(moving_start + oncoming * 28.0 + Vector3.UP * 0.76, atan2(oncoming.x, oncoming.z))
 	_check(traffic.global_position.distance_to(moving_start) > 0.5 and entry.speed > 0.5, "Approaching AI car is moving before the crash")
 	var strike := await _accelerate_into(traffic, 210)
@@ -640,27 +734,34 @@ func _verify_moving_traffic_damage() -> bool:
 			for vertex in part.mesh.get_faces():
 				lowest_vertex = minf(lowest_vertex, part.to_global(vertex).y)
 	_check(settled.distance_to(traffic.global_position) < 0.02 and absf(lowest_vertex) < 0.08 and damage.basis.y.dot(Vector3.UP) < 0.997 and is_equal_approx(entry.dist, stopped_dist), "Traffic wreck lands, slides to a stop and rests crookedly at street level", {"lowest_vertex": lowest_vertex})
-	game.restart_run()
-	_check(traffic.transform.is_equal_approx(damage.start_transform) and is_equal_approx(entry.dist, entry.start_dist), "Restart returns wrecked traffic to its original loop position")
+	pair = await _financial_traffic()
+	if pair.is_empty():
+		return false
+	entry = pair.car
+	traffic = entry.body
+	damage = traffic.damage
+	_check(traffic.global_position.distance_to(moving_start) < 0.1 and is_equal_approx(entry.dist, initial_dist), "Restart returns the sedan to its original loop position")
 	await _frames(20)
 	var restored_lights := true
 	for i in visible_lights.size():
 		restored_lights = restored_lights and damage.lights[i].material_override == visible_lights[i]
-	_check(not damage.wrecked and not damage.smoke.emitting and not damage.collider.disabled and damage.paint_meshes[0].material_override == paint and restored_lights and is_zero_approx(damage.wheels[0].rotation.y), "Restart restores traffic paint, headlights, wheels, smoke and collision")
-	_check(entry.speed > 0.0 and absf(entry.dist - entry.start_dist) > 0.5, "Restored traffic resumes its AI loop")
+	_check(not damage.wrecked and (damage.smoke == null or not damage.smoke.emitting) and not damage.collider.disabled and damage.paint_meshes[0].material_override == paint and restored_lights and is_zero_approx(damage.wheels[0].rotation.y), "Restart restores traffic paint, headlights, wheels, smoke and collision")
+	_check(entry.speed > 0.0 and absf(entry.dist - initial_dist) > 0.5, "Restored traffic resumes its AI loop")
 	var toward := -traffic.global_basis.z
 	var light_hit := traffic.apply_crash_impact(4499.0, toward, traffic.global_position + Vector3.UP)
-	_check(light_hit == &"drum_hit" and damage.damage_ratio == 0.0 and not damage.smoke.emitting, "A gentle traffic hit leaves its bodywork intact")
+	_check(light_hit == &"drum_hit" and damage.damage_ratio == 0.0 and (damage.smoke == null or not damage.smoke.emitting), "A gentle traffic hit leaves its bodywork intact")
 	var dent := traffic.apply_crash_impact(4500.0, toward, traffic.global_position + Vector3.UP)
 	_check(dent == &"drum_hit" and not damage.wrecked and damage.smoke.emitting and damage.chassis.scale.y < 1.0 and entry.hold >= 1.4 and damage.paint_meshes[0].material_override == paint, "Medium road impact dents, smokes and briefly holds traffic")
-	var bus: CityActors.TrafficCar = actors.traffic_cars[0].body
+	var bus: CityActors.TrafficCar = pair.bus.body
 	var bus_hit := bus.global_position + Vector3.UP
 	_check(bus.damage.wreck_strength == 28000.0 and bus.apply_cannon_hit(Vector3.RIGHT, bus_hit) == &"drum_hit" and not bus.damage.wrecked, "First cannon round dents the heavier bus")
 	_check(bus.apply_cannon_hit(Vector3.RIGHT, bus_hit) == &"drum_hit" and not bus.damage.wrecked, "Bus remains driveable after its second cannon round")
 	_check(bus.apply_cannon_hit(Vector3.RIGHT, bus_hit) == &"drum_break" and bus.damage.wrecked, "Third cannon round wrecks the bus")
-	game.restart_run()
-	await _frames(10)
-	_check(not bus.damage.wrecked and not bus.damage.smoke.emitting and not bus.damage.collider.disabled and damage.damage_ratio == 0.0 and entry.hold == 0.0, "Restart clears bus wreck and cumulative traffic damage")
+	pair = await _financial_traffic()
+	if pair.is_empty():
+		return false
+	bus = pair.bus.body
+	_check(not bus.damage.wrecked and (bus.damage.smoke == null or not bus.damage.smoke.emitting) and not bus.damage.collider.disabled and pair.car.body.damage.damage_ratio == 0.0 and pair.car.hold == 0.0, "Restart clears bus wreck and cumulative traffic damage")
 	return true
 
 
@@ -735,34 +836,24 @@ func _verify_settled_wreck_collision() -> bool:
 
 func _verify_wreck_lane_blocking() -> bool:
 	var city := game.track as MetroCity
-	var actors := city.actors
-	await _place_at(Vector3(-61.0, 0.76, 100.0), 0.0)
-	var fleet := actors.traffic_cars
-	var driver: Dictionary = fleet[1].duplicate()
-	driver.pts = PackedVector2Array([Vector2(60.0, 155.0), Vector2(60.0, 95.0), Vector2(64.0, 95.0), Vector2(64.0, 155.0)])
-	driver.segs = PackedFloat32Array([60.0, 64.0, 124.0, 128.0])
-	driver.total = 128.0
-	for obstacle: PhysicsBody3D in [actors.parked_bodies[0], fleet[0].body]:
+	for moving in [false, true]:
+		var pair := await _financial_traffic()
+		if pair.is_empty():
+			return false
+		var driver: Dictionary = pair.car
+		var direction: Vector3 = driver.forward
+		var block: Vector3 = driver.pos + direction * 15.0
+		var obstacle: PhysicsBody3D = pair.bus.body if moving else city.actors.parked_bodies[0]
 		var damage: CityActors.VehicleDamage = obstacle.damage
-		var lane_traffic: Array[Dictionary] = [driver]
-		if obstacle == fleet[0].body:
-			lane_traffic.append(fleet[0])
-		actors.traffic_cars = lane_traffic
-		driver.dist = 0.0
-		driver.speed = driver.cruise_speed
-		driver.hold = 0.0
-		actors._place_traffic_car(driver, 0.0)
-		obstacle.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(60.0, 0.0, 140.0))
-		obstacle.apply_crash_impact(damage.wreck_strength, Vector3.FORWARD, obstacle.global_position + Vector3.UP)
+		obstacle.global_transform = Transform3D(Basis.looking_at(direction.cross(Vector3.UP)), block)
+		obstacle.apply_crash_impact(damage.wreck_strength, direction, block + Vector3.UP)
 		damage._velocity = Vector3.ZERO
 		damage._spin = Vector3.ZERO
 		await _frames(185)
-		_check(driver.braking and is_zero_approx(driver.speed) and driver.pos.z > 144.0, "Intact traffic stops behind a lane-blocking %s" % obstacle.name, {"speed": driver.speed, "position": driver.pos})
-		obstacle.position.x = 72.0
+		_check(driver.braking and is_zero_approx(driver.speed) and (block - driver.pos).dot(direction) > 4.0, "Intact traffic stops behind a lane-blocking %s" % obstacle.name, {"speed": driver.speed, "position": driver.pos})
+		obstacle.position += direction.cross(Vector3.UP) * 12.0
 		await _frames(200)
-		_check(driver.pos.z < 138.0 and driver.speed > 1.0, "Traffic passes %s when the wreck clears the lane" % obstacle.name, {"speed": driver.speed, "position": driver.pos})
-		damage.reset()
-	actors.traffic_cars = fleet
+		_check((driver.pos - block).dot(direction) > 2.0 and driver.speed > 1.0, "Traffic passes %s when the wreck clears the lane" % obstacle.name, {"speed": driver.speed, "position": driver.pos})
 	game.restart_run()
 	return true
 
@@ -962,6 +1053,38 @@ func _verify_aircraft_taxi() -> bool:
 	_check(game.car.is_aircraft and game.car.grounded and before.distance_to(CityLayout.AIRFIELD_SPAWN) < 1.5, "Aircraft spawns grounded on wide western boulevard", {"pos": str(before)})
 	await _accelerate(150)
 	_check(before.z - game.car.global_position.z > 14.0 and game.car.grounded, "Aircraft taxis cleanly along boulevard", {"dist": before.z - game.car.global_position.z})
+	return true
+
+
+func _verify_bus_lines() -> bool:
+	var lines := {
+		"M1": ["midtown_plaza", "financial_core", "civic_circle", "uptown_park", "central_terminal", "harbor_pier"],
+		"M2": ["old_town_market", "civic_circle", "financial_core", "arts_museum", "harbor_pier"],
+		"M3": ["central_terminal", "arts_museum", "harbor_pier", "old_town_market", "uptown_park"],
+		"M4": ["civic_circle", "west_end", "foundry_row"],
+		"M5": ["central_terminal", "northgate", "north_heights"],
+		"M6": ["arts_museum", "east_shore", "quayside"],
+		"M7": ["harbor_pier", "southbank", "south_gardens"],
+	}
+	var hud := game.hud
+	for vehicle: String in ["metro_bus", "city_bus"]:
+		await _select_vehicle(vehicle)
+		var city := game.track as MetroCity
+		_check(city.active_service_mode == "bus" and city.bus_service.all_stops().size() == 16, vehicle + " serves all sixteen stops")
+		for i in range(lines.size() + 1):
+			if i > 0:
+				_tap(hud._metro_mode_button)
+			var code := "M%d" % (i % lines.size() + 1)
+			var route := city.bus_service.active_route()
+			var target := city.bus_service.next_stop_anchor()
+			var path := hud._map.nav_path
+			_check(route.code == code and route.stops == lines[code] and target.id == lines[code][0],
+				"%s selects %s starting at %s" % [vehicle, code, target.name])
+			_check(hud._metro_mode_button.text.begins_with(code) and hud._metro_service_badge.text == code
+				and hud._metro_target_label.text.begins_with(AppLocale.t(target.name, true))
+				and city.nav_bus_only and city.nav_target_pos == target.pos and city.active_route.valid
+				and path.size() > 1 and path[-1].is_equal_approx(target.pos) and hud._map.poi_markers.size() == lines[code].size(),
+				"%s HUD and map guide to the first bay on %s" % [vehicle, code])
 	return true
 
 

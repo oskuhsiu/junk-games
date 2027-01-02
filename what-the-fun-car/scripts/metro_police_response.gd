@@ -22,6 +22,7 @@ var _officer: Dictionary
 var _ticket: Node3D
 var _elapsed := 0.0
 var _origin: Transform3D
+var _on_skyline: bool
 var _start: Transform3D
 var _stop: Transform3D
 var _hull := AABB()
@@ -50,6 +51,8 @@ func _prepare_scene(car: ArcadeCar, city: City, rear_clearance: float) -> void:
 	_city = city
 	_car = car
 	_origin = car.global_transform
+	var surface := city.ground_height(Vector2(_origin.origin.x, _origin.origin.z))
+	_on_skyline = surface > 0.0 and _origin.origin.y >= surface
 	_query.shape = BoxShape3D.new()
 	_query.collision_mask = car.collision_mask
 	_query.exclude = [car.get_rid()]
@@ -84,6 +87,33 @@ func _patrol_bounds() -> AABB:
 	return AABB(Vector3(-1.05, -0.675, _patrol_gap - 1.95), Vector3(2.1, 1.7, 3.9))
 
 
+func _road_height(point: Vector3) -> float:
+	return _city.ground_height(Vector2(point.x, point.z)) if _on_skyline else 0.0
+
+
+func _officer_point(vehicle: Transform3D, side: float, along: float) -> Vector3:
+	var point := vehicle * Vector3(side, 0, along)
+	if _on_skyline:
+		var deck := MetroCityRoads.SKYLINE_DECK.grow(-0.65)
+		if point.z < deck.position.y or point.z > deck.end.y:
+			point = vehicle * Vector3(-side, 0, along)
+		point.z = clampf(point.z, deck.position.y, deck.end.y)
+	point.y = _road_height(point) + 0.04
+	return point
+
+
+func _vehicle_pose(pose: Transform3D, model: Node3D, clearance: float) -> Transform3D:
+	if _on_skyline:
+		var front: Node3D = model.get_node(Parts.WHEEL_NAMES[0])
+		var rear: Node3D = model.get_node(Parts.WHEEL_NAMES[2])
+		var direction := -Vector2(pose.basis.z.x, pose.basis.z.z).normalized()
+		pose = MetroCityRoads.road_pose(Vector2(pose.origin.x, pose.origin.z), direction, absf(front.position.z - rear.position.z) * 0.5)
+	else:
+		pose.origin.y = 0.0
+	pose.origin.y += clearance
+	return pose
+
+
 func _plan_approach() -> void:
 	var shift := _origin.origin - _stop.origin
 	for distance: float in [maxf(0, shift.dot(_stop.basis.z)), 8, 4, 0]:
@@ -101,15 +131,20 @@ func _plan_approach() -> void:
 
 
 func _clear(pose: Transform3D, bounds: AABB, motion := Vector3.ZERO) -> bool:
+	if _on_skyline:
+		for point: Vector3 in [pose.origin, pose.origin + motion]:
+			if not MetroCityRoads.SKYLINE_DECK.has_point(Vector2(point.x, point.z)):
+				return false
 	var box := _query.shape as BoxShape3D
 	box.size = bounds.size + Vector3(0.32, 0, 0.32)
 	_query.transform = pose.translated_local(bounds.get_center())
-	_query.transform.origin.y = box.size.y * 0.5 + 0.06
+	var height := _road_height(_query.transform.origin)
+	_query.transform.origin.y = height + box.size.y * 0.5 + 0.06
 	_query.motion = Vector3.ZERO
 	var space := get_world_3d().direct_space_state
 	if not space.intersect_shape(_query, 1).is_empty():
 		return false
-	_query.motion = motion.slide(Vector3.UP)
+	_query.motion = Vector3(motion.x, _road_height(_query.transform.origin + motion) - height, motion.z)
 	return _query.motion.is_zero_approx() or space.cast_motion(_query)[0] == 1.0
 
 
@@ -148,6 +183,9 @@ func _roadside_stop() -> Transform3D:
 		for inset: float in [0, 2, 4, 6]:
 			var point: Vector2 = center + side * maxf(0, curb - inset)
 			var pose := Transform3D(Basis.looking_at(Vector3(along.x, 0, along.y)), Vector3(point.x, _origin.origin.y, point.y))
+			if _on_skyline:
+				pose = MetroCityRoads.road_pose(point, along, _hull.size.z * 0.5)
+				pose.origin.y += _origin.origin.y - _road_height(_origin.origin)
 			if not _reserved(point) and _clear(pose, scene):
 				return pose
 			if inset >= curb:
@@ -178,8 +216,7 @@ func _place_cars() -> void:
 
 
 func _set_patrol_pose(pose: Transform3D, travel: float) -> void:
-	_patrol.model.global_transform = pose.rotated_local(Vector3.UP, PI)
-	_patrol.model.global_position.y = 0.02
+	_patrol.model.global_transform = _vehicle_pose(pose.rotated_local(Vector3.UP, PI), _patrol.model, 0.02)
 	for wheel: String in Parts.WHEEL_NAMES:
 		_patrol.model.get_node(wheel).rotation.x = travel / WHEEL_RADIUS
 

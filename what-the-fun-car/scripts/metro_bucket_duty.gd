@@ -24,31 +24,49 @@ static func spawn_transform() -> Transform3D:
 	return BAY_POSES[0].translated(Vector3(0.0, 0.76, 18.0))
 
 
+func order_spawn() -> Transform3D:
+	if district.is_empty():
+		return spawn_transform()
+	return roadworks_pose(VARIANTS[shift_seed % VARIANTS.size()][0], 16.0, 0.76, 4.7)
+
+
+func _lamp_name(index: int) -> String:
+	return LAMP_NAMES[index] if district.is_empty() else district + (" · A" if index == 0 else " · B")
+
+
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
+	var city := _track as City
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		tree_exiting.connect(camera.set_environment.bind(camera.environment), CONNECT_ONE_SHOT)
-		camera.environment = site.evening_environment(get_world_3d().environment)
-	var city := _track as City
+		if city.bucket_evening == null:
+			city.bucket_evening = site.evening_environment(get_world_3d().environment)
+		camera.environment = city.bucket_evening
 	_lamp_order = VARIANTS[shift_seed % VARIANTS.size()]
+	if not district.is_empty() and _lamp_order.size() == 1:
+		_lamp_order = [_lamp_order[0], 1 - _lamp_order[0]]
 	for index: int in _lamp_order:
-		var bay := make_bay_at(BAY_POSES[index], AppLocale.t(LAMP_NAMES[index]), BAY_SIZE)
+		var pose: Transform3D = BAY_POSES[index] if district.is_empty() else roadworks_pose(index, 0.0, 0.0, 2.7)
+		var bay := make_bay_at(pose, AppLocale.t(_lamp_name(index)), BAY_SIZE)
 		City.Guidance.add_work_direction(bay, [3.5], LINE_COLOR)
 		site.bays.append(bay)
-		site.add_faulty_lamp(city.bucket_lamps[index], self)
-	for index in BAY_POSES.size():
-		if index not in _lamp_order:
-			site.add_faulty_lamp(city.bucket_lamps[index], self)
-			site.light_lamp(site.lamps.size() - 1)
-			site.lamps.pop_back()
-			site.glows.pop_back()
+		var lens := city.bucket_lamps[City.CityLayout.lamp_index(district, index)]
+		var glow := Worksite.lamp_glow(lens, self) if district.is_empty() else lens.get_node("Glow") as OmniLight3D
+		site.add_faulty_lamp(lens, glow)
+	if _lamp_order.size() == 1:
+		Worksite.lamp_glow(city.bucket_lamps[1 - _lamp_order[0]], self)
 	_show_bucket_target()
+
+
+func _exit_tree() -> void:
+	for index in site.lamps.size():
+		site.light_lamp(index)
 
 
 func _show_bucket_target() -> void:
 	set_target(site.bays[stage], "Stop inside the lamp bay first", "DEPLOY")
-	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), LAMP_NAMES[_lamp_order[stage]], LINE_COLOR)
+	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), _lamp_name(_lamp_order[stage]), LINE_COLOR, [], Rect2(), target_position.y)
 
 
 func _parked_for_work(car: ArcadeCar) -> bool:

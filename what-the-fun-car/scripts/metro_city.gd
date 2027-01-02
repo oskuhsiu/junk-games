@@ -1,6 +1,7 @@
 extends "res://scripts/port_alder.gd"
 
 const Roads = preload("res://scripts/metro_city_roads.gd")
+const Facilities = preload("res://scripts/metro_city_facilities.gd")
 const CityLayout = preload("res://scripts/metro_city_layout.gd")
 const CityScenery = preload("res://scripts/metro_city_scenery.gd")
 const CityActors = preload("res://scripts/metro_city_actors.gd")
@@ -22,6 +23,8 @@ const BUS_STOP_ABBREVIATIONS := {
 	"midtown_plaza": "MID", "financial_core": "FIN", "civic_circle": "CIVIC",
 	"uptown_park": "UPT", "central_terminal": "CENT", "arts_museum": "ARTS",
 	"harbor_pier": "PIER", "old_town_market": "OLD",
+	"west_end": "WEST", "east_shore": "EAST", "northgate": "NGT", "southbank": "SBK",
+	"north_heights": "HTS", "foundry_row": "FDR", "quayside": "QUAY", "south_gardens": "GDN",
 }
 const ROUTE_RECALC_INTERVAL := 0.25
 const OFF_ROUTE_DISTANCE := 14.0
@@ -29,6 +32,7 @@ const BUS_ROUTE_REVERSE_ALIGNMENT := -0.65
 const LANDMARK_ARRIVAL_RADIUS := 18.0
 const OCCLUSION_STATE := &"_wtfc_metro_occlusion_state"
 
+var initial_traffic_density := DrivingPreferences.TrafficDensity.LOW
 var actors: CityActors
 var events: CityEvents
 var police_station: PoliceStation
@@ -49,10 +53,14 @@ var nav_mode_button_label := "DEST"
 var repair_navigation_active := false
 var bucket_lamp_work := false
 var bucket_lamps: Array[MeshInstance3D] = []
+var bucket_evening: Environment
 var _activity_destination := false
 var _activity_area := Rect2()
 var _activity_surface_height := 0.0
+var _activity_approach := PackedVector2Array()
 var _activity_before_repair: Dictionary
+var _delivery_stop: Dictionary
+var _repair_destination: Dictionary
 var _nav_recalc_remaining := 0.0
 var _nav_poi_markers: Array[Dictionary] = []
 var _taxi_pos := Vector2(CityLayout.SPAWN.x, CityLayout.SPAWN.z)
@@ -102,6 +110,7 @@ func _ready() -> void:
 	police_station = PoliceStation.new()
 	add_child(police_station)
 	actors = CityActors.new()
+	actors.traffic_density = initial_traffic_density
 	add_child(actors)
 	events = CityEvents.new(actors)
 	add_child(events)
@@ -175,59 +184,113 @@ func near_rail_entry(car_pos: Vector3) -> bool:
 	return car_pos.y < 3.0 and CityLayout.RAIL_ENTRY.grow(1.8).has_point(Vector2(car_pos.x, car_pos.z))
 
 
+func reserve_work_lane(owner: Node3D, start: Vector3, end: Vector3) -> void:
+	var margin := CityActors.CRASH_CLEARANCE
+	var lane := AABB(start.min(end) - margin, (end - start).abs() + 2.0 * margin)
+	actors._dispatch_crash = lane
+	owner.tree_exiting.connect(func() -> void: actors._dispatch_crash = AABB(), CONNECT_ONE_SHOT)
+	for proxy in actors._proxies.duplicate():
+		if lane.intersects(proxy.visual.transform * actors._models[proxy.kind].bounds):
+			actors._remove_proxy(proxy)
+	for driver in actors.traffic_cars.duplicate():
+		if lane.intersects(driver.body.transform * actors._models[driver.kind].bounds):
+			actors._sleep_driver(driver)
+
+
+func overlaps_work_bay(bounds: AABB) -> bool:
+	if not _activity_destination:
+		return false
+	var point := nav_target_pos
+	var area := _activity_area
+	var surface := _activity_surface_height
+	if repair_navigation_active:
+		if _activity_before_repair.is_empty():
+			return false
+		point = _activity_before_repair.pos
+		area = _activity_before_repair.area
+		surface = _activity_before_repair.height
+	if absf(bounds.get_center().y - surface) > CityActors.LAYER_CLEARANCE:
+		return false
+	if not area.has_area():
+		area = Rect2(point, Vector2.ZERO).grow(CityActors.CRASH_CLEARANCE.x)
+	return area.intersects(Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z))
+
+
+func facilities() -> Array[Dictionary]:
+	return Facilities.sites()
+
+
+func facility_by_id(id: String) -> Dictionary:
+	return Facilities.by_id(id)
+
+
+func closest_facility(kind: String, point: Vector2, forward := Vector2.ZERO, bus_only := false, can_serve := Callable()) -> Dictionary:
+	return Facilities.closest(facilities(), kind, point, forward, bus_only, can_serve)
+
+
+func encloses_repair_vehicle(car: ArcadeCar) -> bool:
+	var corners := car.hull_footprint()
+	if car.is_aircraft:
+		for collider in car.get_children():
+			if collider is CollisionShape3D and collider.shape is ConvexPolygonShape3D:
+				corners.append_array(collider.transform * collider.shape.points)
+	return _encloses_repair_hull(corners, car.global_transform)
+
+
 func encloses_repair_footprint(footprint: Rect2) -> bool:
-	for site: Dictionary in CityLayout.REPAIR_STATIONS:
-		var bay := CityLayout.REPAIR_BAY
-		bay.position += site.entrance
-		if bay.encloses(footprint):
+	var corners := PackedVector3Array()
+	for x: float in [footprint.position.x, footprint.end.x]:
+		for z: float in [footprint.position.y, footprint.end.y]:
+			corners.append(Vector3(x, 0, z))
+	return _encloses_repair_hull(corners, Transform3D.IDENTITY)
+
+
+func _encloses_repair_hull(corners: PackedVector3Array, pose: Transform3D) -> bool:
+	for site in facilities():
+		if site.kind == "repair" and site.bay.encloses(ArcadeCar.footprint_bounds(corners, site.pose.inverse() * pose)):
 			return true
 	return false
 
 
-func _nearest_repair_route(car_pos: Vector3, bus_only: bool) -> Dictionary:
-	var point := Vector2(car_pos.x, car_pos.z)
-	var nearest: Dictionary
-	var distance := INF
-	for site: Dictionary in CityLayout.REPAIR_STATIONS:
-		var route := Roads.compute_route(point, site.entrance, bus_only)
-		if route.valid and route.distance_m < distance:
-			distance = route.distance_m
-			nearest = {"site": site, "path": route.polyline, "distance": distance}
-	return nearest
+func _nearest_repair_route(car_pos: Vector3, car_forward: Vector3, bus_only: bool) -> Dictionary:
+	return closest_facility("repair", Vector2(car_pos.x, car_pos.z), Vector2(car_forward.x, car_forward.z), bus_only)
 
 
-func crane_recovery_route(car_pos: Vector3) -> Dictionary:
-	var nearest := _nearest_repair_route(car_pos, false)
-	if not nearest.is_empty() and nearest.distance < 15.0:
-		var path: PackedVector2Array = nearest.path
+func crane_recovery_route(car_pos: Vector3, car_forward := Vector3.ZERO) -> Dictionary:
+	var nearest := _nearest_repair_route(car_pos, car_forward, false)
+	if nearest.is_empty():
+		return {}
+	var site: Dictionary = nearest.site
+	var path: PackedVector2Array = nearest.path
+	if nearest.distance < 15.0:
 		var end := path[-1]
-		var direction: Vector2 = Roads.distance_to_roads(end).tangent
-		var side := -1.0 if (path[0] - end).dot(direction) <= 0.0 else 1.0
-		nearest.path = PackedVector2Array([end + direction * side * 15.0, end])
+		nearest.path = PackedVector2Array([end - site.dir * 15.0, end])
 	return nearest
 
 
-func request_repair_navigation(car_pos: Vector3) -> void:
-	var nearest := _nearest_repair_route(car_pos, active_service_mode == "bus")
+func request_repair_navigation(car_pos: Vector3, car_forward: Vector3) -> void:
+	var nearest := _nearest_repair_route(car_pos, car_forward, active_service_mode == "bus")
 	if nearest.is_empty():
 		return
 	var previous: Dictionary
 	if _activity_destination:
 		previous = {"pos": nav_target_pos, "name": nav_target_name, "color": nav_color,
-			"markers": _nav_poi_markers.slice(1), "area": _activity_area, "height": _activity_surface_height}
+			"markers": _nav_poi_markers.slice(1), "area": _activity_area, "height": _activity_surface_height, "approach": _activity_approach}
 	set_activity_destination(nearest.site.entrance, nearest.site.name, REPAIR_ROUTE_COLOR)
 	_activity_before_repair = previous
+	_repair_destination = nearest.site
 	repair_navigation_active = true
 
 
 func dismiss_repair_navigation(resume_service: bool) -> void:
 	repair_navigation_active = false
+	_repair_destination = {}
 	if _activity_before_repair.is_empty():
 		clear_activity_destination(resume_service)
 		return
 	var previous := _activity_before_repair
 	_activity_before_repair = {}
-	set_activity_destination(previous.pos, previous.name, previous.color, previous.markers, previous.area, previous.height)
+	set_activity_destination(previous.pos, previous.name, previous.color, previous.markers, previous.area, previous.height, previous.approach)
 
 
 func update_city(player_pos: Vector3, delta: float) -> void:
@@ -237,12 +300,15 @@ func update_city(player_pos: Vector3, delta: float) -> void:
 	elevated_rail.step_automatic(delta)
 
 
-func configure_vehicle(vehicle_id: String) -> void:
+func configure_vehicle(vehicle_id: String, density: DrivingPreferences.TrafficDensity) -> void:
 	if for_flight:
 		return
+	actors.configure_traffic(density)
 	_clear_navigation_target()
 	active_service_mode = "free"
 	match vehicle_id:
+		"delivery_scooter":
+			active_service_mode = "delivery"
 		"metro_bus", "city_bus":
 			active_service_mode = "bus"
 		"metro_taxi":
@@ -454,21 +520,29 @@ func cycle_free_waypoint() -> Dictionary:
 	return _select_free_waypoint()
 
 
-func set_activity_destination(pos: Vector2, label: String, color: Color, other_markers: Array[Dictionary] = [], local_area := Rect2(), surface_height := 0.0) -> void:
+func set_activity_destination(pos: Vector2, label: String, color: Color, other_markers: Array[Dictionary] = [],
+		local_area := Rect2(), surface_height := 0.0, approach := PackedVector2Array()) -> void:
 	if for_flight:
 		return
 	if repair_navigation_active:
 		_activity_before_repair = {"pos": pos, "name": label, "color": color,
-			"markers": other_markers, "area": local_area, "height": surface_height}
+			"markers": other_markers, "area": local_area, "height": surface_height, "approach": approach}
 		return
 	_activity_destination = true
 	_activity_area = local_area
 	_activity_surface_height = surface_height
+	_activity_approach = approach
 	_set_navigation_target(pos, label, color, active_service_mode == "bus")
 	_nav_poi_markers.append_array(other_markers)
 
 
+func set_delivery_destination(site: Dictionary, label: String, color: Color) -> void:
+	_delivery_stop = site
+	set_activity_destination(site.pos, label, color, [], Rect2(site.pos, Vector2.ZERO).grow(3.5), site.bay.y)
+
+
 func clear_activity_destination(resume_service := true) -> void:
+	_delivery_stop = {}
 	if repair_navigation_active:
 		_activity_before_repair = {}
 	elif _activity_destination:
@@ -492,8 +566,10 @@ func _set_navigation_target(pos: Vector2, label: String, color: Color, bus_only 
 
 func _clear_navigation_target(resume_service := false) -> void:
 	repair_navigation_active = false
+	_repair_destination = {}
 	_activity_before_repair = {}
 	_activity_destination = false
+	_delivery_stop = {}
 	nav_target_name = ""
 	nav_target_pos = Vector2.ZERO
 	nav_color = FREE_ROUTE_COLOR
@@ -502,6 +578,7 @@ func _clear_navigation_target(resume_service := false) -> void:
 	nav_mode_button_label = "DEST"
 	_activity_area = Rect2()
 	_activity_surface_height = 0.0
+	_activity_approach = PackedVector2Array()
 	invalidate_route()
 	_nav_poi_markers.clear()
 	if resume_service:
@@ -522,9 +599,11 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 		var forward := Vector2(car_forward.x, car_forward.z)
 		on_activity_site = _activity_destination and _activity_area.has_point(point)
 		if on_activity_site:
-			var site_path := PackedVector2Array([nav_target_pos])
-			if not point.is_equal_approx(nav_target_pos):
-				site_path.insert(0, point)
+			var site_path := _activity_approach
+			if site_path.is_empty():
+				site_path = PackedVector2Array([nav_target_pos])
+				if not point.is_equal_approx(nav_target_pos):
+					site_path.insert(0, point)
 			maneuver = Roads.analyze_maneuver({"polyline": site_path}, point, forward)
 		else:
 			maneuver = _road_maneuver(point, forward, delta)
@@ -534,9 +613,11 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 	var route_visible := enabled and has_target
 	var polyline: PackedVector2Array = maneuver.trimmed_polyline if route_visible else PackedVector2Array()
 	if guidance != null:
-		guidance.set_route_visual(polyline, nav_color, route_visible, _activity_surface_height if on_activity_site else 0.0)
-		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and (landmark_active or _activity_destination))
-		guidance.step_guidance(delta)
+		var raised := on_activity_site or not _activity_approach.is_empty()
+		guidance.set_route_visual(polyline, nav_color, route_visible, _activity_surface_height if raised else 0.0)
+		var at_pickup := active_service_mode == "delivery" and on_activity_site
+		guidance.set_destination_marker(nav_target_pos, nav_color, route_visible and not at_pickup and (landmark_active or _activity_destination))
+		guidance.step_guidance(delta, _activity_approach.size())
 	return {
 		"enabled": enabled, "has_target": has_target, "target_name": nav_target_name,
 		"next_turn": maneuver.next_turn if has_target else "straight",
@@ -551,17 +632,32 @@ func step_navigation(car_pos: Vector3, car_forward: Vector3, delta: float) -> Di
 
 func _road_maneuver(point: Vector2, forward: Vector2, delta: float) -> Dictionary:
 	var bus_route := active_service_mode == "bus" and not _activity_destination
+	var directed := bus_route or (not repair_navigation_active and not _delivery_stop.is_empty())
 	_nav_recalc_remaining -= delta
-	var recalc_due := _nav_recalc_remaining <= 0.0
+	var recalc_due := _nav_recalc_remaining <= 0.0 or is_zero_approx(_nav_recalc_remaining)
 	var maneuver: Dictionary
-	if not recalc_due or (bus_route and not active_route.is_empty()):
+	if not recalc_due or (directed and not active_route.is_empty()):
 		maneuver = Roads.analyze_maneuver(active_route, point, forward)
-	var against_bus_route := false
-	if bus_route and recalc_due and not maneuver.is_empty():
-		against_bus_route = forward.dot(maneuver.path_heading) < BUS_ROUTE_REVERSE_ALIGNMENT
+		if not recalc_due and not _delivery_stop.is_empty():
+			return maneuver
+	var against_route := false
+	if directed and recalc_due and not maneuver.is_empty():
+		against_route = forward.dot(maneuver.path_heading) < BUS_ROUTE_REVERSE_ALIGNMENT
 		_nav_recalc_remaining = ROUTE_RECALC_INTERVAL
-	if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_bus_route:
-		active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor()) if bus_route else Roads.compute_route(point, nav_target_pos, nav_bus_only)
+	if maneuver.is_empty() or maneuver.off_route_m > OFF_ROUTE_DISTANCE or against_route:
+		if repair_navigation_active:
+			active_route = Roads.route_to_curb(point, forward, _repair_destination, nav_bus_only)
+		elif bus_route:
+			active_route = Roads.compute_bus_route(point, forward, bus_service.next_stop_anchor())
+		elif not _delivery_stop.is_empty():
+			active_route = Roads.delivery_route(Vector3(point.x, 0, point.y), _delivery_stop, Vector3(forward.x, 0, forward.y))
+			if active_route.is_empty():
+				active_route = {"valid": false, "polyline": PackedVector2Array()}
+		else:
+			var road_goal := nav_target_pos if _activity_approach.is_empty() else _activity_approach[0]
+			active_route = Roads.compute_route(point, road_goal, nav_bus_only)
+			if active_route.valid:
+				active_route.polyline.append_array(_activity_approach)
 		if _activity_destination and active_route.valid and active_route.polyline[-1] != nav_target_pos:
 			active_route.polyline.append(nav_target_pos)
 		_nav_recalc_remaining = ROUTE_RECALC_INTERVAL

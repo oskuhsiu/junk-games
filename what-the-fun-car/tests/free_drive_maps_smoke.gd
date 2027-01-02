@@ -55,7 +55,7 @@ func _run() -> void:
 	game.record_path = record_path
 	root.add_child(game)
 	await process_frame
-	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_zhushan, _verify_aircraft]:
+	for scenario: Callable in [_verify_picker_and_port, _verify_market_radio, _verify_new_destinations, _verify_alder_vale, _verify_zhushan, _verify_aircraft, _verify_scooter_exit]:
 		if await scenario.call() != true:
 			_check(false, "Scenario did not complete: " + scenario.get_method())
 			break
@@ -470,6 +470,48 @@ func _verify_aircraft() -> bool:
 		await _accelerate(150)
 		var distance := (game.car.global_position - before).dot(expected_heading)
 		_check(distance > 12.0 and game.car.grounded and game.flight == null, "%s aircraft taxis on live ground physics" % destination, {"distance_m": distance})
+	return await _return_to_garage()
+
+
+func _verify_scooter_exit() -> bool:
+	for entry: String in ["Garage Change Map", "Pause Change Map", "Garage Drive"]:
+		await _select_vehicle("delivery_scooter")
+		if not _check(game.car.is_scooter, entry + " begins with the scooter selected"):
+			return false
+		if entry == "Garage Drive":
+			if not _press(game.hud._drive_button, entry):
+				return false
+		else:
+			var from_pause := entry == "Pause Change Map"
+			if from_pause:
+				if not _press(game.hud._metro_duty_button, "Meal pickup"):
+					return false
+				_check(game.running and not game.free_drive and game.car.is_scooter and game.duty is RacingGame.ScooterPickup, "Metro Duty starts scooter pickup")
+				if not await _pause():
+					return false
+			var metro_picker := await _open_picker(from_pause)
+			if metro_picker == null or not _press(metro_picker.get_node("MetroCity"), "Metro City"):
+				return false
+		await _frames(35)
+		_check(game.running and game.free_drive and game.track is RacingGame.MetroCity and game.duty == null
+			and game.car.vehicle_index == 0 and game.vehicle_index == 0 and game.car.grounded and game.track.actors.equivalent_count == 77,
+			entry + " starts ordinary Metro City Free Drive in the pickup", {"vehicle": game.car.vehicle_index, "traffic": game.track.actors.equivalent_count})
+		if not await _return_to_garage():
+			return false
+	await _select_vehicle("delivery_scooter")
+	if not _press(game.hud._metro_duty_button, "Meal pickup") or not await _pause():
+		return false
+	var picker := await _open_picker(true)
+	if picker == null or not await _choose(picker, "PinePass"):
+		return false
+	_check(game.track.name == &"PinePass" and game.car.vehicle_index == 0 and game.car.grounded, "Changing map during scooter duty starts the pickup in Pine Pass")
+	if not await _return_to_garage():
+		return false
+	await _select_vehicle("delivery_scooter")
+	game.hud.selected_free_drive_map = DrivingHud.Destination.PINE_PASS
+	game.hud.destination_trial_requested.emit()
+	await _frames(5)
+	_check(game.destination_trial != null and game.car.vehicle_index == 0 and game.track.name == &"PinePass", "The timed challenge replaces the scooter with the pickup")
 	return await _return_to_garage()
 
 

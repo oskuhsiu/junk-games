@@ -26,6 +26,11 @@ func _run() -> void:
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
 	await process_frame
+	_tap(hud._vehicle, true)
+	await process_frame
+	_check(game.car.is_scooter and hud._vehicle.text == "外送速克達" and hud._metro_duty_button.text == "外送取餐", "The Garage offers localized scooter duty")
+	_check(not hud._garage_paint.is_visible_in_tree() and not hud._garage_kit.is_visible_in_tree(), "The scooter keeps its fixed two-tone livery")
+	_check(game.audio._engine.stream == RaceAudio.ROAD_ENGINES.city_hatch and game.audio._horn.stream == game.audio._horn_streams[RaceAudio.Horn.PASSENGER], "The scooter uses a light motor and horn")
 	for index in [BUS, TAXI]:
 		_tap(hud._vehicle, true)
 		await process_frame

@@ -9,7 +9,10 @@ const VARIANTS := [
 	["botanical_gate", "pond_walk", "liberty_cafe"],
 ]
 const BOXES := ["Sun mailbox", "Wave mailbox", "Peak mailbox"]
+const DISTRICT_ROUTES := [[0, 1, 2], [1, 0, 2], [0, 2, 1], [1, 2, 0]]
 const BAY_SIZE := Vector2(12, 22)
+const DISTRICT_BAY_SIZE := Vector2(6, 8)
+const TERMINAL_BAY_SIZE := Vector2(4, 8)
 const SLOT := Vector3(-0.65, 1.49, 0)
 const THROW_SECONDS := 0.68
 
@@ -26,32 +29,59 @@ static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-92, 0.76, 65))
 
 
+func order_spawn() -> Transform3D:
+	if district.is_empty():
+		return spawn_transform()
+	var stops: Array = DISTRICT_ROUTES[shift_seed % DISTRICT_ROUTES.size()]
+	return ahead_of(_stop_pose(stops[0]), -17, 0.76)
+
+
+func _at_terminal(index: int) -> bool:
+	return not district.is_empty() and index == 2
+
+
+func _bay_size(index: int) -> Vector2:
+	if district.is_empty():
+		return BAY_SIZE
+	return TERMINAL_BAY_SIZE if _at_terminal(index) else DISTRICT_BAY_SIZE
+
+
+func _stop_pose(index: int) -> Transform3D:
+	if district.is_empty():
+		var route: Array = VARIANTS[shift_seed % VARIANTS.size()]
+		var stop := MetroCityRoads.taxi_poi_by_id(route[index])
+		return curb_pose(stop.edge_id, stop.dist_m, stop.side, BAY_SIZE.x * 0.5, 0.01)
+	if _at_terminal(index):
+		var hub := facility("transit")
+		return hub.pose.translated_local(hub.anchors.side_door + Vector3(1.65, 0.11, 8.25)).rotated_local(Vector3.UP, PI * 0.5)
+	var id := district.to_snake_case() + ("_taxi_a" if index == 0 else "_taxi_b")
+	var poi := MetroCityRoads.taxi_poi_by_id(id)
+	return curb_pose(poi.edge_id, poi.dist_m + poi.side * 7.0, poi.side, 3.5, 0.01)
+
+
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	var stops := {}
-	for anchor in MetroCityRoads.taxi_poi_anchors():
-		stops[anchor.id] = anchor
-	var route: Array = VARIANTS[shift_seed % VARIANTS.size()]
-	for index in route.size():
-		var stop: Dictionary = stops[route[index]]
-		var direction: Vector2 = stop.dir
-		var center: Vector2 = stop.curb_pos - MetroCityRoads.right_of(direction) * BAY_SIZE.x * 0.5
-		var pose := Transform3D(Basis.looking_at(Vector3(direction.x, 0, direction.y)), Vector3(center.x, 0.01, center.y))
-		var bay := make_bay_at(pose, AppLocale.t(BOXES[index]), BAY_SIZE)
+	if district.is_empty():
+		_pending.assign(range(BOXES.size()))
+	else:
+		_pending.assign(DISTRICT_ROUTES[shift_seed % DISTRICT_ROUTES.size()])
+	for index in BOXES.size():
+		var box_offset := 7.0 if district.is_empty() else (6.75 if _at_terminal(index) else 5.5)
+		var pose := _stop_pose(index)
+		var bay := make_bay_at(pose, AppLocale.t(BOXES[index]), _bay_size(index))
 		_bays.append(bay)
-		_pending.append(index)
 		var sign := bay.get_node("BaySign") as Label3D
-		sign.position = Vector3(7, 3, 0)
+		sign.position = Vector3(box_offset, 3, 0)
 		sign.modulate = Yard.COLORS[index].lightened(0.3)
 		var box := Yard.group(self, Vector3.ZERO)
-		box.global_transform = pose.translated_local(Vector3(7, 0.09, 0))
+		box.global_transform = pose.translated_local(Vector3(box_offset, 0.0 if _at_terminal(index) else 0.09, 0))
 		_boxes.append(box)
 		BAY_PARTS.block(box, Vector3(0, 0.54, 0), Vector3(0.22, 1.08, 0.2), Yard.INK)
 		BAY_PARTS.block(box, Vector3(0, 1.35, 0), Vector3(1.23, 1.1, 0.92), Yard.COLORS[index])
 		BAY_PARTS.block(box, SLOT, Vector3(0.08, 0.18, 0.68), Yard.INK)
 		BAY_PARTS.block(box, Vector3(0, 1.95, 0), Vector3(1.35, 0.15, 1.04), Yard.INK)
 		Yard.mark(box, index, Vector3(0, 1.35, 0.47), 1.0)
-	_show_stop(0)
+	_show_stop(_pending[0])
 
 
 func _notification(what: int) -> void:
@@ -67,7 +97,19 @@ func _show_stop(index: int) -> void:
 		if other != index:
 			var point := _bays[other].global_position
 			markers.append({"pos": Vector2(point.x, point.z), "color": Yard.COLORS[other], "kind": "duty_stop"})
-	guide_to(_bays[index], BOXES[index], "POST CARD", markers)
+	if _at_terminal(index):
+		var hub := facility("transit")
+		var approach := PackedVector2Array([hub.entrance])
+		for local: Vector3 in [Vector3(0, 0, -1), Vector3(9, 0, -14)]:
+			var at: Vector3 = hub.pose * local
+			approach.append(Vector2(at.x, at.z))
+		set_target(_bays[index], BOXES[index], "POST CARD")
+		var goal := Vector2(target_position.x, target_position.z)
+		approach.append(goal)
+		(_track as MetroMap).set_activity_destination(goal, objective, LINE_COLOR, markers,
+			MetroCityRoads.point_bounds(hub.footprint), target_position.y, approach)
+	else:
+		guide_to(_bays[index], BOXES[index], "POST CARD", markers)
 	detail = "Drive through any marked bay"
 
 
@@ -96,7 +138,7 @@ func register_impact(impact: float) -> void:
 
 func _nearby_box(car: ArcadeCar) -> int:
 	for index in _pending:
-		if inside_bay(car, _bays[index], BAY_SIZE):
+		if inside_bay(car, _bays[index], _bay_size(index)):
 			return index
 	return -1
 

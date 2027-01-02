@@ -2,6 +2,7 @@ class_name DrivingPreferences
 extends RefCounted
 
 enum GraphicsQuality { LOW, STANDARD, HIGH }
+enum TrafficDensity { UNSET = -1, LOW, MEDIUM, HIGH }
 
 const FRAME_LIMITS := [30, 45, 60, 0]
 const FIELDS := {
@@ -11,6 +12,7 @@ const FIELDS := {
 	&"pedal_size": {"default": 100, "min": 75, "max": 125, "step": 5},
 	&"pedal_opacity": {"default": 75, "min": 35, "max": 100, "step": 5},
 	&"metro_rules": {"default": 0, "min": 0, "max": 1, "step": 1},
+	&"metro_traffic": {"default": TrafficDensity.UNSET, "min": TrafficDensity.UNSET, "max": TrafficDensity.HIGH, "step": 1},
 	&"camera_motion": {"default": 100, "min": 0, "max": 100, "step": 100},
 	&"field_of_view": {"default": 0, "min": -15, "max": 20, "step": 5},
 	&"effects_enabled": {"default": 1, "min": 0, "max": 1, "step": 1},
@@ -48,6 +50,13 @@ func load_from(record: ConfigFile) -> void:
 func store_in(record: ConfigFile) -> void:
 	for key: StringName in FIELDS:
 		record.set_value("driving", key, values[key])
+
+
+func traffic_density(delivery: bool = false) -> TrafficDensity:
+	var selected := values[&"metro_traffic"]
+	if selected == TrafficDensity.UNSET:
+		return TrafficDensity.MEDIUM if delivery else TrafficDensity.LOW
+	return selected as TrafficDensity
 
 
 func effect_scale() -> float:

@@ -14,7 +14,7 @@ var crash_rescue := false
 var _pickup: Node3D
 var _bay: Node3D
 var _station: Dictionary
-var _unload_bay := City.CityLayout.REPAIR_BAY
+var _unload_bay: Rect2
 var _coupe: Node3D
 var _sling := Node3D.new()
 var _roadside: StaticBody3D
@@ -28,24 +28,34 @@ static func spawn_transform() -> Transform3D:
 	return Tow.spawn_transform()
 
 
+func _call_pose() -> Transform3D:
+	if not district.is_empty():
+		return ahead_of(incident_pose(), 21.5 if crash_rescue else (shift_seed % VARIANTS.size()) * 3.0)
+	var sites := CrashSite.SITES if crash_rescue else VARIANTS
+	return roadside_pose(sites[shift_seed % sites.size()])
+
+
+func order_spawn() -> Transform3D:
+	return ahead_of(_call_pose(), 12.0 if crash_rescue else 17.0, City.CityLayout.SPAWN.y)
+
+
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	var sites := CrashSite.SITES if crash_rescue else VARIANTS
-	var location: Array = sites[shift_seed % sites.size()]
-	var point: Vector2 = location[0]
-	var direction: Vector2 = location[1]
-	var facing := Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
 	var pickup_size := CrashSite.BAY_SIZE if crash_rescue else Vector2(5.0, 8.0)
-	_pickup = make_bay_at(Transform3D(facing, Vector3(point.x, 0.0, point.y)), "", pickup_size)
+	_pickup = make_bay_at(_call_pose(), "", pickup_size)
 	City.Guidance.add_work_direction(_pickup, [2.7, -2.7], LINE_COLOR)
 	var city := track as City
-	_station = city.crane_recovery_route(_pickup.global_position).site if crash_rescue else City.CityLayout.REPAIR_STATIONS[location[2]]
-	_unload_bay.position += _station.entrance
-	var center := _unload_bay.get_center()
-	if crash_rescue:
-		center.y += 2.0
-	var marked_size := CrashSite.BAY_SIZE if crash_rescue else _unload_bay.size
-	_bay = make_bay_at(Transform3D(Basis(Vector3.UP, PI), Vector3(center.x, 0.13, center.y)), "", marked_size)
+	if not district.is_empty():
+		_station = facility("repair")
+	elif crash_rescue:
+		_station = city.crane_recovery_route(_pickup.global_position).site
+	else:
+		var location: Array = VARIANTS[shift_seed % VARIANTS.size()]
+		_station = city.facility_by_id(City.CityLayout.REPAIR_STATIONS[location[2]].id)
+	_unload_bay = City.Roads.point_bounds(City.Facilities.polygon(_station.pose, _station.bay))
+	var marked_size: Vector2 = CrashSite.BAY_SIZE if crash_rescue else _station.bay.size
+	var marked_pose: Transform3D = _station.bay_pose.translated_local(Vector3(0, 0.13, -2.0 if crash_rescue else 0.0))
+	_bay = make_bay_at(marked_pose, "", marked_size)
 	var arrows: Array[float] = [3.5, -3.0]
 	if not crash_rescue:
 		arrows.push_front(8.0)
@@ -70,7 +80,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 			BAY_PARTS.rail(_sling, Vector3(x, 0.38, z), LIFT_EYE, 0.046, straps)
 	_sling.hide()
 	set_target(_pickup, _pickup_instruction(), "LIFT CAR")
-	city.set_activity_destination(point, CrashSite.CAPTION if crash_rescue else "Disabled coupe", LINE_COLOR)
+	city.set_activity_destination(Vector2(target_position.x, target_position.z), CrashSite.CAPTION if crash_rescue else "Disabled coupe", LINE_COLOR, [], Rect2(), target_position.y)
 
 
 func _pickup_instruction() -> String:
@@ -86,7 +96,7 @@ func describe_quality(value: float) -> String:
 
 
 func is_in_unload_bay(position: Vector3) -> bool:
-	return stage == 1 and _unload_bay.has_point(Vector2(position.x, position.z))
+	return stage == 1 and in_facility_bay(_station.id, position)
 
 
 func _parking_issue(car: ArcadeCar) -> String:
@@ -100,10 +110,10 @@ func _parking_issue(car: ArcadeCar) -> String:
 		elif gap.length() > 9.0 or absf(gap.x) > 4.0:
 			return _pickup_instruction()
 	else:
-		if (crash_rescue and not inside_bay(car, _bay, CrashSite.BAY_SIZE)) or not _unload_bay.encloses(car.road_footprint()):
+		var truck := ArcadeCar.footprint_bounds(car.hull_footprint(), _station.pose.inverse() * car.global_transform)
+		if not is_in_unload_bay(car.global_position) or not _station.bay.encloses(truck) or (crash_rescue and not inside_bay(car, _bay, CrashSite.BAY_SIZE)):
 			return "Stop in the marked bay"
-		var drop := car.global_transform * CARRY_POSE * AABB(Tow.COUPE_CENTER - Tow.COUPE_SIZE * 0.5, Tow.COUPE_SIZE)
-		if not _unload_bay.encloses(Rect2(drop.position.x, drop.position.z, drop.size.x, drop.size.z)):
+		if not _station.bay.encloses(Tow.coupe_bounds(_station, car.global_transform * CARRY_POSE)):
 			return "Leave room behind the crane"
 	if not car.grounded or car.linear_velocity.length() * 3.6 >= 1.0:
 		return "Stop before setting the legs" if stage == 0 else "Stop before unloading"
@@ -137,12 +147,16 @@ func operate(car: ArcadeCar) -> void:
 	play_tool("crane_hydraulics")
 
 
+func sync_cargo(car: ArcadeCar) -> void:
+	if stage == 1 and not park_lock:
+		car.reach_with_crane(_coupe.to_global(LIFT_EYE), 0.0)
+
+
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	if completed:
 		return
 	if not park_lock:
-		if stage == 1:
-			car.reach_with_crane(_coupe.to_global(LIFT_EYE), 0.0)
+		sync_cargo(car)
 		if car.global_position.distance_squared_to(target_position) > 18.0 * 18.0:
 			detail = ""
 		else:
@@ -177,7 +191,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		_bay.show()
 		drive_factor = 0.73
 		set_target(_bay, "Tow the wreck to the repair bay" if crash_rescue else "Tow the coupe to the repair bay", "UNLOAD")
-		(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), _station.name, LINE_COLOR)
+		(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), _station.name, LINE_COLOR, [], _unload_bay, target_position.y)
 	else:
 		car.set_work_pose(0.0)
 		_crane = null

@@ -1,6 +1,5 @@
 extends StaticBody3D
 
-const Roads = preload("res://scripts/metro_city_roads.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
 const Emergency = preload("res://assets/cars/emergency_bodywork.gd")
 const STONE := Color("e4e2d5")
@@ -11,23 +10,32 @@ const ENTRY := Vector3(0.35, 0, -11.35)
 var _sign := Label3D.new()
 var _panels: Array[Transform3D] = []
 var _colors := PackedColorArray()
+var _site: Dictionary
 
 
 static func station_pose() -> Transform3D:
-	var road := Roads.edge_by_id("arts_hub__liberty_e")
-	var access := Roads.sample_edge(road, 52.0)
-	var forward: Vector2 = -access.right
-	var point: Vector2 = access.pos + forward * (road.width * 0.5 + 10.0)
-	return Transform3D(Basis.looking_at(Vector3(forward.x, 0, forward.y)), Vector3(point.x, 0.10, point.y))
+	return Layout.Facilities.by_id("metro_police").bay_pose
+
+
+func _init(site: Dictionary = {}) -> void:
+	_site = site
 
 
 func _ready() -> void:
-	name = "MetroPoliceStation"
-	transform = station_pose()
+	var wall_color := STONE
+	var roof_color := Emergency.NAVY
+	if _site.is_empty():
+		name = "MetroPoliceStation"
+		transform = station_pose()
+	else:
+		name = "PoliceSubstation"
+		transform = _site.pose.inverse() * _site.bay_pose
+		wall_color = _site.facade
+		roof_color = _site.roof
 	collision_layer |= Layout.WRECK_OBSTACLE_MASK
 	set_meta(&"impact_sound_cue", &"wall_hit")
 	_build_lobby()
-	_build_wings()
+	_build_wings(wall_color, roof_color)
 	_build_forecourt()
 	var masonry := MultiMesh.new()
 	masonry.transform_format = MultiMesh.TRANSFORM_3D
@@ -43,6 +51,7 @@ func _ready() -> void:
 	finish.vertex_color_use_as_albedo = true
 	finish.vertex_color_is_srgb = true
 	var facade := MultiMeshInstance3D.new()
+	facade.name = "Facade"
 	facade.multimesh = masonry
 	facade.material_override = finish
 	add_child(facade)
@@ -89,6 +98,7 @@ func _build_lobby() -> void:
 	_panel(Vector3(0, 9.94, -11.28), Vector3(3.78, 3.75, 0.5), Emergency.NAVY)
 	_panel(Vector3(0, 8.62, -11.28), Vector3(2.66, 2.66, 0.49), Emergency.NAVY, PI * 0.25)
 	var badge := Label3D.new()
+	badge.name = "PoliceBadge"
 	badge.text = "★"
 	badge.font = AppLocale.title_font()
 	badge.font_size = 100
@@ -99,11 +109,11 @@ func _build_lobby() -> void:
 	add_child(badge)
 
 
-func _build_wings() -> void:
+func _build_wings(wall_color: Color, roof_color: Color) -> void:
 	for side: float in [-1, 1]:
 		var x := side * 12.1
-		_solid(Vector3(x, 5.3, -20.7), Vector3(10.6, 10.6, 13), STONE)
-		_panel(Vector3(x, 10.6, -20.7), Vector3(11.4, 0.56, 13.8), Emergency.NAVY)
+		_solid(Vector3(x, 5.3, -20.7), Vector3(10.6, 10.6, 13), wall_color)
+		_panel(Vector3(x, 10.6, -20.7), Vector3(11.4, 0.56, 13.8), roof_color)
 		_panel(Vector3(x, 11.46, -21.5), Vector3(6.3, 1.35, 6), Emergency.STEEL)
 		_panel(Vector3(x, 0.48, -14.1), Vector3(10.6, 0.96, 0.32), ROYAL)
 		for y: float in [2.18, 5.56, 8.94]:
@@ -122,9 +132,11 @@ func _build_wings() -> void:
 
 
 func _build_forecourt() -> void:
-	_panel(Vector3(0, -0.012, -1), Vector3(17, 0.048, 22), Color("52626f"))
+	if _site.is_empty():
+		_panel(Vector3(0, -0.012, -1), Vector3(17, 0.048, 22), Color("52626f"))
+		for side: float in [-1, 1]:
+			_panel(Vector3(side * 7.76, 0.019, -0.7), Vector3(0.14, 0.01, 21), Emergency.CREAM)
 	for side: float in [-1, 1]:
-		_panel(Vector3(side * 7.76, 0.019, -0.7), Vector3(0.14, 0.01, 21), Emergency.CREAM)
 		for z: float in [-9, 5]:
 			_solid(Vector3(side * 10.3, 0.46, z), Vector3(3.7, 0.92, 4.4), STONE)
 			_panel(Vector3(side * 10.3, 1.14, z), Vector3(3.24, 0.64, 4.0), Color("43816a"))

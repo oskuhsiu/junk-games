@@ -8,6 +8,7 @@ const VARIANTS := [
 	["south_mid__ring_s_e", 75.0, 4],
 ]
 const SHUTTLE_SECONDS := 2.4
+const BANK_SECONDS := 0.35
 const SNOW := Color("e9f6ff")
 
 var _lane: Node3D
@@ -22,7 +23,8 @@ static func spawn_transform() -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	var route: Array = VARIANTS[shift_seed % VARIANTS.size()]
-	_lane = add_strip(street_pose(route[0], route[1], 0.0), route[2] * 3)
+	var pose := street_pose(route[0], route[1], 0.0) if district.is_empty() else district_lane()
+	_lane = add_strip(pose, route[2] * 3)
 	start_work(TITLE, "LOWER PLOW", "LIFT PLOW", "Push the snow off the shuttle lane")
 
 
@@ -39,11 +41,13 @@ func _build_patch(patch: Node3D) -> void:
 
 
 func _work_patch(patch: Node3D, _car: ArcadeCar) -> void:
+	var bank := 5.5 if district.is_empty() else 5.2
+	var width := 0.48 if district.is_empty() else 0.2
 	for i in 2:
 		var drift := patch.get_child(i) as Node3D
-		var slide := create_tween().set_parallel()
-		slide.tween_property(drift, "position:x", -5.5 if i == 0 else 5.5, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		slide.tween_property(drift, "scale", Vector3(0.48, 1.9, 1.0), 0.35)
+		var slide := create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		slide.tween_property(drift, "position:x", -bank if i == 0 else bank, BANK_SECONDS)
+		slide.tween_property(drift, "scale", Vector3(width, 1.9, 1.0), BANK_SECONDS)
 	play_tool("blade_scrape")
 
 
@@ -64,7 +68,8 @@ func operate(car: ArcadeCar) -> void:
 		return
 	action_label = ""
 	detail = "TESTING THE LANE"
-	_shuttle = Yard.group(_lane, Vector3(-2.3 if _lane.to_local(car.global_position).x > 0 else 2.3, 0, 32))
+	var offset := 2.3 if district.is_empty() else 3.95
+	_shuttle = Yard.group(_lane, Vector3(-offset if _lane.to_local(car.global_position).x > 0 else offset, 0, 32))
 	BAY_PARTS.block(_shuttle, Vector3(0, 0.69, 0), Vector3(1.78, 0.72, 3.14), Color("5bd9af"))
 	BAY_PARTS.block(_shuttle, Vector3(0, 1.33, 0.15), Vector3(1.62, 0.73, 2.20), Yard.INK)
 	BAY_PARTS.block(_shuttle, Vector3(0, 1.73, 0.15), Vector3(1.77, 0.13, 2.31), SNOW)
@@ -78,8 +83,8 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 	if _shuttle == null:
 		super.advance(delta, car, brake_input)
 		return
-	_elapsed += delta
-	_shuttle.position.z = lerpf(32.0, -32.0, _elapsed / SHUTTLE_SECONDS)
+	_elapsed = minf(_elapsed + delta, SHUTTLE_SECONDS)
+	_shuttle.position.z = remap(maxf(_elapsed, BANK_SECONDS), BANK_SECONDS, SHUTTLE_SECONDS, 32.0, -32.0)
 	completed = _elapsed >= SHUTTLE_SECONDS
 
 

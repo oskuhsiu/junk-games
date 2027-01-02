@@ -19,6 +19,7 @@ enum Phase { CALL_SITE, RESPONSE, TRANSPORT, HANDOFF, COMPLETE }
 
 var _call_bay: Node3D
 var _station_bay: Node3D
+var _station: Dictionary
 var _officers: Array[Dictionary] = []
 var _witness: Dictionary
 var _flash: MeshInstance3D
@@ -38,18 +39,19 @@ static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Layout.SPAWN)
 
 
-static func station_pose() -> Transform3D:
-	return City.PoliceStation.station_pose()
+func order_spawn() -> Transform3D:
+	return ahead_of(_call_pose(), -17.0, Layout.SPAWN.y)
+
+
+func _call_pose() -> Transform3D:
+	return roadside_pose(VARIANTS[shift_seed % VARIANTS.size()], BAY_HEIGHT) if district.is_empty() else incident_pose()
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	var site: Array = VARIANTS[shift_seed % VARIANTS.size()]
-	var call_point: Vector2 = site[0]
-	var call_direction: Vector2 = site[1]
-	var call_basis := Basis.looking_at(Vector3(call_direction.x, 0.0, call_direction.y))
-	_call_bay = make_bay_at(Transform3D(call_basis, Vector3(call_point.x, BAY_HEIGHT, call_point.y)), "", BAY_SIZE)
-	_station_bay = make_bay_at(station_pose(), AppLocale.t(STATION_NAME), BAY_SIZE)
+	_station = Layout.Facilities.by_id("metro_police") if district.is_empty() else facility("police")
+	_call_bay = make_bay_at(_call_pose(), "", BAY_SIZE)
+	_station_bay = make_bay_at(_station.bay_pose, AppLocale.t(_station.name), _station.bay.size)
 	_station_bay.hide()
 	var city := track as City
 	var trousers := _material(Color("203448"))
@@ -60,7 +62,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		officer.node.hide()
 		_officers.append(officer)
 	var liaison := city.actors.make_pedestrian_figure(_station_bay, "StationOfficer", trousers, uniform, skin, trousers)
-	liaison.node.position = Vector3(7.35, 0.0, 0.6)
+	liaison.node.global_position = _station.pose * (_station.door + Vector3(1.5, 0, 0.4))
 	liaison.node.rotation.y = PI * 0.5
 	_witness = city.actors.make_pedestrian_figure(self, "Witness", trousers, _material(Color("d89a4a")), skin, trousers)
 	_witness.node.global_position = _call_bay.to_global(Vector3(7.1, 0.0, 0.5))
@@ -70,7 +72,8 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 		_guide_to(_call_bay, CrashSite.CAPTION, "Secure the crash scene", "DEPLOY OFFICERS", LINE_COLOR)
 	else:
 		_make_flash()
-		_guide_to(_call_bay, site[2], "Respond to the call", "DEPLOY OFFICERS", LINE_COLOR)
+		var call_name: String = VARIANTS[shift_seed % VARIANTS.size()][2] if district.is_empty() else district
+		_guide_to(_call_bay, call_name, "Respond to the call", "DEPLOY OFFICERS", LINE_COLOR)
 	wants_siren = true
 	detail = "Stop in the marked bay"
 
@@ -103,8 +106,9 @@ func operate(car: ArcadeCar) -> void:
 			officer.node.show()
 	else:
 		stage = Phase.HANDOFF
-		_walk_from = _door(car, 1.0, 0.46, _station_bay.global_position.y)
-		_walk_to = _station_bay.to_global(Vector3(6.6, 0.0, 0.6))
+		_walk_to = _station.pose * _station.door
+		var side := -1.0 if car.to_local(_walk_to).x < 0.0 else 1.0
+		_walk_from = _door(car, side, 0.46, _station_bay.global_position.y)
 		witness.global_position = _walk_from
 		witness.show()
 		detail = "Handing off the driver" if crash_rescue else "Handing off the witness"
@@ -213,7 +217,7 @@ func _advance_response(car: ArcadeCar) -> void:
 		park_lock = false
 		_call_bay.hide()
 		_station_bay.show()
-		_guide_to(_station_bay, STATION_NAME, "Drive to the police station", "HAND OFF DRIVER" if crash_rescue else "HAND OFF WITNESS", STATION_COLOR)
+		_guide_to(_station_bay, _station.name, "Drive to the police station", "HAND OFF DRIVER" if crash_rescue else "HAND OFF WITNESS", STATION_COLOR)
 		detail = "Obey the traffic lights"
 
 
@@ -235,17 +239,18 @@ func _door(car: ArcadeCar, side: float, depth: float, height: float) -> Vector3:
 
 
 func _parked_for_work(car: ArcadeCar) -> bool:
-	var bay := _call_bay if stage == Phase.CALL_SITE else _station_bay
-	var point := bay.to_local(car.global_position)
-	return car.grounded and car.speed_kph <= STOP_SPEED_KPH and absf(point.y) <= 1.2 \
-		and Rect2(-BAY_SIZE * 0.5, BAY_SIZE).has_point(Vector2(point.x, point.z))
+	if not car.grounded or car.speed_kph > STOP_SPEED_KPH:
+		return false
+	if stage == Phase.CALL_SITE:
+		return inside_bay(car, _call_bay, BAY_SIZE)
+	return in_facility_bay(_station.id, car.global_position)
 
 
 func _guide_to(bay: Node3D, label: String, instruction: String, action: String, color: Color) -> void:
 	set_target(bay, instruction, action)
 	var point := Vector2(target_position.x, target_position.z)
 	var frame := Transform2D(Vector2(bay.basis.x.x, bay.basis.x.z), Vector2(bay.basis.z.x, bay.basis.z.z), point)
-	(_track as City).set_activity_destination(point, label, color, [], frame * Rect2(-BAY_SIZE * 0.5, BAY_SIZE), BAY_HEIGHT)
+	(_track as City).set_activity_destination(point, label, color, [], frame * Rect2(-BAY_SIZE * 0.5, BAY_SIZE), target_position.y)
 
 
 func _material(color: Color) -> StandardMaterial3D:

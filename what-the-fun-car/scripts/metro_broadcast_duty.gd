@@ -12,8 +12,10 @@ const BAY_SIZE := Vector2(16, 12)
 const TUNE_SECONDS := 1.6
 const LIVE_SECONDS := 1.5
 
+var pedals_released := false
 var _route: Array
 var _bay: Node3D
+var _venue := ""
 var _waves: Array[MeshInstance3D] = []
 var _direction := 1.0
 var _signal := 0.0
@@ -22,6 +24,20 @@ var _live := 0.0
 
 static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(-86, 0.76, 64))
+
+
+func _venue_kind(index: int) -> String:
+	return "transit" if index % 2 == 0 else "warehouse"
+
+
+func order_spawn() -> Transform3D:
+	if district.is_empty():
+		return spawn_transform()
+	var route: Array = VARIANTS[shift_seed % VARIANTS.size()]
+	var kind := _venue_kind(route[0])
+	var entrance: Vector2 = facility(kind).entrance
+	var spawn := district_street_pose(kind, -15, 4.75, 0.76)
+	return spawn.looking_at(Vector3(entrance.x, spawn.origin.y, entrance.y))
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
@@ -43,10 +59,19 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 
 func _next_segment() -> void:
 	var index: int = _route[stage]
-	var site: Dictionary = SITES[index]
 	_direction = 1.0 if index % 2 == 0 else -1.0
-	_bay = make_bay_at(Transform3D(Basis.IDENTITY, site.point), "TV", BAY_SIZE)
-	guide_to(_bay, site.place, "RAISE DISH")
+	var pose: Transform3D
+	var area := Rect2()
+	if district.is_empty():
+		_venue = SITES[index].place
+		pose = Transform3D(Basis.IDENTITY, SITES[index].point)
+	else:
+		var site := facility(_venue_kind(index))
+		_venue = site.name
+		pose = site.pose.translated_local(Vector3(0, 0.11, -12 if site.kind == "transit" else -7))
+		area = MetroCityRoads.point_bounds(site.footprint)
+	_bay = make_bay_at(pose, "TV", BAY_SIZE)
+	guide_to(_bay, _venue, "RAISE DISH", [], area)
 	detail = "Slow to 15 km/h in the bay"
 
 
@@ -63,7 +88,7 @@ func _parked_for_work(car: ArcadeCar) -> bool:
 
 
 func vr_tool_active() -> bool:
-	return park_lock and _signal < 1.0
+	return park_lock
 
 
 func operate(car: ArcadeCar) -> void:
@@ -72,7 +97,7 @@ func operate(car: ArcadeCar) -> void:
 	if park_lock:
 		quality += 1
 		_stow(car)
-		objective = SITES[_route[stage]].place
+		objective = _venue
 		action_label = "RAISE DISH"
 		detail = "Ready to go live"
 		return
@@ -107,6 +132,9 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			return
 		action_label = ""
 		objective = "On air"
+	if not pedals_released:
+		detail = "Release pedals"
+		return
 	_live += delta
 	for index in _waves.size():
 		var wave := _waves[index]
@@ -116,8 +144,6 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		wave.show()
 	if _live < LIVE_SECONDS:
 		detail = "Recording  ·  %d%%" % floori(_live / LIVE_SECONDS * 100)
-	elif throttle_input > 0 or brake_input > 0:
-		detail = "Release pedals"
 	else:
 		_stow(car)
 		_bay.hide()

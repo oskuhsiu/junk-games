@@ -1,5 +1,10 @@
 extends RefCounted
 
+const Facilities = preload("res://scripts/metro_city_facilities.gd")
+const Police = preload("res://scripts/metro_police_station.gd")
+const Dispatch = preload("res://scripts/dispatch_scenery.gd")
+const Works = preload("res://scripts/works_scenery.gd")
+const Yard = preload("res://scripts/haul_yard.gd")
 const Layout = preload("res://scripts/metro_city_layout.gd")
 const Roads = preload("res://scripts/metro_city_roads.gd")
 const Transit = preload("res://scripts/metro_city_transit.gd")
@@ -29,11 +34,11 @@ const WOOD := Color("7d5b42")
 const CURB := Color("9f9b90")
 const CURB_STONE := Color("c4bba9")
 const GLASS := Color("335a69")
-const REPAIR_PAVEMENT := Rect2(-11.0, 0.0, 22.0, Layout.REPAIR_BAY.end.y + 1.0)
 const BUCKET_LAMP_EDGES := ["ring_w_old__ring_w_civic", "transit_outer_w__transit_park"]
 const BUCKET_LAMP_SAMPLES := [0, 2]
 const BUCKET_LAMP_REACH := 4.6
 const SCENERY_CELL_SIZE := 256.0
+const BUS_SHELTER_OFFSET := 2.5
 
 var bucket_lamps: Array[MeshInstance3D] = []
 var _root: Node3D
@@ -51,7 +56,7 @@ var _localized_signs: Dictionary[Label3D, String]
 func build(root: Node3D, bucket_lamp_work := false) -> Dictionary[Label3D, String]:
 	_root = root
 	if bucket_lamp_work:
-		bucket_lamps.resize(BUCKET_LAMP_EDGES.size())
+		bucket_lamps.resize(BUCKET_LAMP_EDGES.size() + Layout.WORK_STREETS.size() * 2)
 	var box := BoxMesh.new()
 	_box_arrays = box.get_mesh_arrays()
 	var cyl := CylinderMesh.new()
@@ -88,13 +93,20 @@ func build(root: Node3D, bucket_lamp_work := false) -> Dictionary[Label3D, Strin
 	_build_arts_museum()
 	_build_skyline_drive()
 	_build_outer_districts()
-	_build_repair_stations()
+	_build_facilities()
 	_build_street_furniture()
 	_build_alley_details()
 	_build_viaduct()
 	_build_perimeter_barriers()
 	_flush_batches()
 	return _localized_signs
+
+
+static func delivery_site_open(city: Node3D, id: StringName) -> bool:
+	if id in Layout.PUBLIC_ENTRANCES:
+		return city.has_node(NodePath(id))
+	var building := city.get_node("CityBuildings/" + String(id)) as BreakableBuilding
+	return building.damage_stage < 2
 
 
 static func localize_signs(signs: Dictionary[Label3D, String]) -> void:
@@ -105,7 +117,7 @@ static func localize_signs(signs: Dictionary[Label3D, String]) -> void:
 			&"StopName", &"RouteCodes":
 				sign.pixel_size = minf(0.011, minf(3.15 / dimensions.x, 0.43 / dimensions.y))
 			&"BusGroundMarking":
-				sign.pixel_size = minf(0.009, (Transit.BAY_SIZE.x - 0.4) / dimensions.x)
+				sign.pixel_size = minf(0.009, 2.8 / dimensions.x)
 			&"RepairStationName":
 				sign.pixel_size = minf(14.0 / dimensions.x, 1.18 / dimensions.y)
 
@@ -378,7 +390,7 @@ func _build_buildings(skybridge: DestructibleProp, wreck_material: StandardMater
 				body = _drawing_building
 			else:
 				body = StaticBody3D.new()
-			body.name = "CityBuilding_%03d" % i
+			body.name = Layout.building_id(i)
 			body.collision_layer |= Layout.WRECK_OBSTACLE_MASK
 			body.add_to_group(&"metro_city_buildings")
 			body.set_meta(&"impact_sound_cue", &"wall_hit")
@@ -655,10 +667,26 @@ func _build_metro_plaza() -> void:
 		_batch_cyl("coral_umbrella", CORAL, Vector3(ux, 2.65, uz), Vector3(2.9, 0.42, 2.9))
 
 
+func _pedestrian_entrance(parent: Node3D) -> void:
+	var gate: Dictionary = Layout.PUBLIC_ENTRANCES[parent.name]
+	var entrance := Node3D.new()
+	entrance.name = "PedestrianEntrance"
+	entrance.position = Vector3(gate.point.x, 0.09, gate.point.y)
+	entrance.rotation.y = atan2(gate.normal.x, gate.normal.y)
+	parent.add_child(entrance)
+	var frame := entrance.transform
+	for side: float in [-1.0, 1.0]:
+		_batch_box("steel", STEEL, frame * Vector3(side * 2.05, 1.5, 0), Vector3(0.18, 3.0, 0.22))
+	_batch_box("sign", INK, frame * Vector3(0, 2.93, 0), Vector3(4.35, 0.75, 0.32))
+	_batch_box("rim", GOLD, frame * Vector3(0, 3.34, 0), Vector3(4.54, 0.1, 0.52))
+	location_sign(entrance, "EntranceName", gate.name.to_upper(), Vector3(0, 2.93, 0.17), 0.007)
+
+
 func _build_uptown_park() -> void:
 	var park := Node3D.new()
 	park.name = "UptownBotanicalPark"
 	_root.add_child(park)
+	_pedestrian_entrance(park)
 	var center: Vector2 = Roads.PARK_CENTER
 	var lawn_outline := _ellipse(center, BOTANICAL_LAWN_RADII)
 	var path_outer := _ellipse(center, Layout.PARK_WALK_RADII + Vector2.ONE * 1.7)
@@ -927,7 +955,13 @@ func _build_skyline_drive() -> void:
 	for side: float in [-1.0, 1.0]:
 		for x in range(-250, 201, 40):
 			var lamp := Vector3(x, Roads.ground_height(Vector2(x, Roads.SKYLINE_Z)) + 0.65, Roads.SKYLINE_Z + side * 9.0)
-			_place_streetlamp(lamp, 0, -side, heights, -1)
+			var work_index := -1
+			if not bucket_lamps.is_empty() and side < 0.0:
+				var street: Dictionary = Layout.WORK_STREETS["North Heights"]
+				var offset := x - int(Roads.NODE_POSITIONS.heights_west.x)
+				if offset in street.bays:
+					work_index = Layout.lamp_index("North Heights", street.bays.find(offset))
+			_place_streetlamp(lamp, 0, -side, heights, work_index)
 			var flag := lamp + Vector3(0, 4.1, side * 0.96)
 			_batch_box("pennant", CORAL, flag, Vector3(0.12, 2.6, 1.92))
 			_batch_box("border", GOLD, flag - Vector3.UP * 1.04, Vector3(0.16, 0.22, 1.92))
@@ -936,7 +970,7 @@ func _build_skyline_drive() -> void:
 		_batch_box("steel", STEEL, Vector3(sign.x, sign.y * 0.5, sign.z), Vector3(0.25, sign.y, 0.25))
 		_batch_box("sign", INK, sign, Vector3(0.26, 1.8, 6.8))
 		_batch_box("rim", GOLD, sign + Vector3.UP * 0.84, Vector3(0.3, 0.14, 6.8))
-		var caption := _location_sign(heights, "HeightsName", "NORTH HEIGHTS", sign - Vector3.RIGHT * side * 0.14, 0.013)
+		var caption := location_sign(heights, "HeightsName", "NORTH HEIGHTS", sign - Vector3.RIGHT * side * 0.14, 0.013)
 		caption.rotation.y = -side * PI * 0.5
 	_build_heights_park(heights)
 
@@ -1037,37 +1071,82 @@ func _build_outer_districts() -> void:
 			_place_tree(Vector2(terrace.x, terrace.z + side * 30), 1.5)
 
 
-func _build_repair_stations() -> void:
-	var stations := Node3D.new()
-	stations.name = "RepairStations"
-	_root.add_child(stations)
-	var bay := Layout.REPAIR_BAY
-	var height := Layout.REPAIR_CLEARANCE
-	var deck := REPAIR_PAVEMENT
-	for site: Dictionary in Layout.REPAIR_STATIONS:
+func _build_facilities() -> void:
+	var driveways := _empty_uv_batch()
+	var pavement := Color("59656a")
+	var repairs := Node3D.new()
+	repairs.name = "RepairStations"
+	_root.add_child(repairs)
+	var district_sites := Node3D.new()
+	district_sites.name = "DistrictFacilities"
+	_root.add_child(district_sites)
+	for site in Facilities.sites():
+		if not site.outer and site.kind != "repair":
+			continue
 		var station := Node3D.new()
 		station.name = site.id
-		stations.add_child(station)
-		var origin := Vector3(site.entrance.x, 0.0, site.entrance.y)
-		_batch_box("repair_concrete", Color("59656a"), origin + Vector3(0.0, 0.085, deck.get_center().y), Vector3(deck.size.x, 0.035, deck.size.y))
-		_batch_box("repair_floor", CHARCOAL, origin + Vector3(0.0, 0.11, bay.get_center().y), Vector3(bay.size.x, 0.03, bay.size.y))
-		var roof_depth := bay.size.y + 1.3
-		_solid_box(station, "Canopy", origin + Vector3(0.0, height + 0.74, bay.get_center().y), Vector3(bay.size.x + 2.0, 1.48, roof_depth), "repair_canopy", INK)
-		_solid_box(station, "BackWall", origin + Vector3(0.0, height * 0.5, bay.end.y + 0.4), Vector3(bay.size.x, height, 0.8), "repair_wall", STEEL)
-		for side: float in [-1.0, 1.0]:
-			var wall_x := (bay.size.x * 0.5 + 0.4) * side
-			var wall_name := "WestWall" if side < 0.0 else "EastWall"
-			_solid_box(station, wall_name, origin + Vector3(wall_x, height * 0.5, bay.get_center().y), Vector3(0.8, height, bay.size.y + 0.8), "repair_wall", STEEL)
-			_batch_box("repair_stripe", GOLD, origin + Vector3((bay.size.x * 0.5 - 0.18) * side, 0.134, bay.get_center().y), Vector3(0.36, 0.014, bay.size.y))
-			_batch_box("repair_stripe", GOLD, origin + Vector3(4.9 * side, 0.113, bay.position.y * 0.5), Vector3(0.24, 0.014, bay.position.y))
-			_batch_box("repair_pillar", TEAL, origin + Vector3(wall_x, height * 0.5, bay.position.y + 0.25), Vector3(0.8, height, 1.3))
-			_batch_box("repair_lights", CREAM, origin + Vector3(4.0 * side, height + 0.01, bay.get_center().y), Vector3(0.3, 0.075, 9.0), true)
-			var blade := _location_sign(station, "RepairBlade", "REPAIR", origin + Vector3((bay.size.x * 0.5 + 1.02) * side, height + 0.76, bay.position.y + 1.75), 0.020)
-			blade.rotation.y = side * PI * 0.5
-		for edge: float in [bay.position.y + 0.16, bay.end.y - 0.16]:
-			_batch_box("repair_stripe", GOLD, origin + Vector3(0.0, 0.134, edge), Vector3(bay.size.x, 0.014, 0.32))
-		var sign := _location_sign(station, "RepairStationName", site.name.to_upper(), origin + Vector3(0.0, height + 0.75, bay.position.y - 0.67), 0.024)
-		sign.rotation.y = PI
+		station.transform = site.pose
+		var parent := repairs if site.kind == "repair" else district_sites
+		parent.add_child(station)
+		_building_frame = site.pose
+		var size: Vector2 = site.size
+		var deck := Vector3(size.x - 0.5, 0.035, size.y)
+		box(station, Vector3(0, 0.09, -size.y * 0.5), deck, pavement)
+		if not site.driveway.is_empty():
+			_add_ground_polygon(driveways, site.driveway, site.pose.origin.y + 0.09 + deck.y * 0.5, 3.6)
+		mark_bay(station, site.bay, GOLD)
+		match site.kind:
+			"police":
+				station.add_child(Police.new(site))
+			"er":
+				Dispatch.build_clinic(station, site, self)
+			"repair":
+				_build_repair(station, site)
+			"transit":
+				Works.build_terminal(station, site, self)
+			"warehouse":
+				Yard.build_warehouse(station, site, self)
+			"transfer":
+				Works.build_transfer(station, site, self)
+	_building_frame = Transform3D.IDENTITY
+	_commit_batch(_root, "FacilityDriveways", driveways, _mat("facility_driveways", pavement), false)
+
+
+func box(parent: Node3D, center: Vector3, size: Vector3, color: Color, solid_name := "", orientation := Basis.IDENTITY) -> void:
+	if solid_name.is_empty():
+		_batch_box("facility", color, center, size, false, orientation)
+	else:
+		_solid_box(parent, solid_name, center, size, "facility", color, orientation)
+
+
+func mark_bay(parent: Node3D, bay: Rect2, color: Color) -> void:
+	var center := bay.get_center()
+	for side: float in [-1, 1]:
+		box(parent, Vector3(center.x + side * (bay.size.x * 0.5 - 0.08), 0.135, center.y), Vector3(0.16, 0.015, bay.size.y), color)
+		box(parent, Vector3(center.x, 0.135, center.y + side * (bay.size.y * 0.5 - 0.08)), Vector3(bay.size.x - 0.32, 0.015, 0.16), color)
+
+
+func _build_repair(station: Node3D, site: Dictionary) -> void:
+	var bay: Rect2 = site.bay
+	var z := bay.get_center().y
+	var height := Layout.REPAIR_CLEARANCE
+	box(station, Vector3(0, 0.117, z), Vector3(bay.size.x, 0.018, bay.size.y), CHARCOAL)
+	box(station, Vector3(0, height + 0.74, z), Vector3(bay.size.x + 2, 1.48, bay.size.y + 1.3), site.roof, "Canopy")
+	box(station, Vector3(0, height * 0.5, bay.position.y - 0.4), Vector3(bay.size.x, height, 0.8), site.facade, "BackWall")
+	box(station, Vector3(0, height + 0.75, bay.end.y + 0.66), Vector3(17.9, 1.44, 0.08), INK)
+	for side: float in [-1, 1]:
+		var x := (bay.size.x * 0.5 + 0.4) * side
+		var wall_name := "WestWall" if side > 0 else "EastWall"
+		box(station, Vector3(x, height * 0.5, z), Vector3(0.8, height, bay.size.y + 0.8), site.facade, wall_name)
+		box(station, Vector3(4.9 * side, 0.12, bay.end.y * 0.5), Vector3(0.24, 0.014, -bay.end.y), GOLD)
+		box(station, Vector3(x, height * 0.5, bay.end.y - 0.25), Vector3(0.8, height, 1.3), TEAL)
+		_batch_box("repair_lights", CREAM, Vector3(4 * side, height + 0.04, z), Vector3(0.3, 0.075, 9), true)
+		var blade := location_sign(station, "RepairBlade", "REPAIR", Vector3(side * (bay.size.x * 0.5 + 1.02), height + 0.76, bay.end.y - 1.75), 0.020)
+		blade.rotation.y = side * PI * 0.5
+		for jaw: float in [-1, 1]:
+			box(station, Vector3(side * 7.98 + jaw * 0.19, height + 1.05, bay.end.y + 0.73), Vector3(0.16, 0.48, 0.06), CREAM, "", Basis(Vector3.BACK, -jaw * 0.36))
+		box(station, Vector3(side * 7.98, height + 0.53, bay.end.y + 0.73), Vector3(0.18, 0.72, 0.06), CREAM)
+	location_sign(station, "RepairStationName", site.name.to_upper(), Vector3(0, height + 0.75, bay.end.y + 0.73), 0.024)
 
 
 func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector3, key: String, color: Color, orientation := Basis.IDENTITY) -> StaticBody3D:
@@ -1086,54 +1165,42 @@ func _solid_box(parent: Node3D, node_name: String, center: Vector3, size: Vector
 	return body
 
 
-func _work_zone_reserved(point: Vector2) -> bool:
-	for site: Array in Layout.CRASH_SITES:
-		if point.distance_to(site[0]) < 16.0:
-			return true
-	var clearance := REPAIR_PAVEMENT.grow(2.5)
-	for site: Dictionary in Layout.REPAIR_STATIONS:
-		if clearance.has_point(point - site.entrance):
-			return true
-	return false
-
-
 func _build_street_furniture() -> void:
 	var furniture := Node3D.new()
 	furniture.name = "StreetFurniture"
 	_root.add_child(furniture)
-	for edge: Dictionary in Roads.edges():
-		if edge.road_class == "alley":
+	var service_poles: Array[Vector2] = []
+	if not bucket_lamps.is_empty():
+		for district: String in Layout.WORK_STREETS:
+			if district == "North Heights":
+				continue
+			var street: Dictionary = Layout.WORK_STREETS[district]
+			var edge := Roads.edge_by_id(street.edge)
+			for i in 2:
+				var sample := Roads.sample_edge(edge, street.bays[i])
+				var inward: Vector2 = -sample.right * street.side
+				var point: Vector2 = sample.pos - inward * (edge.width * 0.5 + 3.1)
+				service_poles.append(point)
+				_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture, Layout.lamp_index(district, i))
+	for item in Layout.street_furniture():
+		var point: Vector2 = item.point
+		if service_poles.any(func(pole: Vector2) -> bool: return pole.distance_squared_to(point) < 36.0):
 			continue
-		var lamp_work := BUCKET_LAMP_EDGES.find(edge.id) if not bucket_lamps.is_empty() else -1
-		var distance := maxf(25.0, Roads.junction_clearance(edge, true) + 10.0)
-		var end := float(edge.length) - maxf(25.0, Roads.junction_clearance(edge, false) + 10.0)
-		var index := 0
-		while distance < end:
-			var sample := Roads.sample_edge(edge, distance)
-			for side: float in [-1.0, 1.0]:
-				var point: Vector2 = sample.pos + sample.right * side * (float(edge.width) * 0.5 + 3.1)
-				if _work_zone_reserved(point) or Layout.curb_reserved(point, 3.0) or Layout.landmark_reserved(point, 3.0):
-					continue
-				if float(Roads.distance_to_roads(point).dist_asphalt) < 2.8:
-					continue
-				if index % 2 == 0:
-					var inward: Vector2 = -sample.right * side
-					var work_index := lamp_work if lamp_work >= 0 and index == BUCKET_LAMP_SAMPLES[lamp_work] and side > 0.0 else -1
-					_place_streetlamp(Vector3(point.x, 0.09, point.y), inward.x, inward.y, furniture, work_index)
-				else:
-					_place_tree(point, 1.0)
-			index += 1
-			distance += 32.0
+		if item.index % 2 == 0:
+			var lamp_work := BUCKET_LAMP_EDGES.find(item.edge_id) if not bucket_lamps.is_empty() else -1
+			var work_index := lamp_work if lamp_work >= 0 and item.index == BUCKET_LAMP_SAMPLES[lamp_work] and item.side > 0.0 else -1
+			_place_streetlamp(Vector3(point.x, 0.09, point.y), item.inward.x, item.inward.y, furniture, work_index)
+		else:
+			_place_tree(point, 1.0)
 	for anchor: Dictionary in Roads.bus_stop_anchors():
 		var direction: Vector2 = anchor.dir
-		var outward := Vector2(-direction.y, direction.x)
-		var point: Vector2 = anchor.curb_pos + outward * 2.5
+		var point: Vector2 = anchor.curb_pos + Roads.right_of(direction) * BUS_SHELTER_OFFSET
 		var shelter := Node3D.new()
 		shelter.name = "BusShelter_" + String(anchor.id)
 		shelter.set_meta(&"edge_id", anchor.edge_id)
 		shelter.set_meta(&"curb_pos", anchor.curb_pos)
 		furniture.add_child(shelter)
-		_place_bus_stop(Vector3(point.x, 0.09, point.y), atan2(direction.y, -direction.x), shelter)
+		_place_bus_stop(Vector3(point.x, Roads.ground_height(point) + 0.09, point.y), atan2(direction.y, -direction.x), shelter)
 		_place_bus_bay(anchor, shelter)
 		_place_bus_sign(anchor, shelter)
 
@@ -1158,6 +1225,10 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 			center + direction * along + right * 1.30,
 			center + direction * (along + 0.65) + right * (half.x - 0.12),
 		]), 0.0, 0.12)
+	var vertices: PackedVector3Array = paint.v
+	for i in vertices.size():
+		vertices[i].y = Roads.ground_height(Vector2(vertices[i].x, vertices[i].z)) + 0.030
+	paint.v = vertices
 	var bay := _commit_batch(parent, "DesignatedStopBay", paint, _mat("bus_bay_paint", Color("ffd349"), 0.78, 0.0, GOLD, 0.18), false)
 	bay.set_meta(&"stop_id", anchor.id)
 	bay.set_meta(&"center", center)
@@ -1171,7 +1242,8 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 	marking.outline_size = 0
 	marking.visibility_range_end = 140.0
 	marking.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	marking.transform = Transform3D(Basis(Vector3(right.x, 0.0, right.y), Vector3(direction.x, 0.0, direction.y), Vector3.UP), Vector3(center.x, 0.026, center.y))
+	var pose := Roads.road_pose(center - right * 0.35, direction, 0.5)
+	marking.transform = pose.translated(Vector3.UP * 0.036).rotated_local(Vector3.RIGHT, -PI * 0.5)
 	parent.add_child(marking)
 	_localized_signs[marking] = marking.text
 
@@ -1179,8 +1251,8 @@ func _place_bus_bay(anchor: Dictionary, parent: Node3D) -> void:
 func _place_bus_sign(anchor: Dictionary, parent: Node3D) -> void:
 	var direction: Vector2 = anchor.dir
 	var right := Roads.right_of(direction)
-	var point: Vector2 = anchor.curb_pos + right * 1.8 + direction * 3.6
-	var origin := Vector3(point.x, 0.09, point.y)
+	var point: Vector2 = anchor.curb_pos + right * BUS_SHELTER_OFFSET + direction * 3.6
+	var origin := Vector3(point.x, Roads.ground_height(point) + 0.09, point.y)
 	var facing := Basis(Vector3.UP, atan2(-right.x, -right.y))
 	var sign := Node3D.new()
 	sign.name = "IlluminatedBusStopSign"
@@ -1229,8 +1301,9 @@ func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D,
 	var height := 6.95
 	var reach := 2.1
 	if work_index >= 0:
-		height = CivicWorksite.LAMP_HEIGHTS[work_index] - pos.y
-		reach = BUCKET_LAMP_REACH
+		var on_deck := pos.y > 1.0
+		height = CivicWorksite.LAMP_HEIGHTS[work_index % 2] - (0.65 if on_deck else pos.y)
+		reach = 2.3 if on_deck else BUCKET_LAMP_REACH
 	var pole_height := height + 0.25
 	_batch_cyl("charcoal", CHARCOAL, pos + Vector3.UP * pole_height * 0.5, Vector3(0.22, pole_height, 0.22))
 	_batch_box("charcoal", CHARCOAL, pos + Vector3.UP * (height + 0.2) + arm * (reach * 0.5 + 0.05), Vector3(0.18, 0.18, reach + 0.2), false, rotation)
@@ -1241,6 +1314,9 @@ func _place_streetlamp(pos: Vector3, arm_x: float, arm_z: float, parent: Node3D,
 		lens.name = "ServiceLamp%d" % (work_index + 1)
 		lens.basis = rotation
 		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		CivicWorksite.illuminate(lens)
+		if work_index >= BUCKET_LAMP_EDGES.size():
+			CivicWorksite.lamp_glow(lens, lens)
 		bucket_lamps[work_index] = lens
 	else:
 		_batch_box("lamp_glow", Color("fff1c4"), lens_pos, lens_size, true, rotation)
@@ -1277,6 +1353,8 @@ func _place_bus_stop(pos: Vector3, yaw: float, parent: Node3D) -> void:
 
 
 func _place_tree(pt: Vector2, scale_f: float, elevation := 0.0) -> void:
+	if Layout.district_reserved(pt, 1.8 * scale_f):
+		return
 	var h := 4.2 * scale_f
 	var base := Vector3(pt.x, elevation, pt.y)
 	_batch_box("charcoal", CHARCOAL, base + Vector3.UP * 0.12, Vector3(1.8, 0.06, 1.8))
@@ -1340,17 +1418,15 @@ func _build_viaduct() -> void:
 	var piers := Node3D.new()
 	piers.name = "MetroViaductPiers"
 	_root.add_child(piers)
-	for x in range(int(Layout.VIADUCT_WEST) + 20, int(Layout.VIADUCT_EAST) - 10, 42):
-		for side: float in [-1.0, 1.0]:
-			var point := Vector2(x, vz + side * 15.0)
-			if float(Roads.distance_to_roads(point).dist_asphalt) < 2.2 or Layout.curb_reserved(point, 2.0):
-				continue
-			_solid_box(piers, "ViaductPier_%d_%d" % [x, int(side)], Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
-			_batch_box("viaduct_deck", Color("9a9c99"), Vector3(point.x, vy - 1.0, vz + side * 8.0), Vector3(3.0, 1.3, 15.5))
+	for point in Layout.viaduct_piers():
+		var side := signf(point.y - vz)
+		_solid_box(piers, "ViaductPier_%d_%d" % [point.x, int(side)], Vector3(point.x, vy * 0.5, point.y), Vector3(2.8, vy, 2.8), "viaduct_deck", Color("9a9c99"))
+		_batch_box("viaduct_deck", Color("9a9c99"), Vector3(point.x, vy - 1.0, vz + side * 8.0), Vector3(3.0, 1.3, 15.5))
 
 	var terminal := Node3D.new()
 	terminal.name = "CentralTerminal"
 	_root.add_child(terminal)
+	_pedestrian_entrance(terminal)
 	_solid_box(terminal, "TerminalConcourse", Vector3(0.0, 5.0, -390.0), Vector3(54.0, 10.0, 22.0), "terminal_white", Color("dbd9cb"))
 	_batch_box("terminal_glass", GLASS, Vector3(0.0, 4.4, -378.85), Vector3(45.0, 6.0, 0.15))
 	_batch_box("teal_roof", TEAL, Vector3(0.0, 10.5, -390.0), Vector3(59.0, 0.6, 25.0))
@@ -1363,9 +1439,9 @@ func _build_viaduct() -> void:
 	for side: float in [-1.0, 1.0]:
 		_batch_box("metro_entry_gold", GOLD, Vector3(bay.x + side * (entry.size.x * 0.5 - 0.1), 0.113, bay.y), Vector3(0.18, 0.015, entry.size.y))
 		_batch_box("metro_entry_gold", GOLD, Vector3(bay.x, 0.113, bay.y + side * (entry.size.y * 0.5 - 0.1)), Vector3(entry.size.x, 0.015, 0.18))
-	_location_sign(terminal, "TerminalName", "CENTRAL TERMINAL", Vector3(0.0, 8.4, -378.6), 0.035)
+	location_sign(terminal, "TerminalName", "CENTRAL TERMINAL", Vector3(0.0, 8.4, -378.6), 0.035)
 	_batch_box("terminal_driver_entry", TEAL, Vector3(0.0, 4.75, -378.5), Vector3(18.0, 2.15, 0.32))
-	_location_sign(terminal, "MetroDriverEntry", "METRO DRIVER ENTRY", Vector3(0.0, 4.75, -378.31), 0.021)
+	location_sign(terminal, "MetroDriverEntry", "METRO DRIVER ENTRY", Vector3(0.0, 4.75, -378.31), 0.021)
 
 
 func _build_rail_platform(parent: Node3D, id: String, label: String, x: float) -> void:
@@ -1392,12 +1468,12 @@ func _build_rail_platform(parent: Node3D, id: String, label: String, x: float) -
 			_batch_box("steel", STEEL, Vector3(x + offset, floor_y + 1.85, outer_z), Vector3(0.34, 3.7, 0.34))
 		_batch_box("rail_platform_sign", INK, Vector3(x, floor_y + 2.75, outer_z), Vector3(17.0, 1.32, 0.18))
 		for face: float in [-1.0, 1.0]:
-			var sign := _location_sign(station, "StationName", label.to_upper(), Vector3(x, floor_y + 2.75, outer_z + face * 0.11), 0.015)
+			var sign := location_sign(station, "StationName", label.to_upper(), Vector3(x, floor_y + 2.75, outer_z + face * 0.11), 0.015)
 			if face < 0.0:
 				sign.rotation.y = PI
 
 
-func _location_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float) -> Label3D:
+func location_sign(parent: Node3D, sign_name: String, caption: String, at: Vector3, pixel_size: float) -> Label3D:
 	var sign := Label3D.new()
 	sign.name = sign_name
 	sign.text = caption

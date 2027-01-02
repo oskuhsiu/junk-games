@@ -1,6 +1,5 @@
 extends "res://scripts/metro_police_response.gd"
 
-const Patrol = preload("res://scripts/metro_patrol_duty.gd")
 const Bodywork = preload("res://assets/cars/vehicle_bodywork.gd")
 const STATION_CUT := 3.6
 const PARKED := 4.65
@@ -10,10 +9,14 @@ var _crane: Bodywork
 var _hook_start: Vector3
 var _side: float
 var _drive_distance: float
+var _station: Dictionary
 
 
 func setup_escort(car: ArcadeCar, city: City, onsite: Bodywork) -> void:
 	_prepare_scene(car, city, 0.0)
+	var point := Vector2(_origin.origin.x, _origin.origin.z)
+	var forward := -Vector2(_origin.basis.z.x, _origin.basis.z.z)
+	_station = city.closest_facility("police", point, forward).site
 	_crane = onsite
 	_crane.model.reparent(self)
 	_crane.set_work_pose(0.0)
@@ -27,7 +30,7 @@ func setup_escort(car: ArcadeCar, city: City, onsite: Bodywork) -> void:
 func _stage_caption() -> String:
 	if _elapsed < ARRIVAL:
 		return "Escorting driver"
-	return "Heading to the station" if _elapsed < STATION_CUT else Patrol.STATION_NAME
+	return "Heading to the station" if _elapsed < STATION_CUT else _station.name
 
 
 func _place_crew() -> void:
@@ -47,13 +50,15 @@ func _place_crew() -> void:
 		_side = -1.0
 		_start = _origin.translated_local(Vector3(0, 0, -_hull.size.z * 0.5 - 5.0))
 		_drive_distance = 4.0
-	_door = _origin * Vector3(_side * (_hull.size.x * 0.5 + 0.75), 0, _car.cockpit_eye.z)
-	_door.y = 0.04
+		if _on_skyline:
+			var deck := MetroCityRoads.SKYLINE_DECK.grow(-(_start * hull).size.z * 0.5 - 0.4)
+			var travel_z := -_start.basis.z.z * _drive_distance
+			_start.origin.z = clampf(_start.origin.z, deck.position.y - minf(0.0, travel_z), deck.end.y - maxf(0.0, travel_z))
 	var crane_bounds := AABB(Vector3(-1.85, 0, -3.25), Vector3(3.7, 3.5, 6.5))
 	var reach := _hull.end.z + 4.2
 	for turn: float in [0, _side * 0.85, _side * 1.57, PI]:
 		var pose := _origin.rotated_local(Vector3.UP, turn).translated_local(Vector3.BACK * reach)
-		pose.origin.y = 0.04
+		pose = _vehicle_pose(pose, _crane.model, 0.04)
 		if _clear(pose, crane_bounds):
 			_crane.model.global_transform = pose
 			break
@@ -71,15 +76,18 @@ func advance(delta: float) -> bool:
 	return _elapsed >= FINISH
 
 
+func _walk_to_patrol(figure: Dictionary, ahead: float, walk: float) -> void:
+	var from := _officer_point(_origin, _side * (_hull.size.x * 0.5 + 0.75), _car.cockpit_eye.z - ahead)
+	var to := _officer_point(_start, -_side * 1.05, 0.56 - ahead)
+	figure.node.visible = not can_skip
+	_city.guidance._pose_transfer_walker(figure, from, to, walk)
+
+
 func _board() -> void:
 	var walk := smoothstep(0.1, ARRIVAL, _elapsed)
-	var driver_door := _start * Vector3(-_side * 1.05, 0, 0.56)
-	driver_door.y = 0.04
+	_walk_to_patrol(_driver, 0.0, walk)
+	_walk_to_patrol(_officer, 1.0, walk)
 	var front := -_start.basis.z
-	_driver.node.visible = not can_skip
-	_officer.node.visible = not can_skip
-	_city.guidance._pose_transfer_walker(_driver, _door, driver_door, walk)
-	_city.guidance._pose_transfer_walker(_officer, _door + front, driver_door + front, walk)
 	var depart := maxf(0, inverse_lerp(ARRIVAL, STATION_CUT, _elapsed))
 	_set_patrol_pose(_start.translated(front * _drive_distance * depart * depart), _drive_distance * depart * depart)
 	var lift := smoothstep(ARRIVAL - 0.1, STATION_CUT - 0.25, _elapsed)
@@ -94,13 +102,17 @@ func _arrive() -> void:
 	_car.global_transform = _origin
 	_crane.model.hide()
 	var pull_in := smoothstep(STATION_CUT, PARKED, _elapsed)
-	var spot := _city.police_station.global_transform.translated_local(Vector3(-1.05, 0, -0.8 - pull_in * 7.0))
+	var station_pose: Transform3D = _station.pose
+	var stop: Vector3 = _station.anchors.escort
+	stop.x = _station.door.x - 1.35
+	stop.z -= 0.8 + pull_in * 7.0
+	var spot := station_pose.translated_local(stop)
 	_set_patrol_pose(spot, _drive_distance + pull_in * 7.0)
-	_patrol.model.global_position.y = Patrol.BAY_HEIGHT
+	_patrol.model.global_position.y = spot.origin.y
 	_driver.node.visible = _elapsed >= PARKED
 	_officer.node.visible = _elapsed >= PARKED
 	var out := smoothstep(PARKED, FINISH, _elapsed)
-	var entry := _city.police_station.to_global(City.PoliceStation.ENTRY)
+	var entry: Vector3 = station_pose * _station.door
 	var door := spot * Vector3(1.35, 0, 0.56)
 	_city.guidance._pose_transfer_walker(_driver, door, entry, out)
 	_city.guidance._pose_transfer_walker(_officer, door + spot.basis.x, entry + spot.basis.x, out)
@@ -114,8 +126,8 @@ func skip() -> void:
 
 func frame_camera(camera: Camera3D, reduced_motion: bool) -> void:
 	if _elapsed >= STATION_CUT:
-		var center := _city.police_station.to_global(Vector3(0, 3.3, -9.8))
-		var eye := _city.police_station.to_global(Vector3(4.0, 4.1, 4.8))
+		var center: Vector3 = _station.pose * _station.anchors.look
+		var eye: Vector3 = _station.pose * _station.anchors.camera
 		var viewport := get_viewport().get_visible_rect().size
 		var right := eye.direction_to(center).cross(Vector3.UP).normalized()
 		camera.fov = 49.0

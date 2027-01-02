@@ -18,8 +18,14 @@ static func spawn_transform() -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	var route: Array = VARIANTS[shift_seed % VARIANTS.size()]
-	for i in route[2]:
-		var strip := add_strip(street_pose(route[0], route[1] + i * 25.0, -2.0 if i % 2 == 0 else 2.0), 4)
+	var count: int = route[2]
+	for i in count:
+		var pose: Transform3D
+		if district.is_empty():
+			pose = street_pose(route[0], route[1] + i * 25.0, -2.0 if i % 2 == 0 else 2.0)
+		else:
+			pose = district_lane().translated_local(Vector3(-1.3 if i % 2 == 0 else 1.3, 0, ((count - 1) * 0.5 - i) * 25.0))
+		var strip := add_strip(pose, 4)
 		BAY_PARTS.block(strip, Vector3(0, 0.02, 0), Vector3(8.7, 0.04, 4 * PATCH_LENGTH), Color("283241"))
 		for side: float in [-1.0, 1.0]:
 			for stripe in PAINT.size():
@@ -36,7 +42,7 @@ func _build_patch(patch: Node3D) -> void:
 
 func _work_patch(patch: Node3D, car: ArcadeCar) -> void:
 	patch.hide()
-	if roundi(car.speed_kph) > SMOOTH_SPEED:
+	if car.speed_kph > SMOOTH_SPEED:
 		quality += 1
 	else:
 		BAY_PARTS.block(patch.get_parent_node_3d(), patch.position + Vector3.UP * 0.05, Vector3(0.32, 0.01, 2.3), Color.WHITE)

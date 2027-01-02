@@ -27,8 +27,11 @@ func _run() -> void:
 	game._cycle_vehicle(RacingGame.VEHICLE_IDS.find("family_sedan") - game.vehicle_index)
 	_tap(game.hud._free_drive_button)
 	_tap(game.hud._destination_buttons[DrivingHud.Destination.METRO_CITY])
+	_check(game.track is City and (game.track as City).actors.traffic_center.is_equal_approx(game.car.global_position),
+		"Traffic is centered on the spawn before the first driving frame")
 	await _frames(20)
 	if _check(game.running and game.track is City, "Free Drive destination button opens live Metro City"):
+		await _verify_rail_handoff()
 		await _verify_call_threshold_and_self_repair()
 		await _verify_disabled_recovery()
 		await _verify_short_recovery_with_bus()
@@ -40,6 +43,56 @@ func _run() -> void:
 	AppLocale.set_mode(AppLocale.LanguageMode.AUTO)
 	print("Metro crane recovery: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
+
+
+func _verify_rail_handoff() -> void:
+	var city := game.track as City
+	var actors := city.actors
+	await _place(Layout.RAIL_ENTRY.get_center(), Vector3.RIGHT)
+	var parked := game.car.global_position
+	var approaching := false
+	for frame in 180:
+		approaching = actors.traffic_cars.any(func(driver: Dictionary) -> bool:
+			return driver.pos.distance_to(parked) <= 160.0 and driver.speed > 0.0)
+		if approaching:
+			break
+		await process_frame
+	if not _check(approaching, "Moving traffic reaches the terminal within three seconds of parking"):
+		return
+	_press(KEY_F)
+	if not _check(game.city_rail != null and actors.traffic_center.is_equal_approx(game.city_rail.camera.global_position),
+			"Boarding the train transfers traffic to the train camera before rendering"):
+		return
+	var rail := game.city_rail
+	var terminal := rail.camera.global_position
+	for input in ["HUD", "keyboard"]:
+		rail.set_drive_notch(8)
+		for frame in 1200:
+			await process_frame
+			if actors.traffic_center.distance_to(terminal) >= 50.0:
+				break
+		var displacement := actors.traffic_center.distance_to(terminal)
+		_check(displacement >= 50.0 and displacement < 60.0,
+				"%s restart begins %.2f m from the terminal, below the teleport threshold" % [input, displacement])
+		if input == "HUD":
+			_press(KEY_P)
+			_tap(rail.hud.find_child("Restart", true, false) as Button)
+		else:
+			_press(KEY_R)
+		_check(not rail.paused and rail.drive_notch == 0 and rail.camera.global_position.is_equal_approx(terminal)
+				and actors.traffic_center.is_equal_approx(rail.camera.global_position),
+				"%s restart synchronizes traffic before rendering, residual distance %.2f m" % [input, actors.traffic_center.distance_to(rail.camera.global_position)])
+	rail.set_drive_notch(8)
+	for frame in 2400:
+		await process_frame
+		if actors.traffic_center.distance_to(parked) > 260.0:
+			break
+	_check(actors.traffic_center.distance_to(parked) > 260.0 and game.car.global_position.is_equal_approx(parked),
+			"Traffic follows the moving train while the car stays at the terminal")
+	rail.garage_requested.emit()
+	_check(game.city_rail == null and actors.traffic_center.is_equal_approx(parked) and not actors.traffic_cars.is_empty()
+			and actors.traffic_cars.all(func(driver: Dictionary) -> bool: return driver.pos.distance_to(parked) <= 220.0),
+			"Returning to the car restores nearby traffic before the road view resumes")
 
 
 func _verify_call_threshold_and_self_repair() -> void:
@@ -68,7 +121,7 @@ func _verify_disabled_recovery() -> void:
 	var hud := game.hud
 	var city := game.track as City
 	var site: Dictionary = Layout.REPAIR_STATIONS[0]
-	await _place(Vector2(62.0, 283.0), Vector3.BACK)
+	await _place(Vector2(62.0, 283.0), Vector3.FORWARD)
 	Input.action_press("accelerate", 0.4)
 	await _frames(80)
 	Input.action_release("accelerate")
@@ -114,6 +167,8 @@ func _verify_disabled_recovery() -> void:
 	for frame in 3600:
 		await process_frame
 		if game._metro_crane == null:
+			_check(city.actors.traffic_center.is_equal_approx(car.global_position) and not city.actors.traffic_cars.is_empty(),
+					"The repair handoff has nearby traffic before the first frame back in the car")
 			break
 		match rescue.phase:
 			Crane.Phase.LIFTING:
@@ -184,13 +239,18 @@ func _verify_disabled_recovery() -> void:
 
 func _verify_short_recovery_with_bus() -> void:
 	var hud := game.hud
+	var actors := (game.track as City).actors
+	var previous := actors.traffic_root.get_children()
 	_press(KEY_P)
 	_tap(hud._pause_garage)
+	_check(not previous.is_empty() and previous.filter(is_instance_valid).is_empty() and actors.proxy_count == 0
+			and actors.traffic_root.get_child_count() == 0 and get_nodes_in_group(&"metro_city_traffic").is_empty(),
+			"Returning to the Garage releases the active and sleeping fleet before switching vehicles")
 	game._cycle_vehicle(RacingGame.VEHICLE_IDS.find("metro_bus") - game.vehicle_index)
 	_tap(hud._drive_button)
 	var site: Dictionary = Layout.REPAIR_STATIONS[1]
 	var road: Vector2 = Roads.distance_to_roads(site.entrance).closest_point
-	await _place(road, Vector3.LEFT)
+	await _place(road, Vector3.RIGHT)
 	_damage(0.70)
 	_press(KEY_K)
 	var rescue := game._metro_crane
@@ -214,14 +274,19 @@ func _verify_cleanup() -> void:
 	var car := game.car
 	var layer := car.collision_layer
 	var mask := car.collision_mask
-	await _place(Vector2(-717.0, -233.0), Vector3.LEFT)
+	await _place(Vector2(-844.0, -233.0), Vector3.RIGHT)
 	_damage(0.70)
 	_press(KEY_K)
 	var rescue := game._metro_crane
 	if not _check(rescue != null and rescue.station_name == Layout.REPAIR_STATIONS[1].name, "K calls West End Repair at 70% in the expansion"):
 		return
 	await _frames(10)
+	var actors := (game.track as City).actors
+	var previous := actors.traffic_root.get_children()
 	_press(KEY_R)
+	_check(actors.traffic_center.is_equal_approx(car.global_position) and not previous.is_empty()
+			and previous.filter(is_instance_valid).is_empty() and actors.elapsed == 0.0,
+			"Restart clears the old traffic pool and centers on the spawn before rendering")
 	await _frames(20)
 	_check(game.running and not is_instance_valid(rescue) and game._metro_crane == null and game.car.damage == 0.0 and hud._driving_enabled
 		and not hud._metro_crane_button.is_visible_in_tree() and car.collision_layer == layer and car.collision_mask == mask,

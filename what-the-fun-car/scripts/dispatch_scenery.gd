@@ -22,6 +22,31 @@ var _primitives: Dictionary = {}
 var _elapsed := 0.0
 
 
+static func build_clinic(parent: Node3D, site: Dictionary, builder: RefCounted) -> void:
+	var door: Vector3 = site.door
+	builder.box(parent, door + Vector3(0, 4.5, -6), Vector3(28, 9, 9), site.facade, "Clinic")
+	builder.box(parent, door + Vector3(0, 9.18, -6), Vector3(28.8, 0.44, 9.8), site.roof, "ClinicRoof")
+	builder.box(parent, door + Vector3(0, 2.1, -1.4), Vector3(8.8, 4.2, 0.24), INK)
+	builder.box(parent, door + Vector3(0, 5.15, 4.25), Vector3(13.4, 0.9, 11.5), TEAL, "Canopy")
+	builder.box(parent, door + Vector3(0, 4.82, 10.03), Vector3(13.4, 0.14, 0.10), MINT)
+	builder.box(parent, door + Vector3(0, 5.82, 9.92), Vector3(4.6, 1.62, 0.34), INK)
+	builder.location_sign(parent, "ERSign", "ER", door + Vector3(0, 5.82, 10.12), 0.022)
+	var badge := door + Vector3(0, 8.45, -1.0)
+	builder.box(parent, badge, Vector3(4.2, 4.2, 0.48), TEAL, "CrossBadge")
+	builder.box(parent, badge + Vector3.BACK * 0.29, Vector3(1, 3.2, 0.16), IVORY)
+	builder.box(parent, badge + Vector3.BACK * 0.31, Vector3(3.2, 1, 0.16), IVORY)
+	for side: float in [-1, 1]:
+		builder.box(parent, door + Vector3(6.05 * side, 2.35, 8.85), Vector3(0.42, 4.7, 0.42), IVORY, "LeftPost" if side < 0 else "RightPost")
+		builder.box(parent, door + Vector3(1.04 * side, 1.78, -1.24), Vector3(2, 3.56, 0.14), MINT)
+		builder.box(parent, door + Vector3(1.04 * side, 1.45, -1.13), Vector3(2, 0.18, 0.12), TEAL)
+		builder.box(parent, door + Vector3(3.24 * side, 2, -1.25), Vector3(1.9, 3.42, 0.12), TEAL)
+		for y: float in [2.4, 6.85]:
+			builder.box(parent, door + Vector3(9.7 * side, y, -1.39), Vector3(7.6, 2.4, 0.28), INK)
+			builder.box(parent, door + Vector3(14.05 * side, y, -6), Vector3(0.18, 2.4, 7.6), INK)
+			for pane in 3:
+				builder.box(parent, door + Vector3((7.2 + pane * 2.5) * side, y + 0.22, -1.22), Vector3(2.26, 1.6, 0.12), TEAL)
+
+
 func setup_fire_sites(poses: Array[Transform3D]) -> void:
 	for index in poses.size():
 		var station := _node(self, Vector3.ZERO)
@@ -34,13 +59,17 @@ func setup_fire_sites(poses: Array[Transform3D]) -> void:
 	_build_stream()
 
 
-func setup_medical_sites(pickup: Transform3D, hospital: Transform3D, hospital_name: String) -> void:
+func setup_medical_sites(pickup: Transform3D, hospital: Dictionary) -> void:
 	var pickup_site := _node(self, Vector3.ZERO)
 	pickup_site.global_transform = pickup
 	_build_pickup(pickup_site)
 	var hospital_site := _node(self, Vector3.ZERO)
-	hospital_site.global_transform = hospital
-	_build_clinic(hospital_site, hospital_name)
+	hospital_site.global_transform = hospital.pose
+	if hospital.outer:
+		_handoff = _node(hospital_site, hospital.door)
+		_handoff.hide()
+	else:
+		_build_clinic(hospital_site, AppLocale.t(hospital.name))
 
 
 func set_fire(index: int, remaining: float) -> void:

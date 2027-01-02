@@ -30,6 +30,7 @@ func _run() -> void:
 	game.record_path = storage.get_current_dir().path_join("record.cfg")
 	root.add_child(game)
 	await _frames(3)
+	game._shift_random.seed = 111
 	for scenario: Callable in [_picker, _launches, _landings, _cannon, _skybridge, _bombs]:
 		_check(await scenario.call() == true, "Completed " + scenario.get_method())
 		await _garage()
@@ -168,6 +169,26 @@ func _landings() -> bool:
 	return true
 
 
+func _financial_traffic() -> Dictionary:
+	var actors := (flight.world as City).actors
+	_place_airborne(Vector3(60, 88, -100), 0.0)
+	actors.refresh_traffic(flight.plane.global_position)
+	for frame in 60:
+		await physics_frame
+		var traffic := {}
+		for driver in actors.traffic_cars:
+			if driver.speed <= 0.0 or driver.pos.distance_to(flight.plane.global_position) > 160.0 or driver.body.damage.collider.disabled:
+				continue
+			if driver.loop_id == "arts_express" and driver.kind == 0:
+				traffic.sedan = driver.body
+			elif driver.loop_id == "financial" and driver.kind == 5:
+				traffic.bus = driver.body
+		if traffic.size() == 2:
+			return traffic
+	_check(false, "A moving sedan and bus enter the near circle below the flight over Financial Boulevard")
+	return {}
+
+
 func _cannon() -> bool:
 	if not await _launch(1, "VehicleFlight"):
 		return false
@@ -187,20 +208,21 @@ func _cannon() -> bool:
 	if not await _launch(2, "VehicleFlight"):
 		return false
 	var city := flight.world as City
-	var traffic := city.actors.traffic_cars.filter(func(car: Dictionary) -> bool: return car.body.damage.wreck_strength == 13500.0)
-	var moving: Variant = traffic[0].body
-	var bus: Variant = city.actors.traffic_cars.filter(func(car: Dictionary) -> bool: return car.body.damage.wreck_strength == 28000.0)[0].body
+	var traffic := await _financial_traffic()
+	if traffic.is_empty():
+		return false
+	var moving: PhysicsBody3D = traffic.sedan
+	var bus: PhysicsBody3D = traffic.bus
 	var parked: Variant = city.actors.parked_bodies[0]
 	var signal_post: Variant = city.actors.signal_root.get_child(0)
 	var live_lens: MeshInstance3D = signal_post.lenses[2]
 	var live_material := live_lens.material_override as StandardMaterial3D
-	var before_paths: Array = city.actors.traffic_cars.map(func(car: Dictionary) -> float: return car.dist)
+	var before := moving.global_position
 	city.actors.elapsed = 7.8
 	await _frames(2)
 	var light_before := live_material.emission_enabled
 	await _frames(18)
-	var after_paths: Array = city.actors.traffic_cars.map(func(car: Dictionary) -> float: return car.dist)
-	_check(before_paths != after_paths and live_material.emission_enabled != light_before, "Metro traffic moves and a signal changes while the player flies")
+	_check(moving.global_position.distance_to(before) > 0.5 and live_material.emission_enabled != light_before, "The sedan moves and a signal changes while the player flies")
 	if not await _fire_round(_hull(signal_post)):
 		return false
 	_check(signal_post.broken and _hull(signal_post).disabled and live_lens.material_override != live_material, "Cannon fire snaps and depowers a traffic signal")
@@ -225,9 +247,16 @@ func _cannon() -> bool:
 		if not await _fire_round(_hull(building)):
 			return false
 	_check(building.damage_stage == 2 and building.damage_art.get_child_count() > 1, "Repeated cannon hits cut a partial opening through a city building")
+	_check(moving.is_visible_in_tree() and bus.is_visible_in_tree() and city.actors.traffic_cars.all(func(driver: Dictionary) -> bool:
+			return driver.body != moving and driver.body != bus), "The destroyed sedan and bus stay visible as wrecks outside active traffic")
 	await _restart()
-	for body: PhysicsBody3D in [moving, parked, bus]:
-		_check(not body.damage.wrecked and not body.damage.smoke.emitting and not _hull(body).disabled, String(body.name) + " is repaired on flight restart")
+	_check(not is_instance_valid(moving) and not is_instance_valid(bus), "Flight restart removes the wrecked sedan and bus")
+	var restored := await _financial_traffic()
+	if restored.is_empty():
+		return false
+	for body: PhysicsBody3D in [restored.sedan, parked, restored.bus]:
+		_check(not body.damage.wrecked and body.damage.damage_ratio == 0.0 and (body.damage.smoke == null or not body.damage.smoke.emitting)
+				and not _hull(body).disabled, String(body.name) + " is undamaged with working collision on flight restart")
 	_check(not signal_post.broken and not _hull(signal_post).disabled and live_lens.material_override == live_material, "Flight restart restores the upright signal and shared live lens")
 	_check(building.damage_stage == 0 and not _hull(building).disabled and building.damage_art == null, "Flight restart restores the partial building opening")
 	return true
@@ -313,14 +342,18 @@ func _bombs() -> bool:
 	_check(building.damage_stage == 0 and building.damage_art == null and restored.get("collider") == building, "Flight restart fully restores the bombed building and roof collision")
 	var signal_post: Variant = city.actors.signal_root.get_child(0)
 	var parked: Variant = city.actors.parked_bodies[0]
-	var moving: Variant = city.actors.traffic_cars[0].body
-	for target: PhysicsBody3D in [signal_post, parked, moving]:
+	var traffic := await _financial_traffic()
+	if traffic.is_empty():
+		return false
+	var moving: PhysicsBody3D = traffic.sedan
+	for target: PhysicsBody3D in [moving, signal_post, parked]:
 		var drop := target.global_position + Vector3.UP * 9.0
 		flight._weapons.fire(Transform3D(Basis.IDENTITY, drop), Vector3.ZERO, true)
 		await _frames(62)
 		var destroyed: bool = target.broken if target == signal_post else target.damage.wrecked
 		_check(destroyed and _hull(target).disabled, String(target.name) + " breaks on one bomb blast")
 		await _restart()
+	_check(not is_instance_valid(moving), "Restart clears the bombed traffic wreck")
 	var bridge := city.get_node("Skybridge") as DestructibleProp
 	var bridge_top := _ray(bridge.global_position + Vector3.UP * 12.0, bridge.global_position, 1)
 	if not _check(bridge_top.get("collider") == bridge, "Skybridge presents a solid roof to bombs"):

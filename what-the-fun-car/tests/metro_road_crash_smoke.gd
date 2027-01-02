@@ -20,9 +20,10 @@ func _run() -> void:
 		game.record_path = path
 		root.add_child(game)
 		await _frames(3)
+		game._shift_random.seed = 51923
 		if await _start_metro_drive(id):
 			if id == "family_sedan":
-				_contact_cases(game.track as City)
+				await _contact_cases(game.track as City)
 				_station_recovery(game.track as City)
 			await _drive_into_car(id)
 		game.queue_free()
@@ -35,12 +36,24 @@ func _run() -> void:
 
 
 func _contact_cases(city: City) -> void:
+	game.car.reset_to(Transform3D(Basis.IDENTITY, Vector3(65.5, 0.76, -118.0)))
+	city.actors.refresh_traffic(game.car.global_position)
+	var traffic: PhysicsBody3D
+	for frame in 60:
+		await physics_frame
+		for driver in city.actors.traffic_cars:
+			if driver.kind == 0 and driver.speed > 0.0 and driver.pos.distance_to(game.car.global_position) <= 160.0:
+				traffic = driver.body
+				break
+		if traffic != null:
+			break
+	if not _check(traffic != null and not traffic.damage.collider.disabled, "A moving sedan enters the near circle on Financial Boulevard for the fault cases"):
+		return
 	var wallet := Wallet.new(storage.get_current_dir().path_join("cases.cfg"))
 	wallet.earn(1, "duty", 20)
 	var crash := Crash.new()
 	var parked := city.actors.parked_bodies[0]
 	var car := city.actors.parked_bodies[1]
-	var traffic: PhysicsBody3D = city.actors.traffic_cars[0].body
 	var point := parked.position
 	crash.contact(parked, Vector3.FORWARD * 2.9, Vector3.ZERO, Vector3.BACK, point)
 	crash.contact(parked, Vector3.RIGHT * 20.0, Vector3.ZERO, Vector3.BACK, point)
@@ -90,9 +103,15 @@ func _contact_cases(city: City) -> void:
 			"Each fee reports its own waiver when only one more dollar can be owed")
 	parked.apply_cannon_hit(Vector3.FORWARD, point)
 	parked.apply_cannon_hit(Vector3.FORWARD, point)
+	await process_frame
 	crash.contact(parked, Vector3.FORWARD * 9, Vector3.ZERO, Vector3.BACK, point)
-	_check(parked.damage.wrecked and not crash.active, "An already wrecked vehicle is excluded")
+	_check(parked.damage.wrecked and parked.damage.collider.disabled and not crash.active, "An already wrecked vehicle is excluded")
+	car.apply_cannon_hit(Vector3.FORWARD, car.position)
+	car.apply_cannon_hit(Vector3.FORWARD, car.position)
 	city.reset_road_props()
+	await process_frame
+	_check(not parked.damage.wrecked and not parked.damage.collider.disabled, "Reset restores the parked car for physical impacts")
+	_check(not car.damage.wrecked and not car.damage.collider.disabled, "Reset on the impact frame restores a parked collider after pending physics changes")
 
 
 func _station_recovery(city: City) -> void:

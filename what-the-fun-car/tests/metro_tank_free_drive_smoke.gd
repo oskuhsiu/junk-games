@@ -52,7 +52,13 @@ func _run() -> void:
 	_check(not game.car.grounded and game._tank_weapons._projectiles.is_empty(), "The airborne tank cannot fire")
 	game.car.reset_to(street)
 	await _frames(25)
-	var building := city.get_node("CityBuildings/CityBuilding_153") as Building
+	var muzzle := game.car.work_tip_world()
+	var query := PhysicsRayQueryParameters3D.create(muzzle, muzzle - game.car.global_basis.z * 50.0, game.car.collision_mask, [game.car.get_rid()])
+	var hit := city.get_world_3d().direct_space_state.intersect_ray(query)
+	if not _check(not hit.is_empty() and hit.collider is Building, "The tank faces a destructible city building"):
+		await _finish()
+		return
+	var building := hit.collider as Building
 	_press(KEY_F)
 	_check(game._tank_weapons._projectiles.size() == 1 and game._tank_weapons._muzzle_flash.visible and game.audio._cannon.playing,
 		"Keyboard input starts the existing visual and audio effects")
@@ -82,11 +88,22 @@ func _run() -> void:
 		and game.duty == null and city.nav_target_name.is_empty(), "Restart clears projectiles and damage without assigning a mission")
 	_press(KEY_P)
 	_tap(hud._pause_garage)
+	game._shift_random.seed = (1 << 32) | 2
+	_tap(hud._metro_duty_button)
+	await _frames(25)
+	var spawn := game.car.global_position
+	_check(game.running and not game.free_drive and game.duty is RacingGame.MetroTankDuty and game._tank_weapons == null
+		and game.duty.district in City.Facilities.DISTRICTS and game.track.district_at(Vector2(spawn.x, spawn.z)) == game.duty.district
+		and game.track.district_at(game.track.nav_target_pos) == game.duty.district and hud._duty_panel.is_visible_in_tree() and not hud._map.nav_path.is_empty(),
+		"The Garage challenge starts a district parade with GPS and replaces free-drive weapons")
+	_press(KEY_P)
+	_tap(hud._pause_garage)
 	_tap(hud._vehicle)
 	_tap(hud._drive_button)
 	await _frames(25)
-	_check(game.running and game._tank_weapons == null and game.duty == null and not hud._work_button.visible,
-		"Changing vehicles removes the tank action")
+	_check(game.running and game.free_drive and game._tank_weapons == null and game.duty == null and not hud._work_button.visible
+		and game.track.nav_target_name.is_empty() and not hud._duty_panel.visible,
+		"Changing vehicles removes the parade and Drive leaves the locomotive challenge off")
 	await _finish()
 
 

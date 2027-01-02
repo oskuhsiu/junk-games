@@ -25,6 +25,7 @@ const MetroStationEscort = preload("res://scripts/metro_station_escort.gd")
 const MetroRoadCrash = preload("res://scripts/metro_road_crash.gd")
 const MetroCrashSite = preload("res://scripts/metro_crash_site.gd")
 const MetroCraneRecovery = preload("res://scripts/metro_crane_recovery.gd")
+const ScooterPickup = preload("res://scripts/metro_delivery_duty.gd")
 const MetroTowDuty = preload("res://scripts/metro_tow_duty.gd")
 const MetroExcavatorDuty = preload("res://scripts/metro_excavator_duty.gd")
 const Weapons = preload("res://scripts/flight_weapons.gd")
@@ -78,9 +79,9 @@ const VEHICLE_NAMES := [
 	"Street Sweeper", "Snowplow", "Bucket Truck", "Mobile Crane",
 	"Concrete Mixer", "Excavator", "Forklift", "Farm Tractor",
 	"Broadcast Truck", "Offroad Pickup",
-	"Metro Taxi", "Metro Bus",
+	"Metro Taxi", "Metro Bus", "Delivery Scooter",
 ]
-const VEHICLE_IDS := [
+const STANDARD_VEHICLE_IDS := [
 	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
 	"box_truck", "road_roller", "city_bus", "parade_tank", "alder_locomotive", "airfield_plane",
 	"biplane", "twin_turboprop", "jet_airliner",
@@ -91,6 +92,7 @@ const VEHICLE_IDS := [
 	"broadcast_truck", "offroad_pickup",
 	"metro_taxi", "metro_bus",
 ]
+const VEHICLE_IDS := STANDARD_VEHICLE_IDS + ["delivery_scooter"]
 const METRO_JOBS := {
 	"patrol_car": MetroPatrolDuty, "flatbed_tow": MetroTowDuty, "excavator": MetroExcavatorDuty,
 	"fire_engine": MetroFireDuty, "ambulance": MetroAmbulanceDuty,
@@ -121,6 +123,7 @@ var _follow_target: Vector3
 var _vr_vehicle := VEHICLE_IDS.find("baggage_tug")
 var _garage_vehicle: int
 var _garage_map: DrivingHud.Destination
+var _map_before_scooter := DrivingHud.Destination.METRO_CITY
 var vr_ble_host := VrBleHost.new()
 var _vr_state := VrBleProtocol.HostState.new()
 var _vr_stereo: VrStereo
@@ -190,6 +193,9 @@ var _preview_paint_pack: LocalPaintPack
 var _active_paint_pack: LocalPaintPack
 var _paint_pack_files: Dictionary[String, String]
 var _shift_random := RandomNumberGenerator.new()
+var _variant_random := RandomNumberGenerator.new()
+var _district_random := RandomNumberGenerator.new()
+var _district_bag: Array[String] = []
 var _shift_wait := 0.0
 var _shift_jobs_completed := 0
 var _shift_history: Dictionary[GDScript, Array] = {}
@@ -245,7 +251,7 @@ func _ready() -> void:
 		_camera_initialized = false
 		hud.show_overlay("photo" if photo else "inspect"))
 	hud.exterior_requested.connect(_cycle_exterior)
-	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences))
+	hud.preferences_requested.connect(func() -> void: hud.open_preferences(_driving_preferences, car.is_scooter))
 	hud.preferences_applied.connect(_save_driving_preferences)
 	hud.vehicle_requested.connect(_cycle_vehicle)
 	hud.vehicle_previous_requested.connect(_cycle_vehicle.bind(-1))
@@ -269,6 +275,7 @@ func _ready() -> void:
 	hud.free_drive_requested.connect(enter_free_drive)
 	hud.railway_requested.connect(enter_railway)
 	hud.f1_requested.connect(enter_f1)
+	hud.standard_vehicle_requested.connect(_leave_scooter)
 	hud.flight_requested.connect(enter_flight.bind(-1))
 	hud.bird_flight_requested.connect(enter_flight)
 	hud.flight_garage_requested.connect(_leave_flight)
@@ -299,7 +306,7 @@ func _ready() -> void:
 	siren_volume = clampf(float(_record.get_value("audio", "siren_volume", siren_volume)), 0.0, 1.0)
 	siren_muted = bool(_record.get_value("audio", "siren_muted", false))
 	audio.set_siren_mix(siren_volume, siren_muted)
-	for index in VEHICLE_IDS.size():
+	for index in STANDARD_VEHICLE_IDS.size():
 		var saved_paint := int(_record.get_value("paint", VEHICLE_IDS[index], _paint_indices[index]))
 		var paint_count := PAINTS.size() if index == ArcadeCar.OFFROAD_PICKUP else 4
 		if saved_paint >= 0 and saved_paint < paint_count:
@@ -369,6 +376,8 @@ func _build_course() -> void:
 	_clear_road_response()
 	_clear_metro_crane()
 	if track != null:
+		if duty is ScooterPickup:
+			_clear_shift()
 		remove_child(track)
 		track.queue_free()
 		destination_trial = null
@@ -382,6 +391,7 @@ func _build_course() -> void:
 		track = room
 	elif map == DrivingHud.Destination.METRO_CITY:
 		var city := MetroCity.new()
+		city.initial_traffic_density = _driving_preferences.traffic_density(vehicle_index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER)
 		city.bucket_lamp_work = VEHICLE_IDS[vehicle_index] == "bucket_truck"
 		track = city
 	elif map == DrivingHud.Destination.ALDER_VALE_RAILWAY:
@@ -474,13 +484,16 @@ func _set_course_light(mesa: bool, open_landscape: bool = false) -> void:
 
 func _build_car() -> void:
 	if car != null:
+		if duty is ScooterPickup:
+			_clear_shift()
 		remove_child(car)
 		car.queue_free()
 	car = ArcadeCar.new()
 	car.vehicle_index = vehicle_index
 	car.block_taxi = VEHICLE_IDS[vehicle_index] == "metro_taxi" and bool(_record.get_value("metro_taxi", "block", false))
-	car.set_paint(PAINTS[_paint_indices[vehicle_index]])
-	car.set_exterior(bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false)))
+	if not car.is_scooter:
+		car.set_paint(PAINTS[_paint_indices[vehicle_index]])
+		car.set_exterior(bool(_record.get_value("exterior", VEHICLE_IDS[vehicle_index], false)))
 	add_child(car)
 	controls.forward_gears = car.forward_gears
 	hud.set_forward_gears(car.forward_gears)
@@ -492,22 +505,31 @@ func _build_car() -> void:
 		if running or _single_view_driving() or (flight != null and flight.vehicle == car and not flight.paused and not flight.crashed):
 			audio.play_impact(impact, cue))
 	car.free_drive_impact.connect(_on_free_drive_impact)
-	_apply_player_paint()
+	if not car.is_scooter:
+		_apply_player_paint()
 	if OS.is_debug_build():
 		hud.set_paint_pack_available(vehicle_index == 0)
 
 
 func _cycle_vehicle(direction: int = 1) -> void:
-	if _started:
+	if _started or flight != null or _vr_stereo != null or hud._overlay_kind not in ["start", "flight_select"]:
 		return
-	vehicle_index = posmod(vehicle_index + direction, VEHICLE_IDS.size())
-	if track is MetroCity and track.bucket_lamp_work != (VEHICLE_IDS[vehicle_index] == "bucket_truck"):
-		_build_course()
-	_build_car()
-	_enter_grid()
+	var flying := hud._overlay_kind == "flight_select"
+	var count := STANDARD_VEHICLE_IDS.size() if flying else VEHICLE_IDS.size()
+	var index := posmod(vehicle_index + direction, count)
+	var map := hud.selected_free_drive_map
+	if index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER:
+		_map_before_scooter = map
+		map = DrivingHud.Destination.METRO_CITY
+	elif car.is_scooter:
+		map = _map_before_scooter
+	_set_road_selection(index, map)
+	_enter_grid(hud._overlay_kind)
 
 
 func _garage_job() -> GDScript:
+	if car.is_scooter:
+		return ScooterPickup
 	var id: String = VEHICLE_IDS[vehicle_index]
 	return METRO_JOBS.get(id, METRO_CHALLENGES.get(id))
 
@@ -524,7 +546,8 @@ func _enter_metro_duty(order: MetroOrder) -> void:
 		return
 	_metro_order = order
 	hud.selected_free_drive_map = DrivingHud.Destination.METRO_CITY
-	_build_course()
+	if not car.is_scooter:
+		_build_course()
 	_enter_grid()
 	start_run()
 
@@ -537,7 +560,7 @@ func _leave_road() -> void:
 	_enter_grid()
 
 
-func _prepare_attempt() -> void:
+func _prepare_attempt(vr_entry := false) -> void:
 	_clear_road_response()
 	_externally_moved = false
 	_patrol_ticket = 0
@@ -566,11 +589,17 @@ func _prepare_attempt() -> void:
 	car.free_drive_impacts = true
 	siren_on = false
 	car.set_physics_process(false)
-	var spawn := track.get_spawn_transform()
-	if not free_drive:
-		spawn = _shift_job().spawn_transform()
+	_clear_shift()
+	var spawn: Transform3D
+	if car.is_scooter:
+		spawn = track.get_spawn_transform()
+	elif not free_drive:
+		_select_duty(vr_entry)
+		spawn = duty.order_spawn()
 	elif car.is_aircraft:
 		spawn = track.get_airfield_spawn_transform()
+	else:
+		spawn = track.get_spawn_transform()
 	if destination_trial != null:
 		track.remove_child(destination_trial)
 		destination_trial.queue_free()
@@ -601,7 +630,6 @@ func _prepare_attempt() -> void:
 	_stop_driving_feedback()
 	_camera_initialized = false
 	_wreck_elapsed = -1.0
-	_clear_shift()
 	_set_course_light(_is_desert())
 	_sync_responder()
 
@@ -610,6 +638,7 @@ func _clear_shift() -> void:
 	_shift_wait = 0.0
 	_shift_jobs_completed = 0
 	_shift_history.clear()
+	_district_bag.clear()
 	_clean_streak = 0
 	hud.set_clean_streak(0)
 	if _tank_weapons != null:
@@ -617,12 +646,30 @@ func _clear_shift() -> void:
 		_tank_weapons.queue_free()
 		_tank_weapons = null
 	if duty != null:
+		if duty is ScooterPickup:
+			duty.end_shift()
 		track.remove_child(duty)
 		duty.queue_free()
 		duty = null
 
 
-func _next_shift_seed(job: GDScript) -> int:
+func _next_district(first_vr_pickup: bool) -> String:
+	if _district_bag.is_empty():
+		_district_bag.append("")
+		_district_bag.append_array(MetroCity.Facilities.DISTRICTS.keys())
+		if _shift_jobs_completed == 0:
+			var first := 0 if first_vr_pickup else _district_random.seed % _district_bag.size()
+			var district: String = _district_bag.pop_at(first)
+			_district_bag.sort()
+			return district
+		_district_bag.erase(duty.district)
+		var next: String = _district_bag.pop_at(_district_random.randi_range(0, _district_bag.size() - 1))
+		_district_bag.append(duty.district)
+		return next
+	return _district_bag.pop_at(_district_random.randi_range(0, _district_bag.size() - 1))
+
+
+func _next_shift_seed(job: GDScript, first_vr_pickup: bool) -> int:
 	var history: Array = _shift_history.get_or_add(job, [])
 	var count: int = MetroCrashSite.SITES.size() if _metro_order == MetroOrder.CRASH_RESCUE else job.VARIANTS.size()
 	var choices := range(count)
@@ -632,10 +679,9 @@ func _next_shift_seed(job: GDScript) -> int:
 	else:
 		for variant: int in history:
 			choices.erase(variant)
-	var first_vr_pickup := vr_drive != null and job == MetroBaggageDuty and _shift_jobs_completed == 0
-	var next: int = 0 if first_vr_pickup else choices[_shift_random.randi_range(0, choices.size() - 1)]
+	var next: int = 0 if first_vr_pickup else choices[_variant_random.randi_range(0, choices.size() - 1)]
 	history.append(next)
-	var order_seed := _shift_random.randi()
+	var order_seed := _variant_random.randi()
 	return order_seed - order_seed % count + next
 
 
@@ -646,15 +692,33 @@ func _shift_job() -> GDScript:
 	return job
 
 
+func _select_duty(vr_entry := false) -> void:
+	if _shift_jobs_completed == 0:
+		_variant_random.seed = _shift_random.seed & 0xffffffff
+		_district_random.seed = (_shift_random.seed >> 32) & 0xffffffff
+		_shift_random.seed = _shift_random.randi() | (_shift_random.randi() << 32)
+	var job := _shift_job()
+	var first_vr_pickup := vr_entry and job == MetroBaggageDuty
+	var order: FleetDuty = job.new()
+	if _metro_order == MetroOrder.CRASH_RESCUE:
+		order.crash_rescue = true
+	order.district = _next_district(first_vr_pickup)
+	order.shift_seed = _next_shift_seed(job, first_vr_pickup)
+	duty = order
+
+
 func _build_duty() -> void:
 	var id: String = VEHICLE_IDS[vehicle_index]
-	var job := _shift_job()
-	duty = job.new()
-	if _metro_order == MetroOrder.CRASH_RESCUE:
-		duty.crash_rescue = true
-	duty.shift_seed = _next_shift_seed(job)
+	if duty == null and car.is_scooter:
+		duty = ScooterPickup.new(car)
+	elif duty == null:
+		_select_duty()
 	track.add_child(duty)
 	duty.setup(id, track)
+	if duty is ScooterPickup and duty.order == null:
+		_shift_wait = _shift_random.randf_range(3.0, 6.0)
+	if duty is MetroCraneTowDuty or duty is MetroTowDuty:
+		(track as MetroCity).actors.reserve_tow_pickup(duty, car.global_position)
 	if duty is MetroPatrolDuty:
 		duty.city_rules = metro_rules_active
 	if duty is MetroBoxTruckDuty and vr_drive == null:
@@ -683,7 +747,7 @@ func enter_free_drive(challenge := false) -> void:
 	if running:
 		return
 	_destination_trial_selected = challenge
-	if challenge and vehicle_index != 0 and vehicle_index != ArcadeCar.OFFROAD_PICKUP:
+	if car.is_scooter or (challenge and vehicle_index not in [0, ArcadeCar.OFFROAD_PICKUP]):
 		vehicle_index = 0
 		_build_car()
 	_metro_order = MetroOrder.AUTOMATIC
@@ -728,6 +792,7 @@ func _update_market_radio(delta: float) -> void:
 func enter_f1() -> void:
 	if _started or formula != null or railway != null or flight != null:
 		return
+	_leave_scooter()
 	_set_road_active(false)
 	hud.hide()
 	audio.score.update_score(&"silent", 0.0, 0.0)
@@ -756,6 +821,7 @@ func _leave_f1() -> void:
 func enter_railway() -> void:
 	if _started or railway != null or flight != null:
 		return
+	_leave_scooter()
 	_set_road_active(false)
 	_environment.fog_density = 0.00045
 	_set_shadow_distance(220.0)
@@ -830,11 +896,19 @@ func _leave_city_rail() -> void:
 	hud.set_opposite_bottom(controls.opposite_bottom)
 	camera.make_current()
 	_update_camera(1.0)
+	(track as MetroCity).actors.refresh_traffic(car.global_position)
+
+
+func _leave_scooter() -> void:
+	if car.is_scooter:
+		_set_road_selection(0, _map_before_scooter)
+		_enter_grid(hud._overlay_kind)
 
 
 func enter_flight(bird_species: int) -> void:
 	if _started or railway != null or flight != null or _vr_stereo != null:
 		return
+	_leave_scooter()
 	flight = Flight.new()
 	flight.name = "AirplaneFlight"
 	flight.controls = controls
@@ -864,6 +938,8 @@ func enter_flight(bird_species: int) -> void:
 	flight.world.crash_effect_intensity = _effect_intensity
 	flight.add_child(flight.world)
 	add_child(flight)
+	if flight.world is MetroCity:
+		(flight.world as MetroCity).actors.refresh_traffic(flight.plane.global_position)
 	hud.show_overlay("flight")
 	_update_flight_hud(flight.uses_road_controls())
 
@@ -890,10 +966,11 @@ func _select_remote_display(single: bool) -> void:
 
 
 func _vr_job() -> GDScript:
-	var id: String = VEHICLE_IDS[_vr_vehicle]
-	if ArcadeCar.AIRCRAFT_KINDS.has(_vr_vehicle):
-		return null
-	return METRO_JOBS.get(id, METRO_CHALLENGES.get(id))
+	return METRO_JOBS.get(VEHICLE_IDS[_vr_vehicle])
+
+
+func _vr_can_fly() -> bool:
+	return ArcadeCar.AIRCRAFT_KINDS.has(_vr_vehicle) or not METRO_CHALLENGES.has(VEHICLE_IDS[_vr_vehicle])
 
 
 func _vr_assignment() -> String:
@@ -903,11 +980,15 @@ func _vr_assignment() -> String:
 	match VEHICLE_IDS[_vr_vehicle]:
 		"metro_bus", "city_bus": return AppLocale.t("BUS ROUTE")
 		"metro_taxi": return AppLocale.t("TAXI")
+	if not _vr_can_fly():
+		return AppLocale.t("FREE DRIVE")
 	return AppLocale.t("FREE DRIVE") + " · " + AppLocale.t("TAKE OFF")
 
 
 func _set_road_selection(index: int, map: DrivingHud.Destination) -> void:
 	var map_changed := hud.selected_free_drive_map != map
+	if index == ArcadeCar.VEHICLE_BODYWORK.Kind.DELIVERY_SCOOTER and map != DrivingHud.Destination.METRO_CITY:
+		index = 0
 	vehicle_index = index
 	hud.selected_free_drive_map = map
 	if map_changed or (track is MetroCity and track.bucket_lamp_work != (VEHICLE_IDS[index] == "bucket_truck")):
@@ -919,14 +1000,15 @@ func _set_road_selection(index: int, map: DrivingHud.Destination) -> void:
 func _start_vr() -> void:
 	if _started or railway != null or city_rail != null or flight != null or _vr_stereo != null:
 		return
+	_leave_scooter()
 	var driving := hud.vr_subject() == VrBleProtocol.CAR_SUBJECT
 	if driving:
 		_garage_vehicle = vehicle_index
 		_garage_map = hud.selected_free_drive_map
 		_metro_order = MetroOrder.PRIMARY if _vr_job() != null else MetroOrder.AUTOMATIC
 		_set_road_selection(_vr_vehicle, DrivingHud.Destination.METRO_CITY)
-		_prepare_attempt()
-		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index])
+		_prepare_attempt(true)
+		(track as MetroCity).configure_vehicle(VEHICLE_IDS[vehicle_index], _driving_preferences.traffic_density())
 	else:
 		_set_road_active(false)
 	_vr_overlay.hide()
@@ -952,7 +1034,7 @@ func _start_vr() -> void:
 	_apply_vr_optics()
 	if driving:
 		var city := track as MetroCity
-		vr_drive = VrDrive.new(car, city, vr_ble_host, free_drive and city.active_service_mode == "free")
+		vr_drive = VrDrive.new(car, city, vr_ble_host, free_drive and city.active_service_mode == "free" and _vr_can_fly())
 		vr_drive.single_view = hud.single_view
 		if not free_drive:
 			_build_duty()
@@ -961,6 +1043,7 @@ func _start_vr() -> void:
 			siren_on = duty.wants_siren
 		vr_drive.name = "VRDrive"
 		_vr_stereo.flight_viewport.add_child(vr_drive)
+		city.actors.remote_cameras.assign(_vr_stereo._cameras)
 	else:
 		_add_vr_lighting()
 		vr_flight = VrFlight.new()
@@ -971,6 +1054,8 @@ func _start_vr() -> void:
 		vr_flight.paused = true
 		_vr_stereo.flight_viewport.add_child(vr_flight)
 	_update_vr_pose()
+	if driving:
+		(track as MetroCity).actors.refresh_traffic(car.global_position)
 	_begin_vr_countdown()
 
 
@@ -1072,7 +1157,7 @@ func _apply_vr_command(command: VrBleProtocol.HostCommand) -> void:
 			if _vr_stereo == null and command.parameter <= 1:
 				var step := 1 if command.parameter == 1 else -1
 				if hud.vr_subject() == VrBleProtocol.CAR_SUBJECT:
-					_vr_vehicle = posmod(_vr_vehicle + step, VEHICLE_IDS.size())
+					_vr_vehicle = posmod(_vr_vehicle + step, STANDARD_VEHICLE_IDS.size())
 					hud.set_vr_vehicle(VEHICLE_NAMES[_vr_vehicle])
 				else:
 					hud.set_vr_subject(posmod(hud.vr_subject() + step, BirdVisual.NAMES.size() + 1))
@@ -1148,6 +1233,9 @@ func _advance_vr_shift(delta: float) -> void:
 	var was_locked := duty.locked
 	var was_pumping := duty.pump_on
 	var pedals := vr_ble_host.pedals()
+	if duty is MetroBroadcastDuty:
+		var held := vr_ble_host._buttons & (VrBleProtocol.ACCELERATOR_HELD | VrBleProtocol.BRAKE_HELD)
+		duty.pedals_released = vr_ble_host.remote_input_active() and held == 0 and pedals == Vector2.ZERO
 	if vr_drive.work_ready or _vr_interaction() == VrBleProtocol.Interaction.BUSY:
 		pedals = Vector2.ZERO
 	duty.throttle_input = maxf(0.0, pedals.x)
@@ -1332,6 +1420,7 @@ func _vr_menu_open() -> bool:
 func _leave_vr(overlay := "start") -> void:
 	if vr_drive != null:
 		_clear_metro_crane()
+		(track as MetroCity).actors.remote_cameras.clear()
 		vr_drive.release_vehicle()
 	remove_child(_vr_stereo)
 	_vr_stereo.queue_free()
@@ -1414,6 +1503,8 @@ func _physics_process(delta: float) -> void:
 	var working := duty != null and _shift_wait == 0.0 and _repair_remaining == 0.0
 	_advance_siren_hold(delta, controls.brake > 0.0 and controls.throttle == 0.0 and not car.freeze and _wreck_elapsed < 0.0)
 	if working:
+		if duty is MetroBroadcastDuty:
+			duty.pedals_released = not _wait_for_pedals and controls.throttle == 0.0 and controls.brake == 0.0
 		duty.throttle_input = maxf(controls.throttle, 0.0)
 	if _wreck_elapsed >= 0.0 or _repair_remaining > 0.0 or (working and duty.locked):
 		car.set_controls(0.0, 0.0, 1.0)
@@ -1507,7 +1598,7 @@ func _change_metro_navigation(cycle_destination: bool) -> void:
 
 
 func _can_request_metro_repair_navigation() -> bool:
-	return not car.is_aircraft and car.damage >= REPAIR_NAVIGATION_DAMAGE
+	return (not car.is_aircraft or duty is MetroFestivalDuty) and car.damage >= REPAIR_NAVIGATION_DAMAGE
 
 
 func _toggle_metro_repair_navigation() -> void:
@@ -1517,7 +1608,7 @@ func _toggle_metro_repair_navigation() -> void:
 	if city.repair_navigation_active:
 		city.dismiss_repair_navigation(duty == null)
 	elif _can_request_metro_repair_navigation():
-		city.request_repair_navigation(car.global_position)
+		city.request_repair_navigation(car.global_position, -car.global_basis.z)
 	_update_metro_navigation(city, 0.0)
 
 
@@ -1537,20 +1628,11 @@ func _request_metro_crane() -> void:
 
 func _dispatch_metro_crane(onsite: MetroCraneRecovery.Bodywork = null) -> void:
 	var city := track as MetroCity
-	var dispatch := city.crane_recovery_route(car.global_position)
+	var dispatch := city.crane_recovery_route(car.global_position, -car.global_basis.z)
 	if dispatch.is_empty():
-		if onsite != null or vr_drive != null:
-			if onsite != null:
-				onsite.model.free()
-			var point := Vector2(car.global_position.x, car.global_position.z)
-			var site: Dictionary = MetroCity.CityLayout.REPAIR_STATIONS[0]
-			for candidate: Dictionary in MetroCity.CityLayout.REPAIR_STATIONS:
-				if point.distance_squared_to(candidate.entrance) < point.distance_squared_to(site.entrance):
-					site = candidate
-			var bay: Vector2 = site.entrance + MetroCity.CityLayout.REPAIR_BAY.get_center()
-			car.global_transform = Transform3D(Basis.IDENTITY, Vector3(bay.x, MetroCity.CityLayout.SPAWN.y, bay.y))
-			PhysicsServer3D.body_set_state(car.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, car.global_transform)
-			_arrive_at_repair(site.name)
+		if onsite != null:
+			onsite.model.free()
+			_resume_road()
 		return
 	if metro_rules_active:
 		_traffic_rules.reset_approach()
@@ -1581,6 +1663,7 @@ func _advance_metro_crane(delta: float) -> void:
 
 func _arrive_at_repair(station: String) -> void:
 	_clear_metro_crane()
+	(track as MetroCity).actors.refresh_traffic(car.global_position)
 	_camera_initialized = false
 	if vr_drive != null:
 		car.freeze = true
@@ -1771,7 +1854,7 @@ func _finish_road_response() -> void:
 		patrol_debited = ticket.debited
 		_patrol_ticket = 0
 	if _road_crash.active:
-		(track as MetroCity).actors.release_crash(_road_crash.involved)
+		(track as MetroCity).actors.release_crash(_road_crash.involved, _road_response)
 		var receipt := _road_crash.settle(metro_wallet)
 		if receipt.kind == "station":
 			_station_receipt = receipt.duplicate()
@@ -1839,6 +1922,7 @@ func _resume_road() -> void:
 	if duty != null:
 		duty.pause_tool(false)
 	var city := track as MetroCity
+	city.actors.refresh_traffic(car.global_position)
 	city.invalidate_route()
 	_update_metro_navigation(city, 0.0)
 	hud.set_work_action(_free_drive_action())
@@ -1851,7 +1935,11 @@ func _clear_road_response() -> void:
 	car.collision_layer = _response_layer
 	car.collision_mask = _response_mask
 	car.visible = true
-	_road_response.free()
+	if _road_response is MetroAccidentResponse and _road_response.tow_target is MetroCity.CityActors.TrafficCar:
+		_road_response.hide()
+		get_tree().process_frame.connect(_road_response.queue_free, CONNECT_ONE_SHOT)
+	else:
+		_road_response.free()
 	_road_response = null
 	_wait_for_pedals = true
 	hud.set_road_response("", false)
@@ -1906,7 +1994,11 @@ func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 	var state := city.step_navigation(car.global_position, -car.global_basis.z, delta)
 	state["repair_available"] = _can_request_metro_repair_navigation()
 	if duty != null:
-		state["mode_button_label"] = "NEXT STOP" if not city.repair_navigation_active and duty.can_cycle_stop() else ""
+		var preview := not city.repair_navigation_active and duty.can_cycle_stop()
+		state["mode_button_label"] = "NEXT STOP" if preview else ""
+		if preview and duty is ScooterPickup and state.enabled:
+			state.poi_markers = state.poi_markers.duplicate()
+			state.poi_markers.append(duty.alternate_marker())
 		hud.set_map_heading(-car.global_basis.z)
 	hud.set_metro_navigation(state)
 	if state.just_arrived:
@@ -1917,12 +2009,13 @@ func _update_metro_navigation(city: MetroCity, delta: float) -> void:
 func _can_repair() -> bool:
 	if duty != null and _shift_wait == 0.0 and duty.locked:
 		return false
-	if (duty is MetroTowDuty or duty is MetroCraneTowDuty) and _shift_wait == 0.0 and duty.is_in_unload_bay(car.global_position):
+	if (duty is MetroTowDuty or duty is MetroCraneTowDuty) and _shift_wait == 0.0 and duty.is_in_unload_bay(car.global_position) \
+			and not _metro_crane_delivered and not (track as MetroCity).repair_navigation_active and car.damage < 1.0:
 		return false
-	if car.is_aircraft or car.damage <= 0.0 or not car.grounded or car.linear_velocity.length() * 3.6 >= 1.0:
+	if (car.is_aircraft and not duty is MetroFestivalDuty) or car.damage <= 0.0 or not car.grounded or car.linear_velocity.length() * 3.6 >= 1.0:
 		return false
 	if track is MetroCity:
-		return (track as MetroCity).encloses_repair_footprint(car.road_footprint())
+		return (track as MetroCity).encloses_repair_vehicle(car)
 	return car.damage < 1.0 and _port_exploration() and VEHICLE_IDS[vehicle_index] == "family_sedan" and PortLayout.REPAIR_BAY.encloses(car.road_footprint())
 
 
@@ -2012,6 +2105,9 @@ func _operate() -> void:
 		return
 	if not running or duty == null or _shift_wait > 0.0:
 		return
+	if duty is MetroFestivalDuty and duty.can_signal():
+		_honk()
+		return
 	var previous_siren := duty.wants_siren
 	var previous_stage := duty.stage
 	var was_locked := duty.locked
@@ -2023,15 +2119,21 @@ func _operate() -> void:
 func _after_duty_action(previous_siren: bool, previous_stage: int, was_locked: bool, was_pumping: bool) -> void:
 	if vr_drive != null and was_locked and (not duty.locked or duty.completed):
 		vr_drive.release_controls()
-	if duty.completed:
-		_complete_duty()
-		return
 	if was_locked != duty.locked:
+		if car.is_scooter:
+			_update_metro_navigation(track as MetroCity, 0.0)
+			hud.set_driving_enabled(not duty.locked)
+			if was_locked:
+				_wait_for_pedals = true
+				_sample_road_controls(0.0)
 		car.freeze = duty.locked
 		if duty.locked:
 			car.linear_velocity = Vector3.ZERO
 			car.angular_velocity = Vector3.ZERO
 			car.speed_kph = 0.0
+	if duty.completed:
+		_complete_duty()
+		return
 	if previous_siren != duty.wants_siren:
 		siren_on = duty.wants_siren
 	if previous_siren != duty.wants_siren or was_locked != duty.locked or was_pumping != duty.pump_on:
@@ -2045,6 +2147,9 @@ func _honk() -> void:
 	if not hud.can_honk():
 		return
 	audio.play_horn()
+	if running and duty is MetroFestivalDuty and not duty.completed:
+		duty.operate(car)
+		_update_duty_hud()
 	if running and free_drive and track is MetroCity:
 		var response := (track as MetroCity).handle_horn(car.global_position)
 		if response.excited_count > 0:
@@ -2195,7 +2300,7 @@ func _process(delta: float) -> void:
 					_update_metro_service(city, delta)
 				if _road_response == null:
 					_update_metro_navigation(city, delta)
-				if _metro_crane_delivered and not city.encloses_repair_footprint(car.road_footprint()):
+				if _metro_crane_delivered and not city.encloses_repair_vehicle(car):
 					_metro_crane_delivered = false
 				hud.set_metro_crane(_can_request_metro_crane(), "")
 		elif track is SunlitRoom:
@@ -2251,10 +2356,26 @@ func _update_camera(delta: float) -> void:
 	forward = forward.normalized()
 	var right := forward.cross(Vector3.UP)
 	var tall := vehicle_index == 3 or vehicle_index == 4
+	if car.is_scooter and car.scooter.handoff_active:
+		var pickup := duty as ScooterPickup
+		var subject := car.global_position.lerp(pickup.counter, 0.39) + Vector3.UP * 1.17
+		var rear := pickup.bay.global_basis.z
+		var side := pickup.bay.global_basis.x
+		var aspect := get_viewport().get_visible_rect().size.aspect()
+		camera.fov = 46.0
+		camera.global_position = subject + (rear * 8.65 - side * 3.2 + Vector3.UP * 1.66) * maxf(1.0, 1.55 / aspect)
+		camera.look_at(subject)
+		camera.rotate_object_local(Vector3.BACK, controls.visual_roll)
+		car.visible = true
+		_camera_initialized = false
+		return
 	if not running:
 		var subject := car.global_position + Vector3.UP * ((0.68 if tall else 0.32) * car.chase_scale)
 		var eye := subject + (right * 4.45 + forward * 5.65 + Vector3.UP * 0.97) * car.chase_scale
-		if tall:
+		if car.is_scooter:
+			subject = car.global_position + Vector3.UP * 0.19
+			eye = subject + right * 3.6 + forward * 1.87 + Vector3.UP * 0.72
+		elif tall:
 			eye = subject + right * 5.85 + forward * 6.05 + Vector3.UP * 1.46
 		var viewport := get_viewport().get_visible_rect().size
 		eye = subject + (eye - subject) * maxf(1.0, 1.85 * viewport.y / viewport.x)
@@ -2315,7 +2436,10 @@ func _chase_framing(forward: Vector3, right: Vector3, tall: bool, speed_ratio: f
 	chase_forward = chase_forward * road_forward.slide(Vector3.UP).length() + Vector3.UP * road_forward.y
 	target_position = car.global_position - chase_forward * ((8.1 if tall else 6.55) * car.chase_scale + speed_ratio * 0.8) + Vector3.UP * ((4.0 if tall else 3.05) * car.chase_scale)
 	look_target = car.global_position + road_forward * 6.3 + Vector3.UP * 0.64 * car.chase_scale
-	if duty is MetroCraneTowDuty:
+	if car.is_scooter:
+		target_position = car.global_position - chase_forward * (3.9 + speed_ratio) + Vector3.UP * 2.5 + right * 1.39
+		look_target = car.global_position + road_forward * 1.66 + Vector3.UP * 0.30
+	elif duty is MetroCraneTowDuty:
 		target_position = car.global_position - chase_forward * 14.5 + Vector3.UP * 5.25
 		look_target = car.global_position + road_forward + Vector3.UP * 0.5
 	elif duty is MetroBaggageDuty and duty.work_done > 0:
@@ -2337,9 +2461,17 @@ func _chase_framing(forward: Vector3, right: Vector3, tall: bool, speed_ratio: f
 		look_target = car.global_position.lerp(lamp, 0.60)
 		target_position = look_target - right * 5.2 - forward * 5.6 + Vector3.UP * 1.4
 	elif duty is MetroMobileCraneDuty and duty.locked:
-		var center := MetroMobileCraneDuty.PARK_CENTER
-		look_target = Vector3(center.x, 1.0, center.y - 1.3)
-		target_position = look_target + Vector3(-5.4, 9.4, 3.6)
+		var frame: Transform3D = duty.work_frame()
+		look_target = frame * Vector3(0.0, 0.9, -1.3)
+		target_position = look_target + frame.basis * Vector3(-5.4, 9.4, 3.6)
+	if (duty is MetroTowDuty or duty is MetroCraneTowDuty) and duty.stage == 0:
+		var to_bay := duty.target_position - car.global_position
+		var behind := -forward.dot(to_bay)
+		var backing := smoothstep(-4.0, 1.0, behind) * (1.0 - smoothstep(20.0, 33.0, to_bay.length()))
+		backing *= 1.0 - smoothstep(4.5, 10.0, absf(to_bay.dot(right)))
+		var eye := duty.target_position - forward * 19.0 - right * 4.5 + Vector3.UP * 10.0
+		target_position = target_position.lerp(eye, backing)
+		look_target = look_target.lerp(car.global_position + to_bay * 0.55 - forward * 4.0, backing)
 	return [target_position, look_target]
 
 
@@ -2435,8 +2567,12 @@ func start_run() -> void:
 	if running or finished:
 		return
 	if not _started and track is MetroCity:
+		if car.is_scooter:
+			_map_before_scooter = DrivingHud.Destination.METRO_CITY
+			if free_drive:
+				_leave_scooter()
 		var id: String = VEHICLE_IDS[vehicle_index]
-		(track as MetroCity).configure_vehicle(id)
+		(track as MetroCity).configure_vehicle(id, _driving_preferences.traffic_density(car.is_scooter))
 		metro_rules_active = _driving_preferences.values[&"metro_rules"] == 1
 		if metro_rules_active:
 			car.road_contact.connect(_on_road_contact)
@@ -2458,6 +2594,7 @@ func start_run() -> void:
 			_tank_weapons.cannon_fired.connect(audio.play_cannon)
 			_tank_weapons.impact.connect(audio.play_impact)
 			track.add_child(_tank_weapons)
+		(track as MetroCity).actors.refresh_traffic(car.global_position)
 	car.freeze = _road_response != null or _metro_crane != null or _repair_remaining > 0.0 or (duty != null and _shift_wait == 0.0 and duty.locked) or (destination_trial != null and destination_trial.countdown > 0.0)
 	track.process_mode = Node.PROCESS_MODE_INHERIT
 	if _started:
@@ -2477,7 +2614,8 @@ func start_run() -> void:
 	audio.market_radio.stream_paused = false
 	car.set_physics_process(_metro_crane == null and _road_response == null)
 	hud.show_overlay("hidden")
-	hud.set_driving_enabled(_road_response == null and _metro_crane == null and _wreck_elapsed < 0.0 and _repair_remaining == 0.0)
+	hud.set_driving_enabled(_road_response == null and _metro_crane == null and _wreck_elapsed < 0.0 and _repair_remaining == 0.0
+		and not (car.is_scooter and car.scooter.handoff_active))
 	_sync_responder()
 	hud.update_state(car.speed_kph, lap_time, car.drift_strength, car.global_position)
 	if track is MetroCity and not _road_taken_over():
@@ -2537,6 +2675,8 @@ func restart_run() -> void:
 	if flight != null:
 		hud.set_driving_enabled(false)
 		flight.restart(true)
+		if flight.world is MetroCity:
+			(flight.world as MetroCity).actors.refresh_traffic(flight.plane.global_position)
 		audio.reset_vehicle_effects()
 		hud.show_overlay("flight")
 		_update_flight_hud(flight.uses_road_controls())
@@ -2546,7 +2686,7 @@ func restart_run() -> void:
 
 
 func switch_view() -> void:
-	if _wreck_elapsed >= 0.0 or _road_taken_over():
+	if _wreck_elapsed >= 0.0 or _road_taken_over() or (car.is_scooter and car.scooter.handoff_active):
 		return
 	camera_mode = 1 - camera_mode
 	_camera_initialized = false
@@ -2623,6 +2763,8 @@ func _commit_driving_preferences() -> void:
 
 
 func _cycle_paint() -> void:
+	if car.is_scooter:
+		return
 	var paint_count := PAINTS.size() if vehicle_index == ArcadeCar.OFFROAD_PICKUP else 4
 	_paint_indices[vehicle_index] = (_paint_indices[vehicle_index] + 1) % paint_count
 	if vehicle_index == 0 and _active_paint_pack != null:
@@ -2676,6 +2818,8 @@ func _close_paint_preview() -> void:
 
 
 func _cycle_exterior() -> void:
+	if car.is_scooter:
+		return
 	var id: String = VEHICLE_IDS[vehicle_index]
 	var fitted := not bool(_record.get_value("exterior", id, false))
 	car.set_exterior(fitted)
@@ -2720,6 +2864,11 @@ func _on_free_drive_impact(target: PhysicsBody3D, strength: float, normal: Vecto
 			hud.show_message("HOLD ON!  ·  ROUGH BUMP")
 		elif service.get("rough_ride", false):
 			hud.show_message("CAREFUL!  ·  ROUGH RIDE")
+	if duty is ScooterPickup and _shift_wait == 0.0 and absf(normal.y) < 0.6:
+		duty.register_impact(effective_strength / car.mass)
+		if duty.quality > 0.0 and _clean_streak > 0:
+			_clean_streak = 0
+			hud.set_clean_streak(0)
 	var previous_damage := car.damage
 	var contact := car._impact_contact
 	car.resolve_free_drive_impact(effective_strength, target, normal)
@@ -2751,7 +2900,7 @@ func _on_collision(impact: float, direction: Vector3) -> void:
 		_traffic_rules.defer_after_push()
 	_apply_impact_kick(direction, clampf(impact * 0.020, 0.03, 0.24))
 	_impact_strength = maxf(_impact_strength, clampf(impact / 12.0, 0.0, 1.0))
-	if absf(direction.y) < 0.6 and duty != null and _shift_wait == 0.0:
+	if absf(direction.y) < 0.6 and duty != null and not duty is ScooterPickup and _shift_wait == 0.0:
 		duty.register_impact(impact)
 
 
@@ -2813,14 +2962,22 @@ func _complete_duty() -> void:
 
 
 func _assign_next_shift_order() -> void:
-	track.remove_child(duty)
-	duty.queue_free()
+	var previous := duty
+	if previous is ScooterPickup:
+		previous.end_shift()
+		duty = ScooterPickup.new(car, previous.dispatch)
+	else:
+		_select_duty()
+	track.remove_child(previous)
+	previous.queue_free()
 	_build_duty()
 	lap_time = 0.0
 	siren_on = duty.wants_siren
 	car.freeze = duty.locked
 	_update_duty_hud()
 	_sync_responder()
+	if _shift_wait > 0.0:
+		return
 	hud.show_message("NEW WORK ORDER")
 	audio.play_cue("split")
 

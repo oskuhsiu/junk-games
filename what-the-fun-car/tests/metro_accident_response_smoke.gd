@@ -10,6 +10,8 @@ func _run() -> void:
 	root.size = Vector2i(1280, 800)
 	await _start("physical", "family_sedan")
 	await _physical_crash()
+	await _start("traffic-tow", "family_sedan")
+	await _traffic_tow()
 	await _start("transit", "city_bus")
 	await _bus()
 	await _start("combined", "family_sedan")
@@ -51,9 +53,9 @@ func _start(case_name: String, id: String) -> void:
 	Wallet.new(path).earn(1, "duty", 30)
 	game = preload("res://scenes/main.tscn").instantiate()
 	game.record_path = path
-	game._shift_random.seed = 24
 	root.add_child(game)
 	await _frames(3)
+	game._shift_random.seed = 24
 	await _start_metro_drive(id)
 	await _frames(20)
 
@@ -128,6 +130,61 @@ func _physical_crash() -> void:
 	await _frames(112)
 	Input.action_release("accelerate")
 	_check((original - car.position).dot(car.global_basis.z) > 0.0 and game.metro_wallet.balance == 27, "The player drives through the old wreck position")
+
+
+func _traffic_tow() -> void:
+	var city := game.track as City
+	var actors := city.actors
+	var car := game.car
+	car.reset_to(Transform3D(Basis.IDENTITY, Vector3(65.5, 0.76, -118.0)))
+	actors.refresh_traffic(car.global_position)
+	var body: City.CityActors.TrafficCar
+	for frame in 600:
+		for driver in actors.traffic_cars:
+			if driver.kind != 5 and driver.speed > 0.0 and driver.pos.distance_to(car.global_position) <= 160.0:
+				body = driver.body
+				break
+		if body != null:
+			break
+		await process_frame
+	if not _check(body != null and not body.damage.collider.disabled, "A moving car is available for a tow in the near circle"):
+		return
+	var origin := body.global_position
+	var forward := -body.global_basis.z
+	car.reset_to(body.global_transform.translated_local(Vector3(0, 0.76, 8.0)))
+	car.road_contact.emit(body, forward * 12.0, forward * 5.0, -forward, origin)
+	body.apply_crash_impact(body.damage.wreck_strength, forward, origin)
+	if not await _crews():
+		return
+	var scene := game._road_response as Accident
+	if not _check(scene.tow_target == body, "The crane takes possession of the wrecked driver"):
+		return
+	for frame in 240:
+		if scene.get_node("TowSling").visible:
+			break
+		await process_frame
+	if not _check(body.damage.collider.disabled and scene.get_node("TowSling").visible, "Lifting disconnects the wreck collider"):
+		return
+	var parked := Node3D.new()
+	city.add_child(parked)
+	parked.global_position = Vector3(-717.0, 0.76, -233.0)
+	actors.set_traffic_focus(parked)
+	await _frames(24)
+	_check(actors.traffic_center.is_equal_approx(parked.global_position) and scene.tow_target == body
+			and body.global_position.y > origin.y and not body.is_in_group(&"metro_city_traffic"),
+			"Leaving the area during the lift keeps the same wreck in the sling and outside the pool")
+	actors.set_traffic_focus(null)
+	parked.free()
+	await _frames(24)
+	_check(actors.traffic_center.is_equal_approx(car.global_position) and scene.tow_target == body and body.damage.collider.disabled,
+			"Returning during the tow keeps the original wreck collision-free")
+	await _frames(160)
+	_check(not is_instance_valid(body) and game._road_response == null and not game._road_crash.active and not car.freeze,
+			"The incident clears once and the towed car is freed")
+	actors.refresh_traffic(Vector3(-717.0, 0.76, -233.0))
+	actors.refresh_traffic(car.global_position)
+	_check(not actors.traffic_cars.is_empty() and actors.traffic_cars.all(func(driver: Dictionary) -> bool: return driver.pos.distance_to(origin) > driver.half_len),
+			"A second visit leaves the old wreck site clear")
 
 
 func _bus() -> void:
@@ -236,7 +293,9 @@ func _tow(damage: float, recover: bool) -> void:
 	if not _check(game._metro_crane != null and game._metro_crane._crane.model == crane and game._metro_crane.phase == Recovery.Phase.LIFTING, "Direct lift reuses the same on-site crane at %s" % damage):
 		return
 	var flashing := false
-	for frame in 1500:
+	var drive_seconds := game._metro_crane._route_length / Recovery.ROAD_SPEED
+	var recovery_frames := ceili((drive_seconds + 25.0) * Engine.physics_ticks_per_second)
+	for frame in recovery_frames:
 		if game._metro_crane == null:
 			break
 		for lamp in game._metro_crane._beacons:

@@ -136,8 +136,13 @@ func _check_bookkeeping(path: String) -> void:
 	_check(wallet.balance == 0 and wallet.due == 4 and wallet.history[-1].waived == 2, "A $6 bill without cash leaves $4 due and waives $2")
 	wallet.earn(1, "bus", 1)
 	_check(wallet.balance == 0 and wallet.due == 3, "The next passenger repays one dollar")
-	wallet.earn(2, "duty", 8)
+	wallet.earn(2, "duty", Wallet.DUTY_PAY)
 	_check(wallet.balance == 5 and wallet.due == 0 and wallet.history[-1].repaid == 3, "A duty repays $3 and credits $5")
+	wallet.earn(2, "duty", Wallet.DUTY_PAY)
+	wallet = Wallet.new(path)
+	wallet.earn(2, "duty", Wallet.DUTY_PAY)
+	_check(wallet.balance == 5 and wallet.history.size() == 3 and wallet.history[-1].amount == 8,
+		"Repeating a completed duty before and after reload keeps one $8 receipt")
 	for i in range(3, 15):
 		wallet.earn(i, "bus", 1)
 	var camera := wallet.open_case("camera", -2, "Midtown")

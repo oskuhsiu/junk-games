@@ -37,6 +37,22 @@ class BusService extends RefCounted:
 			"code": "M3", "name": "M3 Harbor Ring",
 			"stops": ["central_terminal", "arts_museum", "harbor_pier", "old_town_market", "uptown_park"],
 		},
+		"M4": {
+			"code": "M4", "name": "M4 West Loop",
+			"stops": ["civic_circle", "west_end", "foundry_row"],
+		},
+		"M5": {
+			"code": "M5", "name": "M5 North Loop",
+			"stops": ["central_terminal", "northgate", "north_heights"],
+		},
+		"M6": {
+			"code": "M6", "name": "M6 East Loop",
+			"stops": ["arts_museum", "east_shore", "quayside"],
+		},
+		"M7": {
+			"code": "M7", "name": "M7 South Loop",
+			"stops": ["harbor_pier", "southbank", "south_gardens"],
+		},
 	}
 
 	enum Phase { DRIVING, ALIGHTING, BOARDING, STOP_COMPLETE }
@@ -127,7 +143,7 @@ class BusService extends RefCounted:
 					boarded = 1
 				_select_transfer()
 				if phase == Phase.STOP_COMPLETE:
-					_complete_stop()
+					_award_stop()
 					just_completed = true
 		return {
 			"earned_delta": earned,
@@ -234,19 +250,19 @@ class BusService extends RefCounted:
 		if not waiting.is_empty() and onboard.size() < CAPACITY:
 			phase = Phase.BOARDING
 			current_passenger = waiting[0]
-		else:
-			phase = Phase.STOP_COMPLETE
-			current_passenger = null
-
-	func _complete_stop() -> void:
-		stop_completed = true
-		if perfect_stop:
-			smooth_streak += 1
-			perfect_stops += 1
+			return
+		phase = Phase.STOP_COMPLETE
+		current_passenger = null
 		var stops: Array = active_route().stops
 		var stop_index := stops.find(current_stop_id)
 		if stop_index >= 0:
 			next_stop_index = (stop_index + 1) % stops.size()
+
+	func _award_stop() -> void:
+		stop_completed = true
+		if perfect_stop:
+			smooth_streak += 1
+			perfect_stops += 1
 
 	func _transfer_duration() -> float:
 		return PERFECT_TRANSFER_SECONDS if perfect_stop else TRANSFER_SECONDS
@@ -320,6 +336,7 @@ class TaxiService extends RefCounted:
 	const SHORT_SECONDS := 55.0
 	const CROSS_SECONDS := 80.0
 	const VIP_SECONDS := 105.0
+	const TRIP_AVERAGE_MPS := 7.0
 	const FAST_TIP_THRESHOLD := 0.40
 	const TIMELY_TIP_THRESHOLD := 0.15
 	const SMOOTH_TIP := 1
@@ -341,6 +358,28 @@ class TaxiService extends RefCounted:
 		var skin_idx: int
 		var excited_timer: float
 
+		func _init(number: int, origin: Dictionary, target: Dictionary, distance: float) -> void:
+			id = number
+			pickup = origin
+			destination = target
+			coat_idx = (id - 1) % 8
+			skin_idx = (id - 1) % 4
+			route_distance_m = distance
+			tier = tier_for(distance)
+			match tier:
+				"short":
+					base_fare = SHORT_FARE
+					duration = SHORT_SECONDS
+				"cross":
+					base_fare = CROSS_FARE
+					duration = CROSS_SECONDS
+				"vip":
+					base_fare = VIP_FARE
+					duration = maxf(VIP_SECONDS, ceilf(distance / TRIP_AVERAGE_MPS))
+
+		static func tier_for(distance: float) -> String:
+			return "short" if distance < SHORT_MAX_M else ("cross" if distance <= CROSS_MAX_M else "vip")
+
 	var elapsed := 0.0
 	var fare_total := 0
 	var delivered_total := 0
@@ -354,6 +393,7 @@ class TaxiService extends RefCounted:
 	var pinned_hailer_id := -1
 	var _pois: Array[Dictionary] = []
 	var _pickup_order: Array[Dictionary] = []
+	var _local_next: Dictionary[String, bool] = {}
 	var _pickup_cursor := 0
 	var _destination_cursor := 0
 	var _next_hailer_id := 1
@@ -373,6 +413,7 @@ class TaxiService extends RefCounted:
 		pinned_hailer_id = -1
 		_transfer_elapsed = 0.0
 		_next_hailer_id = 1
+		_local_next.clear()
 		_pois.assign(pois)
 		var first_by_district: Dictionary[String, Dictionary] = {}
 		var alternate_pickups: Array[Dictionary] = []
@@ -536,41 +577,29 @@ class TaxiService extends RefCounted:
 		assert(hailers.size() == ACTIVE_HAILERS)
 
 	func _add_hailer(pickup: Dictionary) -> void:
-		var hailer := TaxiHailer.new()
-		hailer.id = _next_hailer_id
-		hailer.pickup = pickup
-		hailer.coat_idx = (_next_hailer_id - 1) % 8
-		hailer.skin_idx = (_next_hailer_id - 1) % 4
 		var preferred: String = TIERS[(_next_hailer_id - 1) % TIERS.size()]
+		var local: bool = _local_next.get(pickup.id, true)
 		var chosen_index := -1
+		var distance := 0.0
 		for offset in _pois.size():
 			var index := (_destination_cursor + offset) % _pois.size()
 			var destination := _pois[index]
 			if destination.id == pickup.id:
 				continue
-			var route := Roads.compute_route(pickup.pos, destination.pos, false)
-			if not route.valid or route.distance_m <= 0.0:
+			if pickup.outer and (destination.district == pickup.district) != local:
 				continue
-			var distance: float = route.distance_m
-			var tier := "short" if distance < SHORT_MAX_M else ("cross" if distance <= CROSS_MAX_M else "vip")
-			if chosen_index == -1 or tier == preferred:
+			var route := Roads.compute_route(pickup.pos, destination.pos)
+			if not route.valid or route.distance_m <= 1.0:
+				continue
+			var matches := TaxiHailer.tier_for(route.distance_m) == preferred
+			if chosen_index == -1 or matches:
 				chosen_index = index
-				hailer.destination = destination
-				hailer.route_distance_m = distance
-				hailer.tier = tier
-			if tier == preferred:
+				distance = route.distance_m
+			if matches or (pickup.outer and local):
 				break
 		assert(chosen_index >= 0)
-		match hailer.tier:
-			"short":
-				hailer.base_fare = SHORT_FARE
-				hailer.duration = SHORT_SECONDS
-			"cross":
-				hailer.base_fare = CROSS_FARE
-				hailer.duration = CROSS_SECONDS
-			"vip":
-				hailer.base_fare = VIP_FARE
-				hailer.duration = VIP_SECONDS
+		hailers.append(TaxiHailer.new(_next_hailer_id, pickup, _pois[chosen_index], distance))
+		if pickup.outer:
+			_local_next[pickup.id] = not local
 		_destination_cursor = (chosen_index + 1) % _pois.size()
 		_next_hailer_id += 1
-		hailers.append(hailer)

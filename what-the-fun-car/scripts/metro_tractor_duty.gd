@@ -20,12 +20,17 @@ static func spawn_transform() -> Transform3D:
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	_petals = shift_seed % VARIANTS.size()
-	var plot: Array = VARIANTS[_petals]
-	var point: Vector2 = MetroCityRoads.PARK_CENTER + plot[0]
-	var pose := Transform3D(Basis(Vector3.UP, plot[1]), Vector3(point.x, 0.1, point.y))
-	add_strip(pose, 4)
-	add_strip(pose.translated_local(Vector3.RIGHT * 10.0), 4)
-	_navigation_area = Rect2(MetroCityRoads.PARK_CENTER - MetroCityRoads.PARK_RADII, MetroCityRoads.PARK_RADII * 2)
+	if district.is_empty():
+		var plot: Array = VARIANTS[_petals]
+		var point: Vector2 = MetroCityRoads.PARK_CENTER + plot[0]
+		var pose := Transform3D(Basis(Vector3.UP, plot[1]), Vector3(point.x, 0.1, point.y))
+		add_strip(pose, 4)
+		add_strip(pose.translated_local(Vector3.RIGHT * 10.0), 4)
+		_navigation_area = Rect2(MetroCityRoads.PARK_CENTER - MetroCityRoads.PARK_RADII, MetroCityRoads.PARK_RADII * 2)
+	else:
+		var lane := district_lane()
+		add_strip(lane.translated_local(Vector3.BACK * 14.0), 4)
+		add_strip(lane.translated_local(Vector3.FORWARD * 14.0), 4)
 	start_work(TITLE, "LOWER DRILL", "LIFT DRILL", "Sow both beds · Lift to change color")
 
 

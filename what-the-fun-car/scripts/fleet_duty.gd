@@ -6,6 +6,7 @@ const MetroMap = preload("res://scripts/metro_city.gd")
 const LINE_COLOR := Color("ffd681")
 const WORK_TOLERANCE := 1.0
 
+var district := ""
 var _tool_player := AudioStreamPlayer.new()
 var _tool_samples: Dictionary[String, AudioStreamWAV] = {}
 var _brake_overridden := false
@@ -40,6 +41,61 @@ class Lift:
 			_stop = direction
 
 
+func order_spawn() -> Transform3D:
+	return get_script().spawn_transform()
+
+
+func facility(kind: String) -> Dictionary:
+	for site in MetroMap.Facilities.outer_sites():
+		if site.district == district and site.kind == kind:
+			return site
+	assert(false, "Missing %s in %s" % [kind, district])
+	return {}
+
+
+func district_street_pose(kind: String, along := 0.0, inset := 3.0, height := 0.0) -> Transform3D:
+	var row: Array = MetroMap.Facilities.DISTRICTS[district][kind]
+	return curb_pose(row[0], row[1] + along * row[2], row[2], inset, height)
+
+
+func roadworks_pose(index: int, behind := 0.0, height := 0.0, inset := 6.0) -> Transform3D:
+	var street: Dictionary = MetroMap.CityLayout.WORK_STREETS[district]
+	return curb_pose(street.edge, street.bays[index] - behind * street.side, street.side, inset, height)
+
+
+static func curb_pose(edge_id: String, distance: float, side: int, inset: float, height: float) -> Transform3D:
+	var edge := MetroMap.Roads.edge_by_id(edge_id)
+	var sample := MetroMap.Roads.sample_edge(edge, distance)
+	var point: Vector2 = sample.pos + sample.right * side * (edge.width * 0.5 - inset)
+	return MetroMap.Roads.road_pose(point, sample.dir * side, 1.5).translated(Vector3.UP * height)
+
+
+func incident_pose() -> Transform3D:
+	if district == "North Heights":
+		return curb_pose("heights_west__heights_east", 287.0, 1, 8.5, 0.085)
+	if district == "Quayside":
+		return district_street_pose("er", 0.0, 5.0, 0.085)
+	if district == "South Gardens":
+		return district_street_pose("transit", 8.0, 5.0, 0.085)
+	return district_street_pose("transit", 0.0, 5.0, 0.085)
+
+
+static func roadside_pose(location: Array, height := 0.0) -> Transform3D:
+	return MetroMap.Roads.road_pose(location[0], location[1], 1.5).translated(Vector3.UP * height)
+
+
+static func ahead_of(pose: Transform3D, distance: float, height := 0.0) -> Transform3D:
+	var at := pose * (Vector3.FORWARD * distance)
+	at.y = MetroMap.Roads.ground_height(Vector2(at.x, at.z)) + height
+	return Transform3D(pose.basis, at)
+
+
+static func in_facility_bay(id: String, position: Vector3, margin := 0.0) -> bool:
+	var site := MetroMap.Facilities.by_id(id)
+	var local: Vector3 = site.pose.inverse() * position
+	return absf(local.y) < 1.2 and site.bay.grow(margin).has_point(Vector2(local.x, local.z))
+
+
 func tool_axis(brake_input: float) -> float:
 	if not park_lock or brake_input == 0.0:
 		_brake_overridden = false
@@ -50,7 +106,7 @@ func tool_axis(brake_input: float) -> float:
 
 func inside_bay(car: ArcadeCar, bay: Node3D, size: Vector2) -> bool:
 	var offset := bay.to_local(car.global_position)
-	return absf(offset.x) <= size.x * 0.5 and absf(offset.z) <= size.y * 0.5
+	return absf(offset.y) < MetroMap.CityActors.LAYER_CLEARANCE and absf(offset.x) <= size.x * 0.5 and absf(offset.z) <= size.y * 0.5
 
 
 func ready_in_bay(car: ArcadeCar, bay: Node3D, size: Vector2) -> bool:

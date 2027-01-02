@@ -16,6 +16,16 @@ const METRO_STOP_ZH := {
 	"FINANCIAL CORE": "金融中心",
 	"CIVIC CIRCLE": "凱旋圓環",
 	"UPTOWN PARK": "上城公園",
+	"WEST END": "西城",
+	"EAST SHORE": "東岸",
+	"NORTHGATE": "北門",
+	"SOUTHBANK": "南岸",
+	"QUAYSIDE": "貨櫃碼頭",
+}
+
+const METRO_FACILITY_ZH := {
+	"POLICE": "分局", "ER": "急診分院", "REPAIR": "維修站",
+	"TERMINAL": "轉運站", "FREIGHT": "貨運倉庫", "TRANSFER": "垃圾轉運站",
 }
 
 const METRO_CROSSINGS := {
@@ -132,6 +142,7 @@ const EXACT_ZH := {
 	"DRIVING SETTINGS": "遊戲設定",
 	"CONTROLS": "操控",
 	"Metro City rules": "都會城市規則模式",
+	"Traffic": "車流",
 	"Applies next drive": "下次出車生效",
 	"METRO STATEMENT": "都會帳單",
 	"Wallet  $%d": "餘額  $%d",
@@ -321,6 +332,7 @@ const EXACT_ZH := {
 	"Frame rate limit": "幀率上限",
 	"Uncapped": "不限",
 	"Low": "低",
+	"Medium": "中",
 	"High": "高",
 	"HUD size": "介面大小",
 	"Audio volume": "音效音量",
@@ -380,10 +392,22 @@ const EXACT_ZH := {
 	"ARTS": "藝文",
 	"PIER": "碼頭",
 	"OLD": "舊城",
+	"WEST": "西城",
+	"EAST": "東岸",
+	"NGT": "北門",
+	"SBK": "南岸",
+	"HTS": "高地",
+	"FDR": "鑄造",
+	"QUAY": "貨櫃",
+	"GDN": "花園",
 	"BUS STOP": "公車停靠區",
 	"M1 CITY LOOP": "M1 都會環線",
 	"M2 DIAGONAL EXPRESS": "M2 對角快線",
 	"M3 HARBOR RING": "M3 海濱環城線",
+	"M4 WEST LOOP": "M4 西城環線",
+	"M5 NORTH LOOP": "M5 北城環線",
+	"M6 EAST LOOP": "M6 東岸環線",
+	"M7 SOUTH LOOP": "M7 南城環線",
 	"METRO PLAZA": "大都會廣場",
 	"APEX PLAZA": "頂峰廣場",
 	"MIDTOWN CINEMA": "中城戲院",
@@ -400,6 +424,22 @@ const EXACT_ZH := {
 	"ARTS BOOKSHOP": "藝文書店",
 	"BEACON WALK": "燈塔步道",
 	"HARBOR CAFE": "港灣咖啡館",
+	"CEDAR SQUARE": "雪松廣場",
+	"CEDAR LIBRARY": "雪松圖書館",
+	"SHORE MARKET": "東岸市場",
+	"EAST PROMENADE": "東岸步道",
+	"NORTHGATE MALL": "北門購物中心",
+	"NORTH DEPOT": "北城車庫",
+	"SOUTHBANK MARKET": "南岸市場",
+	"RIVER STEPS": "河畔階梯",
+	"SUMMIT LODGE": "山頂旅館",
+	"HEIGHTS LOOKOUT": "高地觀景台",
+	"BRICKWORKS": "磚廠",
+	"FOUNDRY GATE": "鑄造廠大門",
+	"QUAY WHARF": "貨運碼頭",
+	"CRANE YARD": "起重機場",
+	"GARDEN TERRACE": "花園露臺",
+	"ROSE GATE": "玫瑰園入口",
 	"TURN LEFT": "左轉",
 	"TURN RIGHT": "右轉",
 	"ROUNDABOUT": "進入圓環",
@@ -491,6 +531,23 @@ const EXACT_ZH := {
 	"METRO TAXI": "都會計程車",
 	"Metro Bus": "都會巴士",
 	"METRO BUS": "都會巴士",
+	"Delivery Scooter": "外送速克達",
+	"Meal Pickup": "外送取餐",
+	"ROASTERY": "咖啡烘焙坊",
+	"Park in the pickup bay": "停在取餐格內",
+	"Loading the meal": "取餐裝箱中",
+	"COLLECT": "取餐",
+	"Meal Delivery": "餐點外送",
+	"Lantern Festival": "燈會散場",
+	"Main · Short & busy": "正門 · 近路車多",
+	"Side · Long & quiet": "側門 · 繞路車少",
+	"Harbor Soup": "港邊送湯",
+	"Regatta vendor": "帆船賽攤主",
+	"Soup spilled": "湯灑了",
+	"Customer": "收件人",
+	"Park in the delivery bay": "停在送餐格內",
+	"Handing over the meal": "交餐中",
+	"DELIVER": "送餐",
 	"GOLD": "金黃",
 	"LAGOON": "潟湖青",
 	"VERMILION": "朱紅",
@@ -635,6 +692,12 @@ const EXACT_ZH := {
 	"Brake to sweep left": "踩煞車向左噴水",
 	"Release pedals": "請鬆開踏板",
 	"PATIENT TRANSFER": "病患轉送",
+	"Medical tent": "醫療帳篷",
+	"Follow the route": "請沿導航行駛",
+	"Hydrant": "消防栓",
+	"Bin 1": "垃圾桶 1",
+	"Bin 2": "垃圾桶 2",
+	"Bin 3": "垃圾桶 3",
 	"Follow the route to Metro Hospital": "沿導航前往大都會醫院",
 	"Old Town Pickup": "舊城接送格",
 	"Metro Hospital": "大都會醫院",
@@ -643,6 +706,7 @@ const EXACT_ZH := {
 	"Ready to pick up": "已停妥，可接病患",
 	"Ready to hand off": "已停妥，可交接病患",
 	"Pull up by the medical bay": "請靠近醫療停車格",
+	"Back up to the ER entrance": "請倒車靠近急診入口",
 	"Loading the patient": "正在接病患上車",
 	"Handing off the patient": "正在交接病患",
 	"PICK UP": "接病患",
@@ -984,6 +1048,12 @@ static func t(source: String, stop_names := false) -> String:
 		return EXACT_ZH[source]
 	if EXACT_ZH.has(upper):
 		return EXACT_ZH[upper]
+	var split_at := upper.rfind(" ")
+	if split_at > 0:
+		var kind := upper.substr(split_at + 1)
+		var district := upper.left(split_at)
+		if METRO_FACILITY_ZH.has(kind) and EXACT_ZH.has(district):
+			return EXACT_ZH[district] + METRO_FACILITY_ZH[kind]
 	if source.begins_with("PAINT  /  "):
 		return "塗裝  /  " + t(source.substr(10))
 	if source.begins_with("BODY KIT  /  "):

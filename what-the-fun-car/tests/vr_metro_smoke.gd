@@ -4,11 +4,24 @@ const Command = Protocol.CommandCode
 const Interaction = Protocol.Interaction
 const GO := Protocol.ACCELERATOR_HELD
 const BRAKE := Protocol.BRAKE_HELD
+const WIRE_VEHICLES := [
+	"rally_pickup_v1", "comet_gt_v1", "patrol_car", "fire_engine", "ambulance",
+	"box_truck", "road_roller", "city_bus", "parade_tank", "alder_locomotive", "airfield_plane",
+	"biplane", "twin_turboprop", "jet_airliner",
+	"passenger_van", "family_suv", "city_hatch", "family_sedan",
+	"flatbed_tow", "mail_van", "baggage_tug", "refuse_truck",
+	"street_sweeper", "snowplow", "bucket_truck", "mobile_crane",
+	"concrete_mixer", "excavator", "forklift", "farm_tractor",
+	"broadcast_truck", "offroad_pickup", "metro_taxi", "metro_bus",
+]
 
 var _remote := Protocol.ControlInput.new()
 
 
 func _exercise(_vectors: Dictionary) -> void:
+	_game.hud.vehicle_previous_requested.emit()
+	if not _check(_game.car.is_scooter and _game.track is RacingGame.MetroCity, "Garage previews the Metro scooter before VR selection"):
+		return
 	if not _press(_game.hud, "VRFlight"):
 		return
 	_game.vr_ble_host.set_connected(true)
@@ -16,17 +29,34 @@ func _exercise(_vectors: Dictionary) -> void:
 	_send(Command.SET_SUBJECT, Protocol.CAR_SUBJECT)
 	var selection := _latest_state()
 	if not _check(selection != null and selection.phase == Protocol.Phase.SELECTION
-			and selection.subject == Protocol.CAR_SUBJECT and selection.vehicle == 20, "VR Drive opens on the baggage tug"):
+			and selection.subject == Protocol.CAR_SUBJECT and selection.vehicle == 20
+			and RacingGame.VEHICLE_IDS[selection.vehicle] == "baggage_tug", "VR Drive opens on the baggage tug"):
 		return
 	var expected := selection.vehicle
 	for direction: int in [1, -1]:
-		for step in RacingGame.VEHICLE_IDS.size():
-			expected = posmod(expected + direction, RacingGame.VEHICLE_IDS.size())
+		for step in WIRE_VEHICLES.size():
+			expected = posmod(expected + direction, WIRE_VEHICLES.size())
 			_send(Command.CYCLE_CHOICE, int(direction > 0))
-			if _latest_state().vehicle != expected:
-				_check(false, "Expected Garage slot %d when cycling by %d" % [expected, direction])
+			var state := _latest_state()
+			var vehicle: String = WIRE_VEHICLES[expected]
+			if not _check(state != null and state.phase == Protocol.Phase.SELECTION
+					and state.subject == Protocol.CAR_SUBJECT and state.vehicle == expected
+					and _snapshots.back()[9] == expected and RacingGame.VEHICLE_IDS[state.vehicle] == vehicle
+					and _game._vr_overlay._vehicle == AppLocale.t(RacingGame.VEHICLE_NAMES[expected]),
+					"VR cycle %+d selects wire slot %d / %s" % [direction, expected, vehicle]):
 				return
-	_check(RacingGame.VEHICLE_IDS.size() == 34, "Next and previous wrap across all 34 Garage vehicles")
+			if direction < 0:
+				continue
+			_send(Command.START)
+			if not _check(_game.vr_ble_host.connected and _latest_state().phase == Protocol.Phase.COUNTDOWN and _latest_state().vehicle == expected
+					and _game.vr_drive != null and _game.car.vehicle_index == expected,
+					"VR launches wire slot %d / %s" % [expected, vehicle]):
+				return
+			_send(Command.RETURN_TO_SELECTION)
+			await process_frame
+			if not _check(_latest_state().phase == Protocol.Phase.SELECTION and _latest_state().vehicle == expected,
+					"VR returns to slot %d" % expected):
+				return
 	for id: String in ["baggage_tug", "mail_van", "broadcast_truck", "ambulance", "patrol_car"]:
 		if id == "ambulance" and not _press(_game.hud, "StereoVR"):
 			return
@@ -195,14 +225,18 @@ func _broadcast() -> void:
 		var parked := _game.car.global_position
 		var pedal := GO if _game.duty.detail.begins_with("Hold GO") else BRAKE
 		await _pedals(_remote, pedal, 120)
-		_check(_game.car.global_position.is_equal_approx(parked) and _game.car.freeze and _latest_state().interaction == Interaction.BUSY,
-			"Holding the indicated pedal tunes the dish and starts recording with the truck stationary")
+		_check(_game.car.global_position.is_equal_approx(parked) and _game.car.freeze and _latest_state().interaction == Interaction.TOOL
+			and _game.duty.detail == "Release pedals", "Signal lock keeps reading the tuning pedal")
 		await _pedals(_remote, pedal, 95)
+		_check(_game.duty.work_done == stop and _game.car.freeze, "Holding the tuning pedal cannot record a clip")
+		await _pedals(_remote, 0, 45)
+		_check(_game.duty.work_done == stop and _game.car.freeze, "A half-recorded clip keeps the truck stationary")
+		await _pedals(_remote, 0, 50)
 		if not _check(_game.duty.work_done == stop + 1 and not _game.car.freeze and _latest_state().interaction == Interaction.NORMAL,
 				"Recording finishes clip %d and returns the pedals to driving" % (stop + 1)):
 			return
 		_check(_game.car.global_position.distance_to(parked) < 0.05 and _game.car.speed_kph < 1.0,
-			"The held tuning pedal cannot drive the truck after recording")
+			"The truck stays parked through recording")
 		await _pedals(_remote, 0, 5)
 		await _pedals(_remote, GO, 24)
 		_check(_game.car.speed_kph > 1.0, "A fresh accelerator press drives again")

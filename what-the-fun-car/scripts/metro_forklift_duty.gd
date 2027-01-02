@@ -6,15 +6,9 @@ const TITLE := "Harbor Pallet Storage"
 const VARIANTS := [[0, 0], [0, 1], [1, 0], [1, 1]]
 const APRON := Rect2(246.0, 241.0, 36.0, 23.0)
 const APRON_HEIGHT := 0.10
-const FACING := Basis(Vector3.UP, -PI * 0.5)
-const PICKUP_X := 253.5
-const RACK_X := 272.3
-const LANES := [246.5, 257.5]
 const PALLET_LABELS := ["Pallet A", "Pallet B"]
 const RACK_LABELS := [["Rack A Low", "Rack A High"], ["Rack B Low", "Rack B High"]]
 const RECOVERY_LABEL := "Recovery Bay"
-const RECOVERY_CENTER := Vector3(RACK_X, APRON_HEIGHT, 252.0)
-const HANDOVER_CENTER := Vector3(263.0, APRON_HEIGHT, 252.0)
 const HANDOVER_SIZE := Vector2(3.7, 4.9)
 const TRAVEL_LIFT := 0.14
 const LIFT_RATE := 0.38
@@ -42,13 +36,26 @@ var _fork_stop: Node3D
 var _signs: Dictionary[Label3D, String] = {}
 var _pallet_order: Array[int] = [0, 1]
 var _rack_levels: Array[int] = []
+var _apron := APRON
+var _floor := APRON_HEIGHT
 var _pallet_index: int:
 	get:
 		return _pallet_order[stage]
 
 
 static func spawn_transform() -> Transform3D:
-	return Transform3D(FACING, Vector3(248.0, 0.76, LANES[0]))
+	var storage := City.Facilities.by_id("harbor_pallet_storage")
+	return storage.pose.translated_local(storage.anchors.pallet_a + Vector3(0, 0.66, 5.5))
+
+
+func order_spawn() -> Transform3D:
+	var warehouse := _storage()
+	var pickup: Vector3 = warehouse.anchors.pallet_b if shift_seed & 4 else warehouse.anchors.pallet_a
+	return warehouse.pose.translated_local(pickup + Vector3(0, 0.76 if warehouse.outer else 0.66, 5.5))
+
+
+func _storage() -> Dictionary:
+	return City.Facilities.by_id("harbor_pallet_storage") if district.is_empty() else facility("warehouse")
 
 
 func setup(vehicle_id: String, track: RacingTrack) -> void:
@@ -58,30 +65,39 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	_rack_levels.assign(VARIANTS[shift_seed % VARIANTS.size()])
 	var equipment := Equipment.new()
 	add_child(equipment)
-	var center := APRON.get_center()
-	BAY_PARTS.block(self, Vector3(center.x, 0.04, center.y), Vector3(APRON.size.x, 0.12, APRON.size.y), Color("555d5e"))
-	BAY_PARTS.block(self, Vector3(262.0, 0.04, 236.9), Vector3(12.0, 0.12, 8.2), Color("555d5e"))
-	for z: float in [243.5, 260.5]:
-		BAY_PARTS.block(self, Vector3(264.0, 0.115, z), Vector3(29.0, 0.023, 0.14), LINE_COLOR)
-	for x: float in [250.0, 253.0, 256.0, 276.5]:
-		BAY_PARTS.block(self, Vector3(x, 0.115, center.y), Vector3(1.5, 0.023, 0.11), Color("bcc8c7"))
-	for index in LANES.size():
-		var z: float = LANES[index]
-		var pickup := make_bay_at(Transform3D(FACING, Vector3(PICKUP_X, APRON_HEIGHT, z)), "", Vector2(3.5, 5.3))
+	var warehouse := _storage()
+	var anchors: Dictionary = warehouse.anchors
+	var frame: Transform3D = warehouse.pose
+	if warehouse.outer:
+		frame.origin.y += APRON_HEIGHT
+		_floor = frame.origin.y
+		_apron = City.Roads.point_bounds(warehouse.footprint)
+	else:
+		var center := APRON.get_center()
+		BAY_PARTS.block(self, Vector3(center.x, 0.04, center.y), Vector3(APRON.size.x, 0.12, APRON.size.y), Color("555d5e"))
+		BAY_PARTS.block(self, Vector3(262.0, 0.04, 236.9), Vector3(12.0, 0.12, 8.2), Color("555d5e"))
+		for z: float in [243.5, 260.5]:
+			BAY_PARTS.block(self, Vector3(264.0, 0.115, z), Vector3(29.0, 0.023, 0.14), LINE_COLOR)
+		for x: float in [250.0, 253.0, 256.0, 276.5]:
+			BAY_PARTS.block(self, Vector3(x, 0.115, center.y), Vector3(1.5, 0.023, 0.11), Color("bcc8c7"))
+	for index in 2:
+		var pickup := make_bay_at(frame.translated_local([anchors.pallet_a, anchors.pallet_b][index]), "", Vector2(3.5, 5.3))
 		_paint_bay(pickup, PALLET_LABELS[index])
 		_pallets.append(equipment.pallet(pickup, index))
-		var rack_bay := make_bay_at(Transform3D(FACING, Vector3(RACK_X, APRON_HEIGHT, z)), "", Vector2(3.5, 5.3))
+		var rack_bay := make_bay_at(frame.translated_local([anchors.rack_a, anchors.rack_b][index]), "", Vector2(3.5, 5.3))
 		_paint_bay(rack_bay, RACK_LABELS[index][_rack_levels[index]])
 		var rack := Node3D.new()
 		rack.position.y = -APRON_HEIGHT
 		rack_bay.add_child(rack)
 		_racks.append(rack)
-		var caption := equipment.rack(rack, index, _rack_levels[index])
-		_signs[caption] = RACK_LABELS[index][_rack_levels[index]]
-	_recovery_bay = make_bay_at(Transform3D(FACING, RECOVERY_CENTER), "", Vector2(4.3, 5.3))
-	_paint_bay(_recovery_bay, RECOVERY_LABEL)
-	_handover = make_bay_at(Transform3D(FACING, HANDOVER_CENTER), "", HANDOVER_SIZE)
-	_paint_bay(_handover, "Handover")
+		if not warehouse.outer:
+			var caption := equipment.rack(rack, index, _rack_levels[index])
+			_signs[caption] = RACK_LABELS[index][_rack_levels[index]]
+	_recovery_bay = make_bay_at(frame.translated_local(anchors.recovery), "", Vector2(4.3, 5.3))
+	_handover = make_bay_at(frame.translated_local(anchors.handover), "", HANDOVER_SIZE)
+	if not warehouse.outer:
+		_paint_bay(_recovery_bay, RECOVERY_LABEL)
+		_paint_bay(_handover, "Handover")
 	_fork_stop = Node3D.new()
 	add_child(_fork_stop)
 	for side: float in [-1.0, 1.0]:
@@ -150,7 +166,8 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			var target := _rack_socket(_pallet_index, _rack_levels[_pallet_index]) if _phase == Phase.LIFT else _pallets[_pallet_index].global_transform
 			var target_y := target.origin.y + PALLET_BASE_OFFSET
 			_lift.move(car, axis * delta * LIFT_RATE, target_y)
-			detail = "Gas up / Brake down  ·  %.1f / %.1f m" % [car.work_tip_world().y, target_y]
+			var ground := _floor - APRON_HEIGHT
+			detail = "Gas up / Brake down  ·  %.1f / %.1f m" % [car.work_tip_world().y - ground, target_y - ground]
 			if _phase == Phase.LIFT:
 				_pose_pallet(car)
 				var level := _drop_level(car)
@@ -279,7 +296,7 @@ func _recovery_height_matches(car: ArcadeCar) -> bool:
 
 func _fork_stop_pose(socket: Transform3D) -> Transform3D:
 	var stop := socket.translated_local(Vector3.BACK * (ArcadeCar.VEHICLE_BODYWORK.FORK_TIP_REACH - FORK_CENTER_DEPTH))
-	stop.origin.y = APRON_HEIGHT
+	stop.origin.y = _floor
 	return stop
 
 
@@ -379,4 +396,4 @@ func _set_fork_target(socket: Transform3D, label: String, instruction: String, a
 
 func _set_city_target(marker: Node3D, label: String, instruction: String, action: String, color := LINE_COLOR) -> void:
 	set_target(marker, instruction, action)
-	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), label, color, [], APRON, APRON_HEIGHT)
+	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), label, color, [], _apron, _floor)

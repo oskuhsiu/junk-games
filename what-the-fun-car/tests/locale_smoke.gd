@@ -14,6 +14,14 @@ const METRO_NAMES_ZH := {
 	"Transit Quarter": "轉運站區",
 	"Arts District": "東城藝文區",
 	"Harborfront": "海濱港灣區",
+	"West End": "西城區",
+	"East Shore": "東岸區",
+	"Northgate": "北門區",
+	"Southbank": "南岸區",
+	"North Heights": "北城高地",
+	"Foundry Row": "鑄造街",
+	"Quayside": "碼頭區",
+	"South Gardens": "南城花園",
 	"Midtown Plaza": "中城廣場",
 	"Central Terminal": "中央轉運站",
 	"Arts Museum": "美術館廣場",
@@ -22,6 +30,10 @@ const METRO_NAMES_ZH := {
 	"M1 City Loop": "M1 都會環線",
 	"M2 Diagonal Express": "M2 對角快線",
 	"M3 Harbor Ring": "M3 海濱環城線",
+	"M4 West Loop": "M4 西城環線",
+	"M5 North Loop": "M5 北城環線",
+	"M6 East Loop": "M6 東岸環線",
+	"M7 South Loop": "M7 南城環線",
 	"Metro Plaza": "大都會廣場",
 	"Apex Plaza": "頂峰廣場",
 	"Midtown Cinema": "中城戲院",
@@ -38,13 +50,58 @@ const METRO_NAMES_ZH := {
 	"Arts Bookshop": "藝文書店",
 	"Beacon Walk": "燈塔步道",
 	"Harbor Cafe": "港灣咖啡館",
+	"Cedar Square": "雪松廣場",
+	"Cedar Library": "雪松圖書館",
+	"Shore Market": "東岸市場",
+	"East Promenade": "東岸步道",
+	"Northgate Mall": "北門購物中心",
+	"North Depot": "北城車庫",
+	"Southbank Market": "南岸市場",
+	"River Steps": "河畔階梯",
+	"Summit Lodge": "山頂旅館",
+	"Heights Lookout": "高地觀景台",
+	"Brickworks": "磚廠",
+	"Foundry Gate": "鑄造廠大門",
+	"Quay Wharf": "貨運碼頭",
+	"Crane Yard": "起重機場",
+	"Garden Terrace": "花園露臺",
+	"Rose Gate": "玫瑰園入口",
 }
 const METRO_STOPS_ZH := {
 	"Financial Core": "金融中心",
 	"Civic Circle": "凱旋圓環",
 	"Uptown Park": "上城公園",
+	"West End": "西城",
+	"East Shore": "東岸",
+	"Northgate": "北門",
+	"Southbank": "南岸",
+	"Quayside": "貨櫃碼頭",
+}
+const METRO_SIGN_CODES := {
+	"Midtown Plaza": "M1", "Financial Core": "M1 · M2", "Civic Circle": "M1 · M2 · M4",
+	"Uptown Park": "M1 · M3", "Central Terminal": "M1 · M3 · M5", "Arts Museum": "M2 · M3 · M6",
+	"Harbor Pier": "M1 · M2 · M3 · M7", "Old Town Market": "M2 · M3",
+	"West End": "M4", "Foundry Row": "M4", "Northgate": "M5", "North Heights": "M5",
+	"East Shore": "M6", "Quayside": "M6", "Southbank": "M7", "South Gardens": "M7",
 }
 const METRO_UI_ZH := {
+	"Delivery Scooter": "外送速克達",
+	"Meal Pickup": "外送取餐",
+	"ROASTERY": "咖啡烘焙坊",
+	"Park in the pickup bay": "停在取餐格內",
+	"Loading the meal": "取餐裝箱中",
+	"COLLECT": "取餐",
+	"Meal Delivery": "餐點外送",
+	"Lantern Festival": "燈會散場",
+	"Main · Short & busy": "正門 · 近路車多",
+	"Side · Long & quiet": "側門 · 繞路車少",
+	"Harbor Soup": "港邊送湯",
+	"Regatta vendor": "帆船賽攤主",
+	"Soup spilled": "湯灑了",
+	"Customer": "收件人",
+	"Park in the delivery bay": "停在送餐格內",
+	"Handing over the meal": "交餐中",
+	"DELIVER": "送餐",
 	"TURN LEFT": "左轉", "TURN RIGHT": "右轉", "ROUNDABOUT": "進入圓環",
 	"STRAIGHT": "直行", "ARRIVING": "即將抵達",
 	"GPS ON": "GPS 開", "GPS OFF": "GPS 關", "DEST": "地標", "FARE": "找乘客",
@@ -137,17 +194,28 @@ func _verify_os_detection() -> void:
 
 func _verify_metro_translations() -> void:
 	var names: Array[String] = []
+	_check(Roads.bus_stop_anchors().size() == 16 and Roads.taxi_poi_anchors().size() == 32, "All sixteen stops and thirty-two taxi locations participate in localization")
 	for stop in Roads.bus_stop_anchors():
 		names.append(stop.name)
 		names.append(stop.district)
+	var taxi_names := {}
 	for poi in Roads.taxi_poi_anchors():
 		names.append(poi.name)
-	for route: Dictionary in Transit.BusService.ROUTES.values():
+		taxi_names[poi.name] = true
+	_check(taxi_names.size() == 32, "Taxi riders can distinguish all thirty-two locations by name")
+	_check(Transit.BusService.ROUTES.keys() == ["M1", "M2", "M3", "M4", "M5", "M6", "M7"], "Bus routes use the seven published codes in order")
+	for code: String in Transit.BusService.ROUTES:
+		var route: Dictionary = Transit.BusService.ROUTES[code]
+		_check(route.code == code and route.name.begins_with(code + " "), "Line name shows the matching code", {"route": route.name})
 		names.append(route.name)
+		names.append(route.code)
 	for turn: Array in DrivingHud.METRO_TURNS.values():
 		_check(METRO_UI_ZH.has(turn[0]), "Locale smoke covers the GPS turn " + turn[0])
 	AppLocale.set_mode(AppLocale.LanguageMode.ZH_TW)
 	for source in names:
+		if Transit.BusService.ROUTES.has(source):
+			_check(AppLocale.t(source) == source, "Route codes are unchanged in Traditional Chinese", {"code": source})
+			continue
 		var expected: String = METRO_NAMES_ZH.get(source, "")
 		var translated := AppLocale.t(source)
 		_check(not expected.is_empty() and translated == expected and AppLocale.t(source.to_upper()) == expected, "Metro name translates in title case and uppercase", {"source": source, "text": translated})
@@ -260,14 +328,8 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 			_check(false, "Metro City starts with the selected vehicle", {"vehicle": vehicle})
 			return false
 		if city.active_service_mode == "bus":
-			var stops := Roads.bus_stop_anchors()
-			for index in Transit.BusService.CAPACITY:
-				var passenger := Transit.BusService.BusPassenger.new()
-				passenger.destination_id = stops[index % stops.size()].id
-				city.bus_service.onboard.append(passenger)
+			_board_destinations(city.bus_service, vehicle)
 			city.bus_service.fare_total = 12
-			city.bus_service.smooth_streak = 3
-			city.bus_service.next_stop_index = 1
 			game._update_metro_service(city, 0.0)
 			game._update_metro_navigation(city, 0.0)
 		elif city.active_service_mode == "free" and not hud._metro_duty:
@@ -299,6 +361,10 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 				_check(hud.size == Vector2(viewport_size) and hud._metro_nav_panel.is_visible_in_tree() and hud._metro_status_panel.is_visible_in_tree() == (city.active_service_mode != "free"), "Metro HUD uses the requested size and mode panels", {"case": context})
 				if vehicle == "rally_pickup_v1":
 					_check_stop_signs(city, zh)
+				if city.active_service_mode != "free" and DisplayServer.get_name() != "headless" and OS.get_cmdline_user_args().has("--pictures"):
+					await RenderingServer.frame_post_draw
+					var path := "/tmp/wtfc04-locale-%s-%d-%s.png" % [vehicle, viewport_size.x, AppLocale.active_locale()]
+					_check(root.get_texture().get_image().save_png(path) == OK, "Saved localized Metro HUD", {"path": path})
 				hud.set_work_action("PANORAMA")
 				hud.set_free_drive_damage(0.25)
 				_check(hud._horn_button.visible and hud._work_button.visible and hud._siren_button.visible == (vehicle == "patrol_car"), "Metro layout includes each vehicle's utility controls", {"case": context})
@@ -314,6 +380,8 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 				var off := METRO_UI_ZH["GPS OFF"] if zh else "GPS OFF"
 				_check(hud._metro_gps_button.text == _shortcut(off, "N") and not hud._metro_nav_panel.visible, "GPS off updates in the active language", {"case": context})
 				hud._metro_gps_button.pressed.emit()
+				if city.active_service_mode == "bus" and viewport_size.x == 1024:
+					_check_bus_route_names(hud, city.bus_service, zh)
 				if city.taxi_service.is_occupied():
 					game._show_taxi_payout({"earned_delta": 12, "base_fare": 8, "speed_tip": 2, "smooth_tip": 1, "streak_bonus": 1, "overtime": false})
 					var payout := "+$12  ·  $8 + $2 FAST + $1 SMOOTH + $1 STREAK"
@@ -321,6 +389,39 @@ func _verify_metro_ui(game: RacingGame) -> bool:
 		hud.pause_requested.emit()
 		hud._pause_garage.pressed.emit()
 	return true
+
+
+func _board_destinations(service: Transit.BusService, vehicle: String) -> void:
+	var pickups := {
+		"metro_bus": {"M1": "harbor_pier", "M2": "arts_museum", "M3": "uptown_park", "M4": "civic_circle"},
+		"city_bus": {"M1": "financial_core", "M5": "central_terminal", "M6": "arts_museum", "M7": "harbor_pier"},
+	}
+	var count := 0
+	for code: String in Transit.BusService.ROUTES:
+		if code != "M1":
+			service.cycle_route()
+		if not pickups[vehicle].has(code):
+			continue
+		var stop := service.stop_state(pickups[vehicle][code]).anchor
+		service.step(0.0, stop.pos, stop.dir, 0.0, true)
+		for slot in Transit.BusService.INITIAL_QUEUE:
+			var event := service.step(Transit.BusService.PERFECT_TRANSFER_SECONDS, stop.pos, stop.dir, 0.0, true)
+			count += 1
+			_check(event.boarded_delta == 1 and service.onboard.size() == count and count <= Transit.BusService.CAPACITY, "Bus boards one passenger within capacity", {"vehicle": vehicle, "route": code, "stop": stop.name})
+		service.step(0.0, stop.pos, stop.dir, 10.0, true)
+		if count == Transit.BusService.CAPACITY:
+			break
+
+
+func _check_bus_route_names(hud: DrivingHud, service: Transit.BusService, zh: bool) -> void:
+	var visited := {}
+	for change in 7:
+		hud._metro_mode_button.pressed.emit()
+		var route := service.active_route()
+		visited[route.code] = true
+		var expected: String = METRO_NAMES_ZH[route.name] if zh else route.name.to_upper()
+		_check(hud._message.text == expected and hud._metro_service_badge.text == route.code and hud._metro_mode_button.text == _shortcut(route.code, "L"), "Bus line change shows the localized route and matching codes", {"route": route.name, "message": hud._message.text})
+	_check(visited.size() == 7, "Every line was displayed in the current language")
 
 
 func _check_metro_live_text(hud: DrivingHud, city: City, zh: bool, context: String) -> void:
@@ -339,8 +440,11 @@ func _check_metro_live_text(hud: DrivingHud, city: City, zh: bool, context: Stri
 		_check(hud._duty_objective.text == objective, "The current patrol objective refreshes on Apply", {"case": context})
 	_check(hud._metro_target_label.text.get_slice("  ·  ", 0) == target and hud._metro_turn_text.text.begins_with((METRO_UI_ZH[turn] if zh else turn) + "  "), "GPS target and turn refresh on Apply", {"case": context})
 	if city.active_service_mode == "bus":
-		var detail := "金融中心 · 金融 ×2 · 圓環 ×2 · 公園 ×2 · 轉運 ×1 · 碼頭 ×1 · 中城 ×2 · 藝文 ×1 · 舊城 ×1" if zh else "FINANCIAL CORE · FIN ×2 · CIVIC ×2 · UPT ×2 · CENT ×1 · PIER ×1 · MID ×2 · ARTS ×1 · OLD ×1"
-		_check(hud._metro_service_detail.text == detail and hud._metro_service_occupancy.text == "12 / 12" and hud._metro_service_badge.text == "M1", "Bus stop and all eight destination counts refresh on Apply", {"case": context, "text": hud._metro_service_detail.text})
+		var details := {
+			"M4": ["WEST ×2 · FDR ×1 · MID ×2 · FIN ×1 · PIER ×2 · OLD ×1 · CENT ×2 · ARTS ×1", "西城 ×2 · 鑄造 ×1 · 中城 ×2 · 金融 ×1 · 碼頭 ×2 · 舊城 ×1 · 轉運 ×2 · 藝文 ×1"],
+			"M7": ["SBK ×2 · GDN ×1 · CIVIC ×2 · UPT ×1 · NGT ×2 · HTS ×1 · EAST ×2 · QUAY ×1", "南岸 ×2 · 花園 ×1 · 圓環 ×2 · 公園 ×1 · 北門 ×2 · 高地 ×1 · 東岸 ×2 · 貨櫃 ×1"],
+		}
+		_check(hud._metro_service_detail.text.replace("\n", " · ") == target.to_upper() + " · " + details[mode][int(zh)] and hud._metro_service_occupancy.text == "12 / 12" and hud._metro_service_badge.text == mode, "Full bus shows the stop and all eight destination counts in this batch on Apply", {"case": context, "text": hud._metro_service_detail.text})
 	elif city.active_service_mode == "taxi":
 		if city.taxi_service.is_occupied():
 			var detail := ("下車 · " + target) if zh else ("DROP · " + target.to_upper())
@@ -356,10 +460,15 @@ func _check_stop_signs(city: City, zh: bool) -> void:
 		var codes := shelter.get_node("IlluminatedBusStopSign/RouteCodes") as Label3D
 		var marking := shelter.get_node("BusGroundMarking") as Label3D
 		var expected: String = METRO_STOPS_ZH.get(stop.name, METRO_NAMES_ZH[stop.name]) if zh else stop.name.to_upper()
-		_check(sign.text == expected and marking.text == ("公車停靠區" if zh else "BUS STOP"), "Street sign and bay marking match the live locale", {"stop": stop.name, "text": sign.text})
+		_check(sign.text == expected and codes.text == METRO_SIGN_CODES[stop.name] and marking.text == ("公車停靠區" if zh else "BUS STOP"), "Street sign, route codes and bay marking match the live locale", {"stop": stop.name, "text": sign.text, "codes": codes.text})
 		var sign_size := _sign_size(sign)
 		var code_size := _sign_size(codes)
-		_check(_sign_size(marking).x <= Transit.BAY_SIZE.x - 0.36 and maxf(sign_size.x, code_size.x) < 3.43 and (sign_size.y + code_size.y) * 0.5 < sign.position.y - codes.position.y, "Stop name, route codes and pavement marking fit the painted space", {"stop": stop.name})
+		var sign_fits := maxf(sign_size.x, code_size.x) < 3.43 and sign.position.y + sign_size.y * 0.5 <= 4.81 and codes.position.y - code_size.y * 0.5 >= 3.69
+		_check(sign_fits and (sign_size.y + code_size.y) * 0.5 < sign.position.y - codes.position.y, "Stop name and route codes fit separately within the illuminated sign", {"stop": stop.name})
+		var offset := Vector2(marking.position.x, marking.position.z) - Vector2(stop.pos)
+		var across := offset.dot(Roads.right_of(stop.dir))
+		var half := _sign_size(marking) * 0.5
+		_check(across - half.x >= -Transit.BAY_SIZE.x * 0.5 + 0.18 and across + half.x < 1.24 and absf(offset.dot(stop.dir)) + half.y < Transit.BAY_SIZE.y * 0.5 - 0.18, "Marking stays inside the bay and clear of hatching", {"stop": stop.name, "offset": str(offset), "half": str(half)})
 		if zh:
 			_check_bundled_glyphs(sign.font, sign.text)
 	var terminal := city.find_child("TerminalName", true, false) as Label3D
@@ -448,6 +557,8 @@ func _check_metro_text_fit(hud: DrivingHud, context: String) -> void:
 			var minimum := label.get_minimum_size()
 			var fits := _bounds(panel).grow(0.01).encloses(bounds) and minimum.x <= label.size.x and minimum.y <= label.size.y
 			var all_lines := label.get_visible_line_count() == label.get_line_count() and label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
+			if label == hud._metro_service_detail and " ×" in label.text:
+				_check(label.get_line_count() == label.text.count("\n") + 1, "Destination names and passenger counts stay together on each line", {"case": context, "text": label.text})
 			_check(fits and all_lines and not occupied.any(func(other: Rect2) -> bool: return other.intersects(bounds.grow(-0.01))), "Metro panel fits the complete label", {"case": context, "text": label.text, "bounds": str(bounds), "minimum": str(minimum)})
 			occupied.append(bounds)
 

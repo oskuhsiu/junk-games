@@ -2,6 +2,7 @@ extends "res://tests/metro_accident_response_smoke.gd"
 
 const Mail = preload("res://scripts/metro_mail_duty.gd")
 const Station = preload("res://scripts/metro_station_escort.gd")
+const SEDAN_APPROACHES := [Vector3(65.5, 0.76, -118), Vector3(170, 0.76, -235)]
 var _mail_route := PackedVector3Array()
 
 
@@ -45,8 +46,6 @@ func _launch(name: String, restore := false, cash := 0) -> void:
 	_select_vehicle("mail_van")
 	_tap(game.hud._metro_duty_button)
 	await _frames(18)
-	for entry in (game.track as City).actors.traffic_cars:
-		game.car.add_collision_exception_with(entry.body)
 	_check(game.running and game.metro_rules_active and game.duty is Mail, "The Garage starts an isolated rules-mode mail order")
 
 
@@ -291,15 +290,29 @@ func _interrupt(stage: String) -> void:
 	_check(game.metro_wallet.balance == expected, "A second restart never repeats the settlement")
 
 
-func _traffic_contact(index: int, player_at_fault: bool) -> void:
-	var entry: Dictionary = (game.track as City).actors.traffic_cars[index]
-	var body: PhysicsBody3D = entry.body
+func _traffic_contact(position: Vector3, player_at_fault: bool) -> bool:
+	var actors := (game.track as City).actors
+	game.car.reset_to(Transform3D(Basis.IDENTITY, position))
+	actors.refresh_traffic(game.car.global_position)
+	var body: PhysicsBody3D
+	for frame in 600:
+		for driver in actors.traffic_cars:
+			if driver.kind == 0 and driver.speed > 0 and driver.pos.distance_to(game.car.global_position) <= 160.0:
+				body = driver.body
+				break
+		if body != null:
+			break
+		await process_frame
+	if not _check(body != null and body.is_visible_in_tree() and not body.damage.collider.disabled,
+			"A moving sedan enters the near circle at %s" % position):
+		return false
 	var forward := -body.global_basis.z
 	var pose := body.global_transform.translated(forward * (-8 if player_at_fault else 8))
 	pose.origin.y = 0.76
 	game.car.reset_to(pose)
 	var player := forward * 12 if player_at_fault else Vector3.ZERO
 	game.car.road_contact.emit(body, player, forward * 6, -forward if player_at_fault else forward, body.position)
+	return _check(body in game._road_crash.involved, "The incident takes ownership of the contacted sedan")
 
 
 func _taxi_trip() -> void:
@@ -319,8 +332,9 @@ func _taxi_trip() -> void:
 	await _frames(60)
 	_check(deadline == service.trip_remaining and game.hud._rules_signal_text.text.begins_with("Red"), "Waiting at red holds the fare deadline")
 	for i in 2:
+		if not await _traffic_contact(SEDAN_APPROACHES[i], i == 1):
+			return
 		deadline = service.trip_remaining
-		_traffic_contact(i, i == 1)
 		if not await _crews():
 			return
 		_check(service.trip_remaining == deadline, "Responders do not consume passenger time")
@@ -354,8 +368,8 @@ func _gallery_delivery() -> void:
 	for accident in 3:
 		if accident == 0:
 			_impact(Vector3.FORWARD * 6, Vector3.ZERO, Vector3.BACK)
-		else:
-			_traffic_contact(accident, true)
+		elif not await _traffic_contact(SEDAN_APPROACHES[accident - 1], true):
+			return
 		if not await _crews():
 			return
 		await _skip()

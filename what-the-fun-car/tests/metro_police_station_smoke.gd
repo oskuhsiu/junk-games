@@ -1,5 +1,6 @@
 extends "res://tests/metro_accident_response_smoke.gd"
 
+const Driver = preload("res://tools/road_input.gd")
 const Station = preload("res://scripts/metro_station_escort.gd")
 
 
@@ -57,12 +58,13 @@ func _safe_driving() -> void:
 	game.car.reset_to(Transform3D(Basis(Vector3.UP, PI), Vector3(-650.0, 0.76, -220)))
 	await _frames(20)
 	_check(wallet.safe_metres < 0.05, "Relocation earns no safe metres")
-	Input.action_press("accelerate")
+	var throttle := Driver.cruise_action(game.car)
+	Input.action_press(throttle)
 	for frame in 2200:
 		if wallet.points < 2:
 			break
 		await process_frame
-	Input.action_release("accelerate")
+	Input.action_release(throttle)
 	Input.action_press("brake")
 	await _frames(90)
 	Input.action_release("brake")
@@ -242,7 +244,14 @@ func _contact_distance() -> void:
 
 func _pushed_distance() -> void:
 	var wallet := game.metro_wallet
-	var other: PhysicsBody3D = (game.track as City).actors.traffic_cars[0].body
+	var actors := (game.track as City).actors
+	for frame in 600:
+		if not actors.traffic_cars.is_empty():
+			break
+		await process_frame
+	if not _check(not actors.traffic_cars.is_empty(), "A nearby driver is available for the nudge"):
+		return
+	var other: PhysicsBody3D = actors.traffic_cars[0].body
 	for direction: Vector3 in [Vector3.RIGHT, Vector3.FORWARD]:
 		wallet.points = 2
 		wallet.safe_metres = 499.99

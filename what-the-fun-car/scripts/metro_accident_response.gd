@@ -44,8 +44,7 @@ func setup_crash(car: ArcadeCar, city: City, crash: Crash, rear_clearance: float
 	_approach = _arrival_distance(_patrol_stop, PATROL_SIZE)
 	_crane_stop = _stage_vehicle(_pickup, tangent, 4.0 + size.z * 0.5, CRANE_SIZE)
 	_crane_reverse = _arrival_distance(_crane_stop, CRANE_SIZE)
-	_door = _origin * Vector3(_hull.position.x - 0.72, 0.0, _car.cockpit_eye.z)
-	_door.y = 0.04
+	_door = _officer_point(_origin, _hull.position.x - 0.72, _car.cockpit_eye.z)
 	_wand = Parts.cylinder(_officer.right_arm, Vector3.DOWN * 0.58, 0.055, 0.44, Color("ff6029"), 10)
 	_wand.name = "TrafficWand"
 	crane.model.name = "AccidentCrane"
@@ -80,13 +79,17 @@ func _stage_vehicle(center: Vector3, behind: Vector3, radius: float, size: Vecto
 	var bounds := AABB(-size * 0.5, size)
 	var player_frame := _origin.affine_inverse()
 	var patrol := AABB(-PATROL_SIZE * 0.5, PATROL_SIZE)
+	var model := crane.model if size == CRANE_SIZE else _patrol.model
 	var nearest := Transform3D(Basis.looking_at(-behind), center + behind * radius)
-	nearest.origin.y = 0.04
+	if _on_skyline:
+		var deck := MetroCityRoads.SKYLINE_DECK.grow(-(nearest * bounds).size.z * 0.5 - 0.4)
+		nearest.origin.z = clampf(nearest.origin.z, deck.position.y, deck.end.y)
+	nearest = _vehicle_pose(nearest, model, 0.04)
 	for offset: float in [0, 3, 6]:
 		for angle: float in [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4, PI]:
 			var direction := behind.slide(Vector3.UP).normalized().rotated(Vector3.UP, angle)
 			var pose := Transform3D(Basis.looking_at(-direction), center + direction * (radius + offset))
-			pose.origin.y = 0.04
+			pose = _vehicle_pose(pose, model, 0.04)
 			if (player_frame * pose * bounds).intersects(_hull):
 				continue
 			if size == CRANE_SIZE and (_patrol_stop.affine_inverse() * pose * bounds).intersects(patrol):
@@ -109,7 +112,9 @@ func _arrive() -> void:
 	var fraction := 1.0 - clampf(_elapsed / ARRIVAL, 0, 1)
 	var remaining := fraction * fraction
 	_set_patrol_pose(_patrol_stop.translated_local(Vector3.BACK * _approach * remaining), _approach * (1.0 - remaining))
-	crane.model.global_transform = _crane_stop.translated_local(Vector3.BACK * _crane_reverse * remaining)
+	var retreat := smoothstep(HANDOFF + 0.5, DEPARTURE, _elapsed) if tow_target != null else 0.0
+	var pose := _crane_stop.translated_local(Vector3.BACK * _crane_reverse * (remaining + retreat))
+	crane.model.global_transform = _vehicle_pose(pose, crane.model, 0.04)
 	var roll := _crane_reverse * (remaining - 1.0) / Recovery.CRANE_RADIUS
 	for wheel: String in Parts.WHEEL_NAMES:
 		crane.model.get_node(wheel).rotation.x = roll
@@ -135,8 +140,8 @@ func advance(delta: float) -> bool:
 func _direct_traffic() -> void:
 	var officer: Node3D = _officer.node
 	officer.show()
-	var start := _patrol_stop * Vector3(-1.4, 0, 0)
-	var stand := _patrol_stop * Vector3(-1.65, 0, -1.85)
+	var start := _officer_point(_patrol_stop, -1.4, 0)
+	var stand := _officer_point(_patrol_stop, -1.65, -1.85)
 	var walk := smoothstep(ARRIVAL, HOOKED, _elapsed)
 	var hand := smoothstep(CLEARED - 0.35, CLEARED + 0.2, _elapsed) if _also_ticket else 0.0
 	if _also_ticket and _elapsed >= HANDOFF:
@@ -164,9 +169,7 @@ func _clear_lane() -> void:
 			_city.actors.take_for_towing(tow_target)
 			_sling.show()
 		var lifted := smoothstep(HOOKED, HANDOFF + 0.5, _elapsed)
-		var travel := smoothstep(HANDOFF + 0.5, DEPARTURE, _elapsed)
-		var shift := _crane_stop.basis.z * _crane_reverse * travel
-		crane.model.global_position += shift
+		var shift := crane.model.global_position - _crane_stop.origin
 		tow_target.global_position = _pickup + Vector3.UP * (1.6 * lifted) + shift
 		_sling.global_transform = tow_target.global_transform
 	var target := crane.model.to_local(tow_target.to_global(_lift_eye))

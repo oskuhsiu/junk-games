@@ -35,11 +35,11 @@ func _run() -> void:
 			selection = arg.trim_prefix("--scenario=")
 		elif arg.begins_with("--vehicle="):
 			fleet_vehicle = arg.trim_prefix("--vehicle=")
-	var cases := {"landing": _landing, "rejections": _rejections, "contacts": _contacts, "rolling": _rolling, "boost": _boost, "fleet": _fleet, "birds": _birds}
+	var cases := {"landing": _landing, "rejections": _rejections, "contacts": _contacts, "rolling": _rolling, "boost": _boost, "fleet": _fleet, "birds": _birds, "scooter": _scooter}
 	if not _check(selection == "all" or cases.has(selection), "requested scenario exists"):
 		quit(1)
 		return
-	if not _check(fleet_vehicle.is_empty() or selection == "fleet" and fleet_vehicle in RacingGame.VEHICLE_IDS, "vehicle filter names a Garage vehicle in the fleet scenario"):
+	if not _check(fleet_vehicle.is_empty() or selection == "fleet" and fleet_vehicle in RacingGame.STANDARD_VEHICLE_IDS, "vehicle filter names a flight vehicle in the fleet scenario"):
 		quit(1)
 		return
 	var storage := DirAccess.create_temp("flight-cycle-smoke")
@@ -82,9 +82,7 @@ func _garage() -> void:
 		await _frames(2)
 
 
-func _launch(vehicle: String, custom_finish := false) -> bool:
-	await _garage()
-	var selected := RacingGame.VEHICLE_IDS.find(vehicle)
+func _select_in_garage(selected: int) -> void:
 	var steps := posmod(selected - game.vehicle_index, RacingGame.VEHICLE_IDS.size())
 	if steps > RacingGame.VEHICLE_IDS.size() / 2:
 		for index in RacingGame.VEHICLE_IDS.size() - steps:
@@ -92,6 +90,12 @@ func _launch(vehicle: String, custom_finish := false) -> bool:
 	else:
 		for index in steps:
 			game.hud.vehicle_requested.emit()
+
+
+func _launch(vehicle: String, custom_finish := false) -> bool:
+	await _garage()
+	var selected := RacingGame.VEHICLE_IDS.find(vehicle)
+	_select_in_garage(selected)
 	if custom_finish:
 		game.hud.paint_requested.emit()
 		game.hud.exterior_requested.emit()
@@ -109,8 +113,12 @@ func _choose_flight(choice: String) -> bool:
 	if not _check(game.hud._fly_button.is_visible_in_tree(), "Garage offers Fly"):
 		return false
 	game.hud._fly_button.pressed.emit()
+	return await _launch_choice(choice)
+
+
+func _launch_choice(choice: String) -> bool:
 	var button := game.hud.find_child(choice, true, false) as Button
-	if not _check(button != null and button.is_visible_in_tree(), "Fly offers " + choice):
+	if not _check(button != null and button.is_visible_in_tree() and not button.disabled, "Fly offers " + choice):
 		return false
 	button.pressed.emit()
 	flight = game.flight
@@ -676,8 +684,61 @@ func _birds() -> bool:
 	return true
 
 
+func _scooter() -> bool:
+	var scooter := RacingGame.VEHICLE_IDS.find("delivery_scooter")
+	if not _check(scooter >= 0 and RacingGame.STANDARD_VEHICLE_IDS.size() == 34, "Garage adds a scooter alongside the original 34 flight vehicles"):
+		return false
+	for choice: String in ["VehicleFlight", BirdVisual.NAMES[0]]:
+		_select_in_garage(scooter)
+		if not _check(game.car.vehicle_index == scooter and game.hud._metro_duty_button.is_visible_in_tree(), "Garage offers scooter Metro Duty"):
+			return false
+		game.hud._metro_duty_button.pressed.emit()
+		await _frames(2)
+		if not _check(game.running and game.track is RacingGame.MetroCity and game.car.vehicle_index == scooter, "Metro Duty launches the scooter"):
+			return false
+		game.hud.pause_requested.emit()
+		game.hud.selection_requested.emit()
+		if not _check(game.car.vehicle_index == scooter and game.hud._fly_button.is_visible_in_tree(), "Scooter returns to the Garage with Fly available"):
+			return false
+		game.hud._fly_button.pressed.emit()
+		var launch := game.hud._vehicle_flight_button
+		for index in DrivingHud.FLIGHT_MAPS.size():
+			var map := game.hud._flight_map_buttons[index]
+			if not _check(map.is_visible_in_tree() and not map.disabled, "Fly offers " + map.text):
+				return false
+			map.pressed.emit()
+			if not _check(game.hud.selected_flight_map == DrivingHud.FLIGHT_MAPS[index] and game.car.vehicle_index == 0
+					and launch.text == AppLocale.t("RALLY PICKUP"), "Flight map offers a pickup after scooter duty"):
+				return false
+		game.hud._flight_map_buttons[0].pressed.emit()
+		if choice == "VehicleFlight":
+			launch.grab_focus()
+			var expected := 0
+			for direction: int in [1, -1]:
+				for step in 34:
+					expected = posmod(expected + direction, 34)
+					for pressed: bool in [true, false]:
+						var key := InputEventKey.new()
+						key.keycode = KEY_RIGHT if direction > 0 else KEY_LEFT
+						key.physical_keycode = key.keycode
+						key.pressed = pressed
+						root.push_input(key, true)
+					await process_frame
+					if not _check(launch.is_visible_in_tree() and game.vehicle_index == expected and game.car.vehicle_index == expected
+							and launch.text == AppLocale.t(RacingGame.VEHICLE_NAMES[expected].to_upper()), "Flight cycles to slot %d" % expected):
+						return false
+		if not await _launch_choice(choice):
+			return false
+		if choice == "VehicleFlight":
+			_check(flight.vehicle == game.car and game.car.vehicle_index == 0, "Flight launches the replacement pickup")
+		else:
+			_check(flight.vehicle == null and flight.bird.species == 0 and game.car.vehicle_index != scooter, "Bird flight leaves the scooter behind")
+		await _garage()
+	return true
+
+
 func _fleet() -> bool:
-	var vehicles := RacingGame.VEHICLE_IDS if fleet_vehicle.is_empty() else [fleet_vehicle]
+	var vehicles := RacingGame.STANDARD_VEHICLE_IDS if fleet_vehicle.is_empty() else [fleet_vehicle]
 	for vehicle: String in vehicles:
 		if not await _launch(vehicle) or not await _land(WEST_THRESHOLD, RUNWAY_HEADING) or not await _stop():
 			continue

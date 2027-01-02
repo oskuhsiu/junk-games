@@ -9,11 +9,14 @@ const VARIANTS := [
 	[Vector2(60, 60), Vector2(126, 60), Vector2(191, 60)],
 ]
 const BAY_SIZE := Vector2(20.0, 30.0)
+const PARADE_WAVES := [[16, 40, 64], [16, 64, 40], [40, 16, 64], [40, 64, 16]]
+const PARADE_BAY_SIZE := Vector2(12, 22)
 const COLORS := [Color("ffc445"), Color("fc5678"), Color("32dcca")]
 const FLIGHT_TIME := 0.32
 const CHAIN_RADIUS := 4.0
 
-var _route: Array
+var _route: Array[Transform3D] = []
+var _bay_size := BAY_SIZE
 var _bay: Node3D
 var _balloons: Array[Node3D] = []
 var _shell: MeshInstance3D
@@ -28,10 +31,29 @@ static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Layout.SPAWN)
 
 
+func order_spawn() -> Transform3D:
+	return spawn_transform() if district.is_empty() else Layout.parade_pose(district, 0).translated(Vector3.UP * 0.76)
+
+
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	_route = VARIANTS[shift_seed % VARIANTS.size()]
-	_bay = make_bay_at(Transform3D.IDENTITY, "", BAY_SIZE)
+	var variant := shift_seed % VARIANTS.size()
+	if district.is_empty():
+		var from := Vector2(Layout.SPAWN.x, Layout.SPAWN.z)
+		for point: Vector2 in VARIANTS[variant]:
+			_route.append(MetroCityRoads.road_pose(point, from.direction_to(point), 1.5))
+			from = point
+	else:
+		_bay_size = PARADE_BAY_SIZE
+		(track as MetroMap).reserve_work_lane(self, order_spawn().origin, Layout.parade_pose(district, 64.0).origin)
+		var previous := 0
+		for along: int in PARADE_WAVES[variant]:
+			var pose := Layout.parade_pose(district, along)
+			if along < previous:
+				pose = pose.rotated_local(Vector3.UP, PI)
+			_route.append(pose)
+			previous = along
+	_bay = make_bay_at(Transform3D.IDENTITY, "", _bay_size)
 	var globe := SphereMesh.new()
 	globe.radial_segments = 16
 	globe.rings = 8
@@ -48,10 +70,7 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 
 
 func _next_wave() -> void:
-	var point: Vector2 = _route[stage]
-	var from: Vector2 = Vector2(Layout.SPAWN.x, Layout.SPAWN.z) if stage == 0 else _route[stage - 1]
-	var direction := point - from
-	_bay.global_transform = Transform3D(Basis.looking_at(Vector3(direction.x, 0, direction.y)), Vector3(point.x, 0.015, point.y))
+	_bay.global_transform = _route[stage].translated(Vector3.UP * 0.015)
 	for balloon in _balloons:
 		balloon.show()
 	_float_balloons()
@@ -71,7 +90,7 @@ func vr_auto_work(car: ArcadeCar) -> void:
 
 
 func operate(car: ArcadeCar) -> void:
-	if completed or _shell.visible or not inside_bay(car, _bay, BAY_SIZE):
+	if completed or _shell.visible or not inside_bay(car, _bay, _bay_size):
 		return
 	_chain = _spread <= CHAIN_RADIUS or not _balloons[0].visible
 	_origin = car.work_tip_world()
@@ -92,7 +111,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		return
 	_clock += delta
 	_float_balloons()
-	if not inside_bay(car, _bay, BAY_SIZE):
+	if not inside_bay(car, _bay, _bay_size):
 		detail = "Fire from the yellow zone"
 	elif not _balloons[0].visible:
 		detail = "Fire again for both!"

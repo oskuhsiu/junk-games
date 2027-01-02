@@ -13,7 +13,18 @@ const GREEN_SECONDS := 8.0
 const AMBER_SECONDS := 2.0
 const CLEAR_SECONDS := 1.0
 const HALF_CYCLE := 11.0
-const CRASH_CLEARANCE := 12.0
+const LAYER_CLEARANCE := 4.5
+const CRASH_CLEARANCE := Vector3(12.0, LAYER_CLEARANCE, 12.0)
+const TRAFFIC_SEED := 51923
+const TRAFFIC_INTERVAL := 0.2
+const ENTRY_RADIUS := 160.0
+const PREFERRED_ENTRY := 100.0
+const EXIT_RADIUS := 220.0
+const DISTANT_RADIUS := 520.0
+const PROXY_HORIZON := 500.0
+const ENTRY_GAP := 20.0
+const PROXY_LOOKAHEAD := ENTRY_GAP + 10.0
+const VIRTUAL_SPEED := 12.0
 const SIGNAL_GRID_CELL := 128.0
 const CROSSWALK_GRID_CELL := 64.0
 const STATIC_ACTOR_BATCH_SIZE := 256.0
@@ -319,7 +330,7 @@ class VehicleDamage extends Node3D:
 			return
 		_velocity.y -= 14.0 * delta
 		var next := _sweep_wreck(body.global_position, body.global_position + _velocity * delta)
-		var ground: float = track.ground_height(Vector2(next.x, next.z))
+		var ground: float = 0.0 if Roads.below_skyline(body.global_position) else track.ground_height(Vector2(next.x, next.z))
 		if next.y <= ground:
 			next.y = ground
 			_velocity.y = -_velocity.y * 0.32 if _velocity.y < -1.8 else 0.0
@@ -431,7 +442,8 @@ class VehicleDamage extends Node3D:
 			smoke.hide()
 		(collider.shape as BoxShape3D).size = hull
 		collider.transform = Transform3D(Basis.IDENTITY, Vector3.UP * (hull.y * 0.5 + 0.14))
-		collider.set_deferred(&"disabled", false)
+		if body is ParkedCar:
+			collider.set_deferred(&"disabled", false)
 		_velocity = Vector3.ZERO
 		_spin = Vector3.ZERO
 		_settled = false
@@ -500,6 +512,8 @@ class ParkedCar extends BatchedStaticActor:
 
 
 class TrafficCar extends AnimatableBody3D:
+	signal wrecked(car: TrafficCar)
+
 	var damage: VehicleDamage
 	var drive: Dictionary
 
@@ -508,6 +522,7 @@ class TrafficCar extends AnimatableBody3D:
 		if damage.wrecked:
 			drive.speed = 0.0
 			drive.braking = false
+			wrecked.emit(self)
 		elif strength >= VehicleDamage.DENT_STRENGTH:
 			drive.hold = maxf(drive.hold, 1.4)
 		return cue
@@ -522,6 +537,7 @@ var parked_root: Node3D
 var traffic_root: Node3D
 var pedestrians_root: Node3D
 
+var traffic_density := DrivingPreferences.TrafficDensity.LOW
 var traffic_cars: Array[Dictionary] = []
 var pedestrians: Array[Dictionary] = []
 var parked_bodies: Array[ParkedCar] = []
@@ -529,9 +545,40 @@ var parked_bodies: Array[ParkedCar] = []
 var _signal_grid: Dictionary[Vector2i, Array] = {}
 var _crosswalk_grid: Dictionary[Vector2i, Array] = {}
 var _traffic_positions := PackedVector3Array()
-var _active_traffic: Array[Dictionary] = []
+var traffic_loops: Array[Dictionary] = []
+var traffic_center := Vector3.INF
+var remote_cameras: Array[Camera3D] = []
+var equivalent_count := 0
+var active_ai_count: int:
+	get:
+		return traffic_cars.size()
+var proxy_count: int:
+	get:
+		return _proxies.size()
+var pool_size: int:
+	get:
+		return _pool.size()
+var ai_pair_checks := 0
+var traffic_steps := 0
+var _player_position := Vector3.ZERO
+var _traffic_focus: Node3D
+var _traffic_timer := 0.0
+var _traffic_grid: Dictionary[Vector2i, Array] = {}
+var _spawn_exclusions: Dictionary[Vector2i, Array] = {}
+var _models: Array[Dictionary] = []
+var _horizon_materials: Dictionary[StandardMaterial3D, StandardMaterial3D] = {}
+var _occupied: Dictionary[int, bool] = {}
+var _waiting_since: Dictionary[int, float] = {}
+var _next_arrival: Dictionary[int, float] = {}
+var _pool: Array[TrafficCar] = []
+var _proxies: Array[Dictionary] = []
+var _incidents: Array[TrafficCar] = []
 var _wrecks: Array[VehicleDamage] = []
-var _crash_area := Rect2()
+var _crash_areas: Dictionary[bool, AABB] = {}
+var _dispatch_crash := AABB()
+var _tow_order: DispatchDuty
+var _pickup_obstacle: Vector3
+var _pending_pickup := {}
 var _signal_states := PackedInt32Array([-1, -1, -1, -1])
 var _bulb_mats: Array = []
 var _ped_walk_mats: Array = []
@@ -557,35 +604,60 @@ func _ready() -> void:
 	_build_traffic_cars()
 	_build_pedestrians()
 	_batch_pedestrians()
-	if OS.has_feature("android"):
-		for group: Node3D in [parked_root, traffic_root, signal_root, signal_batches]:
-			for part: GeometryInstance3D in group.find_children("*", "GeometryInstance3D", true, false):
-				var radius: float = part.multimesh.custom_aabb.size.length() * 0.5 if part is StaticActorBatch else 0.0
-				var is_body := _car_materials.has(part.material_override) or part.material_override == _batched_car_paint_mat
-				part.visibility_range_end = (440.0 if is_body else 220.0) + radius
-				part.visibility_range_end_margin = 15.0
+	for group: Node3D in [parked_root, signal_root, signal_batches]:
+		_set_android_visibility(group)
 	_update_signal_materials()
 
 
+func _set_android_visibility(group: Node3D) -> void:
+	if not OS.has_feature("android"):
+		return
+	for part: GeometryInstance3D in group.find_children("*", "GeometryInstance3D", true, false):
+		var radius: float = part.multimesh.custom_aabb.size.length() * 0.5 if part is StaticActorBatch else 0.0
+		var is_body := _car_materials.has(part.material_override) or part.material_override == _batched_car_paint_mat
+		part.visibility_range_end = (440.0 if is_body else 220.0) + radius
+		part.visibility_range_end_margin = 15.0
+
+
+func configure_traffic(density: DrivingPreferences.TrafficDensity) -> void:
+	if density == traffic_density:
+		return
+	traffic_density = density
+	_clear_traffic()
+	_build_traffic_loops()
+
+
+func _clear_traffic() -> void:
+	for proxy in _proxies:
+		proxy.visual.free()
+	_proxies.clear()
+	_occupied.clear()
+	_next_arrival.clear()
+	_waiting_since.clear()
+	_incidents.clear()
+	_pool.clear()
+	traffic_cars.clear()
+	for body in traffic_root.get_children():
+		body.free()
+	_wrecks.clear()
+	_crash_areas.clear()
+	if not _pending_pickup.is_empty():
+		_reveal_pickup()
+	_tow_order = null
+	_traffic_focus = null
+	traffic_center = Vector3.INF
+	ai_pair_checks = 0
+	traffic_steps = 0
+
+
 func reset_actors() -> void:
-	_crash_area = Rect2()
+	_clear_traffic()
 	elapsed = 0.0
 	_update_signal_materials()
 	for post: BreakableSignalPost in signal_root.get_children():
 		post.reset()
 	for body in parked_bodies:
 		body.reset()
-	for car in traffic_cars:
-		var body: TrafficCar = car.body
-		body.damage.reset()
-		car.dist = car.start_dist
-		car.speed = car.cruise_speed * 0.6
-		car.hold = 0.0
-		car.braking = false
-		car.wheel_angle = 0.0
-		for wheel: MeshInstance3D in car.wheels:
-			wheel.rotation.x = 0.0
-		_place_traffic_car(car, 0.0)
 	for ped in pedestrians:
 		ped.dist = ped.start_dist
 		ped.forward_dir = ped.start_dir
@@ -610,31 +682,56 @@ func signal_state(group: int, axis: int) -> SignalColor:
 
 func hold_for_crash(body: PhysicsBody3D) -> void:
 	body.damage.recovery = VehicleDamage.Recovery.HELD
-	var zone := Rect2(Vector2(body.position.x, body.position.z), Vector2.ZERO).grow(CRASH_CLEARANCE)
-	_crash_area = _crash_area.merge(zone) if _crash_area.has_area() else zone
+	var zone := AABB(body.position - CRASH_CLEARANCE, CRASH_CLEARANCE * 2.0)
+	var below := Roads.below_skyline(body.position)
+	_crash_areas[below] = _crash_areas[below].merge(zone) if _crash_areas.has(below) else zone
 	if body is ParkedCar:
 		body.set_batched(false)
 	else:
+		_detach_incident(body)
 		body.drive.speed = 0.0
 		body.drive.braking = true
 		body.damage.brake_lights.show()
 
 
+func _detach_incident(body: TrafficCar) -> void:
+	if body in _incidents:
+		return
+	traffic_cars.erase(body.drive)
+	body.remove_from_group(&"metro_city_traffic")
+	_incidents.append(body)
+	if body.damage.recovery == VehicleDamage.Recovery.NONE:
+		_occupied.erase(body.drive.slot)
+
+
 func take_for_towing(body: PhysicsBody3D) -> void:
 	body.damage.recovery = VehicleDamage.Recovery.TOWED
+	if body is TrafficCar:
+		_detach_incident(body)
 	body.damage.collider.disabled = true
 	body.damage._update_smoke()
 
 
-func release_crash(involved: Array[PhysicsBody3D]) -> void:
-	_crash_area = Rect2()
+func release_crash(involved: Array[PhysicsBody3D], response: Node3D = null) -> void:
+	_crash_areas.clear()
 	for body in involved:
 		if body is ParkedCar or body.damage.wrecked or body.damage.recovery == VehicleDamage.Recovery.TOWED:
 			take_for_towing(body)
 			body.hide()
+			if body is TrafficCar:
+				_incidents.erase(body)
+				_occupied.erase(body.drive.slot)
+				_next_arrival[body.drive.slot] = elapsed + EXIT_RADIUS / VIRTUAL_SPEED
+				if response != null:
+					body.reparent(response)
+				else:
+					body.free()
 		else:
 			body.damage.recovery = VehicleDamage.Recovery.NONE
 			body.drive.hold = 0.0
+			_incidents.erase(body)
+			body.add_to_group(&"metro_city_traffic")
+			traffic_cars.append(body.drive)
 
 
 func step_city(delta: float, player_pos: Vector3) -> void:
@@ -651,20 +748,27 @@ func step_city(delta: float, player_pos: Vector3) -> void:
 			_wrecks.append(body.damage)
 		else:
 			body.damage.step_shudder(delta)
-	_active_traffic.clear()
-	for car in traffic_cars:
-		var body: TrafficCar = car.body
-		if body.damage.recovery != VehicleDamage.Recovery.NONE:
-			continue
-		if body.damage.wrecked:
+	for driver in traffic_cars:
+		driver.body.damage.step_shudder(delta)
+	for body in _incidents:
+		if body.damage.recovery == VehicleDamage.Recovery.NONE:
 			body.damage.step_wreck(delta)
-			car.pos = body.position
+			body.drive.pos = body.position
 			_wrecks.append(body.damage)
-		else:
-			body.damage.step_shudder(delta)
-			_active_traffic.append(car)
+	_player_position = player_pos
+	if is_instance_valid(_traffic_focus):
+		player_pos = _traffic_focus.global_position
+	_traffic_timer += delta
+	if player_pos.distance_to(traffic_center) > EXIT_RADIUS - ENTRY_RADIUS:
+		refresh_traffic(_player_position)
+	elif _traffic_timer >= TRAFFIC_INTERVAL - 0.000001:
+		_traffic_timer = maxf(0.0, _traffic_timer - TRAFFIC_INTERVAL)
+		_schedule_traffic(player_pos, false)
+	_move_proxies(delta, player_pos)
 	_update_pedestrians(delta, player_pos)
 	_update_traffic(delta, player_pos)
+	if not _pending_pickup.is_empty():
+		_reveal_pickup()
 
 
 func _init_shared_resources() -> void:
@@ -958,58 +1062,494 @@ func _build_traffic_cars() -> void:
 	traffic_root = Node3D.new()
 	traffic_root.name = "CityTraffic"
 	add_child(traffic_root)
+	for kind in 6:
+		var chassis := _bodywork.build(kind, _car_materials[0], false)
+		var panel := chassis.paint_panel
+		var trim := SurfaceTool.new()
+		trim.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var center := Vector3(sx * chassis.wheel_x, 0.36, sz * chassis.wheel_z)
+				trim.append_from(_wheel_mesh, 0, Transform3D(Basis(Vector3.BACK, PI * 0.5), center))
+		var bounds := AABB(Vector3(-chassis.hull.x / 2.0, 0.0, -chassis.hull.z / 2.0), chassis.hull)
+		for part: MeshInstance3D in chassis.find_children("*", "MeshInstance3D", true, false):
+			bounds = bounds.merge(part.transform * part.get_aabb())
+			for surface in part.mesh.get_surface_count():
+				var material := part.material_override if part.material_override != null else part.mesh.surface_get_material(surface)
+				if material is StandardMaterial3D and material.albedo_color == TrafficBodywork.GLASS:
+					trim.append_from(part.mesh, surface, part.transform)
+		_models.append({"bounds": bounds.grow(0.15), "wheelbase": chassis.wheel_z, "trim": trim.commit(),
+			"paint_mesh": panel.mesh, "paint_pose": panel.transform})
+		chassis.free()
+	for junction in Roads.nodes():
+		if junction.kind in ["intersection", "t_junction", "roundabout"]:
+			var zone := Rect2(junction.pos, Vector2.ZERO).grow(14.0)
+			_index_area(_spawn_exclusions, zone.grow(6.0), CROSSWALK_GRID_CELL, zone)
+	for path in Layout.pedestrian_paths():
+		if path.kind == "crosswalk":
+			var zone := Rect2(path.a, Vector2.ZERO).expand(path.b).grow(2.5)
+			_index_area(_spawn_exclusions, zone.grow(6.0), CROSSWALK_GRID_CELL, zone)
+	_build_traffic_loops()
 
+
+func _build_traffic_loops() -> void:
+	traffic_loops.clear()
+	_traffic_grid.clear()
+	equivalent_count = 0
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 51923
-	var car_id := 0
-	for loop_spec in Layout.traffic_loops():
-		var pts: PackedVector2Array = loop_spec.points
-		var seg_lens := PackedFloat32Array()
+	rng.seed = TRAFFIC_SEED
+	for spec in Layout.traffic_loops():
+		var pts: PackedVector2Array = spec.points
+		var segs := PackedFloat32Array()
 		var total := 0.0
-		for i in range(pts.size()):
-			var a := pts[i]
-			var b := pts[(i + 1) % pts.size()]
-			var d := a.distance_to(b)
-			total += d
-			seg_lens.append(total)
-		var count: int = loop_spec.count
-		for j in range(count):
-			var start_d := fposmod((float(j) + float(loop_spec.phase)) * (total / float(count)), total)
-			var is_bus := bool(loop_spec.bus) and j == 0
-			var kind := 5 if is_bus else (TrafficBodywork.TAXI if rng.randf() < 0.28 else (rng.randi() % 5))
-			var col_idx := 2 if is_bus else (0 if kind == TrafficBodywork.TAXI else rng.randi() % CAR_COLORS.size())
-			var body := TrafficCar.new()
-			body.name = "TrafficCar_%02d" % car_id
-			body.sync_to_physics = false
-			body.add_to_group(&"metro_city_traffic")
-			traffic_root.add_child(body)
-			var damage := _populate_vehicle(body, kind, _car_materials[col_idx], true)
-			body.damage = damage
-			var cruise := 9.2 if is_bus else rng.randf_range(11.0, 13.8)
-			var entry := {
-				"body": body,
-				"loop_id": loop_spec.id,
-				"pts": pts,
-				"segs": seg_lens,
-				"total": total,
-				"dist": start_d,
-				"start_dist": start_d,
-				"speed": cruise * 0.6,
-				"cruise_speed": cruise,
-				"half_len": damage.hull.z * 0.5,
-				"wheels": damage.wheels,
-				"brake_lights": damage.brake_lights,
-				"wheel_angle": 0.0,
-				"pos": Vector3.ZERO,
-				"forward": Vector3.FORWARD,
-				"hold": 0.0,
-				"braking": false,
-			}
-			body.drive = entry
-			_place_traffic_car(entry, 0.0)
-			damage.start_transform = body.transform
-			traffic_cars.append(entry)
-			car_id += 1
+		for i in pts.size():
+			total += pts[i].distance_to(pts[(i + 1) % pts.size()])
+			segs.append(total)
+		var count: int = spec.counts[traffic_density]
+		var styles: Array[Dictionary] = []
+		for j in count:
+			var bus: bool = spec.bus and j == 0
+			var kind := 5 if bus else (TrafficBodywork.TAXI if rng.randf() < 0.28 else rng.randi() % 5)
+			var color := 2 if bus else (0 if kind == TrafficBodywork.TAXI else rng.randi() % CAR_COLORS.size())
+			var cruise := 9.2 if bus else rng.randf_range(11.0, 13.8)
+			styles.append({"kind": kind, "paint": _car_materials[color], "cruise_speed": cruise})
+		var route := {"loop_id": spec.id, "pts": pts, "segs": segs, "total": total, "count": count,
+			"spacing": total / count, "phase": spec.phase, "bus": spec.bus, "styles": styles, "base": equivalent_count}
+		traffic_loops.append(route)
+		equivalent_count += count
+		var sections := ceili(total / SIGNAL_GRID_CELL)
+		for i in sections:
+			var start := i * total / sections
+			var end := (i + 1) * total / sections
+			var middle := _sample_closed_loop(pts, segs, (start + end) * 0.5)
+			var reach := DISTANT_RADIUS + (end - start) * 0.5
+			_index_area(_traffic_grid, Rect2(middle, Vector2.ZERO).grow(reach), SIGNAL_GRID_CELL,
+					{"route": route, "start": start, "end": end, "middle": middle, "reach_squared": reach * reach})
+
+
+func set_traffic_focus(vehicle: Node3D) -> void:
+	_traffic_focus = vehicle
+	refresh_traffic(_player_position)
+
+
+func refresh_traffic(player_pos: Vector3) -> void:
+	_traffic_timer = 0.0
+	_player_position = player_pos
+	var focus := _traffic_focus.global_position if is_instance_valid(_traffic_focus) else player_pos
+	_schedule_traffic(focus, true)
+
+
+func _traffic_views() -> Array[Array]:
+	var views: Array[Array] = []
+	if remote_cameras.is_empty():
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			views.append(camera.get_frustum())
+	else:
+		for camera in remote_cameras:
+			views.append(camera.get_frustum())
+	return views
+
+
+func _schedule_traffic(focus: Vector3, before_view: bool) -> void:
+	traffic_center = focus
+	var views := _traffic_views()
+	for i in range(traffic_cars.size() - 1, -1, -1):
+		var car := traffic_cars[i]
+		if focus.distance_squared_to(car.pos) < EXIT_RADIUS * EXIT_RADIUS:
+			continue
+		var pose: Transform3D = car.body.transform
+		_sleep_driver(car)
+		if _in_view(views, pose, car.kind):
+			_make_proxy(car, pose)
+	for i in range(_proxies.size() - 1, -1, -1):
+		var proxy := _proxies[i]
+		var pose: Transform3D = proxy.visual.transform
+		if focus.distance_squared_to(pose.origin) <= ENTRY_RADIUS * ENTRY_RADIUS:
+			if _spawn_clear(pose, proxy.kind, focus, proxy):
+				_remove_proxy(proxy)
+				_activate(proxy, proxy.dist, true)
+		elif not _in_view(views, pose, proxy.kind):
+			_remove_proxy(proxy)
+
+	var center := Vector2(focus.x, focus.z)
+	var cell := Vector2i((center / SIGNAL_GRID_CELL).floor())
+	for section: Dictionary in _traffic_grid.get(cell, []):
+		if center.distance_squared_to(section.middle) > section.reach_squared:
+			continue
+		var route: Dictionary = section.route
+		var offset: float = route.phase + elapsed * VIRTUAL_SPEED / route.spacing
+		var first := ceili(section.start / route.spacing - offset)
+		var last := ceili(section.end / route.spacing - offset)
+		for index in range(first, last):
+			var slot := posmod(index, route.count)
+			if _occupied.has(route.base + slot) or elapsed < _next_arrival.get(route.base + slot, 0.0):
+				continue
+			var distance: float = (index + offset) * route.spacing
+			var style: Dictionary = route.styles[slot]
+			var pose := _traffic_pose(route, distance, _models[style.kind].wheelbase)
+			var radius := focus.distance_to(pose.origin)
+			if radius > DISTANT_RADIUS:
+				continue
+			if before_view and _on_crossing(pose, style.kind):
+				for back in range(4, 45, 4):
+					var upstream := fposmod(distance - back, route.total)
+					var approach := _traffic_pose(route, upstream, _models[style.kind].wheelbase)
+					if not _on_crossing(approach, style.kind):
+						distance = upstream
+						pose = approach
+						radius = focus.distance_to(pose.origin)
+						break
+			if radius > ENTRY_RADIUS:
+				if not before_view:
+					if _in_view(views, pose, style.kind):
+						if not _hidden_approach(views, pose, style.kind, radius):
+							continue
+					else:
+						var next := fposmod(distance + TRAFFIC_INTERVAL * style.cruise_speed, route.total)
+						var ahead := _traffic_pose(route, next, _models[style.kind].wheelbase)
+						if not _in_view(views, ahead, style.kind):
+							continue
+			elif not before_view:
+				var waiting: float = elapsed - _waiting_since.get_or_add(route.base + slot, elapsed)
+				if radius < PREFERRED_ENTRY and waiting < (ENTRY_RADIUS - PREFERRED_ENTRY) / VIRTUAL_SPEED:
+					continue
+				if _in_view(views, pose, style.kind):
+					continue
+			if not _spawn_clear(pose, style.kind, focus):
+				continue
+			var entry := {"loop_id": route.loop_id, "pts": route.pts, "segs": route.segs, "total": route.total,
+				"start_dist": (slot + route.phase) * route.spacing, "kind": style.kind, "paint": style.paint,
+				"cruise_speed": style.cruise_speed, "dist": distance, "slot": route.base + slot}
+			if radius <= ENTRY_RADIUS:
+				_activate(entry, distance, false)
+			else:
+				_make_proxy(entry, pose, radius >= PROXY_HORIZON)
+	_reserve_proxy_gaps()
+
+
+func _reserve_proxy_gaps() -> void:
+	for car in traffic_cars:
+		car.erase("proxy_stop")
+	if _proxies.is_empty():
+		return
+	var lanes: Dictionary[Vector2i, Array] = {}
+	for proxy in _proxies:
+		var pose: Transform3D = proxy.visual.transform
+		proxy.pos = pose.origin
+		proxy.forward = -pose.basis.z.slide(Vector3.UP).normalized()
+		proxy.travel_left = INF
+		_index_area(lanes, Rect2(Vector2(pose.origin.x, pose.origin.z), Vector2.ZERO).grow(PROXY_LOOKAHEAD), CROSSWALK_GRID_CELL, proxy)
+	for other in traffic_cars + _proxies:
+		var pos: Vector3 = other.pos
+		var cell := Vector2i((Vector2(pos.x, pos.z) / CROSSWALK_GRID_CELL).floor())
+		for proxy: Dictionary in lanes.get(cell, []):
+			if other.slot == proxy.slot:
+				continue
+			var offset: Vector3 = pos - proxy.pos
+			if offset.length_squared() > PROXY_LOOKAHEAD * PROXY_LOOKAHEAD or not _same_road_layer(pos, proxy.pos):
+				continue
+			var forward: Vector3 = proxy.forward
+			if forward.dot(other.forward) < 0.65 or absf(offset.dot(forward.cross(Vector3.UP))) > 3.2:
+				continue
+			var separation := offset.dot(forward)
+			if separation > 0.0:
+				proxy.travel_left = minf(proxy.travel_left, maxf(0.0, separation - ENTRY_GAP - 1.0))
+			elif other.has("body"):
+				var gap: float = -offset.dot(other.forward) - _models[proxy.kind].bounds.size.z * 0.5
+				other.proxy_stop = minf(other.get("proxy_stop", INF), other.dist + maxf(gap, 0.0))
+
+
+func _in_view(views: Array[Array], pose: Transform3D, kind: int) -> bool:
+	for planes in views:
+		if _in_frustum(planes, pose, kind):
+			return true
+	return false
+
+
+func _in_frustum(planes: Array, pose: Transform3D, kind: int) -> bool:
+	var box: AABB = _models[kind].bounds
+	for plane: Plane in planes:
+		var outside := true
+		for i in 8:
+			if not plane.is_point_over(pose * box.get_endpoint(i)):
+				outside = false
+				break
+		if outside:
+			return false
+	return true
+
+
+func _hidden_approach(views: Array[Array], pose: Transform3D, kind: int, radius: float) -> bool:
+	var box: AABB = _models[kind].bounds
+	for i in views.size():
+		if views.size() > 1 and not _in_frustum(views[i], pose, kind):
+			continue
+		var camera := get_viewport().get_camera_3d() if remote_cameras.is_empty() else remote_cameras[i]
+		var eye := camera.get_camera_transform().origin
+		if radius >= PROXY_HORIZON and eye.distance_to(pose.origin) >= PROXY_HORIZON and (pose.origin - eye).dot(pose.basis.z) > 0.0:
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(eye, pose * box.get_center(), 1 | Layout.WRECK_OBSTACLE_MASK)
+		var space := get_world_3d().direct_space_state
+		for corner in range(-1, 8):
+			if corner >= 0:
+				ray.to = pose * box.get_endpoint(corner)
+			var hit := space.intersect_ray(ray)
+			if hit.is_empty() or not (hit.collider.is_in_group(&"metro_city_buildings") or hit.collider.is_in_group(&"driving_terrain")):
+				return false
+	return true
+
+
+func _horizon_material(source: StandardMaterial3D) -> StandardMaterial3D:
+	if not _horizon_materials.has(source):
+		var faded := source.duplicate() as StandardMaterial3D
+		faded.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+		faded.distance_fade_min_distance = PROXY_HORIZON - 10.0
+		faded.distance_fade_max_distance = PROXY_HORIZON - 70.0
+		_horizon_materials[source] = faded
+	return _horizon_materials[source]
+
+
+func _on_crossing(pose: Transform3D, kind: int) -> bool:
+	var pos := pose.origin
+	var bounds: AABB = pose * _models[kind].bounds
+	var point := Vector2(pos.x, pos.z)
+	var cell := Vector2i((point / CROSSWALK_GRID_CELL).floor())
+	var footprint := Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z)
+	for zone: Rect2 in _spawn_exclusions.get(cell, []):
+		if footprint.intersects(zone):
+			return true
+	return false
+
+
+func _spawn_clear(pose: Transform3D, kind: int, player_pos: Vector3, existing := {}) -> bool:
+	if _on_crossing(pose, kind) or not _lane_clear(pose, kind, player_pos, existing):
+		return false
+	for proxy in _proxies:
+		if not existing.is_empty() and proxy.slot == existing.slot:
+			continue
+		if not _vehicle_clear(pose, kind, proxy.visual.transform, proxy.kind, not existing.is_empty()):
+			return false
+	return true
+
+
+func _vehicle_clear(pose: Transform3D, kind: int, other: Transform3D, other_kind: int, handoff: bool) -> bool:
+	var offset := other.origin - pose.origin
+	if offset.length_squared() > ENTRY_GAP * ENTRY_GAP or not _same_road_layer(pose.origin, other.origin):
+		return true
+	var hull: AABB = _models[other_kind].bounds
+	if handoff:
+		var bounds: AABB = pose * _models[kind].bounds
+		return not bounds.intersects(other * hull)
+	var parallel := absf(pose.basis.z.dot(other.basis.z)) > 0.8
+	return absf(pose.basis.x.dot(offset)) >= (3.2 if parallel else 3.2 + hull.size.z * 0.5)
+
+
+func _lane_clear(pose: Transform3D, kind: int, player_pos: Vector3, existing := {}) -> bool:
+	var pos := pose.origin
+	var bounds: AABB = pose * _models[kind].bounds
+	var work_area := _reserved_work_area()
+	if bounds.intersects(work_area):
+		if existing.is_empty() or bounds.intersects(_dispatch_crash) or (pose != existing.visual.transform and _approaching_work_site(pose, kind)):
+			return false
+	elif get_parent().overlaps_work_bay(bounds):
+		return false
+	var closure: AABB = _crash_areas.get(Roads.below_skyline(pos), AABB())
+	if bounds.intersects(closure) or (pos.distance_to(player_pos) < 15.0 and _same_road_layer(pos, player_pos)):
+		return false
+	for car in traffic_cars:
+		if not _vehicle_clear(pose, kind, car.body.transform, car.kind, not existing.is_empty()):
+			return false
+	for incident in _incidents:
+		if pos.distance_to(incident.position) < 18.0 and _same_road_layer(pos, incident.position):
+			return false
+	for wreck in _wrecks:
+		if pos.distance_to(wreck.body.position) < 18.0 and _same_road_layer(pos, wreck.body.position):
+			return false
+	return true
+
+
+func _make_proxy(car: Dictionary, pose: Transform3D, horizon := false) -> void:
+	var model: Dictionary = _models[car.kind]
+	var visual := MeshInstance3D.new()
+	visual.name = "DistantTraffic"
+	visual.mesh = model.trim
+	visual.material_override = _horizon_material(_wheel_mat) if horizon else _wheel_mat
+	add_child(visual)
+	visual.transform = pose
+	var panel := MeshInstance3D.new()
+	panel.mesh = model.paint_mesh
+	panel.material_override = _horizon_material(car.paint) if horizon else car.paint
+	panel.transform = model.paint_pose
+	visual.add_child(panel)
+	_proxies.append({"visual": visual, "slot": car.slot, "dist": car.dist, "start_dist": car.start_dist,
+		"loop_id": car.loop_id, "pts": car.pts, "segs": car.segs, "total": car.total, "kind": car.kind,
+		"paint": car.paint, "cruise_speed": car.cruise_speed})
+	_waiting_since.erase(car.slot)
+	_occupied[car.slot] = true
+
+
+func _remove_proxy(proxy: Dictionary) -> void:
+	_occupied.erase(proxy.slot)
+	_proxies.erase(proxy)
+	proxy.visual.free()
+	proxy.erase("visual")
+
+
+func _move_proxies(delta: float, focus: Vector3) -> void:
+	var work_area := _reserved_work_area()
+	for proxy in _proxies:
+		var travel := minf(delta * proxy.cruise_speed, proxy.travel_left)
+		if travel <= 0.0:
+			continue
+		var next := fposmod(proxy.dist + travel, proxy.total)
+		var pose := _traffic_pose(proxy, next, _models[proxy.kind].wheelbase)
+		if pose.origin.distance_to(focus) <= ENTRY_RADIUS:
+			if not _lane_clear(pose, proxy.kind, focus, proxy):
+				continue
+		elif work_area.has_volume() or not _crash_areas.is_empty():
+			var bounds: AABB = pose * _models[proxy.kind].bounds
+			var closure: AABB = _crash_areas.get(Roads.below_skyline(pose.origin), AABB())
+			if bounds.intersects(closure) or bounds.intersects(_dispatch_crash) or (bounds.intersects(work_area) and _approaching_work_site(pose, proxy.kind)):
+				continue
+		proxy.travel_left -= travel
+		proxy.dist = next
+		proxy.visual.transform = pose
+
+
+func _activate(car: Dictionary, distance: float, from_proxy: bool) -> void:
+	var body: TrafficCar
+	for candidate in _pool:
+		if candidate.drive.kind == car.kind:
+			body = candidate
+			_pool.erase(candidate)
+			break
+	if body == null:
+		body = TrafficCar.new()
+		body.name = "TrafficCar_%02d" % traffic_root.get_child_count()
+		body.sync_to_physics = false
+		body.wrecked.connect(_detach_incident)
+		traffic_root.add_child(body)
+		body.damage = _populate_vehicle(body, car.kind, car.paint, true)
+		_set_android_visibility(body)
+	else:
+		body.damage.paint = car.paint
+		for panel in body.damage.paint_meshes:
+			panel.material_override = car.paint
+	body.drive = car
+	var damage := body.damage
+	car.body = body
+	car.half_len = damage.hull.z * 0.5
+	car.half_wheelbase = absf(damage.wheels[0].position.z)
+	car.wheels = damage.wheels
+	car.brake_lights = damage.brake_lights
+	car.dist = distance
+	car.speed = car.cruise_speed if from_proxy else car.cruise_speed * 0.6
+	car.hold = 0.0
+	car.braking = false
+	car.wheel_angle = 0.0
+	_place_traffic_car(car, 0.0)
+	damage.start_transform = body.transform
+	body.reset_physics_interpolation()
+	body.add_to_group(&"metro_city_traffic")
+	body.show()
+	body.collision_layer = 1
+	body.collision_mask = 1
+	damage.collider.disabled = false
+	traffic_cars.append(car)
+	_waiting_since.erase(car.slot)
+	_occupied[car.slot] = true
+
+
+func _sleep_driver(car: Dictionary) -> void:
+	var body: TrafficCar = car.body
+	traffic_cars.erase(car)
+	_occupied.erase(car.slot)
+	body.remove_from_group(&"metro_city_traffic")
+	body.damage.reset()
+	body.hide()
+	body.collision_layer = 0
+	body.collision_mask = 0
+	body.damage.collider.disabled = true
+	car.hold = 0.0
+	car.speed = 0.0
+	car.braking = false
+	car.brake_lights.hide()
+	car.wheel_angle = 0.0
+	for wheel: MeshInstance3D in car.wheels:
+		wheel.rotation = Vector3(0.0, 0.0, PI * 0.5)
+	_pool.append(body)
+
+
+func reserve_crash_site(site: Node3D) -> void:
+	_dispatch_crash = AABB(site.global_position - CRASH_CLEARANCE, CRASH_CLEARANCE * 2.0)
+	site.tree_exiting.connect(func() -> void: _dispatch_crash = AABB(), CONNECT_ONE_SHOT)
+	for proxy in _proxies.duplicate():
+		if _dispatch_crash.intersects(proxy.visual.transform * _models[proxy.kind].bounds):
+			_remove_proxy(proxy)
+	for driver in traffic_cars.duplicate():
+		if _dispatch_crash.intersects(driver.body.transform * _models[driver.kind].bounds):
+			_sleep_driver(driver)
+
+
+func reserve_tow_pickup(order: DispatchDuty, player_pos: Vector3) -> void:
+	_tow_order = order
+	var coupe: Node3D = order._coupe if order is RacingGame.MetroCraneTowDuty else order._items[0]
+	_pickup_obstacle = coupe.global_position
+	var work_area := _reserved_work_area()
+	var views := _traffic_views()
+	for i in range(traffic_cars.size() - 1, -1, -1):
+		var car := traffic_cars[i]
+		if work_area.has_point(car.pos) and car.pos.distance_to(player_pos) > ENTRY_GAP and not _in_view(views, car.body.transform, car.kind):
+			_sleep_driver(car)
+	var collider := coupe.find_children("*", "CollisionShape3D", true, false).front() as CollisionShape3D
+	var size := (collider.shape as BoxShape3D).size
+	var local_pose := coupe.global_transform.affine_inverse() * collider.global_transform
+	var footprint := local_pose * AABB(-size * 0.5, size).grow(0.35)
+	var bounds := coupe.global_transform * footprint
+	if _pickup_occupied(bounds):
+		_pending_pickup = {"coupe": coupe, "collider": collider, "bounds": bounds, "footprint": footprint}
+		collider.disabled = true
+		coupe.hide()
+	else:
+		_pending_pickup.clear()
+
+
+func _pickup_occupied(bounds: AABB) -> bool:
+	for car in traffic_cars:
+		if bounds.intersects(car.body.transform * _models[car.kind].bounds):
+			return true
+	for body in _incidents:
+		if (body.visible or not body.damage.collider.disabled) and bounds.intersects(body.transform * _models[body.drive.kind].bounds):
+			return true
+	for proxy in _proxies:
+		if bounds.intersects(proxy.visual.transform * _models[proxy.kind].bounds):
+			return true
+	return false
+
+
+func _reveal_pickup() -> void:
+	if is_instance_valid(_tow_order):
+		if _pickup_occupied(_pending_pickup.coupe.global_transform * _pending_pickup.footprint):
+			return
+		if _tow_order.stage == 0 and not _tow_order.locked:
+			_pending_pickup.collider.disabled = false
+		_pending_pickup.coupe.show()
+	_pending_pickup.clear()
+
+
+func _approaching_work_site(pose: Transform3D, kind: int) -> bool:
+	if not _pending_pickup.is_empty() and _pending_pickup.bounds.intersects(pose * _models[kind].bounds):
+		return false
+	var obstacle := _dispatch_crash.get_center() if _dispatch_crash.has_volume() else _pickup_obstacle
+	return -pose.basis.z.dot(obstacle - pose.origin) > 0.0
+
+
+func _reserved_work_area() -> AABB:
+	if is_instance_valid(_tow_order) and _tow_order.stage == 0:
+		var pickup := AABB(_tow_order.target_position - CRASH_CLEARANCE, CRASH_CLEARANCE * 2.0)
+		return pickup.merge(_dispatch_crash) if _dispatch_crash.has_volume() else pickup
+	return _dispatch_crash
 
 
 func _populate_vehicle(body: PhysicsBody3D, kind: int, paint: StandardMaterial3D, active_lights: bool) -> VehicleDamage:
@@ -1055,16 +1595,27 @@ func _populate_vehicle(body: PhysicsBody3D, kind: int, paint: StandardMaterial3D
 	return damage
 
 
-func _update_traffic(delta: float, player_pos: Vector3) -> void:
-	var restricted := _crash_area
-	if restricted.has_area():
-		restricted = restricted.merge(Rect2(Vector2(player_pos.x, player_pos.z), Vector2.ZERO).grow(CRASH_CLEARANCE))
-	_traffic_positions.resize(_active_traffic.size())
-	for i in _active_traffic.size():
-		_traffic_positions[i] = _active_traffic[i].pos
+func _same_road_layer(a: Vector3, b: Vector3) -> bool:
+	return absf(a.y - b.y) <= LAYER_CLEARANCE and Roads.below_skyline(a) == Roads.below_skyline(b)
 
-	for i in _active_traffic.size():
-		var car := _active_traffic[i]
+
+func _update_traffic(delta: float, player_pos: Vector3) -> void:
+	traffic_steps = 0
+	ai_pair_checks = 0
+	var restricted := _crash_areas
+	if not restricted.is_empty():
+		var below := Roads.below_skyline(player_pos)
+		if restricted.has(below) and player_pos.y >= restricted[below].position.y and player_pos.y <= restricted[below].end.y:
+			restricted = restricted.duplicate()
+			restricted[below] = restricted[below].merge(AABB(player_pos - CRASH_CLEARANCE, CRASH_CLEARANCE * 2.0))
+	var work_area := _reserved_work_area()
+	_traffic_positions.resize(traffic_cars.size())
+	for i in traffic_cars.size():
+		_traffic_positions[i] = traffic_cars[i].pos
+
+	for i in traffic_cars.size():
+		traffic_steps += 1
+		var car := traffic_cars[i]
 		var body: TrafficCar = car.body
 		var cruise: float = car.cruise_speed
 		var target_speed := cruise
@@ -1072,44 +1623,47 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 		var fwd: Vector3 = car.forward
 		var half_len: float = car.half_len
 
-		if restricted.has_area():
-			var heading := Vector2(fwd.x, fwd.z)
-			var front := Vector2(pos.x, pos.z) + heading * half_len
-			if restricted.has_point(front):
+		if not restricted.is_empty() or work_area.has_volume():
+			var closure: AABB = restricted.get(Roads.below_skyline(pos), AABB())
+			var front := pos + fwd * half_len
+			var approaching := work_area.has_volume() and _approaching_work_site(body.transform, car.kind)
+			if closure.has_point(front) or (approaching and work_area.has_point(front)):
 				car.speed = 0.0
 				target_speed = 0.0
-			elif restricted.has_point(front + heading * 10.0):
+			elif closure.has_point(front + fwd * 10.0) or (approaching and work_area.has_point(front + fwd * 10.0)):
 				target_speed = 0.0
 
 		if car.hold > 0.0:
 			car.hold = maxf(0.0, car.hold - delta)
 			target_speed = 0.0
 
+		if car.has("proxy_stop"):
+			var gap := fposmod(car.proxy_stop - car.dist, car.total) - half_len
+			target_speed = minf(target_speed, _traffic_gap_speed(gap, cruise))
+
 		var stop_speed := _signal_speed_limit(pos, fwd, half_len, cruise)
 		target_speed = minf(target_speed, stop_speed)
 
-		if player_pos.y <= 4.5:
-			var rel_player := player_pos - pos
-			rel_player.y = 0.0
-			var p_fwd := rel_player.dot(fwd)
-			var p_lat := absf(rel_player.x * fwd.z - rel_player.z * fwd.x)
-			if p_fwd > -1.0 and p_fwd < half_len + 15.0 and p_lat < 3.1:
-				var gap := p_fwd - half_len - 2.6
-				if gap <= 2.4:
-					target_speed = 0.0
-					if p_fwd < half_len + 3.2:
-						car.hold = maxf(car.hold, 0.8)
-				else:
-					target_speed = minf(target_speed, cruise * clampf((gap - 2.4) / 10.0, 0.0, 1.0))
+		var rel_player := player_pos - pos
+		var p_fwd := rel_player.dot(fwd)
+		var p_lat := absf(rel_player.x * fwd.z - rel_player.z * fwd.x)
+		if p_fwd > -1.0 and p_fwd < half_len + 15.0 and p_lat < 3.1 and _same_road_layer(pos, player_pos):
+			var gap := p_fwd - half_len - 2.6
+			if gap <= 2.4:
+				target_speed = 0.0
+				if p_fwd < half_len + 3.2:
+					car.hold = maxf(car.hold, 0.8)
+			else:
+				target_speed = minf(target_speed, cruise * clampf((gap - 2.4) / 10.0, 0.0, 1.0))
 
 		for j in _traffic_positions.size():
 			if i == j:
 				continue
+			ai_pair_checks += 1
 			var rel := _traffic_positions[j] - pos
-			rel.y = 0.0
-			if rel.length_squared() > 360.0:
+			if rel.length_squared() > 360.0 or not _same_road_layer(pos, _traffic_positions[j]):
 				continue
-			var other := _active_traffic[j]
+			var other := traffic_cars[j]
 			var o_fwd := rel.dot(fwd)
 			var o_lat := absf(rel.x * fwd.z - rel.z * fwd.x)
 			var other_fwd: Vector3 = other.forward
@@ -1123,8 +1677,8 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 		var across := fwd.cross(Vector3.UP)
 		var half_width := body.damage.hull.x * 0.5
 		for wreck in _wrecks:
-			var rel := (wreck.body.position - pos).slide(Vector3.UP)
-			if rel.length_squared() > 440.0 or rel.dot(fwd) <= 0.0:
+			var rel := wreck.body.position - pos
+			if rel.length_squared() > 440.0 or rel.dot(fwd) <= 0.0 or not _same_road_layer(pos, wreck.body.position):
 				continue
 			var pose := wreck.body.transform * wreck.wreck_hull_pose()
 			var to_hull := pose.origin - pos
@@ -1139,7 +1693,8 @@ func _update_traffic(delta: float, player_pos: Vector3) -> void:
 		var cell := Vector2i((Vector2(pos.x, pos.z) / CROSSWALK_GRID_CELL).floor())
 		for pedestrian: Node3D in _crosswalk_grid.get(cell, []):
 			var rel := pedestrian.position - pos
-			rel.y = 0.0
+			if not _same_road_layer(pos, pedestrian.position):
+				continue
 			var pf := rel.dot(fwd)
 			var pl := absf(rel.x * fwd.z - rel.z * fwd.x)
 			if pf > 0.5 and pf < half_len + 10.5 and pl < 3.0:
@@ -1183,21 +1738,17 @@ func _signal_speed_limit(pos: Vector3, fwd: Vector3, half_len: float, cruise: fl
 	return best_limit
 
 
+func _traffic_pose(route: Dictionary, distance: float, half_wheelbase: float) -> Transform3D:
+	var sample := _sample_closed_loop(route.pts, route.segs, distance)
+	var look := _sample_closed_loop(route.pts, route.segs, fposmod(distance + 2.6, route.total))
+	return Roads.road_pose(sample, sample.direction_to(look), half_wheelbase)
+
+
 func _place_traffic_car(car: Dictionary, delta: float) -> void:
-	var sample := _sample_closed_loop(car.pts, car.segs, car.dist)
-	var look := _sample_closed_loop(car.pts, car.segs, fposmod(car.dist + 2.6, car.total))
-	var dir := look - sample
-	if dir.length_squared() < 0.0001:
-		dir = Vector2(0.0, -1.0)
-	dir = dir.normalized()
-	var pos := Vector3(sample.x, 0.0, sample.y)
-	var fwd := Vector3(dir.x, 0.0, dir.y)
-	var yaw := atan2(-dir.x, -dir.y)
-	var body: AnimatableBody3D = car.body
-	body.position = pos
-	body.rotation.y = yaw
-	car.pos = pos
-	car.forward = fwd
+	var body: TrafficCar = car.body
+	body.transform = _traffic_pose(car, car.dist, car.half_wheelbase)
+	car.pos = body.position
+	car.forward = -body.basis.z.slide(Vector3.UP).normalized()
 	car.brake_lights.visible = car.braking
 	if delta > 0.0:
 		car.wheel_angle = fposmod(car.wheel_angle - car.speed * delta / 0.36, TAU)

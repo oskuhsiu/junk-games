@@ -37,10 +37,22 @@ var _pause_entries := 0
 var _brush_down := false
 var _auto_brush := false
 var _cycle := 0.0
+var _sidewalk := CROSSING_SIDEWALK
+var _crossing_curb := 1
 
 
 static func spawn_transform() -> Transform3D:
 	return _street_pose(0, -13.0, CURB_OFFSET - BRUSH_LANE_OFFSET, 0.76)
+
+
+func order_spawn() -> Transform3D:
+	if district.is_empty():
+		return spawn_transform()
+	return roadworks_pose(VARIANTS[shift_seed % VARIANTS.size()][0], 16.0, 0.76, 3.7)
+
+
+func _curb_name(index: int) -> String:
+	return CURB_NAMES[index] if district.is_empty() else district + (" · 1" if index == 0 else " · 2")
 
 
 static func _street_pose(curb: int, along: float, lateral: float, height: float) -> Transform3D:
@@ -57,8 +69,14 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	metric_seconds = true
 	var site := Worksite.new()
 	var assignments: Array = VARIANTS[shift_seed % VARIANTS.size()]
+	if not district.is_empty():
+		assignments = [assignments[0], 1 - assignments[0]]
+		_crossing_curb = assignments[1]
+		var edge := Roads.edge_by_id(City.CityLayout.WORK_STREETS[district].edge)
+		_sidewalk = 8.3 if district == "North Heights" else edge.width * 0.5 + 1.6
 	for index: int in assignments:
-		var bay := make_bay_at(_street_pose(index, 0, CURB_OFFSET, 0.015), AppLocale.t(CURB_NAMES[index]), Vector2(1.02, 12.2))
+		var pose := _street_pose(index, 0, CURB_OFFSET, 0.015) if district.is_empty() else roadworks_pose(index, 0.0, 0.015, 1.15)
+		var bay := make_bay_at(pose, AppLocale.t(_curb_name(index)), Vector2(1.02, 12.2))
 		var direction := City.Guidance.add_work_direction(bay, [7.4, 3.8, -3.8], LINE_COLOR)
 		direction.position.x = -BRUSH_LANE_OFFSET
 		direction.scale.x = 0.55
@@ -80,13 +98,20 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 func _setup_crossing(city: City) -> void:
 	_crossing = Node3D.new()
 	add_child(_crossing)
-	_crossing.global_transform = _street_pose(1, 0, 0, 0.01)
-	var bounds := _crossing.global_transform * AABB(Vector3(-7.0, 0, -PAUSE_HALF_LENGTH), Vector3(14.0, 0.2, PAUSE_HALF_LENGTH * 2.0))
+	var half := 7.0
+	if district.is_empty():
+		_crossing.global_transform = _street_pose(1, 0, 0, 0.01)
+	else:
+		half = Roads.edge_by_id(City.CityLayout.WORK_STREETS[district].edge).width * 0.5
+		_crossing.global_transform = roadworks_pose(_crossing_curb, 0, 0.01, half)
+		city.actors.reserve_crash_site(_crossing)
+		BAY_PARTS.block(_crossing, Vector3(half * 0.5, 0.04, 11.0), Vector3(half - 0.4, 0.025, 0.35), PAUSE_COLOR)
+	var bounds := _crossing.global_transform * AABB(Vector3(-half, 0, -PAUSE_HALF_LENGTH), Vector3(half * 2.0, 0.2, PAUSE_HALF_LENGTH * 2.0))
 	_pause_area = Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z)
 	for stripe in 9:
-		BAY_PARTS.block(_crossing, Vector3((stripe - 4) * 1.43, 0.025, 0), Vector3(0.72, 0.025, 3.2), Color("dcd1b8"))
+		BAY_PARTS.block(_crossing, Vector3((stripe - 4) * (half - 1.28) * 0.25, 0.025, 0), Vector3(0.72, 0.025, 3.2), Color("dcd1b8"))
 	_crossing_sign = Label3D.new()
-	_crossing_sign.position = Vector3(CROSSING_SIDEWALK, 2.35, 2.6)
+	_crossing_sign.position = Vector3(_sidewalk, 2.35, 2.6)
 	_crossing_sign.font = AppLocale.body_font()
 	_crossing_sign.pixel_size = 0.019
 	_crossing_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -108,7 +133,8 @@ func vr_auto_work(_car: ArcadeCar) -> void:
 func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	var local := _crossing.to_local(car.global_position)
 	var crossing_end := WALK_LEAD + WALK_SECONDS + (_walkers.size() - 1) * WALK_HEADWAY
-	if _crossing_elapsed < 0.0 and absf(local.z) <= CROSSING_APPROACH and absf(local.x) <= CROSSING_SIDEWALK:
+	var approaching := absf(local.z) <= CROSSING_APPROACH and absf(local.x) <= _sidewalk and absf(local.y) < City.CityActors.LAYER_CLEARANCE
+	if _crossing_elapsed < 0.0 and approaching and (district.is_empty() or stage == _crossing_curb):
 		_crossing_elapsed = 0.0
 		_paused = true
 		_crossing_sign.text = AppLocale.t("PAUSE WORK")
@@ -128,7 +154,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 	var brush: Vector3
 	for curb: int in _work_bays:
 		brush = _work_bays[curb].to_local(tip)
-		if car.grounded and absf(brush.z) <= 7.5 and absf(brush.x) <= WORK_TOLERANCE:
+		if car.grounded and absf(brush.y) < City.CityActors.LAYER_CLEARANCE and absf(brush.z) <= 7.5 and absf(brush.x) <= WORK_TOLERANCE:
 			strip = curb
 			break
 	if _auto_brush:
@@ -143,11 +169,11 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		detail = "Pedestrians crossing · Raise brush and wait" if _brush_down else "Pedestrians crossing · Wait here"
 	elif strip == stage:
 		detail = "Brush on line" if _brush_down else "Lower the brush now"
-		if _crossing_elapsed >= 0.0 and stage == 1 and not _brush_down:
+		if _crossing_elapsed >= 0.0 and stage == _crossing_curb and not _brush_down:
 			detail = "Crossing clear · Lower the brush now"
 	elif strip >= 0 and _brush_down:
 		detail = "RAISE BRUSH"
-	elif _crossing_elapsed >= 0.0 and stage == 1:
+	elif _crossing_elapsed >= 0.0 and stage == _crossing_curb:
 		detail = "Crossing clear · Sweep the remaining litter"
 	else:
 		detail = "Line up the right brush"
@@ -162,7 +188,7 @@ func advance(delta: float, car: ArcadeCar, _brake_input: float) -> void:
 		detail = "Pause entry counted · Raise brush"
 		quality += delta
 		return
-	if strip < 0:
+	if strip < 0 or (strip == _crossing_curb and _crossing_elapsed < 0.0):
 		quality += delta
 		if not _paused:
 			detail = "Bring the right brush onto the litter"
@@ -215,7 +241,7 @@ func _pose_walkers() -> void:
 		var walk := _walkers[i]
 		var progress := clampf((_crossing_elapsed - WALK_LEAD - i * WALK_HEADWAY) / WALK_SECONDS, 0.0, 1.0)
 		var stride := sin(progress * TAU * 13.0) * 0.55 if progress > 0.0 and progress < 1.0 else 0.0
-		walk.node.position = Vector3(lerpf(CROSSING_SIDEWALK, -CROSSING_SIDEWALK, progress), 0.03, float(i - 1) * 0.8)
+		walk.node.position = Vector3(lerpf(_sidewalk, -_sidewalk, progress), 0.03, float(i - 1) * 0.8)
 		walk.node.rotation.y = PI * 0.5
 		walk.left_leg.rotation.x = stride
 		walk.right_leg.rotation.x = -stride
@@ -229,9 +255,9 @@ func _show_next_patch() -> void:
 			continue
 		stage = _litter_curbs[index]
 		_update_work_directions()
-		var caption: String = CURB_NAMES[stage]
+		var caption := _curb_name(stage)
 		set_target(_litter[index], caption, "RAISE BRUSH" if _brush_down else "LOWER BRUSH")
-		(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR)
+		(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR, [], Rect2(), target_position.y)
 		return
 	stage = CURBS.size()
 	_update_work_directions()
@@ -243,4 +269,4 @@ func _show_next_patch() -> void:
 
 func _update_work_directions() -> void:
 	for curb: int in _work_bays:
-		_work_bays[curb].get_node("WorkDirection").visible = curb == stage and (curb != 1 or not _paused)
+		_work_bays[curb].get_node("WorkDirection").visible = curb == stage and (curb != _crossing_curb or not _paused)

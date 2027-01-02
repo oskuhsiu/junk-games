@@ -37,16 +37,31 @@ static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, WORK_BAYS[0] + Vector3(0.0, 0.76, 26.0))
 
 
+func order_spawn() -> Transform3D:
+	if district.is_empty():
+		return spawn_transform()
+	return roadworks_pose(VARIANTS[shift_seed % VARIANTS.size()][0], 20.0, 0.76)
+
+
+func _bay_name(index: int) -> String:
+	return BAY_NAMES[index] if district.is_empty() else district + (" · A" if index == 0 else " · B")
+
+
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
 	add_child(_props)
 	_props.set_process(false)
 	_work_sites = VARIANTS[shift_seed % VARIANTS.size()]
+	var first_side := 1.0
+	if not district.is_empty() and _work_sites.size() == 1:
+		_work_sites = [_work_sites[0], 1 - _work_sites[0]]
+		first_side = -1.0
 	for index: int in _work_sites:
-		var bay := make_bay_at(Transform3D(Basis.IDENTITY, WORK_BAYS[index]), AppLocale.t(BAY_NAMES[index]), BAY_SIZE)
+		var pose := Transform3D(Basis.IDENTITY, WORK_BAYS[index]) if district.is_empty() else roadworks_pose(index)
+		var bay := make_bay_at(pose, AppLocale.t(_bay_name(index)), BAY_SIZE)
 		City.Guidance.add_work_direction(bay, [2.5], LINE_COLOR)
 		bays.append(bay)
-		var parts := _props.drain(bay, 1.0 if index == 0 else -1.0)
+		var parts := _props.drain(bay, first_side if index == 0 else -first_side)
 		_pieces.append(parts[0])
 		_bins.append(parts[1])
 		for side: float in [-1.0, 1.0]:
@@ -70,9 +85,9 @@ func _show_work() -> void:
 	detail = ""
 	match _closure:
 		Closure.CLEARING:
-			_set_city_target(bay, BAY_NAMES[_work_sites[stage]], "Park facing the arrow", "DIG")
+			_set_city_target(bay, _bay_name(_work_sites[stage]), "Park facing the arrow", "DIG")
 		Closure.STOW:
-			_set_city_target(bay, BAY_NAMES[_work_sites[-1]], "Stow the empty bucket", "STOW")
+			_set_city_target(bay, _bay_name(_work_sites[-1]), "Stow the empty bucket", "STOW")
 			detail = "All blockages cleared"
 		Closure.STOWING:
 			set_target(bay, "Wait for the bucket to retract")
@@ -83,9 +98,9 @@ func _show_work() -> void:
 
 func _set_city_target(marker: Node3D, caption: String, instruction: String, action: String) -> void:
 	set_target(marker, instruction, action)
-	var center := bays[mini(stage, bays.size() - 1)].global_position
-	var area := Rect2(Vector2(center.x, center.z) - BAY_SIZE * 0.5, BAY_SIZE)
-	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR, [], area)
+	var pose := bays[mini(stage, bays.size() - 1)].global_transform
+	var area := City.Roads.point_bounds(City.Facilities.polygon(pose, Rect2(-BAY_SIZE * 0.5, BAY_SIZE)))
+	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR, [], area, pose.origin.y)
 
 
 func _digger_ready(car: ArcadeCar) -> bool:
@@ -95,7 +110,8 @@ func _digger_ready(car: ArcadeCar) -> bool:
 
 func _parked_in(bay: Node3D, car: ArcadeCar) -> bool:
 	var point := bay.to_local(car.global_position)
-	return car.grounded and car.linear_velocity.length() * 3.6 < 2.5 and absf(point.x) <= PARK_HALF_SIZE.x and absf(point.z - PARK_CENTER_Z) <= PARK_HALF_SIZE.y
+	return car.grounded and car.linear_velocity.length() * 3.6 < 2.5 and absf(point.y) < City.CityActors.LAYER_CLEARANCE \
+		and absf(point.x) <= PARK_HALF_SIZE.x and absf(point.z - PARK_CENTER_Z) <= PARK_HALF_SIZE.y
 
 
 func _over_bin(car: ArcadeCar) -> bool:
@@ -117,7 +133,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 		Closure.DIGGING:
 			var soil := _pieces[stage].global_position
 			var lift := smoothstep(0.35, 0.80, _phase_time)
-			var tip := soil.lerp(Vector3(soil.x, LIFT_HEIGHT, soil.z), lift)
+			var tip := soil.lerp(Vector3(soil.x, bays[stage].global_position.y + LIFT_HEIGHT, soil.z), lift)
 			car.reach_with_excavator(tip, lerpf(0.60, CARRY_CURL, lift), smoothstep(0.0, 0.35, _phase_time))
 			if _phase_time >= 0.35:
 				_pieces[stage].hide()
@@ -144,7 +160,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 			var reach := (target_position - pivot).slide(Vector3.UP).length()
 			var radius := lerpf(arm.length(), reach, smoothstep(0.0, absf(_swing_target), _swing))
 			var tip := pivot + arm.normalized().rotated(Vector3.UP, _swing * direction) * radius
-			tip.y = LIFT_HEIGHT
+			tip.y = bays[stage].global_position.y + LIFT_HEIGHT
 			car.reach_with_excavator(tip, CARRY_CURL)
 			_load.global_position = car.work_tip_world()
 			if _over_bin(car):
@@ -153,7 +169,7 @@ func advance(delta: float, car: ArcadeCar, brake_input: float) -> void:
 				detail = "GO to swing right" if direction < 0.0 else "BRAKE to swing left"
 		Closure.TIPPING:
 			var fall := smoothstep(0.12, 0.48, _phase_time)
-			var end := _bins[stage].global_position if _caught else Vector3(_drop_start.x, 0.22, _drop_start.z)
+			var end := _bins[stage].global_position if _caught else Vector3(_drop_start.x, bays[stage].global_position.y + 0.22, _drop_start.z)
 			var retract := 0.0 if _caught and stage == bays.size() - 1 else smoothstep(0.32, 0.55, _phase_time)
 			car.reach_with_excavator(_drop_start, lerpf(CARRY_CURL, TIP_CURL, smoothstep(0.0, 0.24, _phase_time)), 1.0 - retract)
 			_load.global_position = _drop_start.lerp(end, fall)

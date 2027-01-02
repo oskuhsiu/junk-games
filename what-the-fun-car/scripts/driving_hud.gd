@@ -23,6 +23,7 @@ signal destination_trial_requested
 signal free_drive_requested
 signal f1_requested
 signal railway_requested
+signal standard_vehicle_requested
 signal flight_requested
 signal bird_flight_requested(species: int)
 signal flight_garage_requested
@@ -105,6 +106,7 @@ const PREFERENCE_TABS := {
 		&"pedal_size": ["Pedal size", "%d%%"],
 		&"pedal_opacity": ["Pedal opacity", "%d%%"],
 		&"metro_rules": ["Metro City rules", "%s"],
+		&"metro_traffic": ["Traffic", ["Low", "Medium", "High"]],
 	},
 	&"Comfort": {
 		&"language": ["Language", "%s"],
@@ -439,6 +441,9 @@ var _garage_finish: HBoxContainer
 var _garage_preferences: Button
 var _garage_paint: Button
 var _garage_kit: Button
+var _pause_paint: Button
+var _pause_restart: Button
+var _pause_calibrate: Button
 var _pause_kit: Button
 var _pages: Dictionary[String, Control]
 var _art: Dictionary[String, Control]
@@ -496,6 +501,8 @@ var _opposite_bottom := false
 var _preferences := DrivingPreferences.new()
 var _draft_preferences := DrivingPreferences.new()
 var _preferences_return := "start"
+var _delivery_preferences := false
+var _traffic_choices: Array[Button]
 var _preference_values: Dictionary[StringName, Label]
 var _preference_groups: Dictionary[StringName, Control]
 var _preference_tabs: Dictionary[StringName, Button]
@@ -1246,6 +1253,14 @@ func _build_overlay() -> void:
 		_flight_map_buttons.append(choice)
 	_vehicle_flight_button = _button(flight_select, "", Rect2(35, 355, 402, 58), GOLD, INK, 36, flight_requested.emit)
 	_vehicle_flight_button.name = "VehicleFlight"
+	_vehicle_flight_button.gui_input.connect(func(event: InputEvent) -> void:
+		if event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right"):
+			_vehicle_flight_button.accept_event()
+			if event.is_action_pressed("ui_left"):
+				vehicle_previous_requested.emit()
+			else:
+				vehicle_requested.emit()
+	)
 	for index in _flight_map_buttons.size():
 		var choice := _flight_map_buttons[index]
 		choice.focus_neighbor_left = choice.get_path_to(_flight_map_buttons[posmod(index - 1, FLIGHT_MAPS.size())])
@@ -1281,11 +1296,11 @@ func _build_overlay() -> void:
 	_pause_title = _label(paused, "PAUSED", Rect2(33, 196, 406, 110), 103, INK, true)
 	_rule(paused, 320, INK)
 	_resume_button = _button(paused, "RESUME", Rect2(35, 349, 402, 70), CORAL, CREAM, 42, pause_requested.emit)
-	_button(paused, "RESTART", Rect2(35, 438, 196, 62), TEAL, INK, 31, restart_requested.emit)
+	_pause_restart = _button(paused, "RESTART", Rect2(35, 438, 196, 62), TEAL, INK, 31, restart_requested.emit)
 	_pause_kit = _button(paused, "BODY KIT", Rect2(241, 438, 196, 62), TEAL, INK, 22, exterior_requested.emit)
 	_pause_kit.name = "BodyKit"
-	_button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested.emit)
-	_button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested.emit)
+	_pause_calibrate = _button(paused, "CALIBRATE", Rect2(35, 516, 196, 62), TEAL, INK, 28, calibrate_requested.emit)
+	_pause_paint = _button(paused, "PAINT", Rect2(241, 516, 196, 62), TEAL, INK, 28, paint_requested.emit)
 	_pause_garage = _button(paused, "GARAGE", Rect2(35, 595, 402, 62), TEAL, INK, 31, selection_requested.emit)
 	_pause_maps = _button(paused, "CHANGE MAP", Rect2(241, 595, 196, 62), GOLD, INK, 28, open_free_drive_maps)
 	_pause_maps.hide()
@@ -1514,13 +1529,26 @@ func _build_preferences() -> void:
 		var row_h := 45
 		var row_step := 52
 		var rows: Dictionary = PREFERENCE_TABS[tab]
-		if tab == &"Graphics":
+		if tab == &"Controls":
+			row_h = 40
+			row_step = 44
+		elif tab == &"Graphics":
 			row_y = 190
 			row_h = 49
 			row_step = roundi(240.0 / (rows.size() - 1))
 		for key: StringName in rows:
 			var caption: String = rows[key][0]
 			_label(group, caption, Rect2(35, row_y, 211, row_h), 24 if tab == &"Controls" else 22, INK)
+			if key == &"metro_traffic":
+				var options: Array = rows[key][1]
+				for tier in options.size():
+					var option: String = options[tier]
+					var choice := _choice_button(group, "", Rect2(252 + tier * 63, row_y, 59, row_h), 18, _select_traffic.bind(tier))
+					_set_text(choice, option)
+					choice.name = "metro_traffic_" + option.to_lower()
+					_traffic_choices.append(choice)
+				row_y += row_step
+				continue
 			var decrease := _button(group, "−", Rect2(252, row_y, 48, row_h), TEAL, INK, 26, _adjust_preference.bind(key, -1))
 			decrease.name = String(key) + "_decrease"
 			decrease.accessibility_name = "Decrease " + caption
@@ -1566,8 +1594,9 @@ func set_preferences(preferences: DrivingPreferences) -> void:
 	_layout_readouts()
 	_layout_pedals()
 
-func open_preferences(preferences: DrivingPreferences) -> void:
+func open_preferences(preferences: DrivingPreferences, delivery: bool = false) -> void:
 	_preferences_return = _overlay_kind
+	_delivery_preferences = delivery
 	_draft_preferences.values.assign(preferences.values)
 	_select_preferences_tab(&"Controls")
 	show_overlay("preferences")
@@ -1591,11 +1620,20 @@ func _adjust_preference(key: StringName, direction: int) -> void:
 	_draft_preferences.adjust(key, direction)
 	_refresh_preferences()
 
+func _select_traffic(tier: DrivingPreferences.TrafficDensity) -> void:
+	_draft_preferences.values[&"metro_traffic"] = tier
+	_refresh_preferences()
+
 func _refresh_preferences() -> void:
 	_next_drive.visible = _preferences_return == "pause"
 	for rows: Dictionary in PREFERENCE_TABS.values():
 		for key: StringName in rows:
 			var value: Variant = _draft_preferences.values[key]
+			if key == &"metro_traffic":
+				var density := _draft_preferences.traffic_density(_delivery_preferences)
+				for tier in _traffic_choices.size():
+					_traffic_choices[tier].set_pressed_no_signal(tier == density)
+				continue
 			if key == &"language":
 				_preference_values[key].text = AppLocale.language_value_label(int(value))
 				continue
@@ -2064,6 +2102,8 @@ func _layout_metro_navigation() -> void:
 	_metro_status_panel.position = Vector2(left, 74.0)
 	_metro_status_panel.size.x = width
 	if service_visible:
+		if _metro_service_status.stop_names and " ×" in _metro_service_detail.text:
+			_wrap_bus_destinations()
 		_metro_service_detail.offset_bottom = _metro_service_detail.offset_top + _metro_service_detail.get_minimum_size().y
 		_metro_status_panel.size.y = _metro_service_detail.get_rect().end.y + 4.0
 	_metro_nav_panel.position = Vector2(left, _metro_status_panel.get_rect().end.y + 4.0 if service_visible else 74.0)
@@ -2071,6 +2111,20 @@ func _layout_metro_navigation() -> void:
 	_metro_turn_text.size.x = maxf(0.0, width - 64.0)
 	_metro_target_label.size.x = _metro_turn_text.size.x
 	_layout_metro_toast()
+
+func _wrap_bus_destinations() -> void:
+	var label := _metro_service_detail
+	var font := label.get_theme_font("font")
+	var pixels := label.get_theme_font_size("font_size")
+	var parts := label.text.replace("\n", " · ").split(" · ")
+	var lines := PackedStringArray([parts[0]])
+	for index in range(1, parts.size()):
+		var candidate := lines[-1] + " · " + parts[index]
+		if font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x <= label.size.x:
+			lines[-1] = candidate
+		else:
+			lines.append(parts[index])
+	label.text = "\n".join(lines)
 
 func _layout_readouts() -> void:
 	var preview := _overlay_kind == "preferences" and _preference_groups[&"Comfort"].visible
@@ -2275,9 +2329,16 @@ func set_selection(vehicle: String, job: GDScript, taxi_style: String, explore: 
 	_duty = false
 	_metro_duty = false
 	_free_drive = explore
-	_pause_garage.custom_minimum_size.x = 196 if explore else 402
+	var scooter := job == RacingGame.ScooterPickup
+	_pause_maps.visible = explore or scooter
+	_pause_garage.custom_minimum_size.x = 196 if _pause_maps.visible else 402
 	_pause_garage.size.x = _pause_garage.custom_minimum_size.x
-	_pause_maps.visible = explore
+	_garage_paint.visible = not scooter
+	_garage_kit.visible = not scooter
+	_pause_paint.visible = not scooter
+	_pause_kit.visible = not scooter
+	for button: Button in [_pause_restart, _pause_calibrate]:
+		button.size.x = 402 if scooter else 196
 	_timing.show()
 	_duty_panel.hide()
 	_set_text(_work_button, "")
@@ -2286,7 +2347,7 @@ func set_selection(vehicle: String, job: GDScript, taxi_style: String, explore: 
 	_set_text(_result_title, "FINISH")
 	_set_text(_vehicle, vehicle)
 	_vehicle.accessibility_name = _vehicle_caption.text + " " + _vehicle.text
-	_set_text(_vehicle_flight_button, vehicle.to_upper())
+	_set_text(_vehicle_flight_button, "" if scooter else vehicle.to_upper())
 	set_vehicle_duty("METRO DUTY" if job != null else "")
 	var crane := job == RacingGame.MetroMobileCraneDuty
 	var rescue := crane or job == RacingGame.MetroPatrolDuty or job == RacingGame.MetroAmbulanceDuty
@@ -2504,6 +2565,8 @@ func _record_time(seconds: float) -> String:
 
 func show_overlay(kind: String) -> void:
 	assert(kind in ["hidden", "flight", "vr_flight", "inspect", "photo"] or _pages.has(kind))
+	if _overlay_kind == "start" and kind in ["flight_select", "vr_select", "rail_select"]:
+		standard_vehicle_requested.emit()
 	var previous := _overlay_kind
 	_overlay_kind = kind
 	_clear_flight_attack()

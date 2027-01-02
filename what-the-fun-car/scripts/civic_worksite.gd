@@ -33,25 +33,34 @@ func evening_environment(daylight: Environment) -> Environment:
 	return evening
 
 
-func add_faulty_lamp(lens: MeshInstance3D, light_parent: Node3D) -> void:
+func add_faulty_lamp(lens: MeshInstance3D, glow: OmniLight3D) -> void:
 	var material := lens.material_override as StandardMaterial3D
 	material.albedo_color = Color("5a625b")
 	material.emission_enabled = false
 	lamps.append(lens)
+	glow.hide()
+	glows.append(glow)
+
+
+static func lamp_glow(lens: MeshInstance3D, light_parent: Node3D) -> OmniLight3D:
 	var glow := OmniLight3D.new()
+	glow.name = "Glow"
 	light_parent.add_child(glow)
 	glow.global_position = lens.global_position - Vector3.UP * 0.09
 	glow.light_color = GOLD
 	glow.light_energy = 1.4
 	glow.omni_range = 8.0
-	glow.hide()
-	glows.append(glow)
+	return glow
 
 
 func light_lamp(index: int) -> void:
-	var material := lamps[index].material_override as StandardMaterial3D
+	illuminate(lamps[index])
+	glows[index].show()
+
+
+static func illuminate(lens: MeshInstance3D) -> void:
+	var material := lens.material_override as StandardMaterial3D
 	material.albedo_color = IVORY
 	material.emission_enabled = true
 	material.emission = GOLD
 	material.emission_energy_multiplier = 2.2
-	glows[index].show()

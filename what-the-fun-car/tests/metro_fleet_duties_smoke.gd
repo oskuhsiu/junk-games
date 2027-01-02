@@ -19,17 +19,17 @@ func _run() -> void:
 	var preferences := DrivingPreferences.new()
 	preferences.values[&"language"] = AppLocale.LanguageMode.ZH_TW
 	hud.preferences_applied.emit(preferences)
-	game._shift_random.seed = 1447
 	for id: String in VEHICLES:
 		_select_vehicle(id)
+		game._shift_random.seed = 1447 + game.vehicle_index
 		if not _check(hud._metro_duty_button.is_visible_in_tree()
 				and hud._metro_duty_button.text != hud._metro_duty_button.get_meta("_l10n_en"), id + " has a translated Garage job"):
 			break
 		_tap(hud._metro_duty_button)
 		await _frames(25)
 		var order := game.duty
-		if not _check(game.running and game.track is City and order != null and not game.free_drive and game.car.grounded
-				and not hud._map.nav_path.is_empty() and not hud._duty_objective.text.is_empty(), id + " starts with a grounded vehicle, HUD and route"):
+		if not _check(game.running and game.track is City and order != null and order.district.is_empty() and not game.free_drive and game.car.grounded
+				and not hud._map.nav_path.is_empty() and not hud._duty_objective.text.is_empty(), id + " starts the inner-city order with a grounded vehicle, HUD and route"):
 			break
 		match id:
 			"mail_van", "baggage_tug":
@@ -45,7 +45,16 @@ func _run() -> void:
 		if not _check(order.completed and game._shift_jobs_completed == 1 and not game.car.freeze and game.track.nav_target_name.is_empty(),
 				id + " hands over once and clears the route"):
 			break
-		_check(await Shift.next_order(game), id + " gets a different order without respawning")
+		_check(await Shift.next_order(game) and game.duty.district in City.Facilities.DISTRICTS
+			and game.track.district_at(game.track.nav_target_pos) == game.duty.district,
+			id + " continues with a different variant and GPS in the assigned outer district without respawning")
+		if RacingGame.METRO_CHALLENGES.get(id) == RacingGame.MetroFestivalDuty:
+			_select_vehicle(id)
+			_tap(hud._drive_button)
+			await _frames(12)
+			_check(game.running and game.free_drive and game.track is City and game.duty == null
+				and not hud._duty_panel.visible and game.track.nav_target_name.is_empty() and hud._map.nav_path.is_empty(),
+				id + " Drive clears the challenge and keeps Metro City in Free Drive")
 	for id: String in ["passenger_van", "family_suv", "city_hatch", "family_sedan"]:
 		_select_vehicle(id)
 		_check(not hud._metro_duty_button.visible, id + " stays available for ordinary driving")
@@ -84,7 +93,12 @@ func _transport(id: String) -> void:
 	await _frames(75)
 	_check(game.duty.stage == 0, id + " rejects work far from the destination")
 	for step in 3:
-		await _place(destination if step == 0 else game.track.nav_target_pos, Vector2(-4, 3))
+		var offset := Vector2(-4, 3)
+		if not mail:
+			var bay: Node3D = game.duty._bays[step]
+			var world_offset := bay.global_basis * Vector3(-2, 0, 4)
+			offset = Vector2(world_offset.x, world_offset.z)
+		await _place(destination if step == 0 else game.track.nav_target_pos, offset)
 		if step == 0 and not mail:
 			await _slow_for_work()
 		_tap(game.hud._work_button)
@@ -148,10 +162,13 @@ func _equipment(id: String) -> void:
 			touch.pressed = true
 			root.push_input(touch, true)
 			await _frames(230)
-			_check(game.car.freeze and game.hud._duty_detail.text == "請鬆開踏板", "Holding the indicated pedal locks the signal and records")
+			_check(game.car.freeze and game.hud._duty_detail.text == "請鬆開踏板" and game.duty.work_done == step,
+				"Holding the tuning pedal locks the signal and waits for release")
 			touch.pressed = false
 			root.push_input(touch, true)
-			await _frames(5)
+			await _frames(45)
+			_check(game.car.freeze and game.duty.work_done == step, "Release starts a full recording interval")
+			await _frames(50)
 		_check(not game.car.freeze and game.duty.work_done == step + 1, id + " finishes the operation and returns control")
 
 

@@ -30,7 +30,8 @@ func _run() -> void:
 			metro_started += 1
 	_check(metro_started == 18, "All eighteen automatic Metro duty vehicles get their first order in Free Drive")
 	await _freight_shift()
-	await _rescue_shift()
+	await _rescue_shift(false)
+	await _rescue_shift(true)
 	await _patrol_shift()
 	await _start_metro_drive("city_bus")
 	_check(game.duty == null and game.track.active_service_mode == "bus", "City Bus starts Metro transit")
@@ -85,18 +86,35 @@ func _freight_shift() -> void:
 	if not _check(game.running and not game.free_drive and game.duty is BoxTruck and game.duty.shift_seed >= 0,
 		"The freight shortcut starts a randomized shift"):
 		return
+	_check_freight_start()
 	var first_pickup := game.duty.target_position
 	_select_vehicle("box_truck")
-	game._shift_random.seed = 2
+	game._shift_random.seed = (6 << 32) | 2
 	_tap(game.hud._metro_duty_button)
 	await _frames(12)
+	_check_freight_start()
 	_check(game.duty.target_position != first_pickup, "The first Garage pickup changes with the dispatch seed")
 	var car := game.car
 	var city := game.track as City
-	var pickups := [game.duty.target_position]
-	for job_number in BoxTruck.VARIANTS.size():
+	var districts := City.Facilities.DISTRICTS.keys()
+	districts.append("")
+	var pickups: Array[Vector3] = []
+	var variants: Array[int] = []
+	for job_number in districts.size():
 		var order := game.duty as BoxTruck
 		var pickup := order.target_position
+		_check(order.district in districts and pickup not in pickups, "Dispatch visits each freight area once per bag")
+		districts.erase(order.district)
+		pickups.append(pickup)
+		if not order.district.is_empty():
+			var store := City.Facilities.by_id(order.district.to_snake_case() + "_warehouse")
+			_check(pickup.distance_to(store.bay_pose.origin) < 0.2 and city.nav_target_name == store.name,
+				order.district + " freight pickup and GPS use the same warehouse")
+		if variants.size() == BoxTruck.VARIANTS.size():
+			variants.clear()
+		var variant := order.shift_seed % BoxTruck.VARIANTS.size()
+		_check(variant not in variants, "Freight variants rotate independently within the longer district bag")
+		variants.append(variant)
 		if not _check(order._bays.size() >= 2 and order._bays.size() <= 4 and order._cargo.size() == order._bays.size() - 1,
 			"The generated manifest has a pickup and one to three physical crates"):
 			return
@@ -133,28 +151,40 @@ func _freight_shift() -> void:
 			await _frames(30)
 			_check(is_equal_approx(game._shift_wait, remaining), "Pausing also pauses the dispatch interval")
 			_key(KEY_P)
-		var previous_seed := order.shift_seed
+		var previous_district := order.district
 		await _next_order(order)
 		Input.action_release("brake")
-		if pickups.size() < BoxTruck.VARIANTS.size():
-			_check(game.duty.target_position not in pickups, "All freight pickup sites appear before any repeats")
-			pickups.append(game.duty.target_position)
-		_check(game.duty != order and game.duty.shift_seed % BoxTruck.VARIANTS.size() != previous_seed % BoxTruck.VARIANTS.size()
+		_check(game.duty != order and game.duty.shift_seed % BoxTruck.VARIANTS.size() != variant and game.duty.district != previous_district
 			and game.duty.target_position != pickup and game.car == car and game.track == city
 			and position.distance_to(car.global_position) < 0.25 and game.lap_time < 1.0,
 			"Dispatch assigns a different pickup without respawning the truck or the city")
 		_check(not city.route_assist_enabled, "New work preserves the driver's GPS preference")
+	_check(districts.is_empty(), "A full shift visits the inner city and all eight outer districts")
 
 
-func _rescue_shift() -> void:
-	_select_vehicle("mobile_crane")
-	_tap(game.hud._crane_tow_button)
-	await _frames(12)
+func _check_freight_start() -> void:
+	var order := game.duty as BoxTruck
+	var bay := order._bays[0]
+	var offset := bay.to_local(game.car.global_position)
+	var point := Vector2(bay.global_position.x, bay.global_position.z)
+	_check(absf(offset.x) < 0.2 and offset.z > 0.0 and offset.z < 15.0 and game.car.global_basis.z.dot(bay.global_basis.z) > 0.99
+		and game.track.nav_target_pos.is_equal_approx(point) and order.target_position.is_equal_approx(bay.global_position),
+		"The Garage places the truck on the approach to the assigned pickup shown on GPS")
+
+
+func _rescue_shift(free_drive: bool) -> void:
+	if free_drive:
+		if not await _start_metro_drive("mobile_crane"):
+			return
+	else:
+		_select_vehicle("mobile_crane")
+		_tap(game.hud._crane_tow_button)
+		await _frames(12)
 	var car := game.car
 	var city := game.track
-	for number in range(1, 3):
+	for number in range(1, 2 if free_drive else 3):
 		var order := game.duty as CraneRescue
-		if not _check(order != null and order.shift_seed >= 0, "The rescue shortcut keeps dispatching crane rescues"):
+		if not _check(order != null and order.shift_seed >= 0, "The crane starts a rescue order"):
 			return
 		await _park(order._pickup)
 		_key(KEY_F)
@@ -168,9 +198,14 @@ func _rescue_shift() -> void:
 			"The crane can continue driving after unloading"):
 			return
 		var previous := order._pickup.global_position
+		var district := order.district
 		await _next_order(order)
-		_check(game.duty is CraneRescue and game.duty.target_position != previous and game.track == city and game.car == car,
-			"A different rescue arrives without respawning the crane")
+		_check(game.duty.district != district and game.duty.target_position != previous and game.track == city and game.car == car,
+			"The crane moves on to another work area without a respawn")
+		if free_drive:
+			_check(game.duty is RacingGame.MetroMobileCraneDuty, "Free Drive follows a crane rescue with an equipment lift")
+		else:
+			_check(game.duty is CraneRescue, "The rescue shortcut keeps dispatching crane rescues")
 
 
 func _patrol_shift() -> void:
@@ -203,7 +238,9 @@ func _patrol_shift() -> void:
 		if number == 1:
 			_check(city.repair_navigation_active, "Boarding does not cancel a repair detour")
 			_key(KEY_J)
-			_check(city.nav_target_name == Patrol.STATION_NAME, "Canceling the detour after boarding restores station guidance")
+			var station := Patrol.STATION_NAME if order.district.is_empty() else order.district + " Police"
+			_check(city.nav_target_name == station and city.nav_target_pos == Vector2(order.target_position.x, order.target_position.z),
+				"Canceling the detour after boarding restores station guidance")
 		game.car.reset_to(Transform3D(Basis.IDENTITY, Vector3(-56.5, 0.76, -33.0)))
 		city.actors.elapsed = 12.0
 		await _frames(25)
@@ -257,6 +294,51 @@ func _park(bay: Node3D, distance_behind := 0.0) -> void:
 	var pose := bay.global_transform.translated_local(Vector3(0.0, 0.76, distance_behind))
 	game.car.reset_to(pose)
 	await _frames(25)
+
+
+func _ride_scooter_gps(bay: Node3D) -> bool:
+	const ScooterInput = preload("res://tools/road_input.gd")
+	var curve := Curve2D.new()
+	for point: Vector2 in game.hud._map.nav_path:
+		curve.add_point(point)
+	var heading := -Vector2(bay.basis.z.x, bay.basis.z.z)
+	var car := game.car
+	var distance := game.distance_driven
+	var length := curve.get_baked_length()
+	var collided := false
+	var stop := false
+	var passed_moving := false
+	for tick in maxi(3600, ceili(length * 15.0)):
+		var pos := Vector2(car.position.x, car.position.z)
+		var progress := curve.get_closest_offset(pos)
+		var remaining := length - progress
+		var aim := curve.sample_baked(minf(progress + 4.2, length), true) + heading * maxf(0, 4.2 - remaining)
+		var forward := -Vector2(car.basis.z.x, car.basis.z.z)
+		var steer := clampf(forward.angle_to(pos.direction_to(aim)) * 3.1, -1.0, 1.0)
+		ScooterInput.release()
+		if absf(steer) > 0.001:
+			Input.action_press("steer_right" if steer > 0.0 else "steer_left", absf(steer))
+		stop = stop or remaining < 0.8
+		var speed := car.speed_kph / 3.6
+		var target := 4.0 if remaining < 12 or absf(steer) > 0.3 else 9.0
+		if stop:
+			Input.action_press("brake")
+		elif speed < target:
+			Input.action_press("accelerate", minf(1, target - speed))
+		elif speed > target + 0.3:
+			Input.action_press("brake", 0.3)
+		await process_frame
+		collided = collided or car.obstacle_contact
+		if not passed_moving and remaining < 1.1 and car.speed_kph > 2.0:
+			passed_moving = true
+			_key(KEY_F)
+			_check(not car.freeze and not game.hud._work_button.visible, "F during the rolling approach cannot start the walk")
+		if stop and car.speed_kph < 0.25:
+			break
+	ScooterInput.release()
+	await _frames(3)
+	print("GPS leg %.2f m ridden %.2f m, offset " % [length, game.distance_driven - distance], bay.to_local(car.global_position), " collision ", collided, " speed ", car.speed_kph)
+	return passed_moving and not collided and game.distance_driven - distance > length - 5.0
 
 
 func _next_order(order: DispatchDuty) -> void:

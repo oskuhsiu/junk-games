@@ -18,10 +18,22 @@ const TANK_CAPACITY := 100.0
 const WATER_PER_FIRE := 36.0
 const PUMP_RATE := 16.0
 const VARIANTS := [[WATER_PER_FIRE, 0.0], [0.0, WATER_PER_FIRE], [44.0, 28.0], [58.0, 42.0], [WATER_PER_FIRE, WATER_PER_FIRE]]
+const FIRE_STREETS := {
+	"West End": ["warehouse", "repair", "warehouse", 60.0],
+	"East Shore": ["police", "warehouse", "warehouse", -70.0],
+	"Northgate": ["police", "warehouse", "warehouse", -70.0],
+	"Southbank": ["transfer", "er", "er", -58.0],
+	"North Heights": ["er", "transit", "er", 264.0],
+	"Foundry Row": ["transit", "warehouse", "transit", 50.0],
+	"Quayside": ["er", "transit", "er", 146.0],
+	"South Gardens": ["warehouse", "repair", "repair", -64.0],
+}
+const STREET_INSET := 4.6
 
 var _bays: Array[Node3D] = []
 var _fire_directions: Array[Node3D] = []
 var _refill_bay: Node3D
+var _refill_name := REFILL_NAME
 var _destination: Node3D
 var _remaining: Array[float] = []
 var _required: Array
@@ -40,22 +52,41 @@ static func spawn_transform() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, PI), START)
 
 
+func order_spawn() -> Transform3D:
+	if district.is_empty():
+		if VARIANTS[shift_seed % VARIANTS.size()][0] == 0.0:
+			return Transform3D(Basis.IDENTITY, Vector3(BAY_B.x, START.y, BAY_B.z + 16.0))
+		return spawn_transform()
+	return district_street_pose(FIRE_STREETS[district][0], -16.0, STREET_INSET, START.y)
+
+
 func setup(vehicle_id: String, track: RacingTrack) -> void:
 	super.setup(vehicle_id, track)
-	var poses: Array[Transform3D] = [
-		Transform3D(Basis(Vector3.UP, PI), BAY_A),
-		Transform3D(Basis.IDENTITY, BAY_B),
-	]
+	var poses: Array[Transform3D]
+	var refill_pose: Transform3D
+	_required = VARIANTS[shift_seed % VARIANTS.size()]
+	if district.is_empty():
+		poses = [Transform3D(Basis(Vector3.UP, PI), BAY_A), Transform3D(Basis.IDENTITY, BAY_B)]
+		refill_pose = Transform3D(Basis.IDENTITY, REFILL)
+	else:
+		var streets: Array = FIRE_STREETS[district]
+		for index in 2:
+			poses.append(district_street_pose(streets[index], 0.0, STREET_INSET, BAY_A.y))
+		refill_pose = district_street_pose(streets[2], streets[3], STREET_INSET, REFILL.y)
+		_refill_name = "Hydrant"
+		if _required.has(0.0):
+			_required = [maxf(_required[0], WATER_PER_FIRE * 0.5), maxf(_required[1], WATER_PER_FIRE * 0.5)]
 	for index in poses.size():
 		var bay := make_bay_at(poses[index], AppLocale.t(BAY_NAMES[index]), BAY_SIZE)
 		bay.get_node("BaySign").position.x = 1.8
 		_bays.append(bay)
 		_fire_directions.append(City.Guidance.add_work_direction(bay, [2.6, 0.0, -2.6], Color("8ff5ff")))
-	_refill_bay = make_bay_at(Transform3D(Basis.IDENTITY, REFILL), AppLocale.t(REFILL_NAME), BAY_SIZE)
+	_refill_bay = make_bay_at(refill_pose, AppLocale.t(_refill_name), BAY_SIZE)
+	if not district.is_empty():
+		_build_hydrant()
 	_world = SCENERY.new()
 	add_child(_world)
 	_world.setup_fire_sites(poses)
-	_required = VARIANTS[shift_seed % VARIANTS.size()]
 	_remaining = [_required[0], _required[1] * 0.5, _required[1] * 0.5]
 	for index in _required.size():
 		if _required[index] == 0.0:
@@ -64,7 +95,21 @@ func setup(vehicle_id: String, track: RacingTrack) -> void:
 	for spot in _remaining.size():
 		if _remaining[spot] == 0.0:
 			_world.set_fire(spot, 0.0)
-	_show_work(START)
+	_show_work(order_spawn().origin)
+
+
+func _build_hydrant() -> void:
+	var hydrant := Node3D.new()
+	hydrant.name = "Hydrant"
+	_refill_bay.add_child(hydrant)
+	hydrant.position.x = STREET_INSET - 0.75 if district == "North Heights" else STREET_INSET + 0.75
+	BAY_PARTS.cylinder(hydrant, Vector3.UP * 0.07, 0.37, 0.14, SCENERY.INK, 12)
+	BAY_PARTS.cylinder(hydrant, Vector3.UP * 0.63, 0.26, 1.12, SCENERY.RED, 12)
+	BAY_PARTS.cylinder(hydrant, Vector3.UP * 1.13, 0.32, 0.16, SCENERY.GOLD, 12)
+	BAY_PARTS.cylinder(hydrant, Vector3.UP * 1.28, 0.16, 0.15, SCENERY.RED, 6)
+	BAY_PARTS.cylinder(hydrant, Vector3.UP * 0.74, 0.16, 0.88, SCENERY.RED, 12).rotation.z = PI * 0.5
+	for side: float in [-1.0, 1.0]:
+		BAY_PARTS.cylinder(hydrant, Vector3(side * 0.42, 0.74, 0), 0.19, 0.13, SCENERY.IVORY, 8).rotation.z = PI * 0.5
 
 
 func describe_work() -> String:
@@ -229,7 +274,7 @@ func _show_work(position: Vector3) -> void:
 	objective = _water_status()
 	var refill_nearby := _refill_bay.global_position.distance_squared_to(position) < 36.0
 	if _water == 0.0 or (_water < TANK_CAPACITY and refill_nearby):
-		_guide_to(_refill_bay, REFILL_NAME)
+		_guide_to(_refill_bay, _refill_name)
 		detail = "Stop in the refill bay"
 		action_label = "REFILL"
 	else:
@@ -240,7 +285,7 @@ func _show_work(position: Vector3) -> void:
 
 
 func _water_status() -> String:
-	return "Water  ·  %d%%   /   %s" % [ceili(_water), REFILL_NAME]
+	return "Water  ·  %d%%   /   %s" % [ceili(_water), _refill_name]
 
 
 func _nearest_fire(position: Vector3) -> int:
@@ -252,9 +297,7 @@ func _nearest_fire(position: Vector3) -> int:
 
 
 func _parked_at(bay: Node3D, car: ArcadeCar) -> bool:
-	var center := bay.to_local(car.global_position)
-	var half_size := BAY_SIZE * 0.5
-	return car.grounded and car.linear_velocity.length() < PARK_SPEED and absf(center.x) <= half_size.x and absf(center.z) <= half_size.y
+	return car.grounded and car.linear_velocity.length() < PARK_SPEED and inside_bay(car, bay, BAY_SIZE)
 
 
 func _guide_to(bay: Node3D, caption: String) -> void:
@@ -262,4 +305,8 @@ func _guide_to(bay: Node3D, caption: String) -> void:
 		return
 	_destination = bay
 	target_position = bay.global_position
-	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR)
+	var markers: Array[Dictionary] = []
+	if not district.is_empty() and bay != _refill_bay and work_done < _fire_total:
+		var refill := _refill_bay.global_position
+		markers.append({"pos": Vector2(refill.x, refill.z), "color": Color("8ff5ff"), "kind": "duty_stop"})
+	(_track as City).set_activity_destination(Vector2(target_position.x, target_position.z), caption, LINE_COLOR, markers, Rect2(), target_position.y)

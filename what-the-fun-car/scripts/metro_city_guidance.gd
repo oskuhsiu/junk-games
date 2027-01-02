@@ -9,7 +9,9 @@ const FIRST_CHEVRON := 5.0
 const CHEVRON_RANGE := 150.0
 const CHEVRON_HEIGHT := 0.08
 const CURB_HEIGHT := 0.09
-const QUEUE_OFFSET := 0.95
+const QUEUE_OFFSET := 2.1
+const QUEUE_FRONT := 1.6
+const TRANSFER_OFFSET := 0.75
 const WAVE_DISTANCE := 35.0
 const HIGHLIGHT_GOLD := Color("ffd477")
 const HIGHLIGHT_CORAL := Color("ff9967")
@@ -64,7 +66,7 @@ func _ready() -> void:
 func set_route_visual(polyline: PackedVector2Array, color: Color, enabled: bool, surface_height := 0.0) -> void:
 	_path = polyline if enabled else PackedVector2Array()
 	_color = color
-	_chevrons.position.y = surface_height
+	_chevrons.position.y = 0.0 if _path.is_empty() else maxf(0.0, surface_height - MetroCityRoads.ground_height(_path[-1]))
 	if _path.size() < 2:
 		_chevrons.multimesh.visible_instance_count = 0
 		_chevrons.hide()
@@ -78,7 +80,7 @@ func set_destination_marker(pos: Vector2, color: Color, active: bool) -> void:
 		_beacon_material.albedo_color = Color(color, 0.30)
 
 
-func step_guidance(delta: float) -> void:
+func step_guidance(delta: float, approach_points: int) -> void:
 	_phase = fposmod(_phase + delta * TAU * 0.85, TAU)
 	if _path.size() < 2:
 		return
@@ -95,6 +97,9 @@ func step_guidance(delta: float) -> void:
 		var segment_end := covered + length
 		if length > 0.0 and next_distance <= segment_end:
 			var direction := a.direction_to(b)
+			var lift := CHEVRON_HEIGHT
+			if approach_points > 0 and i <= _path.size() - approach_points:
+				lift -= _chevrons.position.y
 			while next_distance <= minf(segment_end, CHEVRON_RANGE) and count < CHEVRON_CAPACITY:
 				var point := a.lerp(b, (next_distance - covered) / length)
 				var height := MetroCityRoads.ground_height(point)
@@ -102,7 +107,7 @@ func step_guidance(delta: float) -> void:
 				var basis := Basis.looking_at(Vector3(direction.x, grade, direction.y))
 				var wave := 0.5 + 0.5 * sin(next_distance * TAU / 24.0 - _phase)
 				var pulse := lerpf(0.82, 1.10, wave)
-				var pose := Transform3D(basis.scaled_local(Vector3(pulse, 1.0, pulse)), Vector3(point.x, height + CHEVRON_HEIGHT, point.y))
+				var pose := Transform3D(basis.scaled_local(Vector3(pulse, 1.0, pulse)), Vector3(point.x, height + lift, point.y))
 				batch.set_instance_transform(count, pose)
 				batch.set_instance_color(count, dim.lerp(bright, wave))
 				count += 1
@@ -150,7 +155,7 @@ func reset_guidance() -> void:
 		visual.highlight.hide()
 		visual.accent.hide()
 		for figure: Dictionary in visual.queue:
-			figure.node.position.y = CURB_HEIGHT
+			figure.node.position.y = figure.standing_height
 			figure.right_arm.rotation.z = 0.0
 	if not _bus_walker.is_empty():
 		_bus_walker.node.hide()
@@ -195,6 +200,10 @@ func _queue_mesh(actors: Actors) -> ArrayMesh:
 	return actors.waiting_passenger_mesh(palette)
 
 
+func _sidewalk_position(point: Vector2) -> Vector3:
+	return Vector3(point.x, MetroCityRoads.ground_height(point) + CURB_HEIGHT, point.y)
+
+
 func build_bus_stops(anchors: Array, actors: Actors) -> void:
 	var root := Node3D.new()
 	root.name = "BusTransit"
@@ -209,7 +218,7 @@ func build_bus_stops(anchors: Array, actors: Actors) -> void:
 		stop.name = "Stop_" + String(anchor.id)
 		root.add_child(stop)
 		var direction: Vector2 = anchor.dir
-		var right := Vector2(-direction.y, direction.x)
+		var right := MetroCityRoads.right_of(direction)
 		var queue: Array[Dictionary] = []
 		var batch := MultiMeshInstance3D.new()
 		var bodies := MultiMesh.new()
@@ -222,8 +231,9 @@ func build_bus_stops(anchors: Array, actors: Actors) -> void:
 		stop.add_child(batch)
 		for slot in Transit.BusService.RUSH_QUEUE_CAP:
 			var figure := actors.make_waiting_passenger(stop, slot, _passenger_coats[0])
-			var point: Vector2 = anchor.curb_pos + right * QUEUE_OFFSET + direction * (1.6 - slot)
-			figure.node.position = Vector3(point.x, CURB_HEIGHT, point.y)
+			var point: Vector2 = anchor.curb_pos + right * QUEUE_OFFSET + direction * (QUEUE_FRONT - slot * 1.15)
+			figure.node.position = _sidewalk_position(point)
+			figure.standing_height = figure.node.position.y
 			figure.node.rotation.y = atan2(right.x, right.y)
 			figure.node.hide()
 			bodies.set_instance_transform(slot, figure.node.transform)
@@ -271,7 +281,7 @@ func sync_bus_stops(service: Transit.BusService, player_pose: Transform3D, marke
 				if sleeve.material_override != _passenger_coats[passenger.coat_idx]:
 					sleeve.material_override = _passenger_coats[passenger.coat_idx]
 				var idle := _bus_elapsed * 4.4 + passenger.id * 0.71
-				node.position.y = CURB_HEIGHT + 0.018 * (1.0 + sin(idle))
+				node.position.y = figure.standing_height + 0.018 * (1.0 + sin(idle))
 				figure.right_arm.rotation.z = 2.35 + 0.34 * sin(idle * 2.1) if waving else 0.0
 				var palette_index := passenger.coat_idx * _passenger_skins.size() + passenger.skin_idx
 				bodies.set_instance_transform(visible_count, node.transform)
@@ -290,21 +300,24 @@ func _sync_transfer_walker(service: Transit.BusService, transfer: Dictionary, pl
 	_dress_passenger(_bus_walker, passenger.id, passenger.coat_idx, passenger.skin_idx)
 	var anchor := service.stop_state(transfer.stop_id).anchor
 	var direction: Vector2 = anchor.dir
-	var right := Vector2(-direction.y, direction.x)
+	var right := MetroCityRoads.right_of(direction)
 	var door := player_pose.origin + player_pose.basis.x * 1.45
-	var dropoff: Vector2 = anchor.curb_pos + right * QUEUE_OFFSET + direction * 2.6
-	var from := door
-	var to := Vector3(dropoff.x, CURB_HEIGHT, dropoff.y)
+	var walkway: Vector2 = anchor.curb_pos + right * TRANSFER_OFFSET
 	if transfer.phase == Transit.BusService.Phase.BOARDING:
-		from = _bus_visuals[transfer.stop_id].queue[0].node.position
-		to = door
-	_pose_transfer_walker(_bus_walker, from, to, transfer.progress)
+		var head: Vector3 = _bus_visuals[transfer.stop_id].queue[0].node.position
+		var exit := _sidewalk_position(walkway + direction * QUEUE_FRONT)
+		var from := head.lerp(exit, smoothstep(0.0, 0.25, transfer.progress))
+		_pose_transfer_walker(_bus_walker, from, door, transfer.progress)
+	else:
+		_pose_transfer_walker(_bus_walker, door, _sidewalk_position(walkway + direction * 2.6), transfer.progress)
 
 
 func _pose_transfer_walker(figure: Dictionary, from: Vector3, to: Vector3, progress: float) -> void:
 	var walker: Node3D = figure.node
 	var step_swing := sin(progress * TAU * 2.0)
-	walker.position = from.lerp(to, progress) + Vector3.UP * (0.07 * absf(step_swing))
+	var point := from.lerp(to, progress)
+	point.y = maxf(point.y, MetroCityRoads.ground_height(Vector2(point.x, point.z)))
+	walker.position = point + Vector3.UP * (0.07 * absf(step_swing))
 	walker.rotation.y = atan2(from.x - to.x, from.z - to.z)
 	figure.left_leg.rotation.x = step_swing * 0.58
 	figure.right_leg.rotation.x = -step_swing * 0.58
@@ -364,7 +377,7 @@ func sync_taxi(service: Transit.TaxiService, player_pose: Transform3D, active: b
 			continue
 		var hailer := service.hailers[slot]
 		var point: Vector2 = hailer.pickup.pos
-		visual.root.position = Vector3(point.x, 0.0, point.y)
+		visual.root.position = Vector3(point.x, MetroCityRoads.ground_height(point), point.y)
 		visual.ring.visible = not occupied
 		visual.beacon.visible = not occupied
 		var color: Color = TAXI_TIER_COLORS[hailer.tier]
@@ -380,13 +393,13 @@ func sync_taxi(service: Transit.TaxiService, player_pose: Transform3D, active: b
 		var wave := service.elapsed * (6.0 + 5.0 * eagerness) + hailer.id * 0.83
 		var curb := _taxi_curb(hailer.pickup)
 		var hop := absf(sin(wave * 0.5)) * (0.015 + 0.06 * eagerness)
-		figure.node.position = Vector3(curb.x - point.x, CURB_HEIGHT + hop, curb.y - point.y)
+		figure.node.position = _sidewalk_position(curb) - visual.root.position + Vector3.UP * hop
 		figure.node.rotation.y = atan2(curb.x - point.x, curb.y - point.y)
 		figure.right_arm.rotation.z = 2.34 + sin(wave) * (0.32 + 0.09 * eagerness)
 	_taxi_dropoff.visible = occupied
 	if occupied:
 		var point: Vector2 = service.active_fare.destination.pos
-		_taxi_dropoff.position = Vector3(point.x, 0.0, point.y)
+		_taxi_dropoff.position = Vector3(point.x, MetroCityRoads.ground_height(point), point.y)
 		var pulse := 0.5 + 0.5 * sin(service.elapsed * TAU * 1.1)
 		_taxi_dropoff_beacon.material_override.albedo_color = Color(TAXI_DROPOFF_COLORS[0], lerpf(0.60, 0.96, pulse))
 	_taxi_walker.node.visible = transfer.hailer != null
@@ -396,7 +409,7 @@ func sync_taxi(service: Transit.TaxiService, player_pose: Transform3D, active: b
 		var door := player_pose.origin + player_pose.basis.x * 1.15
 		var boarding: bool = transfer.phase == Transit.TaxiService.Phase.BOARDING
 		var curb := _taxi_curb(hailer.pickup if boarding else hailer.destination)
-		var sidewalk := Vector3(curb.x, CURB_HEIGHT, curb.y)
+		var sidewalk := _sidewalk_position(curb)
 		if boarding:
 			_pose_transfer_walker(_taxi_walker, sidewalk, door, transfer.progress)
 		else:
@@ -454,8 +467,7 @@ func _bus_highlight(parent: Node3D, node_name: String, anchor: Dictionary, mesh:
 	frame.name = node_name
 	frame.mesh = mesh
 	frame.material_override = material
-	frame.position = Vector3(anchor.pos.x, 0.046, anchor.pos.y)
-	frame.basis = Basis.looking_at(Vector3(direction.x, 0.0, direction.y))
+	frame.transform = MetroCityRoads.road_pose(anchor.pos, direction, Transit.BAY_SIZE.y * 0.5).translated(Vector3.UP * 0.046)
 	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	frame.hide()
 	parent.add_child(frame)
@@ -499,6 +511,24 @@ static func road_chevron_mesh() -> Mesh:
 	for vertex: Vector3 in [tip, left, left_inner, tip, left_inner, notch, tip, notch, right_inner, tip, right_inner, right]:
 		surface.add_vertex(vertex)
 	return surface.commit()
+
+
+func light_entrance(bay: Node3D, caption: String, color: Color) -> void:
+	var marker := Node3D.new()
+	marker.name = "Entrance"
+	bay.add_child(marker)
+	var beacon := _make_beacon(marker, Vector2(4.5, 10.0))
+	beacon.material_override.albedo_color = Color(color, 0.6)
+	var sign := Label3D.new()
+	sign.name = "Caption"
+	sign.font = AppLocale.body_font()
+	sign.text = AppLocale.t(caption)
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.pixel_size = 0.013
+	sign.position.y = 3.4
+	sign.modulate = color
+	sign.outline_modulate = Color("163842")
+	marker.add_child(sign)
 
 
 func _build_destination() -> void:

@@ -46,6 +46,7 @@ func _run() -> void:
 	await _frames(2)
 	_check(game.free_drive and not game.running and not game.finished, "Pause returns to the Garage")
 	_check(game.vehicle_index == 0, "Previous vehicle selection is restored")
+	await _verify_metro_only()
 	_check(FileAccess.get_file_as_string(game.record_path) == record_before, "Free driving leaves race records byte-for-byte intact")
 	var report := FileAccess.open("res://build/port-alder-smoke.json", FileAccess.WRITE)
 	assert(report != null)
@@ -322,9 +323,10 @@ func _verify_pause_and_recovery() -> void:
 
 
 func _verify_vehicle_selection() -> void:
-	for vehicle in RacingGame.VEHICLE_IDS.size():
+	for vehicle in RacingGame.STANDARD_VEHICLE_IDS.size():
 		scenario = "Free drive / " + RacingGame.VEHICLE_NAMES[vehicle]
-		_check(game.vehicle_index == vehicle and game.running and game.free_drive, "Selected vehicle is driving in town")
+		_check(game.vehicle_index == vehicle and game.car.vehicle_index == vehicle and game.running and game.free_drive
+			and game.track.name == &"PortAlder", "Selected vehicle is driving in town")
 		await _frames(45)
 		var initial := game.car.global_position
 		var backward := game.car.global_basis.z
@@ -348,9 +350,38 @@ func _verify_vehicle_selection() -> void:
 		game.hud.selection_requested.emit()
 		_check(game.free_drive and not game.running, "Pause opens the town Garage")
 		game.hud.vehicle_requested.emit()
-		_check(game.vehicle_index == (vehicle + 1) % RacingGame.VEHICLE_IDS.size() and game.free_drive, "Town Garage changes the selected vehicle")
+		if vehicle + 1 == RacingGame.STANDARD_VEHICLE_IDS.size():
+			_check(RacingGame.VEHICLE_IDS[game.car.vehicle_index] == "delivery_scooter" and game.track is RacingGame.MetroCity,
+				"Selecting the scooter leaves Port Alder before previewing it")
+			game.hud.vehicle_requested.emit()
+		_check(game.vehicle_index == (vehicle + 1) % RacingGame.STANDARD_VEHICLE_IDS.size() and game.free_drive
+			and game.track.name == &"PortAlder", "Town Garage changes the selected vehicle")
 		game.hud.start_requested.emit()
 		await _frames(2)
+
+
+func _verify_metro_only() -> void:
+	var scooter := RacingGame.VEHICLE_IDS.find("delivery_scooter")
+	for destination: String in ["PortAlder", "CopperBasin", "PinePass", "SunlitRoom", "AlderValeRailway", "ZhushanStreets"]:
+		scenario = "Scooter Garage to " + destination
+		game.hud.vehicle_previous_requested.emit()
+		_check(game.car.vehicle_index == scooter and game.hud._metro_duty_button.is_visible_in_tree(), "Scooter offers Metro Duty")
+		game.hud._metro_duty_button.pressed.emit()
+		await _frames(2)
+		_check(game.running and game.track is RacingGame.MetroCity and game.car.vehicle_index == scooter, "Metro Duty resumes scooter driving in Metro City")
+		game.hud.pause_requested.emit()
+		game.hud._pause_garage.pressed.emit()
+		_check(game.hud._free_drive_button.is_visible_in_tree() and game.car.vehicle_index == scooter, "Garage opens with the scooter selected")
+		game.hud._free_drive_button.pressed.emit()
+		var choice := game.hud._pages["free_drive_select"].get_node(NodePath(destination)) as Button
+		_check(choice.is_visible_in_tree() and not choice.disabled, "The destination is available")
+		choice.pressed.emit()
+		await _frames(35)
+		_check(game.track.name == StringName(destination) and game.running and game.free_drive and game.duty == null
+			and game.vehicle_index == 0 and game.car.vehicle_index == 0 and game.car.grounded, "The pickup replaces the scooter on the chosen map")
+		game.hud.pause_requested.emit()
+		game.hud._pause_garage.pressed.emit()
+		_check(game.hud._overlay_kind == "start" and game.car.vehicle_index == 0, "The destination Garage keeps the pickup")
 
 
 func _place(point: Vector3, yaw: float, settle: int = 45) -> void:

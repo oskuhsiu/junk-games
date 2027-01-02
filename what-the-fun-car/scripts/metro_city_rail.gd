@@ -46,6 +46,11 @@ func take_over(input_controls: MotionControls) -> void:
 	_restart()
 
 
+func _restart() -> void:
+	super._restart()
+	get_parent().actors.refresh_traffic(camera.global_position)
+
+
 func return_to_road() -> void:
 	assert(is_player_driving())
 	process_mode = Node.PROCESS_MODE_DISABLED
